@@ -31,7 +31,7 @@ sudo apt install python3.12 python3.12-venv python3.12-dev -y
 
 ```bash
 cd ~
-git clone https://github.com/oos24/whatisyourname.git
+git clone https://github.com/abdh0saifelden2-debug/whatisyourname.git
 cd whatisyourname
 ```
 
@@ -247,7 +247,7 @@ You need Python 3.12 or newer and git.
 
 ```cmd
 cd %USERPROFILE%
-git clone https://github.com/oos24/whatisyourname.git
+git clone https://github.com/abdh0saifelden2-debug/whatisyourname.git
 cd whatisyourname
 ```
 
