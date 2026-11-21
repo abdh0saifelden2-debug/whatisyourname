@@ -150,12 +150,21 @@ def stop_run(grace_s: float = 5.0) -> dict[str, Any]:
     pid_int = int(pid)
 
     def _signal(sig: int) -> None:
-        # ``start_new_session=True`` makes the child a session/group leader,
-        # so signalling the group also stops helper subprocesses it spawned.
+        # Only signal the process group when the recorded pid really is its
+        # leader (``start_new_session=True`` guarantees that for runs spawned
+        # here).  A run started from a normal shell shares the shell's group;
+        # killpg(pid) would then either fail or hit an unrelated group.
         try:
-            os.killpg(pid_int, sig)
+            is_leader = os.getpgid(pid_int) == pid_int
         except OSError:
-            os.kill(pid_int, sig)
+            is_leader = False
+        if is_leader:
+            try:
+                os.killpg(pid_int, sig)
+                return
+            except OSError:
+                pass
+        os.kill(pid_int, sig)
 
     try:
         _signal(signal.SIGTERM)
