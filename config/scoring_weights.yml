@@ -1,0 +1,433 @@
+survival_thresholds:
+  current_ratio: 1.0
+  # Sector-specific overrides (tech mega-caps run lean balance sheets deliberately)
+  sector_overrides:
+    technology:
+      current_ratio: 0.7
+      debt_to_equity: 4.0
+    communication_services:
+      current_ratio: 0.8
+  # Cash adequacy: suppress liquidity triggers for cash-rich companies
+  cash_adequacy_ratio: 0.05           # Cash/market_cap ratio floor (default 5%)
+  cash_adequacy_absolute: 10000000000  # $10B absolute cash floor for mega-caps
+  debt_to_equity: 3.0
+  fcf_yield: 0.0
+  drawdown_252d: -0.4
+  conflict_intensity: 0.7
+  inst_flow_momentum: -0.15
+survival_blend:
+  use_adaptive: true
+  sigmoid_weight: 0.4
+  cox_weight: 0.6
+hierarchy_weights:
+  normal:
+  - 20
+  - 20
+  - 20
+  - 20
+  - 20
+  company_survival:
+  - 50
+  - 30
+  - 15
+  - 4
+  - 1
+  modified_survival:
+  - 40
+  - 35
+  - 20
+  - 4
+  - 1
+  extreme_survival:
+  - 60
+  - 30
+  - 10
+  - 0
+  - 0
+financial_health:
+  altman_safe_zone: 2.99
+  altman_distress_zone: 1.81
+  beneish_threshold: -2.22
+  pe_cap_method: consensus
+  ev_cap_method: consensus
+conflict_weights:
+  event_score: 0.4
+  fatality_score: 0.2
+  flag_score: 0.25
+  news_score: 0.15
+fuzzy_protection:
+  strategic_sectors:
+  - defense
+  - energy
+  - banking
+  - telecommunications
+  - utilities
+  - insurance
+  gdp_significance_threshold: 0.001
+  defuzzification_method: centroid
+vanity_weights:
+  rnd_mismatch: 0.15
+  sga_bloat: 0.25
+  capital_misallocation: 0.3
+  competitive_decay: 0.15
+  sentiment_gap: 0.15
+plane_weights:
+  supply:
+    forecasting: 1.0
+    monte_carlo: 1.3
+    transformer: 0.8
+    cycle_decomposition: 1.8
+    pattern_detector: 0.7
+    copula: 1.2
+    particle_filter: 1.4
+    dtw_analogs: 1.0
+    granger_causality: 1.0
+    transfer_entropy: 1.0
+  manufacturing:
+    forecasting: 1.4
+    monte_carlo: 1.0
+    transformer: 1.0
+    cycle_decomposition: 1.2
+    pattern_detector: 1.0
+    copula: 0.8
+    particle_filter: 1.0
+    dtw_analogs: 1.1
+    granger_causality: 1.5
+    transfer_entropy: 1.3
+  consumption:
+    forecasting: 1.1
+    monte_carlo: 1.0
+    transformer: 1.4
+    cycle_decomposition: 1.0
+    pattern_detector: 1.5
+    copula: 1.0
+    particle_filter: 0.7
+    dtw_analogs: 1.3
+    granger_causality: 0.8
+    transfer_entropy: 1.0
+  logistics:
+    forecasting: 1.1
+    monte_carlo: 1.5
+    transformer: 0.9
+    cycle_decomposition: 1.2
+    pattern_detector: 0.8
+    copula: 1.0
+    particle_filter: 1.4
+    dtw_analogs: 1.0
+    granger_causality: 1.0
+    transfer_entropy: 1.0
+  finance:
+    forecasting: 1.0
+    monte_carlo: 1.3
+    transformer: 1.0
+    cycle_decomposition: 0.7
+    pattern_detector: 0.8
+    copula: 1.8
+    particle_filter: 1.0
+    dtw_analogs: 1.0
+    granger_causality: 1.5
+    transfer_entropy: 1.4
+graph_edge_weights:
+  parent_companies: 2.8
+  subsidiaries: 2.3
+  suppliers: 1.2
+  financial_institutions: 1.3
+  customers: 1.1
+  competitors: 1.0
+  logistics: 0.8
+  regulators: 0.5
+monte_carlo:
+  use_adaptive: true
+  n_paths: 10000
+  importance_tilt: 1.5
+  horizons:
+  - 90
+  - 252
+monte_carlo_survival_overrides:
+  company_survival:
+    n_paths: 20000
+    importance_tilt: 2.0
+    correlation_override: 0.85
+  extreme_survival:
+    n_paths: 30000
+    importance_tilt: 3.0
+    correlation_override: 0.9
+scenario_engine:
+  orderly:
+    revenue_shift: -0.15
+    daily_drift: -0.001
+    returns_percentile_range:
+    - 25
+    - 75
+  muddle_through:
+    revenue_shift: 0.0
+    daily_drift: 0.0
+    returns_percentile_range:
+    - 0
+    - 100
+  catastrophic:
+    revenue_shift: -0.4
+    daily_drift: -0.003
+    returns_percentile_range:
+    - 0
+    - 10
+ensemble:
+  min_rmse_for_weighting: 1.0e-10
+  z_score_90: 1.645
+  survival_risk_multiplier: 2.0
+  transition_blend_halflife: 21
+  fixed_share_parameter: 0.05
+  fixed_share_eta: 0.1
+model_regime_affinity:
+  kalman:
+    bull: 1.0
+    bear: 0.6
+    high_vol: 0.5
+    low_vol: 1.2
+  garch:
+    bull: 0.7
+    bear: 1.0
+    high_vol: 1.3
+    low_vol: 0.6
+  var:
+    bull: 1.0
+    bear: 0.8
+    high_vol: 0.7
+    low_vol: 1.1
+  lstm:
+    bull: 0.9
+    bear: 0.9
+    high_vol: 0.8
+    low_vol: 1.0
+  tree:
+    bull: 0.8
+    bear: 1.1
+    high_vol: 1.2
+    low_vol: 0.9
+  baseline:
+    bull: 1.0
+    bear: 1.0
+    high_vol: 1.0
+    low_vol: 1.0
+conformal:
+  use_adaptive_pid: true
+  target_coverage: 0.9
+  pid_kp: 0.01
+  pid_ki: 0.001
+  pid_kd: 0.005
+  copula_tail_amplification: 0.5
+frequency_fusion:
+  1d:
+    D: 1.0
+  5d:
+    D: 0.7
+    W: 0.3
+  1w:
+    D: 0.4
+    W: 0.6
+  21d:
+    D: 0.3
+    W: 0.4
+    M: 0.3
+  1m:
+    W: 0.3
+    M: 0.7
+  3m:
+    W: 0.15
+    M: 0.35
+    Q: 0.5
+  6m:
+    M: 0.25
+    Q: 0.5
+    A: 0.25
+  1y:
+    M: 0.15
+    Q: 0.35
+    A: 0.5
+  2y:
+    Q: 0.3
+    A: 0.7
+uss_model_switching:
+  normal:
+    kalman_noise_mult: 1.0
+    lstm_lookback: 60
+    mc_paths: 10000
+    tree_max_depth: 10
+  company_survival:
+    kalman_noise_mult: 3.0
+    lstm_lookback: 10
+    mc_paths: 20000
+    tree_max_depth: 5
+  extreme_survival:
+    kalman_noise_mult: 5.0
+    lstm_lookback: 5
+    mc_paths: 30000
+    tree_max_depth: 3
+
+# --- Gap 1: Options-derived signals ---
+options_signals:
+  put_call_ratio_weight: 0.20
+  risk_reversal_weight: 0.20
+  iv_skew_weight: 0.15
+  vix_term_structure_weight: 0.15
+  skew_index_weight: 0.15
+  variance_risk_premium_weight: 0.15
+
+# --- Gap 2: Geographic supply chain risk ---
+geographic_metrics:
+  geo_hhi_threshold: 0.5
+  china_revenue_pct_threshold: 0.30
+  china_apac_weight: 0.5           # Fraction of APAC revenue attributed to China (0-1)
+  tariff_exposure_weight: 0.4
+  trade_policy_weight: 0.3
+  geo_concentration_weight: 0.3
+
+# --- Gap 3: Cross-asset sector rotation ---
+cross_asset_signals:
+  sector_rs_weight: 0.25
+  sector_dispersion_weight: 0.20
+  yield_curve_weight: 0.20
+  usd_momentum_weight: 0.15
+  cross_asset_stress_weight: 0.20
+
+# --- Gap 4: Event calendar ---
+event_calendar:
+  fomc_proximity_days: 5
+  earnings_proximity_days: 10
+  uncertainty_premium_max: 0.15
+  event_density_window_days: 30
+
+# --- Gap 5: DCF calibration (hedge fund engine) ---
+dcf_calibration:
+  wacc_mean: 0.09
+  wacc_std: 0.01
+  terminal_growth_cap: 0.03
+  n_simulations: 10000
+  explicit_forecast_years: 5
+
+# --- Gap 6: Ensemble diversity ---
+model_routing:
+  trend_affinity:
+    kalman: 1.3
+    tree: 1.1
+    garch: 0.7
+    baseline: 0.9
+  volatile_affinity:
+    garch: 1.4
+    tree: 1.0
+    kalman: 0.7
+    baseline: 1.1
+  mean_revert_affinity:
+    baseline: 1.3
+    kalman: 0.9
+    tree: 0.8
+    garch: 1.0
+  reject_option_confidence_threshold: 0.15
+
+# --- Feature selection (Boruta + PIMP + mRMR) ---
+feature_selection:
+  boruta_n_trials: 50
+  boruta_alpha: 0.05
+  boruta_rf_max_depth: 7
+  pimp_n_permutations: 50
+  pimp_significance: 0.05
+  mrmr_max_features: 30
+  min_regime_samples: 30
+
+# --- Behavioral signals ---
+behavioral_signals:
+  attention_spike_threshold: 2.0
+  disposition_window: 63
+  lottery_low_price_threshold: 5.0
+
+# --- Complexity signals ---
+complexity_signals:
+  entropy_window: 21
+  price_window: 126
+  lz_window: 252
+  sample_entropy_r: 0.2
+  perm_entropy_order: 3
+
+# --- Feature normalization ---
+feature_normalization:
+  zscore_window: 63
+  percentile_window: 252
+  change_window: 21
+  key_variables:
+    - current_ratio
+    - debt_to_equity_abs
+    - fcf_yield
+    - gross_margin
+    - volatility_21d
+    - pe_ratio_calc
+    - revenue_growth_yoy
+    - sentiment_score
+    - merton_dd
+    - fh_composite_score
+  regime_variables:
+    - current_ratio
+    - debt_to_equity_abs
+    - fcf_yield
+    - drawdown_252d
+    - volatility_21d
+
+# --- Options signals ---
+options_signals:
+  delta_threshold: 0.25
+  min_open_interest: 100
+  near_term_dte_max: 60
+  iv_window: 30
+
+# --- Cross-asset signals ---
+cross_asset_signals:
+  momentum_window: 21
+  stress_vix_weight: 0.3
+  stress_treasury_weight: 0.25
+  stress_gold_weight: 0.25
+  stress_usd_weight: 0.2
+
+# --- Event calendar ---
+event_calendar:
+  uncertainty_decay_rate: 0.1
+  max_event_premium: 0.5
+  fomc_impact_days: 3
+  earnings_impact_days: 5
+
+# --- Jump-diffusion Monte Carlo ---
+jump_diffusion:
+  min_lambda: 0.0                  # Floor for jump intensity (annualized)
+  max_lambda: 50.0                 # Cap for jump intensity (annualized)
+  mu_jump_default: -0.05           # Default jump mean when data estimation fails
+  sigma_jump_default: 0.10         # Default jump vol when data estimation fails
+  spike_threshold_percentile: 95
+  min_spike_count: 3
+
+# --- Recursive aggregator ---
+recursive_aggregator:
+  max_days_forward: 21
+  confidence_decay_rate: 0.05
+  regime_tracking: true
+
+# --- Mean-reversion dampener for long-horizon predictions ---
+# After strong positive years (trailing 12m > threshold), shrinks 21d/252d
+# forecasts toward a sector-aware long-run anchor (DeBondt & Thaler 1985).
+# Asymmetric: does NOT shrink after drawdowns (recovery rallies are valid).
+mean_reversion:
+  enabled: true
+  trailing_return_threshold: 0.20    # only shrink when trailing 12m > 20%
+  max_shrinkage: 0.50                # max 50% blend toward anchor
+  shrinkage_rate: 2.0                # shrinkage = min(max, excess * rate)
+  anchor_return_annual: 0.08         # default long-run equity premium (8%/yr)
+  min_horizon_days: 21               # only apply to 21d+ horizons
+  sector_premiums:
+    technology: 0.12
+    communication_services: 0.11
+    healthcare: 0.10
+    consumer_discretionary: 0.10
+    financial_services: 0.09
+    industrials: 0.09
+    energy: 0.08
+    consumer_staples: 0.07
+    real_estate: 0.07
+    utilities: 0.06
+    materials: 0.08

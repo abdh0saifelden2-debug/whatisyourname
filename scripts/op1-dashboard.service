@@ -1,0 +1,25 @@
+[Unit]
+Description=Operator 1 dashboard (detached pipeline viewer)
+Documentation=file://%h/whatisyourname/plans/reporting-monitoring-dashboard-map.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust both paths to the checkout location.
+WorkingDirectory=%h/whatisyourname
+ExecStart=%h/whatisyourname/venv/bin/python dashboard.py
+Environment=PYTHONUNBUFFERED=1
+Environment=OP1_HOST=127.0.0.1
+Environment=OP1_PORT=8080
+
+# The pipeline is spawned with start_new_session=True and is not part of the
+# dashboard's process tree in any meaningful way.  KillMode=process keeps
+# systemctl stop/restart from killing a running pipeline; only the viewer
+# process is signalled.  Restart=always brings the viewer straight back.
+KillMode=process
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

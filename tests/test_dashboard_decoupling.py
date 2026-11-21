@@ -1,0 +1,70 @@
+"""The dashboard must be a viewer, never the owner of the pipeline.
+
+These are source-level checks on purpose: importing the dashboard pulls in
+NiceGUI and starts a UI runtime, which is irrelevant to the contract being
+tested.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _dashboard_tree() -> ast.Module:
+    return ast.parse((REPO / "dashboard.py").read_text(encoding="utf-8"))
+
+
+def _function_source(name: str) -> str:
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            segment = ast.get_source_segment(source, node)
+            assert segment is not None
+            return segment
+    raise AssertionError(f"{name} not found in dashboard.py")
+
+
+def test_run_button_uses_the_detached_launcher():
+    body = _function_source("run_pipeline")
+    assert "rc.start_run(" in body
+    # No pipe to drain: a browser refresh must not be able to block the run.
+    assert "create_subprocess_exec" not in body
+    assert "proc.stdout" not in body
+    assert "await" not in body
+
+
+def test_dashboard_has_no_in_memory_run_state():
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    assert "analysis_running" not in source
+    assert "analysis_log" not in source
+
+
+def test_dashboard_monitor_reads_telemetry_only():
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    assert "def render_run_monitor(" in source
+    assert "rc.status()" in source
+    assert "rc.progress_fraction(" in source
+    assert "class _LogFollower" in source
+
+
+def test_dashboard_bind_address_is_configurable():
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    assert "OP1_HOST" in source
+    assert "OP1_PORT" in source
+    assert "dashboard.pid" in source
+
+
+def test_systemd_unit_does_not_kill_the_pipeline():
+    unit = (REPO / "scripts" / "op1-dashboard.service").read_text(encoding="utf-8")
+    assert "KillMode=process" in unit
+    assert "Restart=always" in unit
+
+
+def test_start_script_detaches_with_setsid():
+    script = (REPO / "scripts" / "start-dashboard.sh").read_text(encoding="utf-8")
+    assert "setsid nohup" in script
+    assert "dashboard.pid" in script

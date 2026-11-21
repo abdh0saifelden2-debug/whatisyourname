@@ -1,0 +1,16 @@
+**/__pycache__/
+.pytest_cache/
+*.pyc
+
+# Secrets (never commit)
+.env
+
+# Cache artifacts (cache/.gitkeep is tracked to preserve the directory)
+cache/
+!cache/.gitkeep
+
+# Virtual environment
+venv/
+
+# Prevent accidental commit of git internals as a regular folder
+git/
