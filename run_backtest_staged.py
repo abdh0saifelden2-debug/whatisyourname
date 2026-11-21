@@ -32,6 +32,47 @@ from pathlib import Path
 # All sub-stages in execution order
 # ---------------------------------------------------------------------------
 
+def _frequency_mode() -> str:
+    """Read ``frequency_pipeline.mode`` without importing the pipeline.
+
+    The staged compiler must not run both the parallel waves and the
+    sequential alternatives: they do the same work, so the old hardcoded
+    64-entry list executed every frequency pipeline twice.
+    """
+    config_path = Path(__file__).resolve().parent / "config" / "global_config.yml"
+    try:
+        import yaml
+
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        return str(config.get("frequency_pipeline", {}).get("mode", "parallel"))
+    except Exception:
+        return "parallel"  # matches the shipped config and the runner default
+
+
+_FREQ_STAGES_PARALLEL = [
+    ("2.0", "Freq Pipeline: Resample Prep (build per-freq caches from raw filings)"),
+    ("2.W1", "Freq Pipeline: Wave 1 -- A/Q/S in parallel (native filing frequencies)"),
+    ("2.W2", "Freq Pipeline: Wave 2 -- M/W/D in parallel (interpolated, uses Q context)"),
+    ("2.F", "Freq Pipeline: Fusion (13-method fusion + forward-fill Q/A ratios to daily cache)"),
+]
+
+_FREQ_STAGES_SEQUENTIAL = [
+    ("2.0", "Freq Pipeline: Resample Prep (build per-freq caches from raw filings)"),
+    ("2.S.A", "Freq Pipeline: Annual (sequential mode)"),
+    ("2.S.Q", "Freq Pipeline: Quarterly (sequential mode)"),
+    ("2.S.S", "Freq Pipeline: Semi-annual (sequential mode)"),
+    ("2.S.M", "Freq Pipeline: Monthly (sequential mode)"),
+    ("2.S.W", "Freq Pipeline: Weekly (sequential mode)"),
+    ("2.S.D", "Freq Pipeline: Daily (sequential mode)"),
+    ("2.F", "Freq Pipeline: Fusion (13-method fusion + forward-fill Q/A ratios to daily cache)"),
+]
+
+_FREQ_STAGES = (
+    _FREQ_STAGES_SEQUENTIAL
+    if _frequency_mode() == "sequential"
+    else _FREQ_STAGES_PARALLEL
+)
+
 ALL_STAGES = [
     # Backtest Stage 1: Data fetch + cache build + features (9 sub-stages)
     ("1.1", "Profile + Company Search (PIT client, SEC EDGAR profile)"),
@@ -48,18 +89,8 @@ ALL_STAGES = [
     # Backtest Stage 2: Data preprocessing (frequency separation + reconciliation)
     ("2.1", "Frequency Separation (Bayesian + Chow-Lin/Denton)"),
     ("2.2", "Data Reconciliation (identity checks + dedup)"),
-    # Backtest Stage 2-freq: Frequency-first pipeline (each freq runs own full pipeline)
-    ("2.0", "Freq Pipeline: Resample Prep (build per-freq caches from raw filings)"),
-    ("2.W1", "Freq Pipeline: Wave 1 -- A/Q/S in parallel (native filing frequencies)"),
-    ("2.W2", "Freq Pipeline: Wave 2 -- M/W/D in parallel (interpolated, uses Q context)"),
-    ("2.F", "Freq Pipeline: Fusion (13-method fusion + forward-fill Q/A ratios to daily cache)"),
-    # Sequential mode alternatives (used when frequency_pipeline.mode = "sequential")
-    ("2.S.A", "Freq Pipeline: Annual (sequential mode)"),
-    ("2.S.Q", "Freq Pipeline: Quarterly (sequential mode)"),
-    ("2.S.S", "Freq Pipeline: Semi-annual (sequential mode)"),
-    ("2.S.M", "Freq Pipeline: Monthly (sequential mode)"),
-    ("2.S.W", "Freq Pipeline: Weekly (sequential mode)"),
-    ("2.S.D", "Freq Pipeline: Daily (sequential mode)"),
+    # Backtest Stage 2-freq: exactly one mode, chosen from global_config.yml
+    *_FREQ_STAGES,
     # Backtest Stage 3+: Temporal models (36 sub-stages via staged runner)
     ("3.1", "Regime Detection (HMM/GMM/PELT/BCP/ChangeFinder)"),
     ("3.2", "Dual Regime Mixer"),

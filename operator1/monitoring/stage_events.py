@@ -243,7 +243,8 @@ def emit(event: str, **fields: Any) -> None:
                 patch["last_error"] = fields.get("message", "")
             elif event == "run_done":
                 patch.update(status="done", finished_at=stamp,
-                             stage_label="complete", stage_started_at=None)
+                             stage_label="complete", stage_started_at=None,
+                             last_error=None)
             elif event == "run_failed":
                 patch.update(status="failed", finished_at=stamp,
                              stage_label="failed", stage_started_at=None,
@@ -403,16 +404,35 @@ def seconds_since_update(current: dict[str, Any] | None = None) -> float | None:
 
 
 def elapsed_seconds(current: dict[str, Any] | None = None) -> float | None:
-    """Seconds since the run started, or ``None`` when nothing ran yet."""
+    """Seconds since the run started, frozen once the run ended.
+
+    Using ``now - started_at`` after completion makes a finished 10-minute
+    run report a larger and larger duration every time the dashboard polls.
+    When ``finished_at`` exists it is the end of the interval; for a stale
+    run (pid gone, no finished_at) the last telemetry write is the best
+    available end.
+    """
     current = current if current is not None else read_current()
     stamp = current.get("started_at")
     if not stamp:
         return None
     try:
-        then = datetime.fromisoformat(stamp)
+        start_ts = datetime.fromisoformat(stamp).timestamp()
     except (ValueError, TypeError):
         return None
-    return max(0.0, time.time() - then.timestamp())
+
+    status = current.get("status")
+    end_stamp = current.get("finished_at")
+    if not end_stamp and status != "running":
+        end_stamp = current.get("updated_at")
+    if end_stamp and status != "running":
+        try:
+            end_ts = datetime.fromisoformat(end_stamp).timestamp()
+        except (ValueError, TypeError):
+            end_ts = time.time()
+    else:
+        end_ts = time.time()
+    return max(0.0, end_ts - start_ts)
 
 
 def stage_age_seconds(current: dict[str, Any] | None = None) -> float | None:

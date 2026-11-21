@@ -36,6 +36,18 @@ def test_resume_at_end(tmp_path):
     assert staged.find_resume_index(str(tmp_path)) == len(staged.ALL_STAGES)
 
 
+def test_frequency_mode_is_not_executed_twice():
+    ids = [stage_id for stage_id, _ in staged.ALL_STAGES]
+    assert len(ids) == len(set(ids))
+    if staged._frequency_mode() == "sequential":
+        assert any(stage_id.startswith("2.S.") for stage_id in ids)
+        assert "2.W1" not in ids
+    else:
+        assert not any(stage_id.startswith("2.S.") for stage_id in ids)
+        assert "2.W1" in ids and "2.W2" in ids
+        assert len(ids) == 58  # 11 stage-1 + 2 + 4 freq + 40 stages 3-7 + profile
+
+
 def test_supervisor_does_not_restart_per_stage():
     source = Path(staged.__file__).read_text(encoding="utf-8")
     assert "os.execv" not in source

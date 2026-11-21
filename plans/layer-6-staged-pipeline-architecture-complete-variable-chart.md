@@ -289,7 +289,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 | Stage 7: Integration | 7.1 - 7.3, 7.4.0 - 7.4.7, 7.5.1 - 7.5.4 | 15 |
 | **Total** | | **46** |
 
-**Note:** The older "35 sub-stages" figure predates the frequency-first pipeline (Stage 2) and the 7.5 split. The registry built by `_build_registry()` in parallel mode contains 46 entries: `6 + 8 + 1 + 5 + 11 + 15` for stages `2`, `3`, `4`, `5`, `6`, `7` respectively. Stage 2 contributes `2.1`, `2.2`, then the four parallel frequency entries `2.0`, `2.W1`, `2.W2`, `2.F`. The `2.S.*` sequential alternatives are only used when `frequency_pipeline.mode: sequential`; `run_backtest_staged.py` retains hardcoded entries for them but they are not part of the parallel registry.
+**Note:** The older "35 sub-stages" figure predates the frequency-first pipeline (Stage 2) and the 7.5 split. The registry built by `_build_registry()` in parallel mode contains 46 entries: `6 + 8 + 1 + 5 + 11 + 15` for stages `2`, `3`, `4`, `5`, `6`, `7` respectively. Stage 2 contributes `2.1`, `2.2`, then the four parallel frequency entries `2.0`, `2.W1`, `2.W2`, `2.F`. The `2.S.*` sequential alternatives replace the two waves when `frequency_pipeline.mode: sequential`; `run_backtest_staged.py` now selects one mode at import time instead of executing both.
 
 ---
 

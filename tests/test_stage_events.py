@@ -49,6 +49,37 @@ def test_run_failed_records_error(tmp_path, monkeypatch):
     assert current["finished_at"]
 
 
+def test_elapsed_freezes_after_run_ends():
+    current = {
+        "status": "done",
+        "started_at": "2026-01-01T10:00:00+00:00",
+        "finished_at": "2026-01-01T10:10:00+00:00",
+        "updated_at": "2026-01-01T10:10:00+00:00",
+    }
+    assert se.elapsed_seconds(current) == 600.0
+
+    running = {
+        "status": "running",
+        "started_at": "2026-01-01T10:00:00+00:00",
+        "finished_at": None,
+        "updated_at": "2026-01-01T10:10:00+00:00",
+    }
+    assert se.elapsed_seconds(running) > 600.0
+
+
+def test_run_done_clears_stale_substage_error(tmp_path, monkeypatch):
+    _state_dir(tmp_path, monkeypatch)
+
+    se.emit("run_start", pid=os.getpid())
+    se.emit("substage_failed", stage="6.9", message="optional model failed")
+    assert se.read_current()["last_error"] == "optional model failed"
+
+    se.emit("run_done", message="finished with skips")
+    current = se.read_current()
+    assert current["status"] == "done"
+    assert current.get("last_error") is None
+
+
 def test_stage_started_at_tracks_current_stage_age(tmp_path, monkeypatch):
     _state_dir(tmp_path, monkeypatch)
 
