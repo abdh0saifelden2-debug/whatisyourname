@@ -1,0 +1,14 @@
+{
+  "protocolVersion": "str",
+  "pageNumber": "int",
+  "pageSize": "int",
+  "totalRows": "int",
+  "delayMinutes": "int",
+  "delayedMillis": "int",
+  "delayedDateTime": "str",
+  "requestURL": "str",
+  "copyRight": "str",
+  "colNames": "list",
+  "rowData": "list",
+  "elapsed": "int"
+}

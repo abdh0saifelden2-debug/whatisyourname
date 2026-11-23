@@ -11,11 +11,14 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
 import sys
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as dist_version
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,28 @@ from operator1.monitoring import run_control as rc
 os.chdir(Path(__file__).resolve().parent)
 
 logger = logging.getLogger(__name__)
+
+# Static directories registered so far.  The dashboard may start before any
+# run has produced a report, so these cannot be registered at import time;
+# they are mounted on first use.  NiceGUI 4 allows adding a route while a
+# page is being built, but re-adding it on every visit would grow the router.
+_STATIC_MOUNTS: set[tuple[str, str]] = set()
+
+
+def _mount_static(url_path: str, directory: Path) -> bool:
+    """Serve *directory* under *url_path* once; return whether it is mounted."""
+    key = (url_path, str(directory))
+    if key in _STATIC_MOUNTS:
+        return True
+    if not directory.exists():
+        return False
+    try:
+        app.add_static_files(url_path, str(directory))
+    except Exception:
+        logger.warning("Could not serve %s from %s", url_path, directory, exc_info=True)
+        return False
+    _STATIC_MOUNTS.add(key)
+    return True
 
 # ---------------------------------------------------------------------------
 # State management
@@ -290,11 +315,24 @@ def create_splash(on_complete):
             stage_labels[stage_name].classes(replace="text-sm monokai-purple")
             for import_name, pip_name in packages:
                 progress_label.text = f"Loading {pip_name}..."
+                # Locate the module and read the installed version instead of
+                # importing it.  Importing torch/pymc just to print a version
+                # took tens of seconds on a weak laptop and kept gigabytes in
+                # the dashboard process for its whole lifetime.
                 try:
-                    mod = __import__(import_name)
+                    installed = importlib.util.find_spec(import_name) is not None
+                except Exception:
+                    installed = False
+                if installed:
+                    try:
+                        version_text = dist_version(pip_name)
+                    except PackageNotFoundError:
+                        version_text = "OK"
+                    except Exception:
+                        version_text = "OK"
                     state.dep_status[pip_name] = True
-                    state.dep_versions[pip_name] = getattr(mod, "__version__", "OK")
-                except ImportError:
+                    state.dep_versions[pip_name] = version_text
+                else:
                     state.dep_status[pip_name] = False
                     state.dep_versions[pip_name] = "missing"
                 checked += 1
@@ -347,21 +385,25 @@ def create_main_layout():
     # Internet connection check (runs async, updates the dot)
     async def _check_connection():
         import socket as _sock
-        online = False
-        latency_ms = 0
-        hosts = [("data.sec.gov", 443), ("api.stlouisfed.org", 443), ("1.1.1.1", 53)]
-        for host, port in hosts:
-            try:
-                import time as _t
-                t0 = _t.time()
-                s = _sock.create_connection((host, port), timeout=3)
-                latency_ms = int((_t.time() - t0) * 1000)
-                s.close()
-                online = True
-                break
-            except Exception:
-                continue
-        if online:
+
+        def _probe():
+            # DNS + TCP are blocking; run them off the event loop so an
+            # offline machine cannot freeze the whole dashboard for seconds.
+            hosts = [("data.sec.gov", 443), ("api.stlouisfed.org", 443), ("1.1.1.1", 53)]
+            for host, port in hosts:
+                try:
+                    import time as _t
+                    t0 = _t.time()
+                    s = _sock.create_connection((host, port), timeout=3)
+                    elapsed = int((_t.time() - t0) * 1000)
+                    s.close()
+                    return elapsed
+                except Exception:
+                    continue
+            return None
+
+        latency_ms = await asyncio.to_thread(_probe)
+        if latency_ms is not None:
             conn_dot.set_content(
                 '<span id="conn-dot" style="display:inline-block;width:10px;height:10px;'
                 'border-radius:50%;background:#00b894;box-shadow:0 0 6px #00b89488;" '
@@ -1487,7 +1529,7 @@ def render_report():
                 ui.label("Interactive Financial Dashboard").classes("text-lg font-bold")
                 ui.label("Zoom, pan, and hover over charts for details.").classes("text-sm text-gray-400 mb-2")
                 # Serve the HTML file and embed via iframe
-                app.add_static_files("/report_assets", str(report_dir))
+                _mount_static("/report_assets", report_dir)
                 ui.html(f'<iframe src="/report_assets/interactive_dashboard.html" '
                         f'style="width:100%; height:800px; border:none; border-radius:8px;"></iframe>')
 
@@ -1533,7 +1575,7 @@ def render_report():
                 if enhanced_charts:
                     ui.separator()
                     ui.label("Enhanced Charts (mplfinance)").classes("text-lg font-bold mt-4")
-                    app.add_static_files("/chart_assets", str(chart_dir))
+                    _mount_static("/chart_assets", chart_dir)
                     for chart_file in enhanced_charts:
                         title = chart_file.stem.replace("_", " ").title()
                         ui.label(title).classes("text-sm text-gray-400 mt-2")
@@ -1554,7 +1596,7 @@ def render_report():
             with ui.tab_panel(tab_tearsheet):
                 ui.label("Performance Tearsheet (quantstats)").classes("text-lg font-bold")
                 ui.label("40+ performance metrics: Sharpe, Sortino, max drawdown, rolling returns, and more.").classes("text-sm text-gray-400 mb-2")
-                app.add_static_files("/report_assets", str(report_dir))
+                _mount_static("/report_assets", report_dir)
                 ui.html(f'<iframe src="/report_assets/tearsheet.html" '
                         f'style="width:100%; height:800px; border:none; border-radius:8px; background:white;"></iframe>')
 
@@ -2234,8 +2276,22 @@ def _health_card(market_id: str, data: dict):
                         ui.label(f"  {detail[:80]}").classes("text-xs text-gray-500 ml-4")
 
 
+def _safe_notify(message: str, **kwargs) -> None:
+    """``ui.notify`` that tolerates a page closed mid-task.
+
+    A health check can run for minutes.  If the user navigates away, NiceGUI
+    deletes the page's elements and the slot that ``ui.notify`` resolves from
+    no longer exists; that used to raise ``RuntimeError`` inside a background
+    task and print a traceback for a notification nobody could see.
+    """
+    try:
+        ui.notify(message, **kwargs)
+    except RuntimeError:
+        pass
+
+
 async def _run_health_check():
-    ui.notify("Running health check on all 25 markets...", type="info")
+    _safe_notify("Running health check on all 25 markets...", type="info")
     try:
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "operator1.monitoring.health_check", "--json",
@@ -2244,11 +2300,11 @@ async def _run_health_check():
         )
         stdout, _ = await proc.communicate()
         if proc.returncode == 0:
-            ui.notify("Health check complete! Refresh the page.", type="positive")
+            _safe_notify("Health check complete! Refresh the page.", type="positive")
         else:
-            ui.notify("Health check failed", type="negative")
+            _safe_notify("Health check failed", type="negative")
     except Exception as exc:
-        ui.notify(f"Error: {exc}", type="negative")
+        _safe_notify(f"Error: {exc}", type="negative")
 
 
 # ---------------------------------------------------------------------------
@@ -2790,11 +2846,15 @@ def create_command_palette():
     Ported from Textual's command palette concept -- type to search
     actions, markets, or companies without navigating menus.
     """
-    dialog = ui.dialog().props("persistent maximized=false")
+    dialog = ui.dialog()
 
     with dialog:
         with ui.card().classes("w-96 bg-monokai-surface"):
-            ui.label("Command Palette").classes("text-sm text-gray-400")
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Command Palette").classes("text-sm text-gray-400")
+                # The dialog is deliberately not `persistent`, but a visible
+                # close button still matters: Escape is easy to miss.
+                ui.button(icon="close", on_click=dialog.close).props("flat round dense")
             search_input = ui.input(
                 placeholder="Type a command... (market name, company, action)",
             ).classes("w-full").props("autofocus outlined dense dark")
@@ -2924,21 +2984,19 @@ def render_meter(label: str, value: float, max_val: float = 100,
 
 @ui.page("/")
 def main_page():
-    """Main entry point -- splash -> dashboard with all platform features."""
-    splash_container = ui.column().classes("w-full")
-    main_container = ui.column().classes("w-full hidden")
+    """Main entry point -- dashboard with a splash overlay."""
+    # Build the real layout at page-build time.  NiceGUI 4 forbids top-level
+    # layout elements (Header/Footer) inside another container, and building
+    # the layout later from a timer would nest them under the splash column.
+    create_main_layout()
+    create_status_bar()
+    create_command_palette()
 
-    def on_splash_complete():
-        splash_container.classes(add="hidden")
-        main_container.classes(remove="hidden")
-        with main_container:
-            create_main_layout()
-            # Textual features: status bar + command palette
-            create_status_bar()
-            create_command_palette()
-
-    with splash_container:
-        create_splash(on_splash_complete)
+    # The splash is an overlay, not a replacement page: the layout underneath
+    # is already valid, and hiding the overlay cannot disturb the layout tree.
+    splash = ui.column().classes("fixed inset-0 z-50 w-full")
+    with splash:
+        create_splash(lambda: splash.set_visibility(False))
 
 
 def _inject_monokai_theme():
@@ -3077,7 +3135,7 @@ def _inject_monokai_theme():
       .bg-monokai-base { background-color: #1a1a2e !important; }
       .bg-monokai-purple { background-color: #6c5ce7 !important; }
     </style>
-    """)
+    """, shared=True)
 
 
 if __name__ == "__main__":
@@ -3090,12 +3148,18 @@ if __name__ == "__main__":
 
     # Record the dashboard pid next to the pipeline telemetry.  It is only
     # informational (the start script and systemd unit use it), never used
-    # to decide whether a run is alive.
-    try:
-        dashboard_pid = rc.telemetry.state_dir() / "dashboard.pid"
-        dashboard_pid.write_text(str(os.getpid()), encoding="utf-8")
-    except OSError:
-        pass
+    # to decide whether a run is alive.  It is written from the startup hook,
+    # not before ui.run: a failed bind must not leave a pid file pointing at
+    # a process that never served anything.
+    def _record_dashboard_pid() -> None:
+        try:
+            (rc.telemetry.state_dir() / "dashboard.pid").write_text(
+                str(os.getpid()), encoding="utf-8"
+            )
+        except OSError:
+            pass
+
+    app.on_startup(_record_dashboard_pid)
 
     ui.run(
         title="Operator 1 -- Financial Analysis",

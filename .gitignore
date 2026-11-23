@@ -11,6 +11,7 @@ cache/
 
 # Virtual environment
 venv/
+.venv/
 
 # Prevent accidental commit of git internals as a regular folder
 git/

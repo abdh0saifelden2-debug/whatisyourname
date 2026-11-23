@@ -21,7 +21,7 @@ def _function_source(name: str) -> str:
     source = (REPO / "dashboard.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
             segment = ast.get_source_segment(source, node)
             assert segment is not None
             return segment
@@ -68,3 +68,37 @@ def test_start_script_detaches_with_setsid():
     script = (REPO / "scripts" / "start-dashboard.sh").read_text(encoding="utf-8")
     assert "setsid nohup" in script
     assert "dashboard.pid" in script
+
+
+def test_start_script_reports_why_a_start_failed():
+    script = (REPO / "scripts" / "start-dashboard.sh").read_text(encoding="utf-8")
+    # A missing pid must not be the only diagnostic: show the log tail and
+    # distinguish "port busy" from "process died while starting".
+    assert "port_in_use" in script
+    assert "tail_log" in script
+    assert "Dashboard exited during startup" in script
+    # A start that fails must remove the pid file it may have inherited.
+    assert 'rm -f "$PID_FILE"' in script
+
+
+def test_start_script_can_recover_a_lost_pid_file():
+    script = (REPO / "scripts" / "start-dashboard.sh").read_text(encoding="utf-8")
+    assert "listener_pid" in script
+    assert "Recovered dashboard pid" in script
+
+
+def test_dashboard_pid_is_written_only_after_startup():
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    assert "app.on_startup(_record_dashboard_pid)" in source
+    # The pid file is written from the startup hook, not in the module body:
+    # a process that fails to bind must not leave a pid file behind.
+    hook = _function_source("_record_dashboard_pid")
+    assert "dashboard.pid" in hook
+    assert "os.getpid()" in hook
+
+
+def test_long_background_tasks_notify_safely():
+    source = (REPO / "dashboard.py").read_text(encoding="utf-8")
+    assert "def _safe_notify(" in source
+    health = _function_source("_run_health_check")
+    assert "ui.notify(" not in health.replace("_safe_notify(", "")
