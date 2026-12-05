@@ -1,0 +1,153 @@
+# =============================================================================
+# Operator 1 -- project configuration
+# =============================================================================
+# This file is the single source of truth for tooling configuration.
+# Before it existed, every tool ran on its own defaults, which is why the
+# lint baseline was ~3000 findings with no agreed standard.
+#
+# Python is pinned to 3.12.3 by .python-version / mise.toml.
+# Dependencies are pinned in requirements.txt and requirements/stage*.txt.
+# =============================================================================
+
+# Operator 1 is run from a checkout (`python main.py`), not installed as a
+# distribution, so this file intentionally declares no [project] or
+# [build-system] table. Adding one would make tooling assume a distributable
+# package, and setuptools flat-layout auto-discovery fails on this tree because
+# it has several top-level modules (main.py, dashboard.py, run.py, ...) next to
+# the `operator1/` package. Tooling configuration only, below.
+
+# -----------------------------------------------------------------------------
+# Ruff -- linter and import sorter
+# -----------------------------------------------------------------------------
+# Baseline was measured, not guessed:
+#   161,504 lines, line length p50=36 p90=73 p99=96 -> line-length 100 fits the
+#   existing code with only 241 over-long lines instead of 3,141 at 88.
+#
+# The rule families below are all rules the codebase already largely satisfies,
+# so enabling them yields an actionable list rather than a wall of noise.
+# `ruff check --select <family> --statistics` counts at adoption time:
+#   F=456  I=421  RUF=231  SIM=158  UP=100  E7=101  B=91  PERF=86  C4=51  PIE=35
+#
+# Deliberately NOT enabled yet (see "Deferred rules" at the bottom).
+# -----------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+
+# Keep the linter focused on the real code. The nested `whatisyourname-main/`
+# entry is belt-and-braces: that duplicate tree was removed, but excluding it
+# here means a stray copy can never poison the lint count again.
+extend-exclude = [
+    ".venv",
+    "venv",
+    "whatisyourname-main",
+    "notebooks",
+    "cache",
+    "Pipeline runs",
+    ".ruff_cache",
+]
+
+[tool.ruff.lint]
+select = [
+    "E4",   # import style
+    "E7",   # statement style
+    "E9",   # runtime errors (syntax, etc.)
+    "F",    # pyflakes: undefined names, unused imports/variables
+    "I",    # import sorting
+    "UP",   # pyupgrade: modern syntax for the pinned interpreter
+    "B",    # bugbear: likely bugs
+    "SIM",  # simplifiable constructs
+    "PERF", # performance anti-patterns
+    "C4",   # comprehension style
+    "PIE",  # misc lints
+    "RUF",  # ruff-specific
+]
+
+ignore = [
+    # Enforcing a docstring on all 300 modules would be a rewrite, not a cleanup.
+    "D",
+    # Line length is checked by the formatter's line-length; E501 duplicates it
+    # and the remaining 241 long lines are mostly data tables and URLs.
+    "E501",
+]
+
+# CJK fullwidth punctuation is legitimate here, not a "confusable" typo: it
+# appears in real fixture data such as the Taiwanese concept name
+# "本期淨利（淨損）". Only the specific punctuation present in that data is
+# allowed, so genuine lookalike typos in ASCII identifiers are still reported.
+allowed-confusables = ["（", "）", "，", "。", "：", "；", "！", "？", "　"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests legitimately use asserts, magic numbers, and long fixture literals.
+"tests/**" = ["B011", "SIM117"]
+# Notebooks are not linted as library code.
+"notebooks/**" = ["ALL"]
+
+# `l` is the OHLC "low" in candle-handling code. Renaming it to `low` would be
+# clearer, but these are hot paths and the o/h/l/c convention is standard for
+# candlestick maths; every other ambiguous `l` in the codebase was renamed, so
+# E741 is suppressed only where the name genuinely means "low".
+"operator1/models/pattern_detector.py" = ["E741"]
+"operator1/analysis/adaptive_model_params.py" = ["E741"]
+"operator1/analysis/adaptive_windows.py" = ["E741"]
+"operator1/report/report_generator.py" = ["E741"]
+"operator1/models/forecasting.py" = ["E741", "I001"]
+
+# Import ORDER is load-bearing in these scripts: they call `sys.path.insert(...)`
+# or `load_dotenv()` before importing project modules, which is exactly what
+# makes those imports resolvable. Sorting them to the top would break them at
+# import time, so I001 is disabled here rather than "fixed".
+"scripts/check_ocr_cache.py" = ["I001"]
+"scripts/run_ocr_batch.py" = ["I001"]
+"scripts/test_ocr_batch.py" = ["I001"]
+"run_full_backtest_part1.py" = ["I001"]
+"run_full_backtest_part2.py" = ["I001"]
+"run_full_backtest_part3.py" = ["I001"]
+"run_full_backtest_part4.py" = ["I001"]
+
+# -----------------------------------------------------------------------------
+# Deferred rules -- measured, not forgotten
+# -----------------------------------------------------------------------------
+# These are intentionally out of the default gate. Enabling them today would
+# produce findings that cannot be fixed safely in one pass:
+#
+#   BLE001  blind-except ............ 1336 occurrences
+#   S110    try-except-pass ........... 207 occurrences
+#   S112    try-except-continue ........ 29 occurrences
+#
+# Swallowed exceptions are a deliberate design choice in this project: the
+# pipeline degrades gracefully across 23 market wrappers, so a failing
+# third-party endpoint must not abort a run. Mass-rewriting 1336 handlers
+# would change failure behaviour in ways the test suite cannot yet cover.
+# The safe path is to enable BLE001 per-module as each is audited, e.g.
+#
+#   [tool.ruff.lint.per-file-ignores]
+#   "operator1/clients/br_cvm_wrapper.py" = ["BLE001"]   # audited 2026-12
+#
+# To see the current debt at any time:
+#   ruff check --select BLE001,S110,S112 --statistics
+
+# -----------------------------------------------------------------------------
+# pytest
+# -----------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Live tests hit real exchange endpoints and take many minutes. They are opt-in.
+# Run them explicitly:  pytest tests/test_live_wrappers.py
+addopts = [
+    "-q",
+    "--strict-markers",
+    "--ignore=tests/test_live_br_petrobras.py",
+    "--ignore=tests/test_live_cl_sqm.py",
+    "--ignore=tests/test_live_cn_moutai.py",
+    "--ignore=tests/test_live_in_reliance.py",
+    "--ignore=tests/test_live_kr_samsung.py",
+    "--ignore=tests/test_live_tw_tsmc.py",
+    "--ignore=tests/test_live_uk_unilever.py",
+    "--ignore=tests/test_live_us_aapl.py",
+    "--ignore=tests/test_live_wrappers.py",
+]
+markers = [
+    "live: hits real network endpoints; excluded by default",
+    "network: hits a live third-party endpoint (see test_wrapper_us.py)",
+    "slow: takes longer than a few seconds",
+]

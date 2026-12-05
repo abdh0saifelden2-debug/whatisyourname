@@ -1,0 +1,42 @@
+# Pre-commit hooks -- https://pre-commit.com
+#
+# Install once:
+#   pip install pre-commit && pre-commit install
+#
+# Deliberately conservative: only hooks that are safe to run on every commit.
+# `ruff check --fix` is included because its selected rules are all in the
+# safe-fix set (see pyproject.toml); the deferred rule families (BLE001, S110,
+# S112) are not enabled, so this cannot mass-rewrite exception handling.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: '\.md$'
+      - id: end-of-file-fixer
+        exclude: '\.(md|json|jsonl)$'
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ['--maxkb=2000']
+        # The ONNX CAPTCHA model is a legitimate 17 MB binary asset.
+        exclude: 'operator1/clients/assets/.*\.onnx$'
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+      # `ruff-format` is intentionally NOT enabled as a hook.
+      #
+      # This codebase has never been formatter-normalised (161k lines). Running
+      # the formatter on commit would reformat every file a contributor touches,
+      # burying the real change in whitespace noise and making review hard.
+      #
+      # Format deliberately instead, as its own commit:
+      #     make fmt
+      # Once the tree is formatter-clean, add the hook back.

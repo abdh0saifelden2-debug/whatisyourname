@@ -1,17 +1,53 @@
+# =============================================================================
+# Operator 1 -- git ignore rules
+# =============================================================================
+
+# --- Python bytecode -------------------------------------------------------
 **/__pycache__/
-.pytest_cache/
 *.pyc
+*.pyo
+*.pyd
 
-# Secrets (never commit)
+# --- Tool caches -----------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Secrets (never commit) ------------------------------------------------
+# .env holds LLM/exchange API keys; kaggle.env holds the same keys in the
+# form the Kaggle kernel expects; kaggle.json holds Kaggle API credentials.
 .env
+.env.*
+!.env.example
+kaggle.env
+kaggle.json
 
-# Cache artifacts (cache/.gitkeep is tracked to preserve the directory)
+# --- Runtime artifacts -----------------------------------------------------
+# cache/ is the pipeline's live state (parquet caches, profiles, run logs).
+# .gitkeep is tracked so the directory survives a fresh clone.
 cache/
 !cache/.gitkeep
 
-# Virtual environment
+# Run logs, checkpoints and pickles are regenerable from a pipeline run.
+*.log
+*.pkl
+*.pickle
+
+# --- Data files ------------------------------------------------------------
+# Parquet snapshots are build outputs, not source. Golden test fixtures are
+# the one exception and are force-added explicitly.
+*.parquet
+!tests/fixtures/*.parquet
+
+# --- Virtual environments --------------------------------------------------
 venv/
 .venv/
+
+# --- OS / editor noise -----------------------------------------------------
+.DS_Store
+Thumbs.db
+*.swp
+*~
 
 # Prevent accidental commit of git internals as a regular folder
 git/
