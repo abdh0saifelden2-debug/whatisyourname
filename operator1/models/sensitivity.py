@@ -69,8 +69,8 @@ def _try_sobol(
 ) -> tuple[dict[str, float], dict[str, float]] | None:
     """Attempt SALib-based Sobol analysis. Returns None if SALib unavailable."""
     try:
-        from SALib.sample import saltelli
         from SALib.analyze import sobol as sobol_analyze
+        from SALib.sample import saltelli
         from sklearn.ensemble import GradientBoostingRegressor
     except ImportError:
         logger.info("SALib not available, falling back to permutation importance")
@@ -152,8 +152,8 @@ def _try_morris(
     substitute for Sobol S1 indices -- sufficient for hierarchy nudging.
     """
     try:
-        from SALib.sample import morris as morris_sample
         from SALib.analyze import morris as morris_analyze
+        from SALib.sample import morris as morris_sample
         from sklearn.ensemble import GradientBoostingRegressor
     except ImportError:
         logger.info("SALib.sample.morris not available")

@@ -43,70 +43,7 @@ def _init_extra_vars(state: PipelineState) -> None:
     }
     state.extra_vars = [
         c for c in cache.columns
-        if (c.startswith("fh_") or c.startswith("sentiment_")
-            or c.startswith("peer_") or c.startswith("macro_")
-            or c.startswith("inst_")
-            or c.startswith("buying_power_") or c.startswith("catalyst_")
-            or c.startswith("conflict_") or c.startswith("demand_")
-            or c.startswith("merton_") or c.startswith("rv_")
-            or c.startswith("policy_risk_") or c.startswith("sector_leader_")
-            or c.startswith("segment_") or c.startswith("product_")
-            or c.startswith("pricing_") or c.startswith("margin_")
-            or c.startswith("som_") or c.startswith("customer_")
-            # Layer 1 enhancement: microstructure, stationarity, credit,
-            # behavioral, complexity, tail risk, forensic, normalization
-            or c.startswith("corwin_") or c.startswith("kyle_")
-            or c.startswith("parkinson_") or c.startswith("yang_zhang_")
-            or c.startswith("hurst_") or c.startswith("autocorr_")
-            or c.startswith("anchoring_") or c.startswith("disposition_")
-            or c.startswith("lottery_") or c.startswith("attention_")
-            or c.startswith("cash_burn_") or c.startswith("debt_maturity_")
-            or c.startswith("covenant_") or c.startswith("sample_entropy")
-            or c.startswith("perm_entropy") or c.startswith("lz_")
-            or c.startswith("approx_entropy") or c.startswith("skewness_")
-            or c.startswith("kurtosis_") or c.startswith("tail_ratio")
-            or c.startswith("vol_of_vol") or c.startswith("revenue_rec")
-            or c.startswith("capex_depr") or c.startswith("soft_asset")
-            or c.startswith("ocf_ratio") or c.startswith("inventory_turn")
-            or c.startswith("receivables_turn") or c.startswith("payables_turn")
-            or c.startswith("sga_effic") or c.startswith("capex_intens")
-            or c.endswith("_zscore_63d") or c.endswith("_percentile_252d")
-            or c.endswith("_regime_zscore") or c.endswith("_change_21d")
-            # Layer 2 enhancement: survival velocity, uncertainty,
-            # semi-Markov duration, ensemble distress, CVaR composite
-            or c.startswith("survival_velocity") or c.startswith("survival_deterioration")
-            or c.startswith("survival_prob_") or c.startswith("survival_probability_p")
-            or c.startswith("survival_uncertainty")
-            or c.startswith("expected_remaining") or c.startswith("mode_exit_")
-            or c.startswith("fh_ensemble_") or c.startswith("fh_cvar_")
-            or c.startswith("dominant_risk_")
-            or c in ("stability_score_21d",
-                     "buying_power_index", "sector_demand_momentum",
-                     "catalyst_score", "online_change_score",
-                     "iv30", "iv_rv_spread",
-                     "days_to_next_event", "event_uncertainty_premium",
-                     "fomc_proximity", "earnings_proximity",
-                     "event_density_30d",
-                     "sector_relative_strength", "sector_rank_12m",
-                     "sector_dispersion", "yield_curve_10y2y",
-                     "usd_momentum_21d", "cross_asset_stress",
-                     "geo_hhi", "china_revenue_pct",
-                     "supply_chain_geo_hhi", "trade_policy_uncertainty",
-                     "tariff_exposure_score",
-                     "put_call_ratio", "risk_reversal_25d",
-                     "iv_skew", "vix_term_structure",
-                     "skew_index", "variance_risk_premium",
-                     "cannibalization_rate", "net_new_revenue_pct",
-                     "network_effect_score", "input_cost_pressure",
-                     "growth_runway_quarters", "maturity_concentration",
-                     "estimated_market_share", "dominant_segment_growth",
-                     # Raw macro indicators (Gap C)
-                     "gdp_growth", "inflation_rate_yoy", "real_interest_rate",
-                     "unemployment_rate", "official_exchange_rate_lcu_per_usd")
-            or any(c.startswith(p) for p in _linked_prefixes)
-            # Estimation confidence columns (Gap B)
-            or c.endswith("_confidence")
-            or c.startswith("interp_confidence_"))
+        if (c.startswith(("fh_", "sentiment_", "peer_", "macro_", "inst_", "buying_power_", "catalyst_", "conflict_", "demand_", "merton_", "rv_", "policy_risk_", "sector_leader_", "segment_", "product_", "pricing_", "margin_", "som_", "customer_", "corwin_", "kyle_", "parkinson_", "yang_zhang_", "hurst_", "autocorr_", "anchoring_", "disposition_", "lottery_", "attention_", "cash_burn_", "debt_maturity_", "covenant_", "sample_entropy", "perm_entropy", "lz_", "approx_entropy", "skewness_", "kurtosis_", "tail_ratio", "vol_of_vol", "revenue_rec", "capex_depr", "soft_asset", "ocf_ratio", "inventory_turn", "receivables_turn", "payables_turn", "sga_effic", "capex_intens", "survival_velocity", "survival_deterioration", "survival_prob_", "survival_probability_p", "survival_uncertainty", "expected_remaining", "mode_exit_", "fh_ensemble_", "fh_cvar_", "dominant_risk_", "interp_confidence_")) or c.endswith(("_zscore_63d", "_percentile_252d", "_regime_zscore", "_change_21d", "_confidence")) or c in ("stability_score_21d", "buying_power_index", "sector_demand_momentum", "catalyst_score", "online_change_score", "iv30", "iv_rv_spread", "days_to_next_event", "event_uncertainty_premium", "fomc_proximity", "earnings_proximity", "event_density_30d", "sector_relative_strength", "sector_rank_12m", "sector_dispersion", "yield_curve_10y2y", "usd_momentum_21d", "cross_asset_stress", "geo_hhi", "china_revenue_pct", "supply_chain_geo_hhi", "trade_policy_uncertainty", "tariff_exposure_score", "put_call_ratio", "risk_reversal_25d", "iv_skew", "vix_term_structure", "skew_index", "variance_risk_premium", "cannibalization_rate", "net_new_revenue_pct", "network_effect_score", "input_cost_pressure", "growth_runway_quarters", "maturity_concentration", "estimated_market_share", "dominant_segment_growth", "gdp_growth", "inflation_rate_yoy", "real_interest_rate", "unemployment_rate", "official_exchange_rate_lcu_per_usd") or any(c.startswith(p) for p in _linked_prefixes))
         and cache[c].dtype in ("float64", "float32", "int64")
         and not c.startswith("is_missing_")
         and c not in _hmm_lookahead_cols

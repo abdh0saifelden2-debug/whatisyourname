@@ -34,7 +34,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -504,7 +503,7 @@ def build_conformal_result(
             if _pf is not None and _lo is not None and _hi is not None and abs(_pf) > 0:
                 _width = abs(_hi - _lo)
                 _max_width = abs(_pf) * _cap
-                if _width > _max_width and _max_width > 0:
+                if _width > _max_width > 0:
                     _center = _pf
                     _half = _max_width / 2.0
                     if isinstance(interval, dict):

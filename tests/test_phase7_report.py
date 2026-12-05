@@ -13,16 +13,14 @@ Tests the profile JSON builder and report generator:
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -600,7 +598,7 @@ class TestReportGenerator(unittest.TestCase):
 
         # Should generate at least one chart if matplotlib is available
         try:
-            import matplotlib
+            import matplotlib  # noqa: F401
             self.assertTrue(len(paths) > 0, "Expected at least one chart")
             for p in paths:
                 self.assertTrue(Path(p).exists(), f"Chart not found: {p}")

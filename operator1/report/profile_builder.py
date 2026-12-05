@@ -26,16 +26,15 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
+from dataclasses import asdict
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR, DATE_START, DATE_END
+from operator1.constants import CACHE_DIR, DATE_END, DATE_START
 
 logger = logging.getLogger(__name__)
 
@@ -645,12 +644,11 @@ def _build_model_metrics_section(
 
         if fitted and name:
             rmse_val = _safe_float(rmse)
-            if rmse_val is not None:
-                if name not in model_best_rmse or (
-                    model_best_rmse[name] is not None
-                    and rmse_val < model_best_rmse[name]
-                ):
-                    model_best_rmse[name] = rmse_val
+            if rmse_val is not None and (name not in model_best_rmse or (
+                model_best_rmse[name] is not None
+                and rmse_val < model_best_rmse[name]
+            )):
+                model_best_rmse[name] = rmse_val
 
     return {
         "available": True,
@@ -672,7 +670,7 @@ def _build_data_quality_section(
         return {"available": False}
 
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             report = json.load(fh)
         return {"available": True, **report}
     except (json.JSONDecodeError, OSError) as exc:
@@ -694,7 +692,7 @@ def _build_estimation_section(
         return {"available": False}
 
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             coverage = json.load(fh)
         return {"available": True, **coverage}
     except (json.JSONDecodeError, OSError) as exc:
@@ -1200,7 +1198,7 @@ def build_company_profile(
     # Assemble profile
     profile: dict[str, Any] = {
         "meta": {
-            "generated_at": datetime.now(timezone.utc).isoformat() + "Z",
+            "generated_at": datetime.now(UTC).isoformat() + "Z",
             "pipeline_version": "1.0.0",
             "date_range": {
                 "start": DATE_START.isoformat(),

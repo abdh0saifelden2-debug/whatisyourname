@@ -57,7 +57,7 @@ SURVIVAL_MODES = (
 
 # Map mode label -> integer code for efficient storage.
 MODE_TO_CODE: dict[str, int] = {mode: idx for idx, mode in enumerate(SURVIVAL_MODES)}
-CODE_TO_MODE: dict[int, str] = {idx: mode for idx, mode in enumerate(SURVIVAL_MODES)}
+CODE_TO_MODE: dict[int, str] = dict(enumerate(SURVIVAL_MODES))
 
 # Stability rolling window (business days).
 _STABILITY_WINDOW: int = 21

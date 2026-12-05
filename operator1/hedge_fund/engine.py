@@ -17,38 +17,35 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.hedge_fund.types import (
-    HedgeFundResult,
-    ThesisScorecard,
-    TierScore,
-    PositionSignalResult,
-    FCFQualityResult,
-    AccrualsForensicResult,
-    SmoothingResult,
-    DividendBurnResult,
-    ReturnSpreadResult,
-    OperatingLeverageResult,
-    OBSRiskResult,
-    AssetQualityResult,
-    LeverageStressResult,
-    MomentumCompositeResult,
-    GrowthQualityResult,
-    SurpriseResult,
-    DCFResult,
-    ValuationQualityResult,
-    PEGCompositeResult,
-    _score_label,
-    _risk_label,
-)
 from operator1.hedge_fund.helpers import (
+    compute_rolling_slope,
+    extract_latest_value,
+    extract_qoq_changes,
+    extract_quarterly_series,
+    get_cache_latest,
     get_hf_weight,
     normalize_score,
     safe_divide,
-    get_cache_latest,
-    extract_quarterly_series,
-    extract_latest_value,
-    extract_qoq_changes,
-    compute_rolling_slope,
+)
+from operator1.hedge_fund.types import (
+    AssetQualityResult,
+    DCFResult,
+    DividendBurnResult,
+    GrowthQualityResult,
+    HedgeFundResult,
+    LeverageStressResult,
+    MomentumCompositeResult,
+    OBSRiskResult,
+    OperatingLeverageResult,
+    PEGCompositeResult,
+    PositionSignalResult,
+    ReturnSpreadResult,
+    SurpriseResult,
+    ThesisScorecard,
+    TierScore,
+    ValuationQualityResult,
+    _risk_label,
+    _score_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -489,7 +486,6 @@ def _compute_momentum(
                 result.fcf_conversion_trend = fcf_conv_slope
 
         # ROIC trajectory (simplified)
-        roic_slope = None  # would need invested capital computation
 
         # Price momentum from cache (Jegadeesh & Titman 1993)
         price_mom_score = 50.0  # neutral default
@@ -1379,10 +1375,9 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         or hf.fcf_quality.score < 30
         or hf.dividend_burn.risk_score > 80
     )
-    if _in_distress:
-        if sc.investment_grade in ("A+", "A", "B+", "B"):
-            sc.investment_grade = "D"
-            sc.conviction = min(sc.conviction, 2)
+    if _in_distress and sc.investment_grade in ("A+", "A", "B+", "B"):
+        sc.investment_grade = "D"
+        sc.conviction = min(sc.conviction, 2)
 
     # Data sufficiency: count how many metrics computed from real data vs defaults
     all_metrics = [
@@ -1443,7 +1438,7 @@ def _compute_position_signal(
             regime = getattr(survival_controller, "current_regime", "normal")
             s_mult = cfg.get(regime, 1.0)
             # Recovery bonus
-            recovery = getattr(survival_controller, "detect_recovery_signal", lambda: {})()
+            recovery = getattr(survival_controller, "detect_recovery_signal", dict)()
             if isinstance(recovery, dict) and recovery.get("active"):
                 s_mult *= get_hf_weight("position_sizing.recovery_multiplier", 1.5)
         result.survival_multiplier = s_mult
@@ -1619,9 +1614,9 @@ def run_hedge_fund_analysis(
     _has_freq_groups = bool(income_freq_groups and len(income_freq_groups) > 1)
 
     # --- Tier 1: Earnings Forensics ---
-    from operator1.hedge_fund.fcf_quality import compute_fcf_quality
     from operator1.hedge_fund.accruals_forensics import compute_accruals_forensics
     from operator1.hedge_fund.earnings_smoothing import compute_earnings_smoothing
+    from operator1.hedge_fund.fcf_quality import compute_fcf_quality
 
     # FCF Quality: multi-freq when per-frequency groups available
     if _has_freq_groups and cashflow_freq_groups:

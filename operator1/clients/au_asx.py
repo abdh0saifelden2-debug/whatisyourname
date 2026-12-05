@@ -389,7 +389,6 @@ class AUAsxClient:
         """
         transactions: list[dict[str, Any]] = []
         try:
-            import re
             ticker = identifier.upper().strip()
             url = f"{_MARKIT_BASE}/companies/{ticker}/announcements"
             params = {"count": "50"}

@@ -14,8 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -116,20 +115,20 @@ def _test_filing_calendar(cache: pd.DataFrame) -> str:
 
 def _test_macro_quadrant(cache: pd.DataFrame) -> str:
     from operator1.features.macro_quadrant import compute_macro_quadrant
-    c, result = compute_macro_quadrant(cache.copy(), macro_data=None)
+    _c, result = compute_macro_quadrant(cache.copy(), macro_data=None)
     return f"quadrant={getattr(result, 'latest_quadrant', 'N/A')}"
 
 
 def _test_news_sentiment(cache: pd.DataFrame) -> str:
     from operator1.features.news_sentiment import compute_news_sentiment
-    c, result = compute_news_sentiment(cache.copy(), llm_client=None, symbol="TEST",
+    _c, result = compute_news_sentiment(cache.copy(), llm_client=None, symbol="TEST",
                                         market_id="us_sec_edgar", company_name="Test Corp")
     return f"articles={result.n_articles_fetched}"
 
 
 def _test_peer_ranking(cache: pd.DataFrame) -> str:
     from operator1.features.peer_ranking import compute_peer_ranking
-    c, result = compute_peer_ranking(cache.copy(), linked_caches={})
+    _c, result = compute_peer_ranking(cache.copy(), linked_caches={})
     return f"peers={result.n_peers}, vars={result.n_variables_ranked}"
 
 
@@ -146,13 +145,13 @@ def _test_institutional_flow(cache: pd.DataFrame) -> str:
 
 def _test_market_buying_power(cache: pd.DataFrame) -> str:
     from operator1.features.market_buying_power import compute_market_buying_power
-    c, result = compute_market_buying_power(cache.copy(), sector="Technology", country_iso2="US")
+    _c, result = compute_market_buying_power(cache.copy(), sector="Technology", country_iso2="US")
     return f"bpi={result.buying_power_index:.0f}, momentum={result.sector_demand_momentum:+.2f}"
 
 
 def _test_product_catalysts(cache: pd.DataFrame) -> str:
     from operator1.features.product_catalysts import detect_product_catalysts
-    c, result = detect_product_catalysts(cache.copy(), profile={"sector": "Technology"})
+    _c, result = detect_product_catalysts(cache.copy(), profile={"sector": "Technology"})
     return f"score={result.catalyst_score:.2f}, type={result.catalyst_type}"
 
 
@@ -259,8 +258,8 @@ def _test_pattern_detector(cache: pd.DataFrame) -> str:
 
 
 def _test_forecasting(cache: pd.DataFrame) -> str:
-    from operator1.models.forecasting import run_forecasting
     from operator1.features.derived_variables import compute_derived_variables
+    from operator1.models.forecasting import run_forecasting
     c = compute_derived_variables(cache.copy())
     c, result = run_forecasting(c)
     n_vars = len(result.forecasts) if result and result.forecasts else 0
@@ -268,8 +267,8 @@ def _test_forecasting(cache: pd.DataFrame) -> str:
 
 
 def _test_monte_carlo(cache: pd.DataFrame) -> str:
-    from operator1.models.monte_carlo import run_monte_carlo
     from operator1.features.derived_variables import compute_derived_variables
+    from operator1.models.monte_carlo import run_monte_carlo
     c = compute_derived_variables(cache.copy())
     result = run_monte_carlo(c)
     surv = getattr(result, "survival_probability_mean", None)
@@ -289,16 +288,16 @@ def _test_dtw_analogs(cache: pd.DataFrame) -> str:
 
 
 def _test_particle_filter(cache: pd.DataFrame) -> str:
-    from operator1.models.particle_filter import run_particle_filter
     from operator1.features.derived_variables import compute_derived_variables
+    from operator1.models.particle_filter import run_particle_filter
     c = compute_derived_variables(cache.copy())
     result = run_particle_filter(c, variables=["current_ratio"])
     return f"available={getattr(result, 'available', False)}"
 
 
 def _test_sensitivity(cache: pd.DataFrame) -> str:
-    from operator1.models.sensitivity import run_sensitivity_analysis
     from operator1.features.derived_variables import compute_derived_variables
+    from operator1.models.sensitivity import run_sensitivity_analysis
     c = compute_derived_variables(cache.copy())
     result = run_sensitivity_analysis(c, target_variable="return_1d")
     return f"available={getattr(result, 'available', False)}"

@@ -5,9 +5,6 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
-import pytest
-
 
 class TestMacroBanxico:
     """Tests for operator1.clients.macro_banxico."""

@@ -257,7 +257,7 @@ def _estimate_tail_dependence(
     Tail dependence measures the probability that both variables are
     in their extreme lower tail simultaneously.
     """
-    n, d = data.shape
+    _n, d = data.shape
     tail_dep: dict[str, float] = {}
 
     for i in range(d):
@@ -428,7 +428,10 @@ def _run_copula_impl(
     # all variables have meaningful values.  Between events, financial
     # variables are stale repeats that create false zero-correlation.
     try:
-        from operator1.models._frequency_classifier import classify_column_frequency, detect_filing_change_days
+        from operator1.models._frequency_classifier import (
+            classify_column_frequency,
+            detect_filing_change_days,
+        )
 
         has_quarterly = any(
             classify_column_frequency(cache[v]) in ("quarterly", "annual")

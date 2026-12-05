@@ -15,9 +15,9 @@ Validated on construction (dynaconf). Layered priority (Hydra + dynaconf).
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from dataclasses import dataclass, fields as dc_fields
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -164,10 +164,8 @@ class ThresholdRegistry:
             st = base_config.get("survival_thresholds", {})
             for yml_key, field_name in _YML_KEY_MAP.items():
                 if yml_key in st and not isinstance(st[yml_key], dict):
-                    try:
+                    with contextlib.suppress(TypeError, ValueError):
                         merged[field_name] = float(st[yml_key])
-                    except (TypeError, ValueError):
-                        pass
 
         # Layer 3: sector overrides from scoring_weights.yml
         if sector and base_config:
@@ -186,10 +184,8 @@ class ThresholdRegistry:
                 for yml_key, value in sector_cfg.items():
                     field_name = _YML_KEY_MAP.get(yml_key)
                     if field_name:
-                        try:
+                        with contextlib.suppress(TypeError, ValueError):
                             merged[field_name] = float(value)
-                        except (TypeError, ValueError):
-                            pass
 
         # Layer 4: adaptive calibration (runtime)
         if adaptive is not None and getattr(adaptive, "adapted", False):
@@ -207,10 +203,8 @@ class ThresholdRegistry:
         if company_adj:
             for key, value in company_adj.items():
                 if key in merged:
-                    try:
+                    with contextlib.suppress(TypeError, ValueError):
                         merged[key] = float(value)
-                    except (TypeError, ValueError):
-                        pass
 
         return merged
 

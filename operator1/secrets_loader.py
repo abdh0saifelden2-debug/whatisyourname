@@ -11,8 +11,8 @@ each API provider and populate their ``.env`` file before running.
 
 from __future__ import annotations
 
-import os
 import logging
+import os
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ def _load_dotenv() -> None:
     except ImportError:
         # Manual fallback: parse simple KEY=VALUE lines
         try:
-            with open(env_path, "r", encoding="utf-8") as fh:
+            with open(env_path, encoding="utf-8") as fh:
                 for line in fh:
                     line = line.strip()
                     if not line or line.startswith("#") or "=" not in line:
@@ -55,6 +55,9 @@ _ALL_KEYS: dict[str, str] = {
     "GEMINI_API_KEY":          "LLM report generation (Google Gemini) -- https://aistudio.google.com/app/apikey",
     "ANTHROPIC_API_KEY":       "LLM report generation (Anthropic Claude) -- https://console.anthropic.com/",
     "OPENROUTER_API_KEY":      "LLM report generation (OpenRouter, 200+ models) -- https://openrouter.ai/",
+    # Kaggle API (for dataset mirrors like BR CVM)
+    "KAGGLE_USERNAME":         "Kaggle username (for dataset downloads) -- https://www.kaggle.com/settings",
+    "KAGGLE_KEY":              "Kaggle API key (for dataset downloads) -- https://www.kaggle.com/settings",
     # US market
     "EDGAR_IDENTITY":          "US SEC EDGAR email identity (required by SEC regulation) -- any valid email",
     # UK market
@@ -156,7 +159,7 @@ def load_secrets() -> dict[str, str]:
         secrets = _load_from_env()
 
     # Also collect numbered key variants (e.g. GEMINI_API_KEY_1, _2, _3)
-    for provider_key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+    for provider_key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "KAGGLE_USERNAME", "KAGGLE_KEY"):
         extra_keys = []
         for i in range(1, 10):
             numbered = os.environ.get(f"{provider_key}_{i}", "").strip()

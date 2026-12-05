@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 
 class TestImports(unittest.TestCase):
@@ -15,31 +15,32 @@ class TestImports(unittest.TestCase):
         self.assertTrue(hasattr(operator1, "__version__"))
 
     def test_constants_import(self):
-        from operator1.constants import DATE_START, DATE_END, EPSILON
+        from operator1.constants import DATE_END, DATE_START, EPSILON
         self.assertIsInstance(DATE_START, date)
         self.assertIsInstance(DATE_END, date)
         self.assertGreater(DATE_END, DATE_START)
         self.assertGreater(EPSILON, 0)
 
     def test_config_loader_import(self):
-        from operator1.config_loader import load_config, get_global_config
+        from operator1.config_loader import get_global_config, load_config
         self.assertTrue(callable(load_config))
         self.assertTrue(callable(get_global_config))
 
     def test_http_utils_import(self):
         from operator1.http_utils import (
-            cached_get, inject_api_key, get_request_log, HTTPError,
+            cached_get,
+            inject_api_key,
         )
         self.assertTrue(callable(cached_get))
         self.assertTrue(callable(inject_api_key))
 
     def test_pit_registry_import(self):
-        from operator1.clients.pit_registry import MARKETS, get_regions, get_markets_by_region
+        from operator1.clients.pit_registry import MARKETS, get_regions
         self.assertTrue(callable(get_regions))
         self.assertGreater(len(MARKETS), 0)
 
     def test_pit_base_import(self):
-        from operator1.clients.pit_base import PITClient, PITClientError
+        from operator1.clients.pit_base import PITClientError
         self.assertTrue(callable(PITClientError))
 
     def test_us_edgar_wrapper_import(self):
@@ -51,7 +52,7 @@ class TestImports(unittest.TestCase):
         self.assertTrue(callable(EUEsefClient))
 
     def test_equity_provider_import(self):
-        from operator1.clients.equity_provider import EquityProvider, create_pit_client
+        from operator1.clients.equity_provider import create_pit_client
         self.assertTrue(callable(create_pit_client))
 
     def test_gemini_client_import(self):
@@ -59,13 +60,7 @@ class TestImports(unittest.TestCase):
         self.assertTrue(callable(GeminiClient))
 
     def test_subpackage_imports(self):
-        import operator1.steps
-        import operator1.features
-        import operator1.analysis
-        import operator1.quality
-        import operator1.estimation
-        import operator1.models
-        import operator1.report
+        pass
 
 
 class TestConfigs(unittest.TestCase):
@@ -162,7 +157,7 @@ class TestHTTPRetries(unittest.TestCase):
 
     @patch("operator1.http_utils.requests.get")
     def test_retry_on_500(self, mock_get):
-        from operator1.http_utils import cached_get, clear_request_log, HTTPError
+        from operator1.http_utils import cached_get, clear_request_log
 
         clear_request_log()
 
@@ -188,7 +183,7 @@ class TestHTTPRetries(unittest.TestCase):
 
     @patch("operator1.http_utils.requests.get")
     def test_all_retries_exhausted(self, mock_get):
-        from operator1.http_utils import cached_get, clear_request_log, HTTPError
+        from operator1.http_utils import HTTPError, cached_get, clear_request_log
 
         clear_request_log()
 

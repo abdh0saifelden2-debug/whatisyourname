@@ -26,17 +26,18 @@ keeps secrets out of the process title.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from operator1.monitoring import stage_events as telemetry
 
@@ -137,14 +138,49 @@ def required_secret_names(
     market: str, main_args: list[str]
 ) -> list[str]:
     """Return the secret names *main.py* will need for *market* and *args*."""
-    from operator1.clients.llm_base import get_required_secret_names
+    from operator1.secrets_loader import _LLM_KEYS, _MARKET_KEYS
 
     provider = ""
     for i, arg in enumerate(main_args):
         if arg == "--llm-provider" and i + 1 < len(main_args):
             provider = main_args[i + 1]
             break
-    return get_required_secret_names(market, provider)
+
+    # Get market-specific keys
+    keys = list(_MARKET_KEYS.get(market, []))
+    
+    # Handle LLM keys
+    llm_key = None
+    if "any_llm" in keys:
+        keys.remove("any_llm")
+        if provider:
+            # Specific provider requested - only that key
+            provider_key_map = {
+                "gemini": "GEMINI_API_KEY",
+                "claude": "ANTHROPIC_API_KEY",
+                "openrouter": "OPENROUTER_API_KEY",
+            }
+            if provider.lower() in provider_key_map:
+                llm_key = provider_key_map[provider.lower()]
+            else:
+                # Unknown provider - include all LLM keys as fallback
+                keys.extend(_LLM_KEYS)
+        else:
+            # No provider specified - need at least one, include all
+            keys.extend(_LLM_KEYS)
+    
+    # Prepend LLM key if specific provider was requested
+    if llm_key:
+        keys.insert(0, llm_key)
+    
+    # Deduplicate while preserving order
+    seen = set()
+    result = []
+    for k in keys:
+        if k not in seen:
+            seen.add(k)
+            result.append(k)
+    return result
 
 
 def kernel_fingerprint(main_args: list[str], secret_names: list[str]) -> str:
@@ -280,9 +316,49 @@ def main() -> int:
     if rc != 0:
         return rc
 
-    print("Installing Operator 1 dependencies (best effort)...", flush=True)
+    print("Installing Operator 1 dependencies (staged, best effort)...", flush=True)
+    # Requirements are split into stages so a slow/limited connection does not
+    # time out on one monolithic install.  Each stage is retried once with a
+    # generous timeout; failures are reported but do not abort the run (the
+    # Kaggle image already ships most scientific packages).
+    stages = [
+        "requirements/stage1-core.txt",
+        "requirements/stage2-ml.txt",
+        "requirements/stage3-deeplearning.txt",
+        "requirements/stage4-wrappers.txt",
+    ]
+    installed_any = False
+    for stage in stages:
+        if not pathlib.Path(stage).exists():
+            continue
+        ok = False
+        for attempt in (1, 2):
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-q",
+                 "--timeout", "300", "--retries", "3", "-r", stage],
+                check=False,
+            )
+            if proc.returncode == 0:
+                ok = True
+                break
+            print(f"  stage {stage} failed (attempt {attempt})", flush=True)
+        if ok:
+            installed_any = True
+        else:
+            print(f"  WARNING: could not install {stage}; continuing", flush=True)
+
+    if not installed_any and pathlib.Path("requirements.txt").exists():
+        # Fallback: the monolithic file, if staged files are absent.
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-q",
+             "--timeout", "300", "-r", "requirements.txt"],
+            check=False,
+        )
+
+    # Kaggle's own reader is needed by the BR CVM dataset-mirror fallback; it
+    # is not always present and is not part of requirements.txt.
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"],
+        [sys.executable, "-m", "pip", "install", "-q", "--timeout", "300", "kaggle"],
         check=False,
     )
 
@@ -481,6 +557,95 @@ def _flush_kernel_log(api: Any, kernel_ref: str) -> None:
     print("----- end kernel log -----", flush=True)
 
 
+def _stream_kernel_logs_sse(
+    api: Any, kernel_ref: str, version: str | None = None
+) -> Iterator[dict]:
+    """Stream kernel logs via Kaggle's SSE endpoint.
+
+    This uses the live log streaming endpoint:
+    ``GET /api/v1/kernels/logs/stream/{owner}/{slug}?versionLabel=...``
+    which pushes log lines as Server-Sent Events in real-time.
+    Falls back to the standard ``kernels_logs`` endpoint if streaming
+    is unavailable (e.g., kernel not running, network error).
+
+    Args:
+        api: Authenticated KaggleApi instance.
+        kernel_ref: Kernel reference in format "owner/kernel-slug" or "owner/kernel-slug/version".
+        version: Optional explicit version label. If omitted, extracted from kernel_ref.
+
+    Yields:
+        Dict with event data, compatible with the existing polling output.
+        Each dict contains at least a "data" key with the log line.
+    """
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    # Parse kernel reference
+    owner_slug, kernel_slug, version_label = api.parse_kernel_string(kernel_ref)
+    if version is not None:
+        version_label = version
+
+    # Build SSE endpoint URL
+    # This mirrors the internal logic in KaggleApi.kernels_logs_stream
+    with api.build_kaggle_client() as kaggle:
+        http = kaggle._http_client
+        http._init_session()
+        base = http._endpoint if http._env == KaggleApi.kaggle_client.KaggleEnv.PROD else f"{http._endpoint}/api"
+        url = f"{base}/v1/kernels/logs/stream/{owner_slug}/{kernel_slug}"
+        headers = dict(http._session.headers)
+        headers["Accept"] = "text/event-stream, */*"
+        headers.pop("Content-Type", None)
+
+        params = {"versionLabel": version_label} if version_label else None
+
+
+        try:
+            response = http._session.get(
+                url,
+                stream=True,
+                headers=headers,
+                auth=http._session.auth,
+                params=params,
+                timeout=(10, 300),  # connect=10s, read=300s (long poll)
+            )
+            response.raise_for_status()
+        except Exception:
+            # Streaming unavailable; caller should fall back to polling
+            return
+
+        content_type = (response.headers.get("Content-Type") or "").lower()
+
+        if content_type.startswith("text/event-stream"):
+            # Live SSE stream - parse events
+            for raw_line in response.iter_lines(decode_unicode=True):
+                if not raw_line or not raw_line.startswith("data:"):
+                    continue
+                payload = raw_line[len("data:") :].lstrip()
+                # Sentinel marks end of stream
+                if payload == "END_OF_LOG":
+                    break
+                try:
+                    import json
+                    event = json.loads(payload)
+                except json.JSONDecodeError:
+                    event = {"data": payload}
+                yield event
+        else:
+            # Completed session - fallback returns JSON array of events
+            try:
+                import json
+                body = response.text
+                payload = json.loads(body)
+                events = payload if isinstance(payload, list) else [payload]
+                for event in events:
+                    if isinstance(event, dict):
+                        yield event
+            except (json.JSONDecodeError, ValueError):
+                # Fallback to line-by-line
+                for line in response.text.splitlines():
+                    if line:
+                        yield {"data": line}
+
+
 # Regex patterns that match main.py's log format (same as ProgressHandler)
 _SUBSTAGE_START = re.compile(r"\[(\d+)/(\d+)\]\s+Running sub-stage\s+([\w.]+)")
 _SUBSTAGE_DONE = re.compile(r"Sub-stage\s+([\w.]+)\s+completed in\s+([\d.]+)s")
@@ -523,17 +688,21 @@ def _parse_log_line(line: str) -> tuple[str, dict] | None:
 def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
     """Monitor *kernel_ref* until it reaches a terminal state.
 
-    Streams log lines in real-time, emitting the same telemetry events as a
-    local run (substage_start, substage_done, step_start).  Falls back to
-    status polling for terminal state detection.
+    Streams log lines in real-time using Kaggle's SSE endpoint when available,
+    falling back to polling the log file. Status polling continues for
+    terminal state detection.
 
     Returns a process exit code (0 on success, 1 on failure).
     """
-    LOG_PATH = "/kaggle/working/operator1/kernel_run.log"
     LOCAL_LOG_DIR = Path("cache") / "kaggle" / kernel_ref.replace("/", "_") / "logs"
     LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
     LOCAL_LOG_FILE = LOCAL_LOG_DIR / "kernel_run.log"
 
+    # SSE streaming state
+    sse_stream = None
+    sse_exhausted = False
+
+    # Polling fallback state
     last_log_offset = 0
     last_status_check = 0
     last_log_check = 0
@@ -583,8 +752,43 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
                 kernel_finished = True
                 final_status = status
 
-        # ── FAST LOOP: Log streaming (2s) ───────────────────────
-        if now - last_log_check >= LOG_INTERVAL:
+        # ── FAST LOOP: Log streaming via SSE (preferred) ─────────
+        # Try to establish SSE stream if not already done
+        if sse_stream is None and not sse_exhausted:
+            try:
+                sse_stream = _stream_kernel_logs_sse(api, kernel_ref)
+            except Exception:
+                sse_stream = None
+                sse_exhausted = True  # Fall back to polling
+
+        # Consume SSE events if stream is active
+        if sse_stream is not None:
+            try:
+                for event in sse_stream:
+                    data = event.get("data")
+                    if data is None:
+                        continue
+                    # Emit to dashboard log follower
+                    telemetry.emit("kaggle_log_line", message=data)
+                    # Parse for progress events
+                    parsed = _parse_log_line(data)
+                    if parsed:
+                        event_type, fields = parsed
+                        telemetry.emit(event_type, **fields)
+                # Stream exhausted (kernel finished)
+                sse_stream = None
+                sse_exhausted = True
+            except StopIteration:
+                # Normal end of stream
+                sse_stream = None
+                sse_exhausted = True
+            except Exception:
+                # SSE error - fall back to polling
+                sse_stream = None
+                sse_exhausted = True
+
+        # ── FALLBACK: Polling log file (2s) ──────────────────────
+        if (sse_exhausted or sse_stream is None) and now - last_log_check >= LOG_INTERVAL:
             last_log_check = now
             try:
                 # Fetch the entire log file from kernel output
@@ -601,7 +805,7 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
             # Read new lines from local copy
             if LOCAL_LOG_FILE.exists():
                 try:
-                    with open(LOCAL_LOG_FILE, "r", encoding="utf-8") as f:
+                    with open(LOCAL_LOG_FILE, encoding="utf-8") as f:
                         f.seek(last_log_offset)
                         new_lines = f.readlines()
                         last_log_offset = f.tell()
@@ -646,10 +850,8 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
                 return 0
             else:
                 failure = ""
-                try:
+                with contextlib.suppress(Exception):
                     failure = getattr(api.kernels_status(kernel_ref), "failure_message", "") or ""
-                except Exception:
-                    pass
                 telemetry.emit(
                     "run_failed",
                     message=f"Kaggle kernel {final_status.lower()}: {failure}".strip(": "),

@@ -20,6 +20,7 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
@@ -905,14 +906,12 @@ class LLMFilingExtractor:
         for key in EXTRACTION_FIELDS:
             val = data.get(key)
             if val is not None:
-                try:
+                with contextlib.suppress(TypeError, ValueError):
                     cleaned[key] = float(val)
-                except (TypeError, ValueError):
-                    pass
 
         # Metadata
         for meta_key in ("report_date", "filing_date", "currency", "period_type"):
-            if meta_key in data and data[meta_key]:
+            if data.get(meta_key):
                 cleaned[meta_key] = str(data[meta_key])
 
         return cleaned

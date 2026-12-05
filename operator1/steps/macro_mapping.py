@@ -22,7 +22,6 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -88,7 +87,7 @@ def fetch_macro_data(
     country_iso2: str,
     market_id: str = "",
     macro_api_info: Any = None,
-    macro_raw: dict[str, "pd.Series | None"] | None = None,
+    macro_raw: dict[str, pd.Series | None] | None = None,
     secrets: dict[str, str] | None = None,
     **_legacy_kwargs: Any,
 ) -> MacroDataset:

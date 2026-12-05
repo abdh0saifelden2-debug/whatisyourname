@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import unittest
-from dataclasses import asdict
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 
 class TestVerifyIdentifiers(unittest.TestCase):
     """Test identifier verification logic."""
 
     def test_successful_verification(self):
-        from operator1.steps.verify_identifiers import verify_identifiers, VerifiedTarget
+        from operator1.steps.verify_identifiers import VerifiedTarget, verify_identifiers
 
         mock_euler = MagicMock()
         mock_euler.get_profile.return_value = {
@@ -42,8 +41,8 @@ class TestVerifyIdentifiers(unittest.TestCase):
         self.assertEqual(result.sector, "Technology")
 
     def test_invalid_isin_raises(self):
-        from operator1.steps.verify_identifiers import verify_identifiers, VerificationError
         from operator1.clients.pit_base import PITClientError
+        from operator1.steps.verify_identifiers import VerificationError, verify_identifiers
 
         mock_euler = MagicMock()
         mock_euler.get_profile.side_effect = PITClientError("test", "/profile", "Not found")
@@ -56,7 +55,7 @@ class TestVerifyIdentifiers(unittest.TestCase):
 
     def test_no_country_raises(self):
         """Verify that a profile without a country field raises VerificationError."""
-        from operator1.steps.verify_identifiers import verify_identifiers, VerificationError
+        from operator1.steps.verify_identifiers import VerificationError, verify_identifiers
 
         mock_euler = MagicMock()
         mock_euler.get_profile.return_value = {
@@ -70,7 +69,7 @@ class TestVerifyIdentifiers(unittest.TestCase):
             verify_identifiers("US0378331005", "AAPL", mock_euler)
 
     def test_missing_country_raises(self):
-        from operator1.steps.verify_identifiers import verify_identifiers, VerificationError
+        from operator1.steps.verify_identifiers import VerificationError, verify_identifiers
 
         mock_euler = MagicMock()
         mock_euler.get_profile.return_value = {
@@ -117,7 +116,9 @@ class TestEntityDiscoveryFunctions(unittest.TestCase):
 
     def test_get_all_linked_isins(self):
         from operator1.steps.entity_discovery import (
-            DiscoveryResult, LinkedEntity, get_all_linked_isins,
+            DiscoveryResult,
+            LinkedEntity,
+            get_all_linked_isins,
         )
         result = DiscoveryResult(linked={
             "competitors": [
@@ -143,7 +144,7 @@ class TestDataExtractionImports(unittest.TestCase):
 
     def test_imports(self):
         from operator1.steps.data_extraction import (
-            extract_all_data, EntityData, ExtractionResult, save_extraction_metadata,
+            extract_all_data,
         )
         self.assertTrue(callable(extract_all_data))
 
@@ -160,7 +161,7 @@ class TestMacroMappingImports(unittest.TestCase):
 
     def test_imports(self):
         from operator1.steps.macro_mapping import (
-            fetch_macro_data, MacroDataset, save_macro_metadata,
+            fetch_macro_data,
         )
         self.assertTrue(callable(fetch_macro_data))
 

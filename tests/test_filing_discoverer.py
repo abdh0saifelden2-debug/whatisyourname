@@ -5,23 +5,20 @@ Tests the protocol, BSE and ASX discoverers with mocked API responses.
 
 from __future__ import annotations
 
-import json
-from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from operator1.clients.filing_discoverer import (
+    DISCOVERER_REGISTRY,
     ASXFilingDiscoverer,
     BSEFilingDiscoverer,
     FilingDiscovery,
     FilingMetadata,
-    DISCOVERER_REGISTRY,
-    get_discoverer,
-    _parse_bse_report_date,
     _classify_bse_filing_type,
+    _parse_bse_report_date,
+    get_discoverer,
 )
-
 
 # ---------------------------------------------------------------------------
 # BSE filing date parsing tests
@@ -192,8 +189,13 @@ class TestASXFilingDiscoverer:
         """Test successful announcement discovery from ASX."""
         mock_response = MagicMock()
         mock_response.status_code = 200
+        # `discover_filings` first resolves the company xid via
+        # `/companies/<ticker>/header`, then reads announcements.  The fixture
+        # must therefore carry `data.xid`; without it `_resolve_xid` returns ""
+        # and discovery aborts before any announcement is parsed.
         mock_response.json.return_value = {
             "data": {
+                "xid": "12345",
                 "displayName": "BHP GROUP LIMITED",
                 "items": [
                     {
@@ -227,7 +229,24 @@ class TestASXFilingDiscoverer:
             },
         }
         mock_response.raise_for_status = MagicMock()
-        mock_get.return_value = mock_response
+        # Paginate like the real endpoint: the first announcements page returns
+        # items, every later page is empty so the loop terminates.  A single
+        # static payload would be re-appended on each of the 5 page requests,
+        # duplicating every filing.
+        _page_items = mock_response.json.return_value["data"]["items"]
+
+        def _side_effect(url, *args, **kwargs):
+            payload = MagicMock()
+            payload.status_code = 200
+            payload.raise_for_status = MagicMock()
+            if "announcements" in str(url):
+                page = str((kwargs.get("params") or {}).get("page", "0"))
+                payload.json.return_value = {"data": {"items": _page_items if page == "0" else []}}
+            else:
+                payload.json.return_value = mock_response.json.return_value
+            return payload
+
+        mock_get.side_effect = _side_effect
 
         discoverer = ASXFilingDiscoverer()
         result = discoverer.discover_filings("BHP", years=2)

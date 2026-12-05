@@ -19,10 +19,11 @@ VERIFIED AGAINST OFFICIAL DOCS:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -460,10 +461,8 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_INCOME_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 income_rows.append(rec)
 
             # Build balance sheet
@@ -476,10 +475,8 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_BALANCE_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 # Derive missing fields from accounting identities
                 ta = rec.get("total_assets")
                 eq = rec.get("total_equity")
@@ -497,10 +494,8 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_CASHFLOW_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 cashflow_rows.append(rec)
 
             # Log unmapped J-Quants V2 columns for diagnostic purposes.
@@ -673,7 +668,7 @@ class JPJquantsClient:
 
         return holders
 
-    def get_holder_history(self, identifier: str, years: int = 2) -> "pd.DataFrame":
+    def get_holder_history(self, identifier: str, years: int = 2) -> pd.DataFrame:
         """Return institutional ownership metrics from J-Quants / filing data.
 
         Derives aggregate metrics from get_holders().  Returns a single-row
@@ -896,6 +891,7 @@ class JPJquantsClient:
         Standard segment dict, or empty dict if extraction fails.
         """
         import io
+
         import requests as _requests
 
         url = f"https://irbank.net/{ticker_code}/segment"

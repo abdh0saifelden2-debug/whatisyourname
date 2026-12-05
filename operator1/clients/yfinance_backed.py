@@ -15,7 +15,6 @@ exclusively by the OHLCV provider layer (ohlcv_provider.py).
 from __future__ import annotations
 
 import logging
-from datetime import date
 from typing import Any
 
 import pandas as pd

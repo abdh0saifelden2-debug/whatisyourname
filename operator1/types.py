@@ -197,7 +197,7 @@ def _load_field_registry() -> dict[str, Any]:
             _field_registry_cache = {}
             return _field_registry_cache
 
-        with open(registry_path, "r", encoding="utf-8") as fh:
+        with open(registry_path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
 
         _field_registry_cache = data

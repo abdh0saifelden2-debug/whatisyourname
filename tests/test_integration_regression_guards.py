@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from tests.conftest import AAPL_EXPECTED
 
@@ -72,10 +71,10 @@ class TestCacheStructureOnGolden:
 
     def test_no_inf_in_numeric_columns(self, aapl_cache):
         numeric = aapl_cache.select_dtypes(include=[np.number])
-        inf_cols = []
-        for col in numeric.columns:
-            if np.isinf(numeric[col].dropna()).any():
-                inf_cols.append(col)
+        inf_cols = [
+            col for col in numeric.columns
+            if np.isinf(numeric[col].dropna()).any()
+        ]
         assert len(inf_cols) == 0, f"Inf values found in: {inf_cols}"
 
     def test_close_price_positive(self, aapl_cache):

@@ -42,7 +42,7 @@ def _load() -> dict[str, Any]:
         logger.warning("Scoring weights config not found at %s", _CONFIG_PATH)
         return {}
 
-    with open(_CONFIG_PATH, "r", encoding="utf-8") as fh:
+    with open(_CONFIG_PATH, encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
 
     logger.debug("Loaded scoring weights from %s (%d top-level keys)", _CONFIG_PATH, len(data))

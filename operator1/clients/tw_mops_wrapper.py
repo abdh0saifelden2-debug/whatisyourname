@@ -22,6 +22,7 @@ Coverage: ~1,700+ listed companies on TWSE/TPEX, ~$1.2T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -31,7 +32,6 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -550,13 +550,11 @@ class TWMopsClient:
         session = self._get_or_create_session()
 
         # Initialize JSON API session
-        try:
+        with contextlib.suppress(Exception):
             session.get(f"{_MOPS_BASE}/", timeout=15)
-        except Exception:
-            pass
 
         current_roc = _ce_to_roc(date.today().year)
-        for year_offset in range(0, 3):
+        for year_offset in range(3):
             roc_year = str(current_roc - year_offset)
             try:
                 r = session.post(
@@ -718,19 +716,15 @@ class TWMopsClient:
                         name = row.get("姓名", "").strip()
                         position = row.get("職稱", "").strip()
                         current_shares = 0
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             current_shares = int(
                                 row.get("目前持股", "0").replace(",", "")
                             )
-                        except (ValueError, TypeError):
-                            pass
                         pledged = 0
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             pledged = int(
                                 row.get("設質股數", "0").replace(",", "")
                             )
-                        except (ValueError, TypeError):
-                            pass
                         date_str = row.get("資料年月", "")
                         report_date = row.get("出表日期", "")
 
@@ -957,7 +951,7 @@ class TWMopsClient:
         current_roc = _ce_to_roc(date.today().year)
 
         # Try current and prior year
-        for year_offset in range(0, 3):
+        for year_offset in range(3):
             roc_year = str(current_roc - year_offset)
 
             try:

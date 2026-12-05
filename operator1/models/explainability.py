@@ -108,7 +108,7 @@ class SHAPResult:
 def from_inline_importance(
     inline_data: dict[str, dict[str, Any]],
     predictions: dict[str, float] | None = None,
-) -> "SHAPResult":
+) -> SHAPResult:
     """Build a SHAPResult from forward-pass inline feature importance.
 
     This is the primary path when running in staged mode where model

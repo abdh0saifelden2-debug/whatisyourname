@@ -63,8 +63,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR
 from operator1.config_loader import load_config
+from operator1.constants import CACHE_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -293,11 +293,11 @@ def _get_feature_columns(
     for col in df.columns:
         if col == target_var:
             continue
-        if col.startswith("is_missing_") or col.startswith("invalid_math_"):
+        if col.startswith(("is_missing_", "invalid_math_")):
             continue
-        if col.endswith("_source") or col.endswith("_confidence"):
+        if col.endswith(("_source", "_confidence")):
             continue
-        if col.endswith("_observed") or col.endswith("_estimated"):
+        if col.endswith(("_observed", "_estimated")):
             continue
         if df[col].dtype not in ("float64", "float32", "int64", "int32"):
             continue
@@ -659,8 +659,8 @@ def _run_pass2_vae(
     """
     try:
         from operator1.estimation.vae_imputer import (
-            train_and_impute_vae,
             _check_torch_available,
+            train_and_impute_vae,
         )
     except ImportError:
         logger.warning("VAE imputer module not available -- falling back to BayesianRidge")
@@ -1003,9 +1003,9 @@ def _run_split_estimation(
     Phase 3b: Route MNAR values to hidden_data_estimator.
     Merge: Combine results into the estimation output columns.
     """
-    from operator1.estimation.missingness_classifier import classify_missingness
-    from operator1.estimation.missing_data_estimator import estimate_missing_data
     from operator1.estimation.hidden_data_estimator import estimate_hidden_data
+    from operator1.estimation.missing_data_estimator import estimate_missing_data
+    from operator1.estimation.missingness_classifier import classify_missingness
 
     # --- Phase 2: Classify missingness ---
     logger.info(

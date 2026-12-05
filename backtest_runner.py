@@ -32,14 +32,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
-import pickle
 import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 # ---------------------------------------------------------------------------
@@ -103,7 +100,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     logger.info("Window: %s to %s (%.1f years)", start_dt, end_dt, state.years)
 
     # Get market info
-    from operator1.clients.pit_registry import get_market, get_macro_api_for_market
+    from operator1.clients.pit_registry import get_macro_api_for_market, get_market
     market_info = get_market(state.market_id)
     if market_info is None:
         raise ValueError(f"Unknown market: {state.market_id}")
@@ -284,8 +281,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # distributed over quarterly windows (F5 bug).
         try:
             from operator1.clients.frequency_separator import (
-                separate_by_period_type,
                 build_highest_frequency_statement,
+                separate_by_period_type,
             )
             for label, stmt_ref in [("income", "income_df"), ("balance", "balance_df"), ("cashflow", "cashflow_df")]:
                 stmt = locals()[stmt_ref]
@@ -726,7 +723,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Conflict risk
         try:
-            from operator1.features.conflict_risk import assess_conflict_risk, inject_conflict_risk_into_cache
+            from operator1.features.conflict_risk import (
+                assess_conflict_risk,
+                inject_conflict_risk_into_cache,
+            )
             state.conflict_result = assess_conflict_risk(country_iso2=market_info.country_code, company_name=company_name)
             cache = inject_conflict_risk_into_cache(cache, state.conflict_result)
         except Exception:
@@ -773,7 +773,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state.market_id == "ch_six":
             try:
                 from operator1.features.six_derived_proxies import (
-                    compute_six_proxies, seed_canonical_columns,
+                    compute_six_proxies,
+                    seed_canonical_columns,
                 )
                 state.six_proxy_result = compute_six_proxies(cache, state.target_profile)
                 if state.six_proxy_result.computed:
@@ -787,8 +788,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 logger.warning("SIX proxy computation failed: %s", exc)
 
         try:
-            from operator1.estimation.estimator import run_estimation
             from operator1.config_loader import load_config
+            from operator1.estimation.estimator import run_estimation
             cfg = load_config("global_config")
             cache, state.estimation_coverage = run_estimation(cache, imputer_method=cfg.get("estimation_imputer", "bayesian_ridge"))
             logger.info("Estimation complete")
@@ -804,8 +805,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Event calendar features (Gap 4)
         try:
-            from operator1.features.event_calendar import compute_event_calendar_features
             from datetime import datetime as _dt
+
+            from operator1.features.event_calendar import compute_event_calendar_features
             _ref = _dt.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None
             cache, _evt_result = compute_event_calendar_features(
                 cache, ticker=ticker, filing_calendar_result=state.filing_calendar_result,
@@ -826,7 +828,11 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Private company proxies
         try:
-            from operator1.features.private_company_proxies import is_private_company, compute_private_company_proxies, resolve_proxies
+            from operator1.features.private_company_proxies import (
+                compute_private_company_proxies,
+                is_private_company,
+                resolve_proxies,
+            )
             state.is_private = is_private_company(cache)
             if state.is_private:
                 cache = compute_private_company_proxies(cache)
@@ -844,8 +850,11 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # (Estimation + features done, continuing to survival...)
 
         # Survival mode
-        from operator1.analysis.survival_mode import compute_company_survival_flag, compute_survival_probability
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+        from operator1.analysis.survival_mode import (
+            compute_company_survival_flag,
+            compute_survival_probability,
+        )
         state.weights = {f"tier{i}": 20.0 for i in range(1, 6)}
         try:
             cache["company_survival_mode_flag"] = compute_company_survival_flag(
@@ -982,11 +991,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state._llm_client is not None:
             # Fetch financial data for each linked entity (parity with main.py lines 1860-1994)
             if state.relationships:
-                from operator1.features.derived_variables import compute_derived_variables as _cdv_linked
-                from concurrent.futures import ThreadPoolExecutor as _TPE, as_completed as _ac
+                from concurrent.futures import ThreadPoolExecutor as _TPE
+                from concurrent.futures import as_completed as _ac
 
                 # Per-group entity fetch caps from config
                 from operator1.config_loader import get_global_config as _ggc
+                from operator1.features.derived_variables import (
+                    compute_derived_variables as _cdv_linked,
+                )
                 _fetch_caps = _ggc().get("entity_fetch_caps", {})
                 _default_cap = _fetch_caps.get("_default", 2)
 
@@ -1021,7 +1033,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         _mkt = ent_info.get("market_id", "")
                         if _mkt and _mkt != state.market_id:
                             try:
-                                from operator1.clients.equity_provider import create_pit_client as _cpc
+                                from operator1.clients.equity_provider import (
+                                    create_pit_client as _cpc,
+                                )
                                 _cl = _cpc(_mkt, state._secrets)
                             except Exception:
                                 pass  # fall back to target's client
@@ -1067,8 +1081,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
             # Graph risk
             try:
-                from operator1.models.graph_risk import compute_graph_risk_metrics
                 from dataclasses import asdict
+
+                from operator1.models.graph_risk import compute_graph_risk_metrics
                 rel_dicts = {}
                 for grp, ents in state.relationships.items():
                     if isinstance(ents, list):
@@ -1107,8 +1122,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         except Exception:
                             pass
                     from operator1.models.ownership_contagion import (
-                        compute_ownership_contagion, inject_contagion_into_cache,
+                        compute_ownership_contagion,
                         get_ownership_edge_weights,
+                        inject_contagion_into_cache,
                     )
                     state.contagion_result = compute_ownership_contagion(
                         target_holders=state.target_holders,
@@ -1236,7 +1252,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     if "1.7" not in _skip:
         _t_17a = time.time()
         try:
-            from operator1.analysis.adaptive_thresholds import compute_adaptive_thresholds, threshold_set_to_survival_dict
+            from operator1.analysis.adaptive_thresholds import (
+                compute_adaptive_thresholds,
+                threshold_set_to_survival_dict,
+            )
             _competitor_caches_for_thresh = {eid: state.linked_caches[eid]
                                            for eid in _entity_groups.get("competitors", [])
                                            if eid in (state.linked_caches or {})} if '_entity_groups' in dir() else {}
@@ -1258,10 +1277,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         _t_17b = time.time()
         try:
             from operator1.analysis.adaptive_model_params import (
-                compute_blend_weights, compute_regime_risk_multiplier,
-                compute_garman_klass_factor, compute_transition_halflife,
-                compute_adaptive_mc_params, compute_adaptive_participation_rate,
                 AdaptiveModelParams,
+                compute_adaptive_mc_params,
+                compute_adaptive_participation_rate,
+                compute_blend_weights,
+                compute_garman_klass_factor,
+                compute_regime_risk_multiplier,
             )
             state.adaptive_model_params = AdaptiveModelParams()
             if "survival_probability" in cache.columns and "cox_survival_score" in cache.columns:
@@ -1290,12 +1311,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Adaptive windows (Tier 3)
         _t_17c = time.time()
         try:
-            from operator1.analysis.adaptive_windows import (
-                compute_adaptive_windows, compute_nn_hyperparams,
-                compute_pattern_thresholds, compute_stale_threshold,
-                AdaptiveTier3Params,
-            )
             from operator1.analysis.adaptive_model_params import compute_effective_sample_size
+            from operator1.analysis.adaptive_windows import (
+                AdaptiveTier3Params,
+                compute_adaptive_windows,
+                compute_nn_hyperparams,
+                compute_pattern_thresholds,
+                compute_stale_threshold,
+            )
             _freq = (
                 state.filing_calendar_result.detected_frequency
                 if state.filing_calendar_result is not None
@@ -1319,7 +1342,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Signal IC measurement
         _t_17d = time.time()
         try:
-            from operator1.analysis.signal_ic import compute_signal_ic, get_ic_weighted_signals
+            from operator1.analysis.signal_ic import compute_signal_ic
             state.signal_ic_result = compute_signal_ic(cache)
             if state.signal_ic_result and state.signal_ic_result.available:
                 logger.info(
@@ -1351,8 +1374,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     # Enriched survival timeline
     if "1.8a" not in _skip:
         try:
-            from operator1.models.regime_detector import run_early_regime_detection
             from operator1.analysis.survival_timeline import compute_enriched_survival_timeline
+            from operator1.models.regime_detector import run_early_regime_detection
             target_var = "equity_change_rate" if state.is_private else "return_1d"
             cache, state.early_regime_result = run_early_regime_detection(cache, target_variable=target_var)
             if state.early_regime_result and state.early_regime_result.fitted:
@@ -1419,7 +1442,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Linked aggregates (requires linked_caches from entity fetch above)
         if state.linked_caches:
             try:
-                from operator1.features.linked_aggregates import compute_linked_aggregates, compute_relative_metrics
+                from operator1.features.linked_aggregates import (
+                    compute_linked_aggregates,
+                    compute_relative_metrics,
+                )
                 _entity_groups = {}
                 for grp, ents in state.relationships.items():
                     if isinstance(ents, list):
@@ -1454,7 +1480,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Ownership contagion
         if state.target_holders:
             try:
-                from operator1.models.ownership_contagion import compute_ownership_contagion, inject_contagion_into_cache
+                from operator1.models.ownership_contagion import (
+                    compute_ownership_contagion,
+                    inject_contagion_into_cache,
+                )
                 state.contagion_result = compute_ownership_contagion(
                     target_holders=state.target_holders,
                     competitor_holders={},
@@ -1601,8 +1630,9 @@ def run_stage3(state: PipelineState) -> None:
     logger.info("=" * 60)
 
     cache = state.cache
-    from operator1.report.profile_builder import build_company_profile
     from dataclasses import asdict
+
+    from operator1.report.profile_builder import build_company_profile
 
     def _safe_float(val):
         import math
@@ -2131,7 +2161,7 @@ def run_stage3(state: PipelineState) -> None:
                 profile["model_metrics"]["available"] = True
 
         profile = _sanitize(profile)
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump(profile, f, indent=2, default=str)
         logger.info("Profile saved: %s", profile_path)
 
@@ -2153,6 +2183,7 @@ def run_stage3(state: PipelineState) -> None:
                     model_used=_model_used,
                     survival_regime=_surv_regime,
                     run_date=datetime.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None,
+                    cache=cache,
                 )
             except Exception:
                 pass
@@ -2165,14 +2196,53 @@ def run_stage3(state: PipelineState) -> None:
     preds_summary = extract_predictions(state)
     state.predictions_summary = preds_summary
     preds_path = Path(state.output_dir) / "predictions_summary.json"
-    with open(preds_path, "w") as f:
+    with open(preds_path, "w", encoding="utf-8") as f:
         json.dump(preds_summary, f, indent=2, default=str)
     logger.info("Predictions saved: %s", preds_path)
 
+    # Append to the durable prediction ledger.
+    #
+    # This is what makes accuracy measurable across runs: predictions_summary.json
+    # is overwritten every run, so without an append-only store there is no
+    # history to score. Strictly additive -- nothing reads the ledger during a
+    # run, and a ledger failure must never fail the pipeline.
+    try:
+        if state.pred_result is not None and hasattr(state.pred_result, "predictions"):
+            from operator1.monitoring.prediction_ledger import (
+                LEDGER_PATH,
+                append_predictions,
+                build_records,
+            )
+
+            _ledger_model_used = {}
+            if state.forecast_result is not None and hasattr(
+                state.forecast_result, "model_used"
+            ):
+                _ledger_model_used = state.forecast_result.model_used
+
+            _ledger_run_id = f"{state.market_id}:{state.company}:{state.end_date}"
+            _ledger_records = build_records(
+                run_id=_ledger_run_id,
+                market_id=state.market_id,
+                company=state.company,
+                as_of=state.end_date,
+                predictions=state.pred_result.predictions,
+                model_used=_ledger_model_used,
+                cache=cache,
+                n_rows=len(cache) if cache is not None else 0,
+            )
+            _added = append_predictions(
+                _ledger_records,
+                Path(state.output_dir) / LEDGER_PATH.name,
+            )
+            logger.info("Prediction ledger: %d new record(s)", _added)
+    except Exception as exc:
+        logger.warning("Prediction ledger append skipped: %s", exc)
+
     # Report generation (optional, requires LLM client)
     try:
-        from operator1.report.report_generator import generate_all_reports
         from operator1.clients.llm_factory import create_llm_client
+        from operator1.report.report_generator import generate_all_reports
 
         llm_client = create_llm_client(state._secrets) if state._secrets else None
         report_dir = Path(state.output_dir) / "report"
@@ -2314,7 +2384,7 @@ def validate_predictions(state: PipelineState) -> dict:
     # Load predictions
     preds_path = Path(state.output_dir) / "predictions_summary.json"
     if preds_path.exists():
-        with open(preds_path) as f:
+        with open(preds_path, encoding="utf-8") as f:
             preds = json.load(f)
     else:
         preds = state.predictions_summary
@@ -2437,7 +2507,7 @@ def validate_predictions(state: PipelineState) -> dict:
 
     # Save validation
     val_path = Path(state.output_dir) / "validation_results.json"
-    with open(val_path, "w") as f:
+    with open(val_path, "w", encoding="utf-8") as f:
         json.dump(validation, f, indent=2, default=str)
     logger.info("Validation saved: %s", val_path)
 

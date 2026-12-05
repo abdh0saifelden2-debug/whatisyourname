@@ -36,19 +36,20 @@ No extra API keys required. No geo-blocking.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 from PIL import Image
+
+if TYPE_CHECKING:
+    import requests
 
 logger = logging.getLogger(__name__)
 
@@ -253,7 +254,7 @@ def _solve_captcha(image_data: bytes) -> str:
 # Session helpers
 # ---------------------------------------------------------------------------
 
-def _create_session() -> "requests.Session":
+def _create_session() -> requests.Session:
     """Create a requests session configured for Bundesanzeiger."""
     import requests as _requests
 
@@ -336,7 +337,7 @@ def _classify_filing(title: str) -> str:
 
 def search_bundesanzeiger(
     company_name: str,
-    session: "requests.Session | None" = None,
+    session: requests.Session | None = None,
 ) -> list[BundesanzeigerFiling]:
     """Search Bundesanzeiger for financial filings of a company.
 
@@ -425,7 +426,7 @@ def search_bundesanzeiger(
 
 def fetch_document(
     filing: BundesanzeigerFiling,
-    session: "requests.Session | None" = None,
+    session: requests.Session | None = None,
 ) -> str:
     """Fetch the full HTML content of a Bundesanzeiger filing.
 

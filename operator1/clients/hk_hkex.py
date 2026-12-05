@@ -406,15 +406,15 @@ class HKHkexClient:
 
         # --- HKEX disclosure filings via date-windowed scraper ---
         try:
-            from operator1.clients.hkex_scraper import HKEXScraper
             from datetime import timedelta
+
+            from operator1.clients.hkex_scraper import HKEXScraper
 
             scraper = HKEXScraper()
             session = scraper._get_session()
             code = self._hk_code(identifier)
 
             today = date.today()
-            import re as _re
 
             # Search recent 3-month window for disclosure filings
             # (HKEX API limits to 2-week windows per request)
@@ -505,7 +505,7 @@ class HKHkexClient:
 
         return holders
 
-    def get_holder_history(self, identifier: str, years: int = 2) -> "pd.DataFrame":
+    def get_holder_history(self, identifier: str, years: int = 2) -> pd.DataFrame:
         """Return disclosure filing metrics from HKEX.
 
         Derives aggregate metrics from get_holders() which uses HKEX
@@ -549,8 +549,9 @@ class HKHkexClient:
         """
         transactions: list[dict[str, Any]] = []
         try:
-            from operator1.clients.hkex_scraper import HKEXScraper
             from datetime import timedelta
+
+            from operator1.clients.hkex_scraper import HKEXScraper
 
             scraper = HKEXScraper()
             session = scraper._get_session()

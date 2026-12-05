@@ -32,7 +32,7 @@ import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -44,14 +44,14 @@ _PROBE_TIMEOUT = 15  # seconds
 # Patterns that indicate a WAF challenge page, CAPTCHA, or error body
 # in an otherwise 200 OK response.
 _REJECT_PATTERNS: list[re.Pattern] = [
-    re.compile(r"<title>\s*(Access Denied|Attention Required|Just a moment)", re.I),
-    re.compile(r"cf-browser-verification|cf-challenge-running", re.I),
-    re.compile(r"akamai.*ghost|akamaized\.net", re.I),
-    re.compile(r"hCaptcha|recaptcha|g-recaptcha", re.I),
-    re.compile(r"<noscript>.*enable JavaScript", re.I | re.S),
-    re.compile(r'"error"\s*:\s*"(rate.limit|unauthorized|forbidden)"', re.I),
-    re.compile(r"This API has been deprecated", re.I),
-    re.compile(r"Service Unavailable|Under Maintenance", re.I),
+    re.compile(r"<title>\s*(Access Denied|Attention Required|Just a moment)", re.IGNORECASE),
+    re.compile(r"cf-browser-verification|cf-challenge-running", re.IGNORECASE),
+    re.compile(r"akamai.*ghost|akamaized\.net", re.IGNORECASE),
+    re.compile(r"hCaptcha|recaptcha|g-recaptcha", re.IGNORECASE),
+    re.compile(r"<noscript>.*enable JavaScript", re.IGNORECASE | re.DOTALL),
+    re.compile(r'"error"\s*:\s*"(rate.limit|unauthorized|forbidden)"', re.IGNORECASE),
+    re.compile(r"This API has been deprecated", re.IGNORECASE),
+    re.compile(r"Service Unavailable|Under Maintenance", re.IGNORECASE),
 ]
 
 
@@ -129,7 +129,7 @@ def _probe_tls(host: str, port: int = 443) -> ProbeStepResult:
                 try:
                     from email.utils import parsedate_to_datetime
                     expiry = parsedate_to_datetime(not_after)
-                    days_left = (expiry - datetime.now(timezone.utc)).days
+                    days_left = (expiry - datetime.now(UTC)).days
                     result.detail = f"Issuer: {issuer_org}, expires in {days_left}d"
                     if days_left < 14:
                         result.detail += " WARNING: expiring soon!"
@@ -142,9 +142,22 @@ def _probe_tls(host: str, port: int = 443) -> ProbeStepResult:
     return result
 
 
-def _probe_http(url: str, headers: dict | None = None, expect_status: int = 200) -> ProbeStepResult:
-    """Standard HTTP GET probe."""
+def _probe_http(url: str, headers: dict | None = None, expect_status: int = 200, secrets: dict | None = None) -> ProbeStepResult:
+    """Standard HTTP GET probe.
+
+    ``secrets`` is accepted so API-key-required endpoints can be probed; a
+    probe config may reference ``{header_name}`` placeholders that are filled
+    from ``secrets`` before the request is sent.
+    """
     result = ProbeStepResult(step_name="http_get", method="http")
+    headers = dict(headers or {})
+    # Allow probe configs to inject credentials via {SECRET_NAME} placeholders.
+    for key in list(headers):
+        val = headers[key]
+        if isinstance(val, str) and "{" in val and secrets:
+            for sname, sval in secrets.items():
+                val = val.replace("{" + sname + "}", sval or "")
+            headers[key] = val
     t0 = time.time()
     try:
         import requests
@@ -211,6 +224,41 @@ def _probe_waf(url: str, label: str = "waf_bypass") -> ProbeStepResult:
         result.detail = f"plain={plain_status}, curl_cffi={cf_status}"
         result.passed = cf_status == 200
 
+    return result
+
+
+def _probe_waf_curl_cffi(
+    url: str,
+    label: str = "waf_bypass_cf",
+    headers: dict | None = None,
+    params: dict | None = None,
+    method: str = "GET",
+    json_data: dict | None = None,
+) -> ProbeStepResult:
+    """WAF probe using ONLY curl_cffi Chrome impersonation (for Cloudflare-protected sites)."""
+    result = ProbeStepResult(step_name=label, method="waf_cf")
+    t0 = time.time()
+    try:
+        from curl_cffi import requests as cf_requests
+        s = cf_requests.Session(impersonate="chrome")
+        if method.upper() == "POST":
+            r = s.post(url, headers=headers or {}, params=params or {}, json=json_data, timeout=_PROBE_TIMEOUT)
+        else:
+            r = s.get(url, headers=headers or {}, params=params or {}, timeout=_PROBE_TIMEOUT)
+        result.latency_ms = int((time.time() - t0) * 1000)
+        result.detail = f"curl_cffi {method}: HTTP {r.status_code}, {len(r.content)} bytes"
+        if r.status_code == 200:
+            result.passed = True
+        elif r.status_code == 403:
+            result.error = "curl_cffi got 403 - WAF blocking even with Chrome impersonation"
+        else:
+            result.error = f"curl_cffi got HTTP {r.status_code}"
+    except ImportError:
+        result.error = "curl_cffi not installed"
+        result.latency_ms = int((time.time() - t0) * 1000)
+    except Exception as exc:
+        result.error = f"curl_cffi failed: {str(exc)[:100]}"
+        result.latency_ms = int((time.time() - t0) * 1000)
     return result
 
 
@@ -286,7 +334,6 @@ def _probe_referer(
         import requests
         # Without Referer
         r1 = requests.get(url, params=params, timeout=_PROBE_TIMEOUT)
-        no_ref_status = r1.status_code
         no_ref_len = len(r1.content)
 
         # With Referer
@@ -300,7 +347,7 @@ def _probe_referer(
             result.detail = f"Referer required (without: {no_ref_len}B, with: {with_ref_len}B)"
         elif with_ref_status == 200:
             result.passed = True
-            result.detail = f"API working (Referer may not be strictly required)"
+            result.detail = "API working (Referer may not be strictly required)"
         else:
             result.error = f"API failed even with Referer: HTTP {with_ref_status}"
 
@@ -603,8 +650,8 @@ def _probe_date_window(
                         has_data = False
                         if expect_json_key:
                             val = data.get(expect_json_key)
-                            if val and (isinstance(val, int) and val > 0
-                                        or isinstance(val, str) and val != "0"):
+                            if val and ((isinstance(val, int) and val > 0)
+                                        or (isinstance(val, str) and val != "0")):
                                 has_data = True
                         else:
                             has_data = bool(data)
@@ -759,9 +806,9 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "waf",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "mops.twse.com.tw"}},
-                {"fn": _probe_waf, "args": {
+                {"fn": _probe_waf_curl_cffi, "args": {
                     "url": "https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
-                    "label": "twse_waf",
+                    "label": "twse_cf",
                 }},
             ],
         },
@@ -769,8 +816,9 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "free_api",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "dados.cvm.gov.br"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://dados.cvm.gov.br/api/3/action/package_list",
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv",
+                    "label": "cvm_csv_cf",
                 }},
             ],
         },
@@ -788,18 +836,29 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www1.hkexnews.hk"}},
                 {"fn": _probe_tls, "args": {"host": "www1.hkexnews.hk"}},
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
+                    "label": "hkex_page_cf",
+                }},
                 {"fn": _probe_session, "args": {
                     "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
                     "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
                     "api_params": {
+                        "sortDir": "0",
+                        "sortByOptions": "DateTime",
+                        "category": "0",
+                        "market": "SEHK",
+                        "stockId": "-1",
+                        "documentType": "-1",
+                        "fromDate": _days_ago_str(14),
+                        "toDate": _today_str(),
+                        "title": "results",
                         "searchType": "1",
-                        "stockCode": "00700",
-                        "t1code": "50000",
+                        "t1code": "-2",
                         "t2Gcode": "-2",
                         "t2code": "-2",
-                        "rowRange": "10",
-                        "from": _days_ago_str(14),
-                        "to": _today_str(),
+                        "rowRange": "5000",
+                        "lang": "E",
                     },
                     "api_headers": {
                         "X-Requested-With": "XMLHttpRequest",
@@ -807,28 +866,6 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                         "Accept": "application/json, text/javascript, */*; q=0.01",
                     },
                     "cookie_name": "JSESSIONID",
-                    "expect_json_key": "recordCnt",
-                }},
-                # Improvement 8: Date window regression -- detect narrowed ranges
-                {"fn": _probe_date_window, "args": {
-                    "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                    "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
-                    "api_headers": {
-                        "X-Requested-With": "XMLHttpRequest",
-                        "Referer": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                        "Accept": "application/json, text/javascript, */*; q=0.01",
-                    },
-                    "base_params": {
-                        "searchType": "1",
-                        "stockCode": "00700",
-                        "t1code": "50000",
-                        "t2Gcode": "-2",
-                        "t2code": "-2",
-                        "rowRange": "10",
-                    },
-                    "param_from": "from",
-                    "param_to": "to",
-                    "windows_days": [7, 14, 30, 60],
                     "expect_json_key": "recordCnt",
                 }},
             ],
@@ -854,9 +891,9 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.saudiexchange.sa"}},
                 {"fn": _probe_tls, "args": {"host": "www.saudiexchange.sa"}},
-                {"fn": _probe_waf, "args": {
+                {"fn": _probe_waf_curl_cffi, "args": {
                     "url": "https://www.saudiexchange.sa/wps/portal/saudiexchange/ourmarkets/main-market/market-watch",
-                    "label": "tadawul_waf",
+                    "label": "tadawul_waf_cf",
                 }},
             ],
         },
@@ -864,9 +901,13 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "referer",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "api.bseindia.com"}},
-                {"fn": _probe_referer, "args": {
+                # BSE API requires Referer - test with curl_cffi
+                {"fn": _probe_waf_curl_cffi, "args": {
                     "url": "https://api.bseindia.com/BseIndiaAPI/api/GetSubCodesByGroup/w",
-                    "required_referer": "https://www.bseindia.com",
+                    "label": "bse_api_cf",
+                    "headers": {
+                        "Referer": "https://www.bseindia.com",
+                    },
                     "params": {"Group": "A", "language": "en"},
                 }},
             ],
@@ -916,12 +957,16 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.jse.co.za"}},
                 {"fn": _probe_http, "args": {"url": "https://www.jse.co.za"}},
-                # WCF SOAP endpoint (the actual data source)
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://clientportal.jse.co.za/api/downloadservice/CustomerRoleService.svc/GetAllIssuers",
-                    "expect_json": True,
-                    "expect_min_bytes": 200,
-                    "label": "jse_wcf_issuers",
+                # WCF SOAP endpoint (the actual data source) - needs curl_cffi POST
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://clientportal.jse.co.za/_vti_bin/JSE/CustomerRoleService.svc/GetAllIssuers",
+                    "label": "jse_wcf_issuers_cf",
+                    "method": "POST",
+                    "json_data": {"filterLongName": "", "filterType": "Equity Issuer"},
+                    "headers": {
+                        "Content-Type": "application/json",
+                        "Referer": "https://www.jse.co.za/",
+                    },
                 }},
             ],
         },
@@ -929,22 +974,19 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "session",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.bmv.com.mx"}},
-                {"fn": _probe_http, "args": {"url": "https://www.bmv.com.mx"}},
-                # Token lifecycle probe (WSO2 Pattern 3)
-                {"fn": _probe_token, "args": {
-                    "page_url": "https://www.bmv.com.mx",
-                    "token_url": "https://www.bmv.com.mx/rest/tokenservice/token",
-                    "api_url": "https://www.bmv.com.mx/api/searchservice/v1",
-                    "api_method": "POST",
-                    "api_json": {
-                        "lang": "en",
-                        "payload": {
-                            "term": "WALMEX",
-                            "searchType": "busquedaClaveCotizacion",
-                        },
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://www.bmv.com.mx",
+                    "label": "bmv_page_cf",
+                }},
+                # Token lifecycle probe (WSO2 Pattern 3) - needs curl_cffi
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://www.bmv.com.mx/rest/tokenservice/token",
+                    "label": "bmv_token_cf",
+                    "headers": {
+                        "Referer": "https://www.bmv.com.mx/",
+                        "Accept": "application/json",
+                        "X-Requested-With": "XMLHttpRequest",
                     },
-                    "token_json_path": "response.access_token",
-                    "label": "bmv_token_lifecycle",
                 }},
                 # XBRL ZIP index schema probe
                 {"fn": _probe_schema, "args": {
@@ -957,20 +999,17 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
         "ae_dfm": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_dns, "args": {"host": "www.dfm.ae"}},
-                {"fn": _probe_http, "args": {"url": "https://www.dfm.ae"}},
+                {"fn": _probe_dns, "args": {"host": "api2.dfm.ae"}},
+                {"fn": _probe_http, "args": {"url": "https://api2.dfm.ae/mw/v1/stocks"}},
                 # DFM api2 stocks endpoint
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://www.dfm.ae/api2/stocks",
-                    "expect_json": True,
-                    "expect_min_bytes": 200,
-                    "label": "dfm_api2_stocks",
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://api2.dfm.ae/mw/v1/stocks",
+                    "label": "dfm_api2_stocks_cf",
                 }},
                 # eFsah disclosures API
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://www.dfm.ae/api/efsah/disclosures",
-                    "expect_min_bytes": 100,
-                    "label": "dfm_efsah_api",
+                {"fn": _probe_waf_curl_cffi, "args": {
+                    "url": "https://api2.dfm.ae/efsah/v1/prototype_efsah?Symbol=EMAAR&take=1",
+                    "label": "dfm_efsah_api_cf",
                 }},
             ],
         },
@@ -1036,20 +1075,25 @@ WRAPPER_PROBES = _build_probe_configs()
 # Probe execution
 # ---------------------------------------------------------------------------
 
-def run_deep_probe(market_id: str) -> WrapperProbeResult:
-    """Run deep probes for a single market."""
+def run_deep_probe(market_id: str, secrets: dict | None = None) -> WrapperProbeResult:
+    """Run deep probes for a single market.
+
+    ``secrets`` is merged into each probe's keyword arguments so API-key-
+    required endpoints can be exercised (e.g. ``{SECRET_NAME}`` placeholders
+    in a probe's ``headers``).
+    """
     config = WRAPPER_PROBES.get(market_id)
     if not config:
         return WrapperProbeResult(
             market_id=market_id,
             status="unknown",
-            probe_timestamp=datetime.now(timezone.utc).isoformat(),
+            probe_timestamp=datetime.now(UTC).isoformat(),
         )
 
     result = WrapperProbeResult(
         market_id=market_id,
         pattern=config.get("pattern", "unknown"),
-        probe_timestamp=datetime.now(timezone.utc).isoformat(),
+        probe_timestamp=datetime.now(UTC).isoformat(),
     )
 
     all_passed = True
@@ -1060,7 +1104,16 @@ def run_deep_probe(market_id: str) -> WrapperProbeResult:
         fn = probe_cfg["fn"]
         args = probe_cfg.get("args", {})
         try:
-            step_result = fn(**args)
+            step_result = fn(**args, secrets=secrets)
+        except TypeError:
+            # Probe does not accept a secrets kwarg; call without it.
+            try:
+                step_result = fn(**args)
+            except Exception as exc:
+                step_result = ProbeStepResult(
+                    step_name=fn.__name__,
+                    error=f"Probe crashed: {str(exc)[:100]}",
+                )
         except Exception as exc:
             step_result = ProbeStepResult(
                 step_name=fn.__name__,
@@ -1109,11 +1162,15 @@ def run_deep_probe(market_id: str) -> WrapperProbeResult:
 def run_deep_probes(
     markets: list[str] | None = None,
     max_workers: int = 8,
+    secrets: dict | None = None,
 ) -> dict[str, WrapperProbeResult]:
     """Run deep probes on all (or specified) markets in parallel.
 
     Uses ThreadPoolExecutor to probe markets concurrently (capped at
     max_workers to avoid flooding APIs).
+
+    ``secrets`` is forwarded to each probe so API-key-required endpoints can
+    be exercised (e.g. via ``{SECRET_NAME}`` header placeholders).
 
     Returns dict mapping market_id -> WrapperProbeResult.
     """
@@ -1124,12 +1181,12 @@ def run_deep_probes(
 
     def _probe_one(mid: str) -> tuple[str, WrapperProbeResult]:
         try:
-            return mid, run_deep_probe(mid)
-        except Exception as exc:
+            return mid, run_deep_probe(mid, secrets=secrets)
+        except Exception:
             return mid, WrapperProbeResult(
                 market_id=mid,
                 status="down",
-                probe_timestamp=datetime.now(timezone.utc).isoformat(),
+                probe_timestamp=datetime.now(UTC).isoformat(),
             )
 
     with ThreadPoolExecutor(max_workers=min(max_workers, len(markets))) as executor:

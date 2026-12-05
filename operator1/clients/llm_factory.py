@@ -70,7 +70,7 @@ def get_available_models(provider: str) -> list[dict[str, Any]]:
     -------
     List of model info dicts, sorted by tier priority then output capacity.
     """
-    from operator1.clients.llm_base import GEMINI_MODELS, CLAUDE_MODELS
+    from operator1.clients.llm_base import CLAUDE_MODELS, GEMINI_MODELS
     from operator1.clients.openrouter import OPENROUTER_MODELS
 
     if provider == "gemini":

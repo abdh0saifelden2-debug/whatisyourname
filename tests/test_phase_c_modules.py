@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+
 import numpy as np
 import pandas as pd
 
@@ -96,7 +97,8 @@ class TestGAOptimisation(unittest.TestCase):
 
     def test_ga_runs(self):
         from operator1.models.prediction_aggregator import (
-            optimise_ensemble_weights_ga, ModelMetrics,
+            ModelMetrics,
+            optimise_ensemble_weights_ga,
         )
         metrics = [
             ModelMetrics(model_name="kalman", fitted=True, rmse=0.05),

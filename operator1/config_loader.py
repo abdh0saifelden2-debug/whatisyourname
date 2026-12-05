@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import logging
 from pathlib import Path
 from typing import Any
@@ -44,7 +43,7 @@ def load_config(name: str, *, reload: bool = False) -> dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"Config file not found: {path}")
 
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
 
     logger.debug("Loaded config %s from %s", name, path)

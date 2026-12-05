@@ -15,12 +15,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
-
-from operator1.features.linked_aggregates import AGGREGATE_VARIABLES
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +195,7 @@ def compute_peer_ranking(
 
         # Collect peer values for this variable, aligned to target index
         peer_series: list[pd.Series] = []
-        for isin, peer_cache in linked_caches.items():
+        for peer_cache in linked_caches.values():
             if var in peer_cache.columns:
                 # Reindex peer to target's date index
                 aligned = peer_cache[var].reindex(cache.index)
@@ -241,7 +238,7 @@ def compute_peer_ranking(
         if var not in cache.columns:
             continue
         peer_vals = []
-        for isin, peer_cache in linked_caches.items():
+        for peer_cache in linked_caches.values():
             if var in peer_cache.columns:
                 peer_vals.append(peer_cache[var].reindex(cache.index))
         if peer_vals:

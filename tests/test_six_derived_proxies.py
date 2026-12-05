@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -145,7 +144,10 @@ class TestPeltRegimes:
 
 class TestL1BalanceSheet:
     def test_basic_reconstruction(self):
-        from operator1.features.six_derived_proxies import _reconstruct_balance_sheet, _DEFAULT_RATIOS
+        from operator1.features.six_derived_proxies import (
+            _DEFAULT_RATIOS,
+            _reconstruct_balance_sheet,
+        )
         bs = _reconstruct_balance_sheet(
             net_income=10e9,
             total_equity_floor=35e9,
@@ -188,14 +190,14 @@ class TestEboReverseEarnings:
 class TestUkfTwoFactor:
     def test_basic_ukf(self, sample_dividends):
         from operator1.features.six_derived_proxies import _ukf_two_factor_earnings
-        eps, payout, stds = _ukf_two_factor_earnings(sample_dividends)
+        eps, payout, _stds = _ukf_two_factor_earnings(sample_dividends)
         assert len(eps) == len(sample_dividends)
         assert 0.15 <= float(payout.iloc[0]) <= 0.95
 
 
 class TestJamesShrinkage:
     def test_shrinkage(self):
-        from operator1.features.six_derived_proxies import _james_stein_shrink, _SECTOR_RATIOS
+        from operator1.features.six_derived_proxies import _SECTOR_RATIOS, _james_stein_shrink
         shrunk = _james_stein_shrink(_SECTOR_RATIOS, "Financial Services")
         assert shrunk  # should return a dict
         # Financial Services has extreme equity_ratio (0.10) -- should be
@@ -206,7 +208,8 @@ class TestJamesShrinkage:
 class TestJackknifeBias:
     def test_jackknife(self, sample_dividends):
         from operator1.features.six_derived_proxies import (
-            _jackknife_bias_correction, _kalman_earnings_estimate,
+            _jackknife_bias_correction,
+            _kalman_earnings_estimate,
         )
         corrected, se = _jackknife_bias_correction(
             sample_dividends, _kalman_earnings_estimate, payout_prior=0.70,

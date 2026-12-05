@@ -367,7 +367,7 @@ def _m2_orthogonal_decomposition(
     Returns residual (unique) contribution per frequency.
     """
     try:
-        import pywt
+        import pywt  # noqa: F401
     except ImportError:
         logger.debug("M2: PyWavelets not available, skipping orthogonal decomposition")
         return {}
@@ -410,7 +410,9 @@ def _m3_granger_cascade(results: dict[str, Any]) -> dict[str, str]:
         return directions
 
     try:
-        from statsmodels.tsa.stattools import grangercausalitytests
+        # Availability gate: the except ImportError below changes control flow,
+        # so this import must stay even though the name is not referenced.
+        from statsmodels.tsa.stattools import grangercausalitytests  # noqa: F401
     except ImportError:
         return directions
 
@@ -729,7 +731,9 @@ def _m13_meta_learner(
         return {}
 
     try:
-        from sklearn.linear_model import Ridge
+        # Availability gate: the except ImportError below changes control flow,
+        # so this import must stay even though the name is not referenced.
+        from sklearn.linear_model import Ridge  # noqa: F401
     except ImportError:
         return {}
 

@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestCLCmfClient:
     def test_import(self):
-        from operator1.clients.cl_cmf_wrapper import CLCmfClient, CLCmfError
+        from operator1.clients.cl_cmf_wrapper import CLCmfClient
         assert CLCmfClient is not None
 
     def test_instantiation(self, tmp_path):

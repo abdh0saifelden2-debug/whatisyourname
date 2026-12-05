@@ -56,7 +56,6 @@ _LLM_HOST_RATE_LIMITS: dict[str, float] = {
 
 from operator1.http_utils import _extract_host, _sanitise_url  # shared utilities
 
-
 # ---------------------------------------------------------------------------
 # System prompt loading (from config/llm_system_prompts.yml)
 # ---------------------------------------------------------------------------
@@ -371,6 +370,9 @@ class LLMClient(ABC):
                         "%s request OK (%.1fs, attempt %d)",
                         self.provider_name, elapsed, attempt,
                     )
+                    # Parse OpenRouter rate limit headers for smarter pacing
+                    if self.provider_name == "OpenRouter":
+                        self._parse_rate_limit_headers(resp.headers)
                     data = resp.json()
                     return self._parse_response(data)
 
@@ -501,7 +503,7 @@ class LLMClient(ABC):
         if cleaned.startswith("```"):
             lines = cleaned.split("\n")
             # Remove first and last fence lines
-            lines = [l for l in lines if not l.strip().startswith("```")]
+            lines = [ln for ln in lines if not ln.strip().startswith("```")]
             cleaned = "\n".join(lines).strip()
 
         # Attempt 1: Direct JSON parse
@@ -536,6 +538,47 @@ class LLMClient(ABC):
 
         logger.warning("Failed to parse LLM JSON response; returning None")
         return None
+
+    def _parse_rate_limit_headers(self, headers: dict[str, str]) -> None:
+        """Parse OpenRouter rate limit headers and adjust pacing proactively.
+
+        OpenRouter returns:
+        - X-RateLimit-Limit: max requests in window
+        - X-RateLimit-Remaining: requests left in window
+        - X-RateLimit-Reset: seconds until window resets (or Unix timestamp)
+
+        If remaining is low, adds extra delay to avoid 429.
+        """
+        try:
+            remaining = headers.get("X-RateLimit-Remaining")
+            limit = headers.get("X-RateLimit-Limit")
+            reset = headers.get("X-RateLimit-Reset")
+
+            if remaining is not None:
+                remaining = int(remaining)
+                if remaining <= 3:  # Proactive slowdown when running low
+                    # Try to parse reset time
+                    wait_time = 5.0  # Default
+                    if reset:
+                        try:
+                            reset_val = float(reset)
+                            if reset_val > 1e10:  # Unix timestamp
+                                import time as time_module
+                                wait_time = max(1.0, reset_val - time_module.time() + 1)
+                            else:  # Seconds until reset
+                                wait_time = max(1.0, reset_val + 1)
+                        except (ValueError, TypeError):
+                            pass
+                    logger.warning(
+                        "OpenRouter rate limit near exhaustion: %d/%s remaining. "
+                        "Proactive wait %.1fs",
+                        remaining, limit or "?", wait_time,
+                    )
+                    import time as time_module
+                    time_module.sleep(wait_time)
+        except Exception:
+            # Never fail due to rate limit parsing
+            pass
 
     # ------------------------------------------------------------------
     # Linked entity discovery (Sec 5)
@@ -792,7 +835,7 @@ Return valid JSON only, no markdown.
         # ---- Call 2: Domestic deep dive ----
         try:
             already_found = json.dumps(
-                {g: [n for n in names] for g, names in all_entities.items()},
+                {g: list(names) for g, names in all_entities.items()},
                 indent=2,
             )
             prompt2 = self._LINKED_ENTITIES_LOCAL_PROMPT.format(

@@ -134,7 +134,7 @@ def _collect_peer_latest(
 ) -> list[float]:
     """Collect the latest non-NaN value of a metric from all peer caches."""
     values: list[float] = []
-    for _isin, peer_cache in linked_caches.items():
+    for peer_cache in linked_caches.values():
         if metric not in peer_cache.columns:
             continue
         series = peer_cache[metric].dropna()
@@ -531,7 +531,7 @@ def _collect_vanity_peer_metric(
     col = col_map.get(metric_name, metric_name)
     values: list[float] = []
 
-    for _isin, peer_cache in linked_caches.items():
+    for peer_cache in linked_caches.values():
         if col not in peer_cache.columns:
             continue
         revenue_col = "revenue"

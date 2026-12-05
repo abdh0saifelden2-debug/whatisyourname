@@ -122,8 +122,7 @@ def _normalize_holder_name(name: str) -> str:
         if n.endswith(suffix):
             n = n[: -len(suffix)].strip()
     # Remove "the" prefix
-    if n.startswith("the "):
-        n = n[4:]
+    n = n.removeprefix("the ")
     return n.strip()
 
 
@@ -236,7 +235,7 @@ def _compute_mhhi_delta(
 
         # MHHI numerator: sum of s_ki * s_kj for shared institutions
         numerator = 0.0
-        for t_name, c_name, t_pct, c_pct in matched:
+        for t_name, _c_name, t_pct, c_pct in matched:
             numerator += t_pct * c_pct
             all_shared.add(t_name)
 

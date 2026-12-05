@@ -42,8 +42,6 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.scoring_weights import get_weight
-
 logger = logging.getLogger(__name__)
 
 _CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "event_calendar.json"
@@ -103,7 +101,7 @@ def _load_event_config() -> dict[str, Any]:
         logger.debug("Event calendar config not found at %s", _CONFIG_PATH)
         return {}
     try:
-        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_CONFIG_PATH, encoding="utf-8") as f:
             return json.load(f)
     except Exception as exc:
         logger.debug("Failed to load event calendar: %s", exc)

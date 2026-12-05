@@ -15,12 +15,10 @@ Verifies that:
 
 from __future__ import annotations
 
-import math
 import unittest
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers -- 2-year synthetic cache with macro data
@@ -729,7 +727,7 @@ class TestWalkForwardWithMacro(unittest.TestCase):
         self.assertTrue(wf.fitted)
         # mode_scores is a list of ModelModeScore objects with .survival_mode
         observed_modes = set(tl.timeline["survival_mode"].unique())
-        scored_modes = set(s.survival_mode for s in wf.mode_scores)
+        scored_modes = {s.survival_mode for s in wf.mode_scores}
         # At least some observed modes should have scores
         overlap = observed_modes & scored_modes
         self.assertGreater(
@@ -750,12 +748,13 @@ class TestSurvivalAwareWeightsWithMacro(unittest.TestCase):
     def test_full_macro_pipeline(self):
         from operator1.analysis.survival_mode import compute_survival_flags
         from operator1.analysis.survival_timeline import compute_survival_timeline
-        from operator1.models.walk_forward import (
-            run_walk_forward, get_mode_weights_from_walk_forward,
-        )
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
             get_survival_context_from_cache,
+        )
+        from operator1.models.walk_forward import (
+            get_mode_weights_from_walk_forward,
+            run_walk_forward,
         )
 
         # Build 2yr cache with macro crisis at day 200
@@ -810,11 +809,12 @@ class TestMacroToSurvivalPipeline(unittest.TestCase):
     """Integration: MacroDataset -> align -> merge -> survival flags -> timeline."""
 
     def test_full_pipeline_from_macro_dataset(self):
-        from operator1.features.macro_alignment import (
-            align_macro_to_daily, merge_macro_onto_target,
-        )
         from operator1.analysis.survival_mode import compute_survival_flags
         from operator1.analysis.survival_timeline import compute_survival_timeline
+        from operator1.features.macro_alignment import (
+            align_macro_to_daily,
+            merge_macro_onto_target,
+        )
 
         daily_index = _make_daily_index(250)
 
@@ -861,11 +861,12 @@ class TestMacroToSurvivalPipeline(unittest.TestCase):
 
     def test_macro_missing_graceful_degradation(self):
         """Pipeline should work even when MacroDataset has no indicators."""
-        from operator1.features.macro_alignment import (
-            align_macro_to_daily, merge_macro_onto_target,
-        )
         from operator1.analysis.survival_mode import compute_survival_flags
         from operator1.analysis.survival_timeline import compute_survival_timeline
+        from operator1.features.macro_alignment import (
+            align_macro_to_daily,
+            merge_macro_onto_target,
+        )
         from operator1.steps.macro_mapping import MacroDataset
 
         daily_index = _make_daily_index(100)
@@ -948,7 +949,8 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
     def test_build_entity_daily_cache_has_macro_placeholders(self):
         """build_entity_daily_cache should pre-allocate NaN for all macro fields."""
         from operator1.steps.cache_builder import (
-            MACRO_INDICATOR_FIELDS, PROTECTION_SCORE_FIELDS,
+            MACRO_INDICATOR_FIELDS,
+            PROTECTION_SCORE_FIELDS,
         )
         # Just verify the tuples exist and are non-empty
         self.assertGreater(len(MACRO_INDICATOR_FIELDS), 0)
@@ -991,7 +993,7 @@ class TestMacroQuadrantWith2YrCache(unittest.TestCase):
             inflation=[5.0, 6.0, 7.0, 8.0],
         )
 
-        updated_cache, result = compute_macro_quadrant(cache, ds)
+        updated_cache, _result = compute_macro_quadrant(cache, ds)
 
         # With very low growth and high inflation, should see stagflation
         quadrants = updated_cache["macro_quadrant"]

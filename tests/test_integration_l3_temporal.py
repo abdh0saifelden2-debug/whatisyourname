@@ -7,8 +7,6 @@ distributions produce sensible results without NaN/Inf.
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
-import pytest
 
 from tests.conftest import AAPL_EXPECTED
 

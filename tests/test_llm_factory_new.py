@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
-import pytest
-
 
 class TestLLMFactory:
     def test_get_available_models_gemini(self):

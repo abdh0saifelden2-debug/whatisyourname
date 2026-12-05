@@ -24,8 +24,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR, DATE_START, DATE_END
 from operator1.config_loader import get_global_config
+from operator1.constants import CACHE_DIR, DATE_END, DATE_START
 from operator1.types import EntityData, ExtractionResult, LookAheadError
 
 logger = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ DERIVED_COLUMN_NAMES: tuple[str, ...] = (
 )
 
 
-def validate_cache_columns(cache: "pd.DataFrame") -> list[str]:
+def validate_cache_columns(cache: pd.DataFrame) -> list[str]:
     """Return list of cache columns not in any registered namespace.
 
     Used during data quality audit to catch columns from unregistered
@@ -485,7 +485,7 @@ def add_missing_flags(df: pd.DataFrame) -> pd.DataFrame:
     """
     flag_cols: dict[str, pd.Series] = {}
     for col in df.columns:
-        if col.startswith("is_missing_") or col.startswith("invalid_math_"):
+        if col.startswith(("is_missing_", "invalid_math_")):
             continue
         flag_name = f"is_missing_{col}"
         if flag_name not in df.columns:

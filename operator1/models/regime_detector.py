@@ -38,12 +38,10 @@ from __future__ import annotations
 import logging
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
-
-from operator1.constants import CACHE_DIR
 
 logger = logging.getLogger(__name__)
 

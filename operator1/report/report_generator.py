@@ -25,14 +25,12 @@ import logging
 import os
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
-
-from enum import Enum
 
 from operator1.constants import CACHE_DIR
 
@@ -1214,12 +1212,7 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
             val = tier_data.get(field_key)
             if val is None:
                 formatted = "N/A"
-            elif fmt and fmt.endswith("%"):
-                try:
-                    formatted = f"{float(val):{fmt}}"
-                except (TypeError, ValueError):
-                    formatted = str(val)
-            elif fmt:
+            elif (fmt and fmt.endswith("%")) or fmt:
                 try:
                     formatted = f"{float(val):{fmt}}"
                 except (TypeError, ValueError):
@@ -1301,7 +1294,16 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
             if isinstance(ohlc, list) and ohlc:
                 if horizon_label == "next_day":
                     lines.append("")
-                    lines.append("*Technical Alpha protection applied: only Low is shown for next-day OHLC.*")
+                    # The report deliberately shows only the next-day Low
+                    # estimate (annotated on the price chart). The underlying
+                    # aggregator computes and retains full OHLC for downstream
+                    # models, so this is a display choice here, not a masking
+                    # step performed earlier in the pipeline.
+                    lines.append(
+                        "*Next-day OHLC is summarised here as the Low estimate only "
+                        "(Technical Alpha convention); full OHLC is retained "
+                        "internally for downstream models.*"
+                    )
                 lines.append("")
                 lines.append(f"- OHLC candlestick series: {len(ohlc)} step(s)")
 
@@ -1553,7 +1555,7 @@ def _build_investment_recommendation(profile: dict[str, Any]) -> str:
     # Count filter passes
     pass_count = 0
     total_filters = 0
-    for f_name, f_data in filters.items():
+    for f_data in filters.values():
         if isinstance(f_data, dict) and "verdict" in f_data:
             total_filters += 1
             verdict = str(f_data.get("verdict", ""))
@@ -3175,7 +3177,6 @@ def _build_geopolitical_risk_section(profile: dict[str, Any]) -> str:
         badge_color = "yellow"
     else:
         badge = "LOW -- Stable Geopolitical Environment"
-        badge_color = "green"
 
     lines.append(f"**Risk Level:** **{badge}**")
     lines.append("")
@@ -3536,7 +3537,7 @@ def _build_corporate_structure_section(profile: dict[str, Any]) -> str:
     else:
         lines.append("*No subsidiary data available from GLEIF.*")
 
-    lines.append(f"\n*Source: GLEIF (Global Legal Entity Identifier Foundation)*")
+    lines.append("\n*Source: GLEIF (Global Legal Entity Identifier Foundation)*")
     return "\n".join(lines)
 
 
@@ -3576,20 +3577,33 @@ def _build_filing_calendar_section(profile: dict[str, Any]) -> str:
 
 
 def _build_macro_indicators_section(profile: dict[str, Any]) -> str:
-    """Render macro indicator data summary."""
+    """Render macro indicator data summary.
+
+    ``profile_builder`` fills absent sections with a ``{"available": False}``
+    placeholder (``profile_builder.py:1340``), so the mapping here may hold
+    non-dict values.  Iterating those as indicator entries produced a bogus row
+    and then crashed with ``AttributeError: 'bool' object has no attribute
+    'get'``, which aborted the whole fallback report.
+    """
     indicators = profile.get("macro_indicators", {})
-    if not indicators:
+    if not indicators or not isinstance(indicators, dict):
+        return "*Macro indicator data not available.*\n"
+
+    # Keep only real {indicator: {latest_value, ...}} entries; a placeholder
+    # section (`{"available": False}`) or any scalar must be ignored.
+    rows = {k: v for k, v in indicators.items() if isinstance(v, dict)}
+    if not rows:
         return "*Macro indicator data not available.*\n"
 
     lines = []
     lines.append("| Indicator | Latest Value | Latest Date | Observations |")
     lines.append("|-----------|-------------|-------------|-------------|")
-    for name, data in sorted(indicators.items()):
+    for name, data in sorted(rows.items()):
         val = data.get("latest_value", "N/A")
         if isinstance(val, float):
             val = f"{val:.4f}"
         lines.append(
-            f"| {name.replace('_', ' ').title()} | {val} "
+            f"| {str(name).replace('_', ' ').title()} | {val} "
             f"| {data.get('latest_date', 'N/A')} | {data.get('observations', 0)} |"
         )
 
@@ -3905,7 +3919,7 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
 
     # Interpretation
     lines.append("**Interpretation:**")
-    lines.append(f"- Signals with |ICIR| above threshold are classified as **predictive** and receive priority in the ensemble")
+    lines.append("- Signals with |ICIR| above threshold are classified as **predictive** and receive priority in the ensemble")
     lines.append(f"- **{len(weak)}** weak signals were pruned from temporal model features to reduce overfitting")
     if best_ic > 0:
         lines.append(f"- Positive IC for `{best_signal}` indicates it has genuine forward-return predictive power")
@@ -4108,7 +4122,7 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
             lines.append(f"  Organic fraction: {gq['organic_fraction']:.0%}")
     es = hf.get("earnings_surprise", {})
     if es.get("available"):
-        lines.append(f"\n**Earnings Surprise Probability:**")
+        lines.append("\n**Earnings Surprise Probability:**")
         lines.append(f"  P(beat)={es.get('p_beat', 0):.0%}, P(miss)={es.get('p_miss', 0):.0%}, P(inline)={es.get('p_inline', 0):.0%}")
         lines.append(f"  Direction: {es.get('expected_direction', 'neutral')}")
         if es.get("days_to_next_filing"):
@@ -4141,7 +4155,7 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
         for p in ("intrinsic_p10", "intrinsic_p25", "intrinsic_p50", "intrinsic_p75", "intrinsic_p90"):
             val = dcf.get(p)
             label = p.replace("intrinsic_", "").upper()
-            lines.append(f"| {label} | {'${:.2f}'.format(val) if val else 'N/A'} |")
+            lines.append(f"| {label} | {f'${val:.2f}' if val else 'N/A'} |")
         if dcf.get("current_price"):
             lines.append(f"\n**Current Price:** ${dcf['current_price']:.2f}")
         if dcf.get("upside_pct") is not None:
@@ -4254,7 +4268,7 @@ def _build_hf_position(profile: dict[str, Any]) -> str:
     lines.append(f"- Quality multiplier: {pos.get('quality_multiplier', 1):.2f}x")
     lines.append(f"- Survival multiplier: {pos.get('survival_multiplier', 1):.2f}x")
     if pos.get("entry_price"):
-        lines.append(f"\n**Levels:**")
+        lines.append("\n**Levels:**")
         lines.append(f"- Entry: ${pos['entry_price']:.2f}")
         lines.append(f"- Stop: ${pos.get('stop_price', 0):.2f}")
         lines.append(f"- Target: ${pos.get('target_price', 0):.2f}")
@@ -4654,7 +4668,7 @@ def _build_fallback_report(
     included = TIER_SECTIONS.get(tier, TIER_SECTIONS[ReportTier.PREMIUM])
 
     generated_at = profile.get("meta", {}).get(
-        "generated_at", datetime.now(timezone.utc).isoformat(),
+        "generated_at", datetime.now(UTC).isoformat(),
     )
     identity = profile.get("identity", {})
     company_name = identity.get("name", "Unknown Company")
@@ -4833,9 +4847,8 @@ def validate_gemini_report(
 
     # Check survival mode is mentioned if active
     survival = profile.get("survival", {})
-    if survival.get("company_survival_mode_flag"):
-        if "survival" not in md_lower:
-            issues.append("Company is in survival mode but report does not mention survival")
+    if survival.get("company_survival_mode_flag") and "survival" not in md_lower:
+        issues.append("Company is in survival mode but report does not mention survival")
 
     # Check debt-to-equity if available (spot-check for hallucination)
     # Profile stores hierarchy_weights in survival section, not tier2_solvency
@@ -4925,8 +4938,8 @@ def generate_charts(
     try:
         import matplotlib
         matplotlib.use("Agg")  # Non-interactive backend
-        import matplotlib.pyplot as plt
         import matplotlib.dates as mdates
+        import matplotlib.pyplot as plt
         from matplotlib.ticker import FuncFormatter
     except ImportError:
         logger.warning("matplotlib not installed; skipping chart generation.")
@@ -5353,7 +5366,6 @@ def generate_charts(
             ax = axes[0]
             ax.set_facecolor(_CHART_BG)
             theta = intensity * 180  # 0 to 180 degrees
-            colors_gauge = [_CHART_GREEN, _CHART_GOLD, _CHART_RED]
             # Draw arc background
             from matplotlib.patches import Wedge
             for i, (start, end, color) in enumerate([(0, 60, _CHART_GREEN), (60, 120, _CHART_GOLD), (120, 180, _CHART_RED)]):
@@ -5366,7 +5378,7 @@ def generate_charts(
             nx = 0.5 + 0.35 * math.cos(needle_angle)
             ny = 0.35 * math.sin(needle_angle)
             ax.annotate("", xy=(nx, ny), xytext=(0.5, 0),
-                        arrowprops=dict(arrowstyle="-|>", color=_CHART_FG, lw=2),
+                        arrowprops={"arrowstyle": "-|>", "color": _CHART_FG, "lw": 2},
                         xycoords="axes fraction", textcoords="axes fraction")
             ax.text(0.5, -0.15, f"Intensity: {intensity:.2f}", ha="center",
                     color=_CHART_FG, fontsize=12, fontweight="bold",

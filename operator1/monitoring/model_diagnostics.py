@@ -21,7 +21,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -628,7 +627,7 @@ def _compare_forecasting(
 
     # Find most common model type
     model_counts: dict[str, int] = {}
-    for var, model in model_used.items():
+    for model in model_used.values():
         base = model.split("_")[0] if model else "baseline"
         model_counts[base] = model_counts.get(base, 0) + 1
 

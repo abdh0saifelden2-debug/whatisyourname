@@ -23,9 +23,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -101,7 +99,7 @@ class FeatureClassifier:
             return FeatureClass.TICK
 
         # Companion flags are same class as their parent
-        if col_lower.startswith("is_missing_") or col_lower.startswith("invalid_math_"):
+        if col_lower.startswith(("is_missing_", "invalid_math_")):
             return FeatureClass.STATIC  # flags are binary, rarely change
 
         # Tier 3: Variance-based detection (for unknown features)

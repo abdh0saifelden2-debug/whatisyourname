@@ -191,7 +191,7 @@ def fetch_shareholders(
                 r'SA|SAS|SASU|Ltd|Inc|PLC|NV|AG|GmbH|LLC|LP|Trust|'
                 r'Advisors|Partners|Holdings|Securities|Financial|'
                 r'Insurance|Pension|Plan|State|Government|Employee)[^<]*)<',
-                chunk, re.I,
+                chunk, re.IGNORECASE,
             )
             if not name_match:
                 # Try simpler: first link text

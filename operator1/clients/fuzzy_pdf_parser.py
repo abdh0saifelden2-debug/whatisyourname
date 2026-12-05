@@ -31,8 +31,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -389,8 +387,8 @@ def _extract_with_camelot(
         logger.debug("camelot-py not installed, skipping camelot extraction")
         return []
 
-    import tempfile
     import os
+    import tempfile
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -500,7 +498,7 @@ def _extract_with_pdfplumber(
         scored_pages = _score_pages(doc)
         top_pages = [p for p in scored_pages if p[1] > 0.1][:10]
 
-        for page_idx, score in top_pages:
+        for page_idx, _score in top_pages:
             page = doc.pages[page_idx]
             tables = page.extract_tables()
 
@@ -688,9 +686,8 @@ def _validate_extracted_rows(rows: list[dict]) -> list[dict]:
     # gross_profit should be a reasonable fraction of revenue
     rev = values.get("revenue")
     gp = values.get("gross_profit")
-    if rev is not None and gp is not None and rev > 0:
-        if gp / rev < 0.01 or gp > rev:
-            to_remove.add("gross_profit")
+    if rev is not None and gp is not None and rev > 0 and (gp / rev < 0.01 or gp > rev):
+        to_remove.add("gross_profit")
 
     if to_remove:
         rows = [r for r in rows if r["concept"] not in to_remove]
@@ -848,11 +845,11 @@ def _fuzzy_match_concept(
             return canonical
 
     # Build choices dict for rapidfuzz: {pattern: canonical}
-    choices = {pattern: canonical for pattern, canonical in concepts}
+    choices = dict(concepts)
 
     # Try rapidfuzz (much faster and more accurate than difflib)
     try:
-        from rapidfuzz import process, fuzz
+        from rapidfuzz import fuzz, process
         # WRatio is the best general-purpose scorer -- it automatically
         # picks the best combination of ratio, partial_ratio,
         # token_sort_ratio, and token_set_ratio.
@@ -863,7 +860,7 @@ def _fuzzy_match_concept(
             score_cutoff=threshold * 100,  # rapidfuzz uses 0-100 scale
         )
         if result is not None:
-            matched_pattern, score, _ = result
+            matched_pattern, _score, _ = result
             return choices[matched_pattern]
         return None
     except ImportError:
@@ -1374,8 +1371,8 @@ def _ocr_extract_segments(
     Dependencies: ``python-doctr``, ``pypdfium2`` (both optional, graceful fallback).
     """
     try:
-        import pypdfium2 as pdfium
         import numpy as np
+        import pypdfium2 as pdfium
         from doctr.models import ocr_predictor
     except ImportError as exc:
         logger.debug("docTR OCR not available for image PDF: %s", exc)
@@ -1425,7 +1422,6 @@ def _ocr_extract_segments(
             for batch_idx in range(batches_to_run):
                 batch_start = remaining_start + batch_idx * batch_size
                 batch_end = min(batch_start + batch_size, n_pages)
-                batch_scored_count = 0
 
                 logger.info(
                     "OCR batch %d/%d: pages %d-%d",
@@ -1715,9 +1711,10 @@ def extract_segments_from_pdf(
             if not prefer_text:
                 # --- Path 1: Camelot table extraction ---
                 try:
-                    import camelot
-                    import tempfile
                     import os
+                    import tempfile
+
+                    import camelot
 
                     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
                         f.write(pdf_bytes)
@@ -2329,9 +2326,7 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
             # Keep the entry with the SHORTER name (inclusive total)
             # or if same base name, keep the one with higher revenue
             if base in deduped:
-                if len(name) < len(next(k for k, v in total_segments.items() if re.sub(r"\s+from\s+Group\s+production\s*$", "", k, flags=re.IGNORECASE).strip() == base)):
-                    deduped[base] = value
-                elif value > deduped[base]:
+                if len(name) < len(next(k for k, v in total_segments.items() if re.sub(r"\s+from\s+Group\s+production\s*$", "", k, flags=re.IGNORECASE).strip() == base)) or value > deduped[base]:
                     deduped[base] = value
             else:
                 deduped[base] = value
@@ -2775,7 +2770,7 @@ def _parse_sgx_segment_descriptions(text: str) -> dict[str, str]:
             if pos >= 0:
                 # Prefer matches that are followed by description text
                 after = stripped[pos + len(seg_name):].strip()
-                if after and (after[0].isupper() or after.startswith("provides") or after.startswith("reflects")):
+                if after and (after[0].isupper() or after.startswith(("provides", "reflects"))):
                     matched_segment = seg_name
                     match_pos = pos
                     break
@@ -2873,9 +2868,7 @@ def _parse_hkex_revenue_descriptions(text: str) -> dict[str, str]:
         elif current_segment:
             if stripped.startswith(("Cost of revenues", "Gross profit", "Selling and",
                                     "General and admin", "Interest income", "Finance costs",
-                                    "Share of profit", "Income tax", "Profit attributable")):
-                _save_current()
-            elif stripped.startswith(("-", "\u2013", "\u2014")) and "Revenue" not in stripped:
+                                    "Share of profit", "Income tax", "Profit attributable")) or (stripped.startswith(("-", "\u2013", "\u2014")) and "Revenue" not in stripped):
                 _save_current()
             else:
                 current_desc_lines.append(stripped)
@@ -3093,8 +3086,7 @@ def extract_shareholders_from_pdf(
                             pct_col = ci
 
                     # If no clear header, assume col 0 = name, last cols = numbers
-                    if name_col < 0:
-                        name_col = 0
+                    name_col = max(name_col, 0)
 
                     # Extract rows
                     for row in table[1:]:

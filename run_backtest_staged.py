@@ -27,7 +27,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-
 # ---------------------------------------------------------------------------
 # All sub-stages in execution order
 # ---------------------------------------------------------------------------
@@ -284,7 +283,7 @@ def _load_progress(run_dir: str) -> dict:
     path = Path(run_dir) / _PROGRESS_FILENAME
     if path.exists():
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -296,7 +295,7 @@ def _save_progress(run_dir: str, progress: dict) -> None:
     rd = Path(run_dir)
     rd.mkdir(parents=True, exist_ok=True)
     progress["timestamp"] = datetime.now().isoformat()
-    with open(rd / _PROGRESS_FILENAME, "w") as f:
+    with open(rd / _PROGRESS_FILENAME, "w", encoding="utf-8") as f:
         json.dump(progress, f, indent=2)
 
 
@@ -330,7 +329,7 @@ def _print_summary(run_dir: str) -> None:
 
     # Also save the compiler results JSON
     results_path = Path(run_dir) / "staged_compiler_results.json"
-    with open(results_path, "w") as f:
+    with open(results_path, "w", encoding="utf-8") as f:
         json.dump({
             "market": progress.get("market", ""),
             "company": progress.get("company", ""),
@@ -515,7 +514,9 @@ Examples:
         print(_bold("  Running validation..."))
         runner = Path(__file__).resolve().with_name("backtest_runner.py")
         cmd = [sys.executable, str(runner), "--validate", "--run-dir", run_dir]
-        subprocess.run(cmd)
+        # Validation is informational: its exit code does not change the run's
+        # own success, so it is deliberately not checked.
+        subprocess.run(cmd, check=False)
 
     return 0
 

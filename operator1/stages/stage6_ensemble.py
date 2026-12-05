@@ -16,6 +16,7 @@ Sub-stages:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -91,7 +92,8 @@ def run_6_3_conformal(state: PipelineState) -> None:
     cache = state.cache
     try:
         from operator1.models.conformal import (
-            ConformalPIDCalibrator, ConformalCalibrator,
+            ConformalCalibrator,
+            ConformalPIDCalibrator,
             build_conformal_result,
         )
         if state.forecast_result is not None:
@@ -119,10 +121,8 @@ def run_6_3_conformal(state: PipelineState) -> None:
                     if isinstance(vf, dict):
                         _nested[var] = {}
                         for h, val in vf.items():
-                            try:
+                            with contextlib.suppress(TypeError, ValueError):
                                 _nested[var][h] = float(val)
-                            except (TypeError, ValueError):
-                                pass
                         if not _nested[var]:
                             del _nested[var]
 
@@ -175,7 +175,7 @@ def run_6_3_conformal(state: PipelineState) -> None:
                     import numpy as _np
                     _last_close = float(cache["close"].dropna().iloc[-1]) if "close" in cache.columns and cache["close"].notna().any() else None
                     if _last_close and hasattr(state.conformal_result, "intervals"):
-                        for _mc_var, _mc_hd in state.conformal_result.intervals.items():
+                        for _mc_hd in state.conformal_result.intervals.values():
                             if not isinstance(_mc_hd, dict):
                                 continue
                             for _mc_hl, _mc_interval in _mc_hd.items():
@@ -289,7 +289,7 @@ def run_6_5_aggregation(state: PipelineState) -> None:
             _n = 0
             for var, hd in state.pred_result.predictions.items():
                 if isinstance(hd, dict):
-                    for h, hp in hd.items():
+                    for hp in hd.values():
                         pf = getattr(hp, "point_forecast", None)
                         if pf is not None:
                             bounded = bound_survival_forecast(
@@ -443,8 +443,8 @@ def run_6_10_ohlc(state: PipelineState) -> None:
     logger.info("Sub-stage 6.10: OHLC predictor")
     cache = state.cache
     try:
-        from operator1.models.ohlc_predictor import predict_ohlc_series
         from operator1.models.model_synergies import compute_pattern_drift_adjustment
+        from operator1.models.ohlc_predictor import predict_ohlc_series
         state.pattern_drift = compute_pattern_drift_adjustment(state.pattern_result)
         state.ohlc_result = predict_ohlc_series(
             cache,

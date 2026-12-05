@@ -11,19 +11,18 @@ import numpy as np
 import pandas as pd
 
 from operator1.analysis.vanity import (
-    _rnd_growth_mismatch,
-    _sga_bloat_v2,
+    _DEFAULT_LABELS,
+    _assign_label,
     _capital_misallocation,
     _competitive_decay,
-    _sentiment_reality_gap,
-    _assign_label,
     _compute_trend,
     _normalize_score,
+    _rnd_growth_mismatch,
+    _sentiment_reality_gap,
+    _sga_bloat_v2,
     compute_vanity_percentage,
     compute_vanity_score,
-    _DEFAULT_LABELS,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

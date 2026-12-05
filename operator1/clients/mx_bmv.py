@@ -19,6 +19,7 @@ must be obtained first before making API calls.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -85,10 +86,8 @@ class _BMVTokenManager:
             self._session.headers.update(_BMV_HEADERS)
             # Load main page first to get JSESSIONID + F5 cookies
             # (similar to HKEX scraper pattern)
-            try:
+            with contextlib.suppress(Exception):
                 self._session.get(_BMV_BASE_URL, timeout=15)
-            except Exception:
-                pass
         return self._session
 
     def get_token(self) -> str:
@@ -520,6 +519,7 @@ class MXBmvClient:
 
         # Fallback: filing discovery + LLM/fuzzy extraction
         try:
+            # Availability gate, not a use-site import.
             from operator1.clients.filing_discoverer import try_filing_extraction
             df = try_filing_extraction(
                 ticker=identifier,
@@ -848,9 +848,9 @@ def _extract_xbrl_json(zip_bytes: bytes, concept_map: dict[str, str]) -> list[di
     -------
     List of dicts with keys: canonical_name, value, report_date, filing_date.
     """
-    import zipfile
     import io
     import json as _json
+    import zipfile
 
     records: list[dict] = []
 
@@ -1024,10 +1024,10 @@ def _extract_segments_from_xbrl_json(
         - ``segment_details``: {segment_name: {metric: value}}
         - ``n_segments``: int
     """
-    import zipfile
     import io
     import json as _json
     import re as _re
+    import zipfile
 
     result: dict[str, Any] = {
         "segments": {},
@@ -1301,7 +1301,9 @@ def extract_bmv_segment_data(
     # Fallback: try fuzzy PDF extraction if XBRL yielded no segments
     if best_result["n_segments"] < 2:
         try:
-            from operator1.clients.filing_discoverer import try_filing_extraction
+            # Availability gate: proves the discoverer framework is importable
+            # before reporting the PDF fallback as available.
+            from operator1.clients.filing_discoverer import try_filing_extraction  # noqa: F401
             logger.debug(
                 "BMV XBRL segment extraction found %d segments for %s; "
                 "PDF fallback available via filing_discoverer",

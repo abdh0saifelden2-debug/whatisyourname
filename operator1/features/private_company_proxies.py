@@ -34,7 +34,6 @@ them without modification when operating in private company mode.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -354,10 +353,7 @@ def resolve_proxies(cache: pd.DataFrame) -> pd.DataFrame:
     for standard, proxy in PROXY_MAP.items():
         if proxy not in cache.columns:
             continue
-        if standard not in cache.columns:
-            cache[standard] = cache[proxy]
-            resolved_count += 1
-        elif cache[standard].isna().all():
+        if standard not in cache.columns or cache[standard].isna().all():
             cache[standard] = cache[proxy]
             resolved_count += 1
 
@@ -365,10 +361,7 @@ def resolve_proxies(cache: pd.DataFrame) -> pd.DataFrame:
     for standard, proxy in EXTENDED_PROXY_MAP.items():
         if proxy not in cache.columns:
             continue
-        if standard not in cache.columns:
-            cache[standard] = cache[proxy]
-            resolved_count += 1
-        elif cache[standard].isna().all():
+        if standard not in cache.columns or cache[standard].isna().all():
             cache[standard] = cache[proxy]
             resolved_count += 1
 

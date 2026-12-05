@@ -32,6 +32,7 @@ import os
 import pandas as pd
 import pytest
 
+
 # ---------------------------------------------------------------------------
 # Helper: check if an env var is set (loaded from .env or shell)
 # ---------------------------------------------------------------------------
@@ -188,7 +189,7 @@ class TestLiveFRED:
         from operator1.clients.macro_fredapi import fetch_macro_fred
         result = fetch_macro_fred(api_key=os.environ["FRED_API_KEY"])
         assert len(result) > 0, "Should return at least one indicator"
-        for name, series in result.items():
+        for series in result.values():
             assert isinstance(series, pd.Series)
             assert len(series) > 0
 
@@ -285,7 +286,7 @@ class TestLiveZeroKeyWrappers:
     def test_wbgapi_us(self):
         """World Bank -- no key needed but wbgapi must be installed."""
         try:
-            import wbgapi
+            import wbgapi  # noqa: F401
         except ImportError:
             pytest.skip("wbgapi not installed")
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi

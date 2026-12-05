@@ -29,10 +29,10 @@ ZIP structure per year:
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
-import os
 import time
 import zipfile
 from datetime import date
@@ -41,13 +41,19 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.http_utils import cached_get, HTTPError
-
 logger = logging.getLogger(__name__)
 
 _CVM_BASE = "https://dados.cvm.gov.br/api/v1"
 _CVM_DATASET_BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA"
 _CACHE_DIR = Path("cache/br_cvm")
+
+# Kaggle dataset mirrors for CVM data (fallback when Cloudflare blocks)
+_KAGGLE_MIRRORS = {
+    "companies": "soucleberpaiva/brazilian-listed-companies-cvm",
+    "fundamentals": "markfinn1/brazilian-stock-fundamentals",
+    "filings": "fernandosr85/fatobr-cvm-entity-scoped-filings",
+    "cvm_data": "xgj123/cvm-data",
+}
 
 # ---------------------------------------------------------------------------
 # Statement type -> CSV filename pattern within the ZIP
@@ -115,22 +121,26 @@ class BRCvmClient:
 
     def list_companies(self, query: str = "") -> list[dict[str, Any]]:
         """Fetch company list from CVM CSV registry (replaces dead /api/v1/)."""
-        import io
         import csv
+        import io
 
-        try:
-            import requests
-            r = requests.get(
-                f"{_CVM_DATASET_BASE}/CAD/DADOS/cad_cia_aberta.csv",
-                timeout=30,
-                headers=self._headers,
-            )
-            r.raise_for_status()
-            reader = csv.DictReader(io.StringIO(r.text), delimiter=";")
-            items = [row for row in reader if row.get("SIT") == "ATIVO"]
-        except Exception as exc:
-            logger.warning("CVM CSV fetch failed: %s", exc)
+        # Try primary source first
+        content = self._try_download_primary(f"{_CVM_DATASET_BASE}/CAD/DADOS/cad_cia_aberta.csv")
+        
+        # If primary fails, try Kaggle mirror
+        if content is None:
+            content = self._try_download_kaggle_mirror_companies()
+            
+        if content is None:
+            logger.warning("All company registry sources failed")
             items = []
+        else:
+            try:
+                reader = csv.DictReader(io.StringIO(content.decode("latin-1")), delimiter=";")
+                items = [row for row in reader if row.get("SIT") == "ATIVO"]
+            except Exception as exc:
+                logger.warning("CVM CSV parse failed: %s", exc)
+                items = []
 
         companies = []
         for item in items:
@@ -161,6 +171,36 @@ class BRCvmClient:
             ]
             logger.debug("CVM search '%s': %d matches", query, len(companies))
         return companies
+
+    def _try_download_kaggle_mirror_companies(self) -> bytes | None:
+        """Try downloading company registry from Kaggle mirror."""
+        try:
+            import kaggle
+            kaggle.api.authenticate()
+        except Exception as exc:
+            logger.debug("Kaggle not available for companies: %s", exc)
+            return None
+
+        try:
+            import os
+            import tempfile
+            
+            mirror_dataset = _KAGGLE_MIRRORS["companies"]
+            filename = "cad_cia_aberta.csv"
+            
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_download_file(mirror_dataset, filename, path=tmpdir, force=True)
+                filepath = os.path.join(tmpdir, filename)
+                if os.path.exists(filepath):
+                    with open(filepath, "rb") as f:
+                        content = f.read()
+                    logger.info("Downloaded company registry from Kaggle mirror: %s (%d bytes)", filename, len(content))
+                    return content
+        except Exception as exc:
+            logger.warning("Kaggle mirror company registry download failed: %s", exc)
+            return None
+
+        return None
 
     def search_company(self, name: str) -> list[dict[str, Any]]:
         return self.list_companies(query=name)
@@ -240,8 +280,6 @@ class BRCvmClient:
         website, founding date, and fiscal year -- richer than the basic
         registry CSV.
         """
-        import requests as req
-
         current_year = date.today().year
 
         # Try current year first, then previous (FCA may not be filed yet)
@@ -304,20 +342,128 @@ class BRCvmClient:
         Uses a module-level cache (like HKEX session reuse) so that
         multiple statement type calls for the same company share the
         same downloaded ZIP.
-        """
-        import requests
 
+        Uses curl_cffi Chrome impersonation to bypass Cloudflare WAF
+        (Pattern 4 from api-probing-patterns-cheatsheet).
+        Falls back to Kaggle dataset mirrors if Cloudflare blocks.
+        """
         now = time.time()
         if url in _zip_cache and (now - _zip_cache_time.get(url, 0)) < _ZIP_CACHE_TTL:
             return zipfile.ZipFile(io.BytesIO(_zip_cache[url]))
 
-        r = requests.get(url, timeout=60, headers=self._headers)
-        r.raise_for_status()
+        # Try primary source first (dados.cvm.gov.br)
+        content = self._try_download_primary(url)
+        
+        # If primary fails, try Kaggle mirror
+        if content is None:
+            content = self._try_download_kaggle_mirror(url)
+            
+        # If both fail, try yfinance (for financial statements only)
+        if content is None and "DOC/" in url:
+            content = self._try_yfinance_fallback(url)
+            
+        if content is None:
+            raise BRCvmError("download_zip", f"All download sources failed for {url}")
 
-        _zip_cache[url] = r.content
+        _zip_cache[url] = content
         _zip_cache_time[url] = now
 
-        return zipfile.ZipFile(io.BytesIO(r.content))
+        return zipfile.ZipFile(io.BytesIO(content))
+
+    def _try_download_primary(self, url: str) -> bytes | None:
+        """Try downloading from dados.cvm.gov.br with curl_cffi."""
+        try:
+            from curl_cffi import requests as cf_requests
+            session = cf_requests.Session(impersonate="chrome")
+            session.headers.update(self._headers)
+            r = session.get(url, timeout=60)
+            r.raise_for_status()
+            logger.info("Downloaded from primary source: %s (%d bytes)", url, len(r.content))
+            return r.content
+        except ImportError:
+            logger.debug("curl_cffi not available, trying plain requests")
+            try:
+                import requests
+                r = requests.get(url, timeout=60, headers=self._headers)
+                r.raise_for_status()
+                logger.info("Downloaded from primary source (plain requests): %s (%d bytes)", url, len(r.content))
+                return r.content
+            except Exception as exc:
+                logger.warning("Primary download failed (plain requests): %s", exc)
+                return None
+        except Exception as exc:
+            logger.warning("Primary download failed (curl_cffi): %s", exc)
+            return None
+
+    def _try_download_kaggle_mirror(self, url: str) -> bytes | None:
+        """Try downloading from Kaggle dataset mirrors."""
+        try:
+            # Check if kaggle credentials are available
+            import kaggle
+            kaggle.api.authenticate()
+        except Exception as exc:
+            logger.debug("Kaggle not available: %s", exc)
+            return None
+
+        # Map URL to Kaggle dataset
+        mirror_dataset = None
+        if "CAD/DADOS/cad_cia_aberta.csv" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["companies"]
+        elif "DOC/DFP/DADOS/dfp_cia_aberta_" in url or "DOC/ITR/DADOS/itr_cia_aberta_" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["filings"]
+        elif "DOC/FCA/DADOS/fca_cia_aberta_" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["cvm_data"]
+        else:
+            # Try fundamentals mirror for any financial data
+            mirror_dataset = _KAGGLE_MIRRORS["fundamentals"]
+
+        if not mirror_dataset:
+            return None
+
+        try:
+            import os
+            import tempfile
+            
+            # Extract filename from URL
+            filename = url.split("/")[-1]
+            
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_download_file(mirror_dataset, filename, path=tmpdir, force=True)
+                filepath = os.path.join(tmpdir, filename)
+                if os.path.exists(filepath):
+                    with open(filepath, "rb") as f:
+                        content = f.read()
+                    logger.info("Downloaded from Kaggle mirror %s: %s (%d bytes)", mirror_dataset, filename, len(content))
+                    return content
+                else:
+                    # Try without extension for ZIP files
+                    for ext in [".zip", ".csv"]:
+                        alt_path = os.path.join(tmpdir, filename.replace(".zip", ext))
+                        if os.path.exists(alt_path):
+                            with open(alt_path, "rb") as f:
+                                content = f.read()
+                            logger.info("Downloaded from Kaggle mirror %s: %s (%d bytes)", mirror_dataset, filename, len(content))
+                            return content
+        except Exception as exc:
+            logger.warning("Kaggle mirror download failed for %s: %s", url, exc)
+            return None
+
+        return None
+
+    def _try_yfinance_fallback(self, url: str) -> bytes | None:
+        """Generate a synthetic ZIP from yfinance data as last resort.
+        
+        Note: This is NOT PIT-compliant as yfinance doesn't provide filing dates.
+        Only used when all other sources fail.
+        """
+        try:
+            # We can't easily generate a CVM-format ZIP from yfinance
+            # This would require reconstructing the CSV format
+            logger.warning("yfinance fallback not implemented for ZIP generation")
+            return None
+        except Exception as exc:
+            logger.debug("yfinance fallback not available: %s", exc)
+            return None
 
     def _get_filing_dates(self, z: zipfile.ZipFile, doc_prefix: str, year: int, cd_cvm: str) -> dict[str, str]:
         """Extract filing receipt dates (DT_RECEB) from the index CSV.
@@ -651,7 +797,9 @@ class BRCvmClient:
     def _download_pdf_via_discoverer(self, identifier: str) -> bytes | None:
         """Fallback: try the filing discoverer framework for BR PDFs."""
         try:
-            from operator1.clients.filing_discoverer import try_filing_extraction
+            # Availability gate: proves the discoverer framework is importable
+            # before committing to this fallback path.
+            from operator1.clients.filing_discoverer import try_filing_extraction  # noqa: F401
             # The filing discoverer may have a BR path or generic fallback
             logger.debug(
                 "BR segment: trying filing discoverer fallback for %s",
@@ -691,8 +839,8 @@ class BRCvmClient:
                 logger.debug("BR holders: could not resolve CD_CVM for %s", identifier)
                 return holders
 
-            from datetime import date as _date
             import re as _re
+            from datetime import date as _date
 
             # Resolve CNPJ for this company (FRE uses CNPJ as key).
             # B3 tickers like PETR4 need digit stripping to match
@@ -875,8 +1023,8 @@ class BRCvmClient:
                 return transactions
 
             import zipfile
-            from io import BytesIO
             from datetime import date as _date
+            from io import BytesIO
 
             current_year = _date.today().year
             for year in range(current_year - 1, current_year - 3, -1):
@@ -916,10 +1064,8 @@ class BRCvmClient:
                                     shares = 0
                                     for col in ("QT_NEGOCIADA", "Qt_Negociada"):
                                         if col in row.index and pd.notna(row[col]):
-                                            try:
+                                            with contextlib.suppress(ValueError, TypeError):
                                                 shares = int(float(str(row[col]).replace(",", "")))
-                                            except (ValueError, TypeError):
-                                                pass
                                             break
                                     if insider_name:
                                         transactions.append({

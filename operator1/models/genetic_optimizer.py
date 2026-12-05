@@ -13,7 +13,6 @@ Spec refs: Sec E.2 Module Category 4 (Genetic Algorithm for Meta-Optimization)
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -307,7 +306,7 @@ def run_genetic_optimization(
         # Not enough model predictions, use inverse-RMSE fallback
         result.error = "Insufficient model predictions for GA; need at least 2"
         # Return uniform weights as fallback
-        result.best_weights = {name: 1.0 / N_MODELS for name in MODEL_NAMES}
+        result.best_weights = dict.fromkeys(MODEL_NAMES, 1.0 / N_MODELS)
         return result
 
     active_models = list(model_predictions.keys())
@@ -338,7 +337,7 @@ def run_genetic_optimization(
     best_ever_weights = population[0].copy()
     no_improve_count = 0
 
-    for gen in range(n_generations):
+    for _gen in range(n_generations):
         # Evaluate fitness
         fitness_scores = [
             _evaluate_fitness(ind, model_predictions, actuals, active_models)
@@ -415,7 +414,7 @@ def run_genetic_optimization(
         if max_weight > 0.85:
             n_models = len(result.best_weights)
             if n_models > 1:
-                equal = {k: 1.0 / n_models for k in result.best_weights}
+                equal = dict.fromkeys(result.best_weights, 1.0 / n_models)
                 result.best_weights = {
                     k: round(0.7 * result.best_weights[k] + 0.3 * equal[k], 6)
                     for k in result.best_weights

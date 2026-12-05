@@ -35,8 +35,6 @@ import logging
 import os
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -79,7 +77,7 @@ def _build_vae(
     torch module reference for downstream use.
     """
     import torch
-    import torch.nn as nn
+    from torch import nn
 
     class VAEEncoder(nn.Module):
         """Maps input features to latent distribution parameters."""
@@ -259,7 +257,7 @@ def train_and_impute_vae(
         Contains estimated values and confidence scores per variable.
     """
     import torch
-    import torch.nn as nn
+    from torch import nn
     from torch.utils.data import DataLoader, TensorDataset
 
     result = VAEImputerResult(
@@ -320,7 +318,7 @@ def train_and_impute_vae(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
 
-        for epoch in range(epochs):
+        for _epoch in range(epochs):
             epoch_loss = 0.0
             n_batches = 0
 
@@ -470,7 +468,7 @@ def _save_vae_model(
             hidden_dim=np.array([hidden_dim]),
         )
         # Save column order for validation on reload
-        with open(os.path.join(_VAE_CACHE_DIR, "vae_columns.txt"), "w") as f:
+        with open(os.path.join(_VAE_CACHE_DIR, "vae_columns.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(columns))
         logger.info("VAE model cached to %s", _VAE_CACHE_DIR)
     except Exception as exc:
@@ -515,7 +513,7 @@ def load_cached_vae_model(
 
         # Validate columns if provided
         if os.path.exists(cols_path) and expected_columns is not None:
-            with open(cols_path) as f:
+            with open(cols_path, encoding="utf-8") as f:
                 cached_cols = f.read().strip().split("\n")
             if cached_cols != expected_columns:
                 logger.debug("VAE cache column mismatch -- retraining")
@@ -527,7 +525,7 @@ def load_cached_vae_model(
 
         cached_cols = []
         if os.path.exists(cols_path):
-            with open(cols_path) as f:
+            with open(cols_path, encoding="utf-8") as f:
                 cached_cols = f.read().strip().split("\n")
 
         logger.info("Loaded cached VAE model from %s", _VAE_CACHE_DIR)

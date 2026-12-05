@@ -12,14 +12,12 @@ from __future__ import annotations
 import pytest
 
 from operator1.clients.llm_filing_extractor import (
-    FilingExtractionResult,
-    LLMFilingExtractor,
     _EXTRACTION_PROMPT,
     _MARKET_TAXONOMY_HINTS,
+    LLMFilingExtractor,
     get_taxonomy_hint,
 )
 from operator1.clients.pit_registry import MARKETS
-
 
 # ---------------------------------------------------------------------------
 # 1. Coverage: every registered market should have a taxonomy hint

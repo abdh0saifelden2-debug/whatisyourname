@@ -15,7 +15,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.1 Survival Mode Detection
 
-**File:** `operator1/analysis/survival_mode.py` (~822 lines)
+**File:** `operator1/analysis/survival_mode.py` (~1,002 lines)
 **Pipeline step:** Step 5
 **Entry points:** `compute_company_survival_flag()`, `compute_country_survival_flag()`, `compute_country_protected_flag()`, `compute_survival_probability()`, `compute_cox_survival_score()`, `compute_survival_velocity()`, `compute_survival_uncertainty()`
 
@@ -50,7 +50,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.2 Hierarchy Weights
 
-**File:** `operator1/analysis/hierarchy_weights.py` (~400 lines)
+**File:** `operator1/analysis/hierarchy_weights.py` (~405 lines)
 **Pipeline step:** Step 5
 **Entry point:** `compute_hierarchy_weights(cache, config=None, forward_pass_errors=None)`
 
@@ -84,7 +84,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.3 Survival Timeline
 
-**File:** `operator1/analysis/survival_timeline.py` (~780 lines)
+**File:** `operator1/analysis/survival_timeline.py` (~791 lines)
 **Pipeline step:** Step 5.5
 **Entry points:** `compute_survival_timeline()`, `compute_enriched_survival_timeline()`
 
@@ -180,7 +180,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.7 Vanity (Capital Allocation Quality)
 
-**File:** `operator1/analysis/vanity.py` (636 lines)
+**File:** `operator1/analysis/vanity.py` (649 lines)
 **Pipeline step:** Step 5d
 **Entry point:** `compute_vanity_score(cache)`
 
@@ -210,7 +210,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.8 Financial Health Scoring
 
-**File:** `operator1/models/financial_health.py` (~1,260 lines)
+**File:** `operator1/models/financial_health.py` (~1,510 lines)
 **Pipeline step:** Step 5d
 **Entry point:** `compute_financial_health(cache, hierarchy_weights)`
 
@@ -277,7 +277,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.10 Adaptive Model Parameters (Tier 2 Calibration)
 
-**File:** `operator1/analysis/adaptive_model_params.py` (1,185 lines)
+**File:** `operator1/analysis/adaptive_model_params.py` (1,215 lines)
 **Pipeline step:** Step 5k
 **Entry point:** Multiple `compute_*` functions, collected into `AdaptiveModelParams`
 
@@ -330,7 +330,7 @@ Every variable produced by the 10 Layer 2 modules in `operator1/analysis/` + the
 
 ## 2.12 Survival Regime Controller (USS)
 
-**File:** `operator1/analysis/survival_regime_controller.py` (~780 lines)
+**File:** `operator1/analysis/survival_regime_controller.py` (~798 lines)
 **Pipeline step:** Step 5-USS
 **Entry point:** `SurvivalRegimeController.from_cache(cache)`
 

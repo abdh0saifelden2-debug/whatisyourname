@@ -7,7 +7,26 @@
 - **Self-restart pattern (2026-05-03):** `run_backtest_staged.py` and `run_lean_backtest.py` now support self-restarting sub-stage execution for cloud environments with process limits.
 - **Per-sub-stage data snapshots (2026-05-06):** `PipelineState.save_snapshot()` copies cache + state to `snapshots/{sub_id}/` directory for post-hoc inspection.
 - **True terminal separation (2026-05-06):** Staged backtest compiler runs each sub-stage in a separate `subprocess.run()` with terminal isolation.
-- **Total sub-stages: 44** (was 35): +9 from Stage 2, +4 from HF split, -4 from deduplication with Stage 7.4 (which now skips if Stage 2 already ran).
+- **Measured registry (2026-12-03):** `_build_registry()` in `operator1/stages/runner.py`
+  returns **46** sub-stages. Verified with
+  `python -c "from operator1.stages.runner import _build_registry; print(len(_build_registry()))"`.
+
+  | Stage | Sub-stages | IDs |
+  |---|---|---|
+  | 2 | 6 | 2.0, 2.1, 2.2, 2.W1, 2.W2, 2.F |
+  | 3 | 8 | 3.1-3.8 |
+  | 4 | 1 | 4.1 |
+  | 5 | 5 | 5.1-5.5 |
+  | 6 | 11 | 6.1-6.11 |
+  | 7 | 15 | 7.1, 7.2, 7.3, 7.4.0-7.4.7, 7.5.1-7.5.4 |
+  | **Total** | **46** | |
+
+  Stage 1 is outside this registry: `backtest_runner._SUBSTAGE_ORDER` lists its 11
+  sub-stages (1.1, 1.2, 1.3, 1.4a, 1.4b, 1.5, 1.6a, 1.6b, 1.7, 1.8a, 1.8b) because
+  Stage 1 runs before a `PipelineState` exists to checkpoint.
+
+  Earlier revisions of this document said 35, then 44; both were stale. The number
+  above is generated from the code, so trust it over any prose.
 
 Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the monolithic pipeline into per-model sub-stages with checkpoint save/resume via `PipelineState`. It produces no new analytical variables -- it orchestrates execution of Layers 1-5 and persists their state to disk.
 
@@ -17,7 +36,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.1 Pipeline State
 
-**File:** `operator1/pipeline_state.py` (404 lines)
+**File:** `operator1/pipeline_state.py` (567 lines)
 **Purpose:** Mutable state bag replacing hundreds of local variables in `main.py`. Serializes to disk between sub-stages.
 
 ### PipelineState Fields (by stage)
@@ -163,7 +182,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.2 Stage Runner
 
-**File:** `operator1/stages/runner.py` (~350 lines)
+**File:** `operator1/stages/runner.py` (~436 lines)
 **Purpose:** Dispatches sub-stages in dependency order with checkpoint save/resume, graceful degradation, timeout management, and pre-flight validation.
 
 ### Stage Spec Syntax
@@ -199,7 +218,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.3 Stage 3 -- Temporal Analysis
 
-**File:** `operator1/stages/stage3_temporal.py` (295 lines)
+**File:** `operator1/stages/stage3_temporal.py` (359 lines)
 
 | Sub-Stage | ID | Function | Model/Module |
 |-----------|-----|----------|--------------|
@@ -216,7 +235,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.4 Stage 4 -- Forecasting
 
-**File:** `operator1/stages/stage4_forecasting.py` (54 lines)
+**File:** `operator1/stages/stage4_forecasting.py` (55 lines)
 
 | Sub-Stage | ID | Function | Model/Module |
 |-----------|-----|----------|--------------|
@@ -226,7 +245,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.5 Stage 5 -- Forward Modeling
 
-**File:** `operator1/stages/stage5_forward.py` (285 lines)
+**File:** `operator1/stages/stage5_forward.py` (317 lines)
 
 | Sub-Stage | ID | Function | Model/Module |
 |-----------|-----|----------|--------------|
@@ -240,7 +259,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.6 Stage 6 -- Ensemble & Aggregation
 
-**File:** `operator1/stages/stage6_ensemble.py` (455 lines)
+**File:** `operator1/stages/stage6_ensemble.py` (554 lines)
 
 | Sub-Stage | ID | Function | Model/Module |
 |-----------|-----|----------|--------------|
@@ -259,7 +278,7 @@ Every variable and sub-stage in the 6 Layer 6 modules. This layer decomposes the
 
 ## 6.7 Stage 7 -- Integration
 
-**File:** `operator1/stages/stage7_integration.py` (387 lines)
+**File:** `operator1/stages/stage7_integration.py` (653 lines)
 
 | Sub-Stage | ID | Function | Model/Module |
 |-----------|-----|----------|--------------|

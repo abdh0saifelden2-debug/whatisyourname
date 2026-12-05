@@ -17,7 +17,7 @@ Every variable produced by the 3 Layer 5 modules. This layer runs the full analy
 
 ## 5.1 Frequency Resampler
 
-**File:** `operator1/features/frequency_resampler.py` (704 lines)
+**File:** `operator1/features/frequency_resampler.py` (716 lines)
 **Pipeline step:** Step 6.7 (pre-processing)
 **Profile key:** Consumed internally by multi_frequency_runner
 
@@ -63,7 +63,7 @@ Every variable produced by the 3 Layer 5 modules. This layer runs the full analy
 
 ## 5.2 Multi-Frequency Runner
 
-**File:** `operator1/steps/multi_frequency_runner.py` (620 lines)
+**File:** `operator1/steps/multi_frequency_runner.py` (663 lines)
 **Pipeline step:** Step 6.7
 **Profile key:** `multi_frequency` (via fusion)
 
@@ -120,7 +120,7 @@ For each `ResampledCache`, the runner executes:
 
 ## 5.3 Frequency Fusion
 
-**File:** `operator1/models/frequency_fusion.py` (1,283 lines)
+**File:** `operator1/models/frequency_fusion.py` (1,358 lines)
 **Pipeline step:** Step 6.7 (post-processing)
 **Profile key:** `multi_frequency`
 

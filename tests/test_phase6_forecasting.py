@@ -21,7 +21,6 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -109,7 +108,7 @@ class TestComputeMetrics(unittest.TestCase):
         from operator1.models.forecasting import _compute_metrics
         y_true = np.array([1.0, np.nan, 3.0])
         y_pred = np.array([1.0, 2.0, 3.0])
-        mae, rmse = _compute_metrics(y_true, y_pred)
+        mae, _rmse = _compute_metrics(y_true, y_pred)
         # Only indices 0 and 2 are valid.
         self.assertAlmostEqual(mae, 0.0)
 
@@ -142,7 +141,7 @@ class TestSplitTrainTest(unittest.TestCase):
     def test_tiny_array(self):
         from operator1.models.forecasting import _split_train_test
         data = np.array([1.0, 2.0])
-        train, test = _split_train_test(data, test_frac=0.5)
+        train, _test = _split_train_test(data, test_frac=0.5)
         self.assertGreater(len(train), 0)
 
 
@@ -155,7 +154,7 @@ class TestKalmanFilter(unittest.TestCase):
     """Test Kalman filter forecasting."""
 
     def test_kalman_insufficient_data(self):
-        from operator1.models.forecasting import fit_kalman, _MIN_OBS_KALMAN
+        from operator1.models.forecasting import fit_kalman
         series = np.random.randn(5)
         fcast, met = fit_kalman(series)
         self.assertIsNone(fcast)
@@ -168,7 +167,7 @@ class TestKalmanFilter(unittest.TestCase):
 
     def test_kalman_all_nan(self):
         from operator1.models.forecasting import fit_kalman
-        fcast, met = fit_kalman(np.full(100, np.nan))
+        fcast, _met = fit_kalman(np.full(100, np.nan))
         self.assertIsNone(fcast)
 
     def test_kalman_on_smooth_series(self):
@@ -210,7 +209,7 @@ class TestKalmanFilter(unittest.TestCase):
         series[20] = np.nan
         series[50] = np.nan
         # Should still work (clean drops NaN).
-        fcast, met = fit_kalman(series, n_forecast=1)
+        _fcast, met = fit_kalman(series, n_forecast=1)
         # May succeed or fail depending on how many remain.
         # Just verify no crash.
         self.assertIsInstance(met.model_name, str)
@@ -225,20 +224,20 @@ class TestGARCH(unittest.TestCase):
     """Test GARCH volatility forecasting."""
 
     def test_garch_insufficient_data(self):
-        from operator1.models.forecasting import fit_garch, _MIN_OBS_GARCH
+        from operator1.models.forecasting import fit_garch
         fcast, met = fit_garch(np.random.randn(10))
         self.assertIsNone(fcast)
         self.assertFalse(met.fitted)
 
     def test_garch_all_nan(self):
         from operator1.models.forecasting import fit_garch
-        fcast, met = fit_garch(np.full(100, np.nan))
+        fcast, _met = fit_garch(np.full(100, np.nan))
         self.assertIsNone(fcast)
 
     def test_garch_missing_import_graceful(self):
         from operator1.models.forecasting import fit_garch
         with patch.dict(sys.modules, {"arch": None}):
-            fcast, met = fit_garch(np.random.randn(100))
+            _fcast, met = fit_garch(np.random.randn(100))
         # Should not crash regardless of whether arch was already loaded.
         self.assertIsInstance(met.model_name, str)
 
@@ -292,14 +291,14 @@ class TestVAR(unittest.TestCase):
     def test_var_insufficient_data(self):
         from operator1.models.forecasting import fit_var
         data = self._make_var_data(10)
-        fcast, met = fit_var(data, "var_a")
+        _fcast, met = fit_var(data, "var_a")
         # Should fall back to AR(1) or fail gracefully.
         self.assertIn(met.model_name, ("var", "ar1"))
 
     def test_var_missing_target_col(self):
         from operator1.models.forecasting import fit_var
         data = self._make_var_data(100)
-        fcast, met = fit_var(data, "nonexistent")
+        fcast, _met = fit_var(data, "nonexistent")
         self.assertIsNone(fcast)
 
     def test_var_on_multivariate_data(self):
@@ -324,7 +323,7 @@ class TestVAR(unittest.TestCase):
 
         from operator1.models.forecasting import fit_var
         data = self._make_var_data(200)
-        fcast, met = fit_var(data, "var_b", n_forecast=3)
+        fcast, _met = fit_var(data, "var_b", n_forecast=3)
         if fcast is not None:
             self.assertIsInstance(fcast, np.ndarray)
             self.assertEqual(len(fcast), 3)
@@ -347,7 +346,7 @@ class TestAR1Fallback(unittest.TestCase):
             "x": np.cumsum(np.random.randn(30) * 0.01),
             "y": np.cumsum(np.random.randn(30) * 0.01),
         }, index=idx)
-        fcast, met = fit_var(data, "x", n_forecast=3)
+        _fcast, met = fit_var(data, "x", n_forecast=3)
         # Should have used AR(1) fallback.
         if met.fitted:
             self.assertIn("ar1", met.model_name)
@@ -362,7 +361,7 @@ class TestLSTM(unittest.TestCase):
     """Test LSTM and its fallback chain."""
 
     def test_lstm_insufficient_data(self):
-        from operator1.models.forecasting import fit_lstm, _MIN_OBS_LSTM
+        from operator1.models.forecasting import fit_lstm
         fcast, met = fit_lstm(np.random.randn(20), n_forecast=1)
         # Should fall back to tree/linear.
         if fcast is not None:
@@ -373,7 +372,7 @@ class TestLSTM(unittest.TestCase):
 
     def test_lstm_all_nan(self):
         from operator1.models.forecasting import fit_lstm
-        fcast, met = fit_lstm(np.full(200, np.nan))
+        _fcast, met = fit_lstm(np.full(200, np.nan))
         # All NaN -> insufficient data for everything.
         # May return None or fallback result.
         self.assertIsInstance(met.model_name, str)
@@ -432,7 +431,7 @@ class TestLinearFallback(unittest.TestCase):
 
     def test_fallback_insufficient_data(self):
         from operator1.models.forecasting import _fit_linear_fallback
-        fcast, met = _fit_linear_fallback(
+        fcast, _met = _fit_linear_fallback(
             np.array([1.0, 2.0]), n_forecast=1, lookback=10, random_state=42
         )
         self.assertIsNone(fcast)
@@ -453,7 +452,7 @@ class TestTreeEnsemble(unittest.TestCase):
             "feat1": np.random.randn(10),
             "target": np.random.randn(10),
         }, index=idx)
-        fcast, met = fit_tree_ensemble(df, "target")
+        fcast, _met = fit_tree_ensemble(df, "target")
         self.assertIsNone(fcast)
 
     def test_tree_missing_target(self):
@@ -463,7 +462,7 @@ class TestTreeEnsemble(unittest.TestCase):
             "feat1": np.random.randn(50),
             "feat2": np.random.randn(50),
         }, index=idx)
-        fcast, met = fit_tree_ensemble(df, "nonexistent")
+        fcast, _met = fit_tree_ensemble(df, "nonexistent")
         self.assertIsNone(fcast)
 
     def test_tree_on_tabular_data(self):
@@ -511,7 +510,7 @@ class TestTreeEnsemble(unittest.TestCase):
         from operator1.models.forecasting import fit_tree_ensemble
         idx = _make_daily_index(50)
         df = pd.DataFrame({"target": np.random.randn(50)}, index=idx)
-        fcast, met = fit_tree_ensemble(df, "target")
+        fcast, _met = fit_tree_ensemble(df, "target")
         self.assertIsNone(fcast)
 
 
@@ -525,7 +524,7 @@ class TestTryLoadTreeModel(unittest.TestCase):
         except ImportError:
             self.skipTest("sklearn not installed")
 
-        from operator1.models.forecasting import _try_load_tree_model, ModelMetrics
+        from operator1.models.forecasting import ModelMetrics, _try_load_tree_model
         met = ModelMetrics()
         model = _try_load_tree_model(42, met)
         self.assertIsNotNone(model)
@@ -553,7 +552,7 @@ class TestBaseline(unittest.TestCase):
 
     def test_baseline_empty_series(self):
         from operator1.models.forecasting import fit_baseline
-        fcast, met = fit_baseline(np.array([]), n_forecast=3)
+        fcast, _met = fit_baseline(np.array([]), n_forecast=3)
         self.assertIsNotNone(fcast)
         self.assertEqual(len(fcast), 3)
         # Should return zeros.
@@ -561,20 +560,20 @@ class TestBaseline(unittest.TestCase):
 
     def test_baseline_all_nan(self):
         from operator1.models.forecasting import fit_baseline
-        fcast, met = fit_baseline(np.full(10, np.nan), n_forecast=2)
+        fcast, _met = fit_baseline(np.full(10, np.nan), n_forecast=2)
         self.assertIsNotNone(fcast)
         self.assertEqual(len(fcast), 2)
 
     def test_baseline_last_value(self):
         from operator1.models.forecasting import fit_baseline
         series = np.array([10.0, 20.0, 30.0])
-        fcast, met = fit_baseline(series, n_forecast=3, method="last")
+        fcast, _met = fit_baseline(series, n_forecast=3, method="last")
         np.testing.assert_array_equal(fcast, [30.0, 30.0, 30.0])
 
     def test_baseline_ema(self):
         from operator1.models.forecasting import fit_baseline
         series = np.array([10.0, 20.0, 30.0, 40.0, 50.0])
-        fcast, met = fit_baseline(series, n_forecast=1, method="ema", ema_span=3)
+        fcast, _met = fit_baseline(series, n_forecast=1, method="ema", ema_span=3)
         self.assertIsNotNone(fcast)
         # EMA should be between min and max.
         self.assertGreater(fcast[0], 10.0)
@@ -583,7 +582,7 @@ class TestBaseline(unittest.TestCase):
     def test_baseline_ema_single_value(self):
         from operator1.models.forecasting import fit_baseline
         series = np.array([42.0])
-        fcast, met = fit_baseline(series, n_forecast=2, method="ema")
+        fcast, _met = fit_baseline(series, n_forecast=2, method="ema")
         # With only 1 value, should use last-value.
         np.testing.assert_array_equal(fcast, [42.0, 42.0])
 
@@ -641,13 +640,13 @@ class TestBurnoutRefit(unittest.TestCase):
     def test_burnout_insufficient_data(self):
         from operator1.models.forecasting import _burnout_refit, fit_baseline
         series = np.array([1.0, 2.0, 3.0])
-        fcast, met = _burnout_refit(series, fit_baseline, n_forecast=1)
+        fcast, _met = _burnout_refit(series, fit_baseline, n_forecast=1)
         self.assertIsNone(fcast)
 
     def test_burnout_with_baseline(self):
         from operator1.models.forecasting import _burnout_refit, fit_baseline
         series = _make_smooth_series(200)
-        fcast, met = _burnout_refit(series, fit_baseline, n_forecast=3)
+        fcast, _met = _burnout_refit(series, fit_baseline, n_forecast=3)
         # Baseline always succeeds, so burnout should return something.
         self.assertIsNotNone(fcast)
         self.assertEqual(len(fcast), 3)
@@ -656,7 +655,7 @@ class TestBurnoutRefit(unittest.TestCase):
         """Burnout should try shrinking windows and pick the best."""
         from operator1.models.forecasting import _burnout_refit, fit_baseline
         series = _make_smooth_series(300)
-        fcast, met = _burnout_refit(
+        fcast, _met = _burnout_refit(
             series, fit_baseline, n_forecast=1, window=126, patience=3
         )
         self.assertIsNotNone(fcast)
@@ -699,7 +698,7 @@ class TestRunForecasting(unittest.TestCase):
     """Test the top-level forecasting pipeline."""
 
     def test_returns_tuple(self):
-        from operator1.models.forecasting import run_forecasting, ForecastResult
+        from operator1.models.forecasting import ForecastResult, run_forecasting
         cache = _make_forecast_cache(100)
         result_cache, result = run_forecasting(
             cache,
@@ -733,7 +732,7 @@ class TestRunForecasting(unittest.TestCase):
 
     def test_forecast_horizons(self):
         """Forecasts should include all defined horizons."""
-        from operator1.models.forecasting import run_forecasting, HORIZONS
+        from operator1.models.forecasting import HORIZONS, run_forecasting
         cache = _make_forecast_cache(100)
         _, result = run_forecasting(
             cache,
@@ -821,13 +820,13 @@ class TestRegimeAndForecastingIntegration(unittest.TestCase):
 
     def test_pipeline_sequence(self):
         """Run regime detection followed by forecasting on the same cache."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_forecast_cache(200)
 
         # Step 1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
         self.assertIn("regime_label", cache.columns)
 
         # Step 2: Forecasting.
@@ -840,8 +839,8 @@ class TestRegimeAndForecastingIntegration(unittest.TestCase):
 
     def test_regime_columns_survive_forecasting(self):
         """Forecasting should not remove regime columns."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_forecast_cache(150)
         cache, _ = detect_regimes_and_breaks(cache, n_regimes=2)
@@ -876,12 +875,12 @@ class TestConstants(unittest.TestCase):
 
     def test_min_obs_positive(self):
         from operator1.models.forecasting import (
-            _MIN_OBS_KALMAN,
+            _MIN_OBS_BASELINE,
             _MIN_OBS_GARCH,
-            _MIN_OBS_VAR,
+            _MIN_OBS_KALMAN,
             _MIN_OBS_LSTM,
             _MIN_OBS_TREE,
-            _MIN_OBS_BASELINE,
+            _MIN_OBS_VAR,
         )
         self.assertGreater(_MIN_OBS_KALMAN, 0)
         self.assertGreater(_MIN_OBS_GARCH, 0)

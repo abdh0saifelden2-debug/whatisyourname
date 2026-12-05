@@ -62,6 +62,29 @@ def _benford_chi_squared(values: np.ndarray) -> float | None:
     return chi_sq
 
 
+def _extract_beneish_m8(fh_result: object | None) -> float | None:
+    """Return the Beneish M8 score from a ``FinancialHealthResult`` (or dict).
+
+    ``FinancialHealthResult`` exposes ``beneish_m: BeneishMResult``
+    (``financial_health.py:331``), whose score is ``beneish_m.m_score``
+    (``financial_health.py:285``).  Earlier code read flat attributes
+    (``beneish_m_score``, ``fh_beneish_m_score``) that never existed, so this
+    value was always ``None`` and both the Component-1 score and the M5/M8
+    agreement check silently degraded.
+    """
+    if fh_result is None:
+        return None
+    if isinstance(fh_result, dict):
+        return fh_result.get("beneish_m_score")
+    nested = getattr(fh_result, "beneish_m", None)
+    if nested is not None:
+        value = getattr(nested, "m_score", None)
+        if value is not None:
+            return value
+    # Tolerate objects that do expose the flat name (e.g. a profile dict subclass).
+    return getattr(fh_result, "beneish_m_score", None)
+
+
 def compute_earnings_smoothing(
     income_df: pd.DataFrame,
     cashflow_df: pd.DataFrame,
@@ -99,12 +122,7 @@ def compute_earnings_smoothing(
         # --- Component 1: Beneish M-Score probability ---
         beneish_score = 50.0
         if fh_result is not None:
-            m_score = getattr(fh_result, "beneish_m_score", None)
-            if m_score is None:
-                # Try nested attribute
-                beneish_dict = getattr(fh_result, "altman_z", None)
-                if isinstance(fh_result, dict):
-                    m_score = fh_result.get("beneish_m_score")
+            m_score = _extract_beneish_m8(fh_result)
             if m_score is not None:
                 result.beneish_probability = float(m_score)
                 # M > -2.22 = likely manipulator (higher M = worse)
@@ -219,10 +237,7 @@ def compute_earnings_smoothing(
         # --- Phase 1: Beneish M5-Score (5-variable variant, Beneish 1999) ---
         try:
             if fh_result is not None:
-                m8 = getattr(fh_result, "fh_beneish_m_score", None)
-                if m8 is None:
-                    # Try attribute name variants
-                    m8 = getattr(fh_result, "beneish_m_score", None)
+                m8 = _extract_beneish_m8(fh_result)
 
                 # M5 uses only 5 of the 8 variables: DSRI, GMI, AQI, SGI, DEPI
                 # M5 = -6.065 + 0.823*DSRI + 0.906*GMI + 0.593*AQI + 0.717*SGI + 0.107*DEPI

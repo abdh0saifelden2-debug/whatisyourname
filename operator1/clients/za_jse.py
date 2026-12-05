@@ -163,8 +163,9 @@ def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 4) -> str:
     identification automatically.
     """
     try:
-        import pdfplumber
         import io
+
+        import pdfplumber
         full_text = ""
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             for page in pdf.pages[:max_pages]:
@@ -328,7 +329,8 @@ class ZAJseClient:
                         import re as _re
                         ts_match = _re.search(r"/Date\((\d+)", str(listing_date))
                         if ts_match:
-                            from datetime import datetime as _dt, timezone as _tz
+                            from datetime import datetime as _dt
+                            from datetime import timezone as _tz
                             dt = _dt.fromtimestamp(int(ts_match.group(1)) / 1000, tz=_tz.utc)
                             profile["listing_date"] = dt.strftime("%Y-%m-%d")
                     logger.info(
@@ -851,8 +853,9 @@ def _parse_director_dealings_pdf(
     2. Key-value (Naspers/Lighthouse style): labeled lines like "Director: X"
     """
     try:
-        import pdfplumber
         import io
+
+        import pdfplumber
     except ImportError:
         logger.debug("pdfplumber not installed -- cannot parse JSE dealing PDFs")
         return []

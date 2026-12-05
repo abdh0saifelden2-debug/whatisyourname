@@ -20,13 +20,12 @@ Top-level entry points:
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -83,7 +82,7 @@ def generate_fpdf2_pdf(
         company = identity.get("name", "Company Analysis")
         ticker = identity.get("ticker", "")
         generated = profile.get("meta", {}).get(
-            "generated_at", datetime.now(timezone.utc).isoformat()
+            "generated_at", datetime.now(UTC).isoformat()
         )
 
         pdf = FPDF()
@@ -121,7 +120,7 @@ def generate_fpdf2_pdf(
                 # First section is everything before the first ##
                 lines = section.strip().split("\n")
                 # Skip the title line (already on cover)
-                content_lines = [l for l in lines if not l.startswith("# ")]
+                content_lines = [ln for ln in lines if not ln.startswith("# ")]
                 if content_lines:
                     pdf.set_font("Helvetica", "", 9)
                     text = "\n".join(content_lines).strip()
@@ -154,7 +153,7 @@ def generate_fpdf2_pdf(
                     continue
 
                 # Skip image references and table separators
-                if stripped.startswith("![") or stripped.startswith("|--"):
+                if stripped.startswith(("![", "|--")):
                     continue
 
                 # Check if near page bottom before rendering
@@ -321,7 +320,7 @@ def generate_mplfinance_charts(
         ohlcv = ohlcv.dropna(subset=["open", "high", "low", "close"])
 
         if len(ohlcv) > 10:
-            save_cfg = dict(fname=str(out / "price_candlestick.png"), dpi=180, pad_inches=0.3)
+            save_cfg = {"fname": str(out / "price_candlestick.png"), "dpi": 180, "pad_inches": 0.3}
 
             # Add moving averages and Bollinger bands if enough data
             addplots = []
@@ -371,7 +370,7 @@ def generate_mplfinance_charts(
                 pred_dates = pd.bdate_range(start=last_date + pd.Timedelta(days=1), periods=len(pred_df))
                 pred_df.index = pred_dates
 
-                save_cfg = dict(fname=str(out / "predicted_candles_month.png"), dpi=180, pad_inches=0.3)
+                save_cfg = {"fname": str(out / "predicted_candles_month.png"), "dpi": 180, "pad_inches": 0.3}
                 mpf.plot(
                     pred_df[["open", "high", "low", "close"]],
                     type="candle",
@@ -515,10 +514,8 @@ def generate_plotly_dashboard(
 
         # Ensure DatetimeIndex
         if not isinstance(cache.index, pd.DatetimeIndex):
-            try:
+            with contextlib.suppress(Exception):
                 cache.index = pd.to_datetime(cache.index)
-            except Exception:
-                pass
 
         # -- Panel 1: Interactive Candlestick --
         has_ohlcv = all(c in cache.columns for c in ("open", "high", "low", "close"))
@@ -575,19 +572,19 @@ def generate_plotly_dashboard(
                 r=values + [values[0]],
                 theta=categories + [categories[0]],
                 fill="toself",
-                fillcolor=f"rgba(109, 74, 255, 0.2)",
-                line=dict(color=_ACCENT, width=2),
+                fillcolor="rgba(109, 74, 255, 0.2)",
+                line={"color": _ACCENT, "width": 2},
                 name="Health Score",
             ))
             fig_radar.update_layout(
                 title="Financial Health Radar (0-100 per tier)",
                 template="plotly_dark",
                 paper_bgcolor=_BG, plot_bgcolor=_BG,
-                polar=dict(
-                    radialaxis=dict(visible=True, range=[0, 100], color=_FG),
-                    angularaxis=dict(color=_FG),
-                    bgcolor=_BG,
-                ),
+                polar={
+                    "radialaxis": {"visible": True, "range": [0, 100], "color": _FG},
+                    "angularaxis": {"color": _FG},
+                    "bgcolor": _BG,
+                },
                 height=500,
             )
             figs.append(fig_radar)
@@ -598,23 +595,23 @@ def generate_plotly_dashboard(
             flag = cache["company_survival_mode_flag"].fillna(0)
             fig_surv.add_trace(go.Scatter(
                 x=cache.index, y=flag,
-                fill="tozeroy", fillcolor=f"rgba(220, 53, 69, 0.3)",
-                line=dict(color=_RED, width=1),
+                fill="tozeroy", fillcolor="rgba(220, 53, 69, 0.3)",
+                line={"color": _RED, "width": 1},
                 name="Company Distress",
             ))
             if "country_survival_mode_flag" in cache.columns:
                 cflag = cache["country_survival_mode_flag"].fillna(0)
                 fig_surv.add_trace(go.Scatter(
                     x=cache.index, y=cflag + 1.1,
-                    fill="tozeroy", fillcolor=f"rgba(232, 149, 10, 0.3)",
-                    line=dict(color=_GOLD, width=1),
+                    fill="tozeroy", fillcolor="rgba(232, 149, 10, 0.3)",
+                    line={"color": _GOLD, "width": 1},
                     name="Country Crisis",
                 ))
             fig_surv.update_layout(
                 title="Survival Mode Timeline",
                 template="plotly_dark",
                 paper_bgcolor=_BG, plot_bgcolor=_BG,
-                yaxis=dict(visible=False),
+                yaxis={"visible": False},
                 height=300,
             )
             figs.append(fig_surv)
@@ -627,21 +624,21 @@ def generate_plotly_dashboard(
                 mode="gauge+number",
                 value=float(intensity),
                 title={"text": "Conflict Risk Intensity"},
-                gauge=dict(
-                    axis=dict(range=[0, 1], tickcolor=_FG),
-                    bar=dict(color=_ACCENT),
-                    steps=[
-                        dict(range=[0, 0.3], color=_GREEN),
-                        dict(range=[0.3, 0.6], color=_GOLD),
-                        dict(range=[0.6, 1.0], color=_RED),
+                gauge={
+                    "axis": {"range": [0, 1], "tickcolor": _FG},
+                    "bar": {"color": _ACCENT},
+                    "steps": [
+                        {"range": [0, 0.3], "color": _GREEN},
+                        {"range": [0.3, 0.6], "color": _GOLD},
+                        {"range": [0.6, 1.0], "color": _RED},
                     ],
-                    threshold=dict(
-                        line=dict(color=_FG, width=2),
-                        thickness=0.8,
-                        value=float(intensity),
-                    ),
-                ),
-                number=dict(font=dict(color=_FG)),
+                    "threshold": {
+                        "line": {"color": _FG, "width": 2},
+                        "thickness": 0.8,
+                        "value": float(intensity),
+                    },
+                },
+                number={"font": {"color": _FG}},
             ))
             fig_gauge.update_layout(
                 template="plotly_dark",

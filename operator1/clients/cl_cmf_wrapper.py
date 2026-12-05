@@ -20,16 +20,16 @@ Coverage: ~200+ listed companies, $0.4T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-from operator1.http_utils import cached_get, HTTPError
+from operator1.http_utils import cached_get
 
 logger = logging.getLogger(__name__)
 
@@ -111,9 +111,8 @@ def _resolve_adr_ticker(identifier: str) -> str:
 
     # Substring match
     for local, adr in _CHILE_ADR_MAP.items():
-        if local in key or key in local:
-            if adr.isalpha() and len(adr) <= 5:
-                return adr
+        if (local in key or key in local) and adr.isalpha() and len(adr) <= 5:
+            return adr
 
     return ""
 
@@ -485,13 +484,11 @@ class CLCmfClient:
                     identifier, adr_ticker, statement_type, len(df),
                 )
                 # Cache the result under the Chilean identifier
-                try:
+                with contextlib.suppress(Exception):
                     self._write_cache(
                         identifier, cache_key,
                         df.to_dict(orient="records"),
                     )
-                except Exception:
-                    pass
                 return df
 
         except ImportError:

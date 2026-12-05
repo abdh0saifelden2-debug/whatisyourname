@@ -288,11 +288,11 @@ def _fetch_foreign_ownership_table() -> dict[str, dict]:
             logger.warning("Tadawul foreign ownership page: %d", r.status_code)
             return _foreign_ownership_cache or result
 
-        tables = re.findall(r"<table[^>]*>(.*?)</table>", r.text, re.DOTALL | re.I)
+        tables = re.findall(r"<table[^>]*>(.*?)</table>", r.text, re.DOTALL | re.IGNORECASE)
         if not tables:
             return result
 
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tables[0], re.DOTALL | re.I)
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tables[0], re.DOTALL | re.IGNORECASE)
         for row in rows:
             cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
             cells_clean = [re.sub(r"<[^>]+>", "", c).strip() for c in cells]
@@ -399,11 +399,10 @@ def _get_xbrl_links(symbol: str, s=None) -> list[dict]:
 
     # Extract filing dates from the table structure
     # The table rows alternate: period label, then dates per year
-    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.I)
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.IGNORECASE)
     period_dates: list[tuple[str, str]] = []  # (period_type, filing_date)
 
     in_xbrl_section = False
-    current_period = ""
     for row in rows:
         text = re.sub(r"<[^>]+>", " ", row).strip()
         text = re.sub(r"\s+", " ", text)
@@ -779,7 +778,7 @@ class SATadawulClient:
         # Fuzzy match if no substring hits
         if not results and len(q) >= 3:
             try:
-                from rapidfuzz import process, fuzz
+                from rapidfuzz import fuzz, process
                 choices = {
                     sym: info.get("name", "").lower()
                     for sym, info in directory.items()
@@ -1125,7 +1124,7 @@ class SATadawulClient:
                 return transactions
 
             # Parse board report dates from the table
-            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.I)
+            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.IGNORECASE)
             for row in rows:
                 cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
                 cells_clean = [re.sub(r"<[^>]+>", "", c).strip() for c in cells]

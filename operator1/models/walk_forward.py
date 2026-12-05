@@ -49,7 +49,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -159,7 +159,6 @@ class WFBaselineModel:
 
     def fit(self, history: pd.Series) -> None:
         """No-op for baseline."""
-        pass
 
 
 class WFEMAModel:
@@ -180,7 +179,6 @@ class WFEMAModel:
 
     def fit(self, history: pd.Series) -> None:
         """No-op -- EMA is non-parametric."""
-        pass
 
 
 class WFLinearTrendModel:
@@ -243,7 +241,6 @@ class WFMeanReversionModel:
 
     def fit(self, history: pd.Series) -> None:
         """No-op."""
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -437,7 +434,6 @@ def run_walk_forward(
     try:
         for t in range(min_history, n_days - 1):
             day_t = dates[t]
-            day_t1 = dates[t + 1]
             day_str = str(day_t.date()) if hasattr(day_t, "date") else str(day_t)
 
             mode = str(survival_modes.iloc[t]) if t < len(survival_modes) else "normal"
@@ -561,7 +557,7 @@ def get_mode_weights_from_walk_forward(
             result[mode] = {name: w / total for name, w in inv_mae.items()}
         else:
             n = len(inv_mae)
-            result[mode] = {name: 1.0 / n for name in inv_mae}
+            result[mode] = dict.fromkeys(inv_mae, 1.0 / n)
 
     return result
 
@@ -668,8 +664,8 @@ def compute_mode_confidence_sets(
             continue
 
         try:
-            from arch.bootstrap import MCS as ArchMCS
             import pandas as _pd
+            from arch.bootstrap import MCS as ArchMCS
 
             # Build loss DataFrame (columns = models, rows = days)
             losses_dict = {

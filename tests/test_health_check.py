@@ -4,9 +4,7 @@ Tests use mocked probes to avoid hitting real APIs.
 """
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
+from datetime import UTC
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -23,10 +21,8 @@ from operator1.monitoring.health_check import (
     is_market_healthy,
     load_health_report,
     preflight_check,
-    run_health_check,
     save_health_report,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -285,9 +281,9 @@ class TestAlerting:
 
 class TestPreflight:
     def test_preflight_healthy(self, health_file):
-        from datetime import datetime, timezone
+        from datetime import datetime
         report = HealthReport(
-            last_check=datetime.now(timezone.utc).isoformat(),
+            last_check=datetime.now(UTC).isoformat(),
         )
         report.markets["us_sec_edgar"] = MarketHealth(
             market_id="us_sec_edgar", status="healthy",
@@ -299,9 +295,9 @@ class TestPreflight:
         assert "healthy" in msg
 
     def test_preflight_critical(self, health_file):
-        from datetime import datetime, timezone
+        from datetime import datetime
         report = HealthReport(
-            last_check=datetime.now(timezone.utc).isoformat(),
+            last_check=datetime.now(UTC).isoformat(),
         )
         report.markets["cl_cmf"] = MarketHealth(
             market_id="cl_cmf", status="critical",

@@ -6,7 +6,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroFredapi:
@@ -37,7 +36,7 @@ class TestMacroFredapi:
             result = fetch_macro_fred(api_key="test_key_123")
 
         assert len(result) > 0
-        for name, series in result.items():
+        for series in result.values():
             assert isinstance(series, pd.Series)
             assert len(series) == 3
 

@@ -6,7 +6,6 @@ TMX API is free and requires no authentication.
 """
 
 import pytest
-import pandas as pd
 
 
 class TestTMXGetQuote:

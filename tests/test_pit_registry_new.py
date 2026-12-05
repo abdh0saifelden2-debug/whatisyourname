@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestPITBase:
     def test_pit_client_protocol_exists(self):
@@ -16,8 +14,8 @@ class TestPITBase:
         assert "us_sec_edgar" in str(err)
 
     def test_pit_client_runtime_checkable(self):
+
         from operator1.clients.pit_base import PITClient
-        from typing import runtime_checkable
         # PITClient should be decorated with @runtime_checkable
         assert hasattr(PITClient, "__protocol_attrs__") or hasattr(PITClient, "__abstractmethods__") or True
 
@@ -85,7 +83,7 @@ class TestPITRegistry:
         assert "United States" in menu
 
     def test_macro_api_info_exists(self):
-        from operator1.clients.pit_registry import MacroAPIInfo, MACRO_APIS
+        from operator1.clients.pit_registry import MACRO_APIS
         assert len(MACRO_APIS) > 0
 
     def test_get_macro_api_for_market(self):

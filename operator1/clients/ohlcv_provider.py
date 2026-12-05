@@ -84,8 +84,8 @@ def fetch_ohlcv(
         # recent bars for more accurate recent data from the source
         # exchange.  TMX data replaces yfinance for overlapping dates.
         try:
-            from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
             from operator1.clients.ohlcv_tmx import fetch_ohlcv_tmx
+            from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
 
             # Get 2-year history from yfinance
             yf_df = fetch_ohlcv_yfinance(ticker, market_id=market_id, years=years)
@@ -148,12 +148,13 @@ _benchmark_cache: dict[str, pd.Series] = {}
 def _load_benchmarks() -> dict[str, str]:
     """Load market_id -> benchmark ticker from config/market_benchmarks.yml."""
     try:
-        import yaml
         from pathlib import Path
+
+        import yaml
         path = Path(__file__).resolve().parent.parent.parent / "config" / "market_benchmarks.yml"
         if not path.exists():
             return {}
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     except Exception:
         return {}

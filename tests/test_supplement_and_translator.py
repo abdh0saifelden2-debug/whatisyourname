@@ -12,8 +12,6 @@ Validates:
 from __future__ import annotations
 
 import pandas as pd
-import pytest
-
 
 # ---------------------------------------------------------------------------
 # canonical_translator tests
@@ -24,10 +22,10 @@ class TestCanonicalTranslator:
 
     def test_import(self):
         from operator1.clients.canonical_translator import (
+            get_concept_map,
+            pivot_to_canonical_wide,
             translate_financials,
             translate_profile,
-            pivot_to_canonical_wide,
-            get_concept_map,
         )
         assert callable(translate_financials)
         assert callable(translate_profile)
@@ -339,11 +337,6 @@ class TestSupplement:
         from operator1.clients.supplement import (
             enrich_profile,
             openfigi_enrich,
-            euronext_enrich,
-            jpx_enrich,
-            twse_enrich,
-            b3_enrich,
-            santiago_enrich,
         )
         assert callable(enrich_profile)
         assert callable(openfigi_enrich)
@@ -358,10 +351,9 @@ class TestSupplement:
 
     def test_enrich_profile_merge_logic(self):
         """Enrichment should fill empty fields but not overwrite existing ones."""
-        from operator1.clients.supplement import enrich_profile
-
         # Mock the enricher by temporarily patching _MARKET_ENRICHERS
         from operator1.clients import supplement as sup_mod
+        from operator1.clients.supplement import enrich_profile
 
         original = sup_mod._MARKET_ENRICHERS.get("eu_esef")
         sup_mod._MARKET_ENRICHERS["eu_esef"] = lambda t, **kw: {
@@ -387,8 +379,8 @@ class TestSupplement:
 
     def test_enrich_profile_handles_exception(self):
         """If the enricher raises, the original profile should be returned."""
-        from operator1.clients.supplement import enrich_profile
         from operator1.clients import supplement as sup_mod
+        from operator1.clients.supplement import enrich_profile
 
         original = sup_mod._MARKET_ENRICHERS.get("jp_jquants")
         sup_mod._MARKET_ENRICHERS["jp_jquants"] = lambda t, **kw: (_ for _ in ()).throw(
@@ -509,8 +501,8 @@ class TestTranslatorIntegration:
     def test_full_pipeline_wide_format(self):
         """Full pipeline: translate -> pivot should produce wide format."""
         from operator1.clients.canonical_translator import (
-            translate_financials,
             pivot_to_canonical_wide,
+            translate_financials,
         )
 
         # Simulate multi-period IFRS data

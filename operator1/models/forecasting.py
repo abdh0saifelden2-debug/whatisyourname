@@ -32,18 +32,17 @@ Spec refs: Sec 17
 
 from __future__ import annotations
 
-import copy
+import contextlib
 import logging
 import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Protocol, Sequence, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 import pandas as pd
 
 from operator1.config_loader import load_config
-from operator1.constants import CACHE_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -377,7 +376,7 @@ def fit_kalman_per_regime(
     # Fit per-regime Kalman models
     regime_forecasts = {}
     for regime, r_series in regime_data.items():
-        fcast, met = fit_kalman(r_series, n_forecast)
+        fcast, _met = fit_kalman(r_series, n_forecast)
         if fcast is not None:
             regime_forecasts[regime] = fcast
 
@@ -689,7 +688,8 @@ def fit_garch(
     # ------------------------------------------------------------------
     if extra_variables and cache is not None:
         try:
-            from arch.univariate import ARX, GARCH as GARCHVol  # type: ignore[import-untyped]
+            from arch.univariate import ARX  # type: ignore[import-untyped]
+            from arch.univariate import GARCH as GARCHVol
 
             _exog_cols = [c for c in extra_variables if c in cache.columns and cache[c].notna().sum() > 20]
             if _exog_cols:
@@ -1170,7 +1170,7 @@ def fit_lstm(
 
     try:
         import torch  # type: ignore[import-untyped]
-        import torch.nn as nn  # type: ignore[import-untyped]
+        from torch import nn  # type: ignore[import-untyped]
     except ImportError:
         metrics.error = "PyTorch not installed -- falling back to tree/linear"
         logger.warning(metrics.error)
@@ -1230,7 +1230,7 @@ def fit_lstm(
         # Training with early stop.
         best_loss = float("inf")
         patience_counter = 0
-        for epoch in range(epochs):
+        for _epoch in range(epochs):
             model.train()
             optimizer.zero_grad()
             pred = model(X_train_t)
@@ -1322,7 +1322,7 @@ def fit_transformer(
 
     try:
         import torch
-        import torch.nn as nn
+        from torch import nn
     except ImportError:
         metrics.error = "torch not installed"
         logger.warning("Transformer requires torch -- falling back")
@@ -1397,7 +1397,7 @@ def fit_transformer(
         loss_fn = nn.MSELoss()
 
         model.train()
-        for ep in range(epochs):
+        for _ep in range(epochs):
             optimiser.zero_grad()
             pred = model(X_train)
             loss = loss_fn(pred, y_train)
@@ -1430,7 +1430,7 @@ def fit_transformer(
     except Exception as exc:
         metrics.error = f"Transformer fitting failed: {exc}"
         logger.warning(metrics.error + " -- falling back to linear")
-        arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
+        _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
         fb_metrics.model_name = "transformer_fallback"
         return ForecastResult(metrics=[fb_metrics])
 
@@ -2195,7 +2195,7 @@ def _fit_fast_ensemble(
 
     # Model 1: ETS (statsforecast -- already a dependency)
     try:
-        fcast_ets, met_ets = fit_ets(valid, n_forecast=n_forecast)
+        fcast_ets, _met_ets = fit_ets(valid, n_forecast=n_forecast)
         if fcast_ets is not None and len(fcast_ets) > 0:
             forecasts.append(fcast_ets[:n_forecast])
     except Exception:
@@ -2265,8 +2265,8 @@ def fit_batched_lstm(
     """
     try:
         import torch
-        import torch.nn as nn
         import torch.nn.functional as F
+        from torch import nn
     except ImportError:
         logger.warning("PyTorch not available -- skipping batched LSTM")
         return {}
@@ -2355,7 +2355,7 @@ def fit_batched_lstm(
     with torch.no_grad():
         context_len = min(lookback, min_len)
         context = batch[:, -context_len:, :]
-        output, hidden = lstm(context)
+        output, _hidden = lstm(context)
         last_pred_norm = decoder(output[:, -1:, :])  # (n_vars, 1, 1)
 
         for i, var in enumerate(valid_vars):
@@ -2779,7 +2779,6 @@ def run_forecasting(
 
     # Also get returns/volatility for specialised models.
     has_returns = "return_1d" in cache.columns
-    has_volatility = "volatility_21d" in cache.columns
 
     # ------------------------------------------------------------------
     # Unified cache-to-model data extraction
@@ -2874,8 +2873,8 @@ def run_forecasting(
             return cache[all_cols].copy()
 
         from operator1.models._frequency_classifier import (
-            classify_column_frequency,
             add_filing_timing_features,
+            classify_column_frequency,
         )
         feature_cols = [
             c for c in cache.columns
@@ -2977,7 +2976,6 @@ def run_forecasting(
     # ------------------------------------------------------------------
     kalman_attempted = False
     var_attempted = False
-    lstm_attempted = False
     tree_attempted = False
 
     # ------------------------------------------------------------------
@@ -3063,10 +3061,8 @@ def run_forecasting(
             pass
         _multivariate_df = None
         if len(available_vars) >= 2:
-            try:
+            with contextlib.suppress(Exception):
                 _multivariate_df = _extract_multivariate(var_name)
-            except Exception:
-                pass
         _pre_extracted[var_name] = {
             "series": _extract_series(var_name),
             "tier": tier,
@@ -3084,14 +3080,14 @@ def run_forecasting(
     # ------------------------------------------------------------------
     # Phase 2: Run model fitting (parallel in full mode, sequential in fast)
     # ------------------------------------------------------------------
-    _common_kwargs = dict(
-        fast_tiers=_fast_tiers,
-        fast_path_excluded=_fast_path_excluded,
-        use_global_lgbm=_use_global_lgbm,
-        distributional_vars=_distributional_vars,
-        random_state=random_state,
-        enable_burnout=enable_burnout,
-    )
+    _common_kwargs = {
+        "fast_tiers": _fast_tiers,
+        "fast_path_excluded": _fast_path_excluded,
+        "use_global_lgbm": _use_global_lgbm,
+        "distributional_vars": _distributional_vars,
+        "random_state": random_state,
+        "enable_burnout": enable_burnout,
+    }
 
     if _parallel and len(available_vars) > 1:
         try:
@@ -3134,9 +3130,7 @@ def run_forecasting(
 
         # Merge model flags
         for flag_key, flag_val in raw["model_flags"].items():
-            if flag_key.startswith("model_failed_"):
-                setattr(result, flag_key, flag_val)
-            elif flag_key.endswith("_error"):
+            if flag_key.startswith("model_failed_") or flag_key.endswith("_error"):
                 setattr(result, flag_key, flag_val)
 
         # Track first-attempt flags
@@ -3276,7 +3270,7 @@ def run_forecasting(
                     if best_metrics and best_metrics.test_residuals is not None:
                         _n_resid = len(best_metrics.test_residuals)
                         _actual = cache[var_name].dropna()
-                        if len(_actual) >= _n_resid and _n_resid > 0:
+                        if len(_actual) >= _n_resid > 0:
                             _fitted_vals = _actual.iloc[-_n_resid:] - pd.Series(
                                 best_metrics.test_residuals,
                                 index=_actual.index[-_n_resid:],
@@ -3325,7 +3319,7 @@ def run_forecasting(
                 )
                 if _ets_fcast is not None and _ets_met.fitted:
                     # For 5d: blend 30% ETS + 70% cascade winner
-                    for label, h in [(l, hh) for l, hh in HORIZONS.items() if 5 <= hh <= 21]:
+                    for label, h in [(lbl, hh) for lbl, hh in HORIZONS.items() if 5 <= hh <= 21]:
                         _ets_val = float(_ets_fcast[min(h - 1, len(_ets_fcast) - 1)])
                         _ets_weight = 0.3 if h == 5 else 0.2  # Less weight at 21d (tree dominates)
                         _horizon_forecasts[label] = (1 - _ets_weight) * _horizon_forecasts[label] + _ets_weight * _ets_val
@@ -3492,7 +3486,7 @@ def run_forecasting(
         result.model_failed_tree,
     ])
     models_used = {}
-    for var, model in result.model_used.items():
+    for model in result.model_used.values():
         models_used[model] = models_used.get(model, 0) + 1
 
     # Identify variables that had zero non-NaN observations (all-NaN columns)
@@ -3756,7 +3750,7 @@ class GARCHWrapper(BaseModelWrapper):
             # to "high_vol" and 1 day to "bull").
             _MIN_REGIME_OBS = 20
             regime_sizes = {
-                r: int(np.sum([str(l) == r for l in labels]))
+                r: int(np.sum([str(lbl) == r for lbl in labels]))
                 for r in unique_regimes
             }
             small_regimes = [r for r, n in regime_sizes.items() if n < _MIN_REGIME_OBS]
@@ -3766,7 +3760,7 @@ class GARCHWrapper(BaseModelWrapper):
                 for small_r in small_regimes:
                     unique_regimes.remove(small_r)
                     # Remap labels: replace small regime with largest
-                    labels = np.array([largest if str(l) == small_r else l for l in labels])
+                    labels = np.array([largest if str(lbl) == small_r else lbl for lbl in labels])
                 logger.debug(
                     "GARCH regime merge: %d small regimes absorbed into '%s'",
                     len(small_regimes), largest,
@@ -3778,7 +3772,7 @@ class GARCHWrapper(BaseModelWrapper):
 
             # Fit GARCH per regime
             for regime in unique_regimes:
-                mask = np.array([str(l) == regime for l in labels])
+                mask = np.array([str(lbl) == regime for lbl in labels])
                 regime_returns = returns[mask]
                 if len(regime_returns) < 30:
                     # Not enough data -- use sample variance
@@ -4033,7 +4027,7 @@ class LSTMWrapper(BaseModelWrapper):
 
         try:
             import torch
-            import torch.nn as nn
+            from torch import nn
 
             class _MiniLSTM(nn.Module):
                 """LSTM with dropout for MC Dropout uncertainty."""
@@ -4397,7 +4391,7 @@ class TFTWrapper(BaseModelWrapper):
 
         try:
             import torch
-            import torch.nn as nn
+            from torch import nn
 
             # Simplified TFT-inspired model: multi-head attention over
             # historical features with gating.
@@ -4480,7 +4474,7 @@ class TFTWrapper(BaseModelWrapper):
             criterion = nn.MSELoss()
 
             self._model.train()
-            for epoch in range(max_epochs):
+            for _epoch in range(max_epochs):
                 optimizer.zero_grad()
                 pred = self._model(X_t)
                 loss = criterion(pred, y_t)
@@ -4776,7 +4770,7 @@ def run_forward_pass(
 
     # Initialise PID bank for adaptive learning rate adjustment
     try:
-        from operator1.models.pid_controller import create_pid_bank, compute_pid_adjustment
+        from operator1.models.pid_controller import compute_pid_adjustment, create_pid_bank
         _pid_available = True
     except ImportError:
         _pid_available = False
@@ -4802,7 +4796,9 @@ def run_forward_pass(
     # Pre-compute candlestick pattern signals as daily features
     try:
         from operator1.models.pattern_detector import (
-            detect_doji, detect_hammer, detect_shooting_star,
+            detect_doji,
+            detect_hammer,
+            detect_shooting_star,
         )
         if all(c in cache.columns for c in ("open", "high", "low", "close")):
             _patt_doji = []
@@ -5170,7 +5166,7 @@ def run_forward_pass(
     # Compute PID bank summary
     pid_summary = None
     if pid_bank is not None and _pid_available:
-        pid_summary = compute_pid_adjustment(pid_bank, {v: 0.0 for v in all_vars})
+        pid_summary = compute_pid_adjustment(pid_bank, dict.fromkeys(all_vars, 0.0))
         result.pid_summary = pid_summary.to_dict()
         logger.info(
             "PID summary: mean_multiplier=%.3f, max=%.3f",
@@ -5245,7 +5241,7 @@ class ExponentialGradientWeightLearner:
         """Get or initialize uniform weight vector for a regime."""
         if regime not in self._regime_weights:
             uniform = 1.0 / self.n_models
-            self._regime_weights[regime] = {m: uniform for m in self.model_names}
+            self._regime_weights[regime] = dict.fromkeys(self.model_names, uniform)
         return self._regime_weights[regime]
 
     def update(

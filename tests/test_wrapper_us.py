@@ -12,16 +12,12 @@ Skip network tests: pytest tests/test_wrapper_us.py -v -m "not network"
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
 
 from operator1.clients.us_edgar import USEdgarClient, USEdgarError
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

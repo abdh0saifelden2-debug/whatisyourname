@@ -10,7 +10,6 @@ Research: .roo/research/ohlcv-yfinance-2026-02-24.md
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
 
 import pandas as pd
 

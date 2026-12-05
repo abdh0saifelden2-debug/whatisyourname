@@ -17,8 +17,8 @@ the thesis scorecard.
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,13 +26,13 @@ import numpy as np
 import pandas as pd
 
 from operator1.hedge_fund.helpers import (
-    extract_quarterly_series,
+    compute_rolling_slope,
     extract_latest_value,
     extract_qoq_changes,
-    compute_rolling_slope,
-    safe_divide,
-    normalize_score,
+    extract_quarterly_series,
     get_cache_latest,
+    normalize_score,
+    safe_divide,
 )
 
 logger = logging.getLogger(__name__)
@@ -561,7 +561,7 @@ def compute_garch_vol_term_structure(cache: pd.DataFrame | None) -> dict:
             return result
 
         # Compute realized vol at multiple horizons
-        from operator1.freq_constants import get_vol_annualization, get_periods_per_year
+        from operator1.freq_constants import get_periods_per_year, get_vol_annualization
         _vol_ann = get_vol_annualization()
         _ppy = get_periods_per_year()
         vol_5d = float(returns.iloc[-5:].std() * _vol_ann)
@@ -676,10 +676,9 @@ def compute_capital_cycle(
         own_slope = compute_rolling_slope(capex_intensity, len(capex_intensity))
 
         # Sector aggregate (from linked caches)
-        sector_slope = None
         if linked_caches:
             sector_intensities = []
-            for eid, lc in linked_caches.items():
+            for lc in linked_caches.values():
                 if "capex" in lc.columns and "revenue" in lc.columns:
                     c = lc["capex"].dropna()
                     r = lc["revenue"].dropna()
@@ -979,46 +978,32 @@ def run_advanced_methods(
     result.fama_french_alpha = None
 
     # --- Phase 3: Merton Default Term Structure (KMV, Crosbie & Bohn 2003) ---
-    try:
+    with contextlib.suppress(Exception):
         result.merton_term_structure = _compute_merton_term_structure(cache)
-    except Exception:
-        pass
 
     # --- Phase 3: Credit Migration Matrix (Jarrow, Lando & Turnbull 1997) ---
-    try:
+    with contextlib.suppress(Exception):
         result.credit_migration = _compute_credit_migration(cache)
-    except Exception:
-        pass
 
     # --- Phase 5: Moat Quantification (Greenwald & Kahn 2005) ---
-    try:
+    with contextlib.suppress(Exception):
         result.moat = _compute_moat_score(income_df, cache, peer_ranking_result)
-    except Exception:
-        pass
 
     # --- Phase 7: Factor Exposure (Ross 1976, Chen, Roll & Ross 1986) ---
-    try:
+    with contextlib.suppress(Exception):
         result.factor_exposure = _compute_factor_exposure(cache)
-    except Exception:
-        pass
 
     # --- Phase 7: Equity Duration (Leibowitz 1998) ---
-    try:
+    with contextlib.suppress(Exception):
         result.equity_duration = _compute_equity_duration(cache)
-    except Exception:
-        pass
 
     # --- Phase 8: Governance Score (Gompers, Ishii & Metrick 2003) ---
-    try:
+    with contextlib.suppress(Exception):
         result.governance = _compute_governance_score(cache)
-    except Exception:
-        pass
 
     # --- Phase 8: Capital Allocation Quality (Jensen 1986) ---
-    try:
+    with contextlib.suppress(Exception):
         result.capital_allocation = _compute_capital_allocation_quality(cashflow_df, cache)
-    except Exception:
-        pass
 
     result.available = True
     return result

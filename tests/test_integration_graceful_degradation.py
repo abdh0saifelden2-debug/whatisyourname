@@ -44,7 +44,7 @@ class TestFHGracefulDegradation:
     def test_fh_with_partial_data(self, extra_cols, expected_min):
         from operator1.models.financial_health import compute_financial_health
         cache = _minimal_cache(**extra_cols)
-        cache_out, result = compute_financial_health(cache)
+        _cache_out, result = compute_financial_health(cache)
         assert result is not None
         assert result.latest_composite >= expected_min
 
@@ -54,7 +54,7 @@ class TestFHGracefulDegradation:
             current_ratio=float("nan"),
             gross_margin=float("nan"),
         )
-        cache_out, result = compute_financial_health(cache)
+        _cache_out, result = compute_financial_health(cache)
         assert result is not None  # should not crash
 
 

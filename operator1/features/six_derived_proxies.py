@@ -48,8 +48,9 @@ Top-level entry point:
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -206,7 +207,9 @@ def _compute_buyback_yield_from_notices(
     """
     try:
         from operator1.clients.ch_six import (
-            _six_search_notices, _six_get_notice_text, _parse_shares_outstanding,
+            _parse_shares_outstanding,
+            _six_get_notice_text,
+            _six_search_notices,
         )
 
         isin = profile.get("isin", "")
@@ -414,17 +417,13 @@ def _compute_book_equity_floor(profile: dict[str, Any]) -> dict[str, float]:
 
     # Method 1: From capital_structure API
     if reported_capital:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             results["book_equity_floor"] = float(reported_capital)
-        except (TypeError, ValueError):
-            pass
 
     # Method 2: From nominal_value * shares (fallback)
     if "book_equity_floor" not in results and shares and nominal:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             results["book_equity_floor"] = float(shares) * float(nominal)
-        except (TypeError, ValueError):
-            pass
 
     return results
 
@@ -761,7 +760,7 @@ def compute_six_proxies(
                         )
 
             # --- v5: Two-Factor UKF for joint earnings + payout ---
-            ukf_eps, ukf_payout, ukf_stds = _ukf_two_factor_earnings(
+            ukf_eps, ukf_payout, _ukf_stds = _ukf_two_factor_earnings(
                 dividends, payout_prior=payout_ratio,
             )
             if not ukf_eps.empty and ukf_eps.notna().any():
@@ -1665,7 +1664,6 @@ def _detect_dividend_regimes(
         # breakpoints includes the final index (len(signal))
         # Convert to regime boundaries
         regime_starts = [0] + breakpoints[:-1]
-        regime_ends = breakpoints
 
         result["n_regimes"] = len(regime_starts)
         result["breakpoints"] = [int(b) for b in breakpoints[:-1]]
@@ -2281,7 +2279,7 @@ def _ukf_two_factor_earnings(
     s_series = pd.Series(earnings_std, index=idx).sort_index(ascending=False)
 
     # Floor: earnings >= dividend (can't pay more than you earn)
-    for i, (dt, div) in enumerate(dividends.items()):
+    for i, (_dt, div) in enumerate(dividends.items()):
         if e_series.iloc[i] < float(div) * 0.95:
             e_series.iloc[i] = float(div) * 1.05
 
@@ -2338,8 +2336,7 @@ def _cross_sectional_pe_regression(
 
         # For each security, compute inverse dividend yield as PE proxy
         # (PE ~ 1/DivYield for mature dividend payers, the Lintner relationship)
-        peer_data: list[dict[str, float]] = []
-        for sec in results:
+        for _sec in results:
             # We only have dividend yield data for companies where we fetch
             # full profile. Instead, use the target's characteristics in a
             # theoretical cross-sectional model calibrated to Swiss market norms.
@@ -2690,7 +2687,8 @@ def _wasserstein_nearest_neighbor(
     """
     try:
         from scipy.stats import wasserstein_distance
-        from operator1.clients.ch_six import _fqs_search, _fetch_share_detail_list
+
+        from operator1.clients.ch_six import _fetch_share_detail_list, _fqs_search
 
         if len(target_dividends) < 3:
             return {}
@@ -2868,7 +2866,6 @@ def _benford_conformity_test(values: list[float]) -> dict[str, float]:
         if n_total < 20:
             return {"conformity": 0.5, "chi2": 0, "p_value": 1.0, "n": int(n_total)}
 
-        observed_freq = observed / n_total
         expected = np.array(expected_freq) * n_total
 
         chi2, p_value = chisquare(observed, expected)
@@ -3082,7 +3079,7 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
     import re
 
     try:
-        from operator1.clients.ch_six import _six_search_notices, _six_get_notice_text
+        from operator1.clients.ch_six import _six_get_notice_text, _six_search_notices
 
         isin = profile.get("isin", "")
         if not isin:
@@ -3194,7 +3191,7 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
 def seed_canonical_columns(
     cache: pd.DataFrame,
     profile: dict[str, Any],
-    proxy_result: "SixProxyResult",
+    proxy_result: SixProxyResult,
 ) -> None:
     """Inject estimated canonical columns so the estimator can process them.
 
@@ -3361,7 +3358,7 @@ def _lintner_estimate_earnings(
 
     try:
         # Solve via least squares
-        coeffs, residuals, rank, sv = np.linalg.lstsq(x_with_const, y, rcond=None)
+        coeffs, _residuals, _rank, _sv = np.linalg.lstsq(x_with_const, y, rcond=None)
         alpha, beta = coeffs
 
         # Speed of adjustment: s = -beta (should be in [0.1, 0.9])
@@ -3708,7 +3705,7 @@ def _generate_quarterly_from_dividends(
 
             # Map to quarter-end report date
             q_month = ((ex_date.month - 1) // 3) * 3 + 3
-            q_year = ex_date.year if ex_date.month <= 3 else ex_date.year
+            q_year = ex_date.year
             # Ex-date is typically after quarter-end, so map to prior quarter
             report_date = pd.Timestamp(f"{q_year}-{q_month:02d}-{[31,30,30,31][q_month//3 - 1]:02d}")
             if report_date >= ex_date:
@@ -3764,7 +3761,7 @@ def _generate_quarterly_from_dividends(
         # Use the Kalman filter's smoothed state to produce quarterly
         # earnings estimates. The Kalman state evolves as a random walk
         # with annual observations, and we sample it at quarterly intervals.
-        kalman_eps, kalman_stds = _kalman_earnings_estimate(
+        kalman_eps, _kalman_stds = _kalman_earnings_estimate(
             dividends, payout_prior=payout_ratio,
         )
 
@@ -3875,10 +3872,8 @@ def _append_records(
     conditional_shares = 0
     nominal = profile.get("nominal_value", 0.10)
     cond_cap = profile.get("conditional_capital", 0) or 0
-    try:
+    with contextlib.suppress(TypeError, ValueError):
         conditional_shares = float(cond_cap) / max(float(nominal), 0.01)
-    except (TypeError, ValueError):
-        pass
     eps_diluted = net_income / (shares + conditional_shares) if conditional_shares > 0 else eps_basic * 0.99
 
     # Income statement
@@ -4063,8 +4058,7 @@ def generate_synthetic_financials(
     for idx in lintner_eps.index:
         div_val = float(dividends.get(idx, 0))
         floor = (div_val + buyback_per_share) * 1.05
-        if lintner_eps[idx] < floor:
-            lintner_eps[idx] = floor
+        lintner_eps[idx] = max(lintner_eps[idx], floor)
 
     logger.debug("Lintner EPS (floored): %s", lintner_eps.head().to_dict())
 
@@ -4144,10 +4138,8 @@ def generate_synthetic_financials(
         conditional_shares = 0
         nominal = profile.get("nominal_value", 0.10)
         cond_cap = profile.get("conditional_capital", 0) or 0
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             conditional_shares = float(cond_cap) / max(float(nominal), 0.01)
-        except (TypeError, ValueError):
-            pass
         eps_diluted = net_income / (shares + conditional_shares) if conditional_shares > 0 else eps_basic * 0.99
 
         income_fields = [

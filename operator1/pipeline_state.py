@@ -167,7 +167,7 @@ class PipelineState:
     # Group-filtered cache access
     # ------------------------------------------------------------------
 
-    def get_group_caches(self, group: str) -> dict[str, "pd.DataFrame"]:
+    def get_group_caches(self, group: str) -> dict[str, pd.DataFrame]:
         """Return linked_caches filtered to a specific relationship group.
 
         Uses ``self.relationships`` to identify which entity IDs belong
@@ -219,7 +219,7 @@ class PipelineState:
             for eid, lc in self.linked_caches.items():
                 safe_name = eid.replace("/", "_").replace("\\", "_")[:50]
                 lc.to_parquet(lc_dir / f"{safe_name}.parquet")
-            with open(lc_dir / "_ids.json", "w") as f:
+            with open(lc_dir / "_ids.json", "w", encoding="utf-8") as f:
                 json.dump(list(self.linked_caches.keys()), f)
 
         # Save linked_agg_df
@@ -297,13 +297,13 @@ class PipelineState:
             "sub_stage_completed": sub_stage,
             "timestamp": datetime.now().isoformat(),
         }
-        with open(run_dir / "config.json", "w") as f:
+        with open(run_dir / "config.json", "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2)
 
         logger.info("State saved to %s (sub-stage %s)", run_dir, sub_stage)
 
     @classmethod
-    def load_from(cls, sub_stage: str, run_dir: str) -> "PipelineState":
+    def load_from(cls, sub_stage: str, run_dir: str) -> PipelineState:
         """Load state from a previous sub-stage checkpoint."""
         state = cls()
         state.output_dir = run_dir
@@ -321,7 +321,7 @@ class PipelineState:
         # Load config
         config_path = run_dir / "config.json"
         if config_path.exists():
-            with open(config_path) as f:
+            with open(config_path, encoding="utf-8") as f:
                 config = json.load(f)
             self.market_id = config.get("market_id", self.market_id)
             self.company = config.get("company", self.company)
@@ -339,7 +339,7 @@ class PipelineState:
         lc_dir = run_dir / "linked_caches"
         ids_path = lc_dir / "_ids.json"
         if ids_path.exists():
-            with open(ids_path) as f:
+            with open(ids_path, encoding="utf-8") as f:
                 ids = json.load(f)
             self.linked_caches = {}
             for eid in ids:
@@ -423,6 +423,7 @@ class PipelineState:
         if not cache_path.exists():
             return None
         import json as _json
+
         from operator1.features.frequency_resampler import ResampledCache
         cache_df = pd.read_parquet(cache_path)
         meta = _json.loads(meta_path.read_text()) if meta_path.exists() else {}
@@ -540,7 +541,7 @@ class PipelineState:
             "columns_added": columns_added,
             "columns_added_count": len(columns_added),
         }
-        with open(snap_dir / "manifest.json", "w") as f:
+        with open(snap_dir / "manifest.json", "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
 
         logger.info(

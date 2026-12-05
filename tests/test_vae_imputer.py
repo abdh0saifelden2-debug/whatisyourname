@@ -15,7 +15,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -196,7 +195,7 @@ class TestNormalization(unittest.TestCase):
     """Test data normalization helpers."""
 
     def test_normalize_denormalize_roundtrip(self):
-        from operator1.estimation.vae_imputer import _normalize_data, _denormalize
+        from operator1.estimation.vae_imputer import _denormalize, _normalize_data
 
         X = np.array([[1.0, 100.0], [2.0, 200.0], [3.0, 300.0]])
         X_norm, means, stds = _normalize_data(X)
@@ -208,7 +207,7 @@ class TestNormalization(unittest.TestCase):
         from operator1.estimation.vae_imputer import _normalize_data
 
         X = np.array([[5.0, 5.0], [5.0, 5.0], [5.0, 5.0]])
-        X_norm, means, stds = _normalize_data(X)
+        X_norm, _means, _stds = _normalize_data(X)
         self.assertTrue(np.all(np.isfinite(X_norm)))
 
 
@@ -359,7 +358,7 @@ class TestEstimationWithVAE(unittest.TestCase):
         df = _make_feature_df(days=40, missing_frac=0.2)
         variables = ["revenue"]
 
-        result_df, coverage = run_estimation(
+        result_df, _coverage = run_estimation(
             df, variables=variables, imputer_method="bayesian_ridge",
         )
 
@@ -373,7 +372,7 @@ class TestEstimationWithVAE(unittest.TestCase):
         df = _make_feature_df(days=15, missing_frac=0.3)
         variables = ["revenue"]
 
-        result_df, coverage = run_estimation(
+        result_df, _coverage = run_estimation(
             df, variables=variables, imputer_method="vae",
         )
 
@@ -396,9 +395,8 @@ class TestVAEModelCache(unittest.TestCase):
 
     def test_load_cached_model_returns_none_when_no_cache(self):
         """Should return None when no cache directory exists."""
-        from operator1.estimation.vae_imputer import load_cached_vae_model
-
         import operator1.estimation.vae_imputer as vae_mod
+        from operator1.estimation.vae_imputer import load_cached_vae_model
         original_dir = vae_mod._VAE_CACHE_DIR
         vae_mod._VAE_CACHE_DIR = "/tmp/nonexistent_vae_cache_xyz"
         try:
@@ -410,9 +408,12 @@ class TestVAEModelCache(unittest.TestCase):
     def test_save_and_load_roundtrip(self):
         """A saved model should be loadable with matching columns."""
         import tempfile
+
         import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import (
-            _build_vae, _save_vae_model, load_cached_vae_model,
+            _build_vae,
+            _save_vae_model,
+            load_cached_vae_model,
         )
 
         original_dir = vae_mod._VAE_CACHE_DIR
@@ -428,7 +429,7 @@ class TestVAEModelCache(unittest.TestCase):
 
             loaded = load_cached_vae_model(expected_columns=columns)
             self.assertIsNotNone(loaded)
-            loaded_model, loaded_means, loaded_stds, loaded_cols = loaded
+            _loaded_model, loaded_means, loaded_stds, loaded_cols = loaded
             np.testing.assert_array_almost_equal(loaded_means, means)
             np.testing.assert_array_almost_equal(loaded_stds, stds)
             self.assertEqual(loaded_cols, columns)
@@ -438,9 +439,12 @@ class TestVAEModelCache(unittest.TestCase):
     def test_load_rejects_column_mismatch(self):
         """Cache should be rejected if columns don't match."""
         import tempfile
+
         import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import (
-            _build_vae, _save_vae_model, load_cached_vae_model,
+            _build_vae,
+            _save_vae_model,
+            load_cached_vae_model,
         )
 
         original_dir = vae_mod._VAE_CACHE_DIR

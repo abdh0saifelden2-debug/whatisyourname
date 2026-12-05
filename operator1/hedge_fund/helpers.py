@@ -32,7 +32,7 @@ def load_hf_config(*, reload: bool = False) -> dict[str, Any]:
     try:
         import yaml
         if _CONFIG_PATH.exists():
-            with open(_CONFIG_PATH, "r", encoding="utf-8") as fh:
+            with open(_CONFIG_PATH, encoding="utf-8") as fh:
                 _config_cache = yaml.safe_load(fh) or {}
         else:
             logger.debug("HF config not found at %s, using defaults", _CONFIG_PATH)

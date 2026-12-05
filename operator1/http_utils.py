@@ -61,7 +61,7 @@ def _read_cache(cache_dir: str, key: str, ttl_hours: float) -> dict | list | Non
         return None
 
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except (json.JSONDecodeError, OSError):
         logger.warning("Corrupt cache file, ignoring: %s", path)

@@ -21,14 +21,12 @@ Usage:
 
 from __future__ import annotations
 
-import json
 import os
-import sys
-import time
 import socket
 import subprocess
+import sys
+import time
 from pathlib import Path
-
 
 # ---------------------------------------------------------------------------
 # Terminal helpers
@@ -70,13 +68,13 @@ def _dim(t: str) -> str:
 
 
 def _banner():
-    print("")
+    print()
     print(_bold(_cyan("  ================================================================")))
     print(_bold(_cyan("     OPERATOR 1 -- Point-in-Time Financial Analysis")))
     print(_bold(_cyan("  ================================================================")))
     print(_dim("  Institutional-grade equity research from free government filings"))
     print(_dim("  10 markets | $91T+ coverage | 25+ math models | PIT-audited data"))
-    print("")
+    print()
 
 
 def _separator():
@@ -84,9 +82,9 @@ def _separator():
 
 
 def _step(num: int, title: str):
-    print("")
+    print()
     print(_bold(f"  [{num}] {title}"))
-    print("")
+    print()
 
 
 def _ok(msg: str):
@@ -110,7 +108,7 @@ def _prompt(msg: str, default: str = "") -> str:
     try:
         value = input(f"  > {msg}{suffix}: ").strip()
     except (EOFError, KeyboardInterrupt):
-        print("")
+        print()
         sys.exit(0)
     return value if value else default
 
@@ -120,7 +118,7 @@ def _yes_no(msg: str, default: bool = True) -> bool:
     try:
         value = input(f"  > {msg} {suffix}: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
-        print("")
+        print()
         sys.exit(0)
     if not value:
         return default
@@ -158,7 +156,7 @@ def check_internet() -> bool:
             sock.close()
             _ok(f"Internet connection active (reached {host})")
             return True
-        except (socket.timeout, socket.error, OSError):
+        except (TimeoutError, OSError):
             continue
     _err("No internet connection detected")
     _info("This pipeline requires internet to fetch financial data.")
@@ -230,9 +228,9 @@ def _select_llm_model(provider: str) -> str:
     if not models:
         return ""
 
-    print("")
+    print()
     print(_bold(f"  Available {provider.title()} models:"))
-    print("")
+    print()
     for idx, m in enumerate(models, 1):
         ctx = m["context_window"]
         out = m["max_output_tokens"]
@@ -243,7 +241,7 @@ def _select_llm_model(provider: str) -> str:
         default_marker = " (default)" if idx == 1 else ""
         print(f"    {_bold(str(idx))}. {m['name']}")
         print(f"       {_dim(f'{tier} | {ctx_str} context | {out_str} output')}{_green(default_marker)}")
-    print("")
+    print()
 
     choice = _prompt(f"Choose model (1-{len(models)})", "1")
     try:
@@ -274,7 +272,7 @@ def setup_llm_keys() -> dict[str, str]:
 
     # Load existing keys from .env if present
     if env_path.exists():
-        with open(env_path, "r") as f:
+        with open(env_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
@@ -318,18 +316,18 @@ def setup_llm_keys() -> dict[str, str]:
         # No LLM keys found -- prompt the user
         print(_dim("  An LLM API key is required for smart market routing and"))
         print(_dim("  AI-generated report narratives."))
-        print("")
+        print()
         print(_dim("  Tip: You can enter MULTIPLE keys (comma-separated) for automatic"))
         print(_dim("  key rotation. When one key hits rate limits or credit exhaustion,"))
         print(_dim("  the system rotates to the next key automatically."))
         print(_dim("  You can also provide keys for BOTH providers for cross-provider fallback."))
-        print("")
+        print()
         print(f"    {_bold('1')}. Google Gemini    -- https://aistudio.google.com/apikey")
         print(f"    {_bold('2')}. Anthropic Claude  -- https://console.anthropic.com/")
         print(f"    {_bold('3')}. OpenRouter (200+ models, free tier available) -- https://openrouter.ai/")
         print(f"    {_bold('4')}. Multiple providers (recommended for key rotation)")
         print(f"    {_bold('5')}. Skip (limited functionality, template reports only)")
-        print("")
+        print()
 
         llm_choice = _prompt("Choose LLM provider (1/2/3/4/5)", "1")
         if llm_choice in ("1", "4"):
@@ -370,11 +368,11 @@ def setup_llm_keys() -> dict[str, str]:
         available_providers.append(("openrouter", "OpenRouter"))
 
     if len(available_providers) > 1:
-        print("")
+        print()
         print(_bold("  Which LLM provider to use for this session?"))
         for i, (pid, pname) in enumerate(available_providers, 1):
             print(f"    {_bold(str(i))}. {pname}")
-        print("")
+        print()
         prov = _prompt(f"Choose (1-{len(available_providers)})", "1")
         try:
             idx = int(prov) - 1
@@ -410,7 +408,7 @@ def setup_llm_keys() -> dict[str, str]:
 def _save_key_to_env(env_path: Path, key_name: str, value: str) -> None:
     """Append a key to the .env file."""
     try:
-        with open(env_path, "a") as f:
+        with open(env_path, "a", encoding="utf-8") as f:
             f.write(f"\n{key_name}={value}\n")
     except Exception:
         pass
@@ -426,15 +424,15 @@ def choose_data_source_mode() -> str:
     Returns 'wrappers' or 'api_and_wrappers'.
     """
     print(_bold("  Choose data source mode:"))
-    print("")
+    print()
     print(f"    {_bold('1')}. {_green('Standard')} (recommended)")
     print("       Uses wrapper libraries with automatic gov API fallback")
     print(f"       {_dim('No extra API keys needed. Simplest setup.')}")
-    print("")
+    print()
     print(f"    {_bold('2')}. {_yellow('Enhanced (may need API keys)')}")
     print("       Prompts for market-specific API keys for direct gov API access")
     print(f"       {_dim('All API keys are free. Provides richer data coverage.')}")
-    print("")
+    print()
 
     choice = _prompt("Select mode (1/2)", "1")
     if choice == "2":
@@ -471,7 +469,7 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
                 keys[key_name] = env_val.strip()
 
     print(_bold("  Required API keys / identities:"))
-    print("")
+    print()
 
     for key_name, desc, url in required_keys:
         if key_name in keys:
@@ -486,9 +484,9 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
                 _save_key_to_env(env_path, key_name, value.strip())
                 _ok(f"Saved {key_name}")
 
-    print("")
+    print()
     print(_bold("  Optional API keys:"))
-    print("")
+    print()
 
     for key_name, desc, url in optional_keys:
         if key_name in keys:
@@ -496,7 +494,7 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
         else:
             _info(f"{key_name}: not set -- {desc}")
 
-    print("")
+    print()
     if _yes_no("Enter any optional API keys now?", default=False):
         for key_name, desc, url in optional_keys:
             if key_name not in keys:
@@ -654,14 +652,14 @@ def main() -> int:
     deps_ok, missing = check_dependencies()
 
     if not deps_ok:
-        print("")
+        print()
         _err(f"Missing required packages: {', '.join(missing)}")
         if _yes_no("Install missing packages with pip?"):
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "-r", "requirements.txt", "--quiet"],
                 check=False,
             )
-            print("")
+            print()
             _info("Re-checking dependencies...")
             deps_ok, missing = check_dependencies()
             if not deps_ok:
@@ -704,18 +702,19 @@ def main() -> int:
     # 6a: Region selection
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from operator1.clients.pit_registry import (
-        get_regions, get_markets_by_region, MARKETS,
+        get_markets_by_region,
+        get_regions,
     )
 
     regions = get_regions()
     print(_bold("  Choose the region where the company is listed:"))
-    print("")
+    print()
     for i, region in enumerate(regions, 1):
         markets = get_markets_by_region(region)
         countries = ", ".join(m.country for m in markets)
         print(f"    {_bold(str(i))}. {region}")
         print(f"       {_dim(countries)}")
-    print("")
+    print()
 
     region_choice = _prompt(f"Select region (1-{len(regions)})", "1")
     try:
@@ -732,14 +731,14 @@ def main() -> int:
 
     # 6b: Market selection within region
     if len(region_markets) > 1:
-        print("")
+        print()
         print(_bold(f"  Markets in {selected_region}:"))
-        print("")
+        print()
         for i, m in enumerate(region_markets, 1):
             key_note = _dim(" (API key required)") if m.requires_api_key else _dim(" (no key needed)")
             print(f"    {_bold(str(i))}. {m.country} -- {m.exchange}")
             print(f"       Data source: {m.pit_api_name}{key_note}")
-        print("")
+        print()
         mkt_choice = _prompt(f"Select market (1-{len(region_markets)})", "1")
         try:
             mkt_idx = int(mkt_choice) - 1
@@ -774,10 +773,10 @@ def main() -> int:
     }
     hint = _INPUT_HINTS.get(market_id, "Enter a ticker or company name")
 
-    print("")
+    print()
     print(_bold("  Enter the company you want to analyze:"))
     print(f"  {_dim(hint)}")
-    print("")
+    print()
     company = _prompt("Company")
     if not company:
         _err("Company is required.")
@@ -825,7 +824,7 @@ def main() -> int:
     else:
         _warn(f"Could not validate '{company}'. Proceeding anyway -- the pipeline will attempt to fetch data.")
 
-    from operator1.clients.pit_registry import get_market, get_macro_api_for_market
+    from operator1.clients.pit_registry import get_macro_api_for_market, get_market
     market = get_market(market_id)
     macro = get_macro_api_for_market(market_id)
 
@@ -903,7 +902,7 @@ def main() -> int:
         _llm_label = "Template fallback (no LLM key)"
     print(f"  Report engine:    {_llm_label}")
     print(f"  Estimated time:   {_yellow(estimate)}")
-    print("")
+    print()
 
     if not _yes_no("Start the pipeline?"):
         _info("Cancelled.")
@@ -912,7 +911,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Run pipeline
     # ------------------------------------------------------------------
-    print("")
+    print()
     _step(10, "Running Pipeline")
 
     start_time = time.time()
@@ -946,9 +945,9 @@ def main() -> int:
     _info(f"Command: {' '.join(cmd)}")
     if llm_provider:
         _info(f"LLM: {llm_provider} / {llm_model or 'default'}")
-    print("")
+    print()
     _separator()
-    print("")
+    print()
 
     result = subprocess.run(cmd, check=False)
 
@@ -956,13 +955,13 @@ def main() -> int:
     minutes = int(elapsed // 60)
     seconds = int(elapsed % 60)
 
-    print("")
+    print()
     _separator()
-    print("")
+    print()
 
     if result.returncode == 0:
         _ok(f"Pipeline completed successfully in {minutes}m {seconds}s")
-        print("")
+        print()
         _info("Output files:")
 
         output_dir = Path("cache")
@@ -973,7 +972,7 @@ def main() -> int:
                     size_str = f"{size / 1024:.1f} KB" if size > 1024 else f"{size} B"
                     print(f"    {f.relative_to('.')}  ({size_str})")
 
-        print("")
+        print()
         _info("Key files:")
         for key_file in [
             "cache/company_profile.json",
@@ -991,9 +990,9 @@ def main() -> int:
         _info("Check the log output above for details.")
         return 1
 
-    print("")
+    print()
     _bold("  Done! Review the report in cache/report/analysis_report.md")
-    print("")
+    print()
 
     return 0
 
@@ -1002,6 +1001,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        print("")
+        print()
         print(_dim("  Interrupted."))
         sys.exit(130)

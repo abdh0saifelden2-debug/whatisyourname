@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 
 class TestOHLCVYfinance:
@@ -86,7 +85,7 @@ class TestOHLCVYfinance:
             ["Open", "High", "Low", "Close", "Volume"],
             ["AAPL", "AAPL", "AAPL", "AAPL", "AAPL"],
         ]
-        tuples = list(zip(*arrays))
+        tuples = list(zip(*arrays, strict=True))
         idx = pd.MultiIndex.from_tuples(tuples)
         data = [
             [100, 105, 95, 102, 1000],

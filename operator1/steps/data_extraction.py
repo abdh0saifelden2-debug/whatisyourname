@@ -11,22 +11,19 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-from operator1.clients.pit_base import PITClientError
-from operator1.clients.equity_provider import EquityProvider
 from operator1.clients.canonical_translator import (
-    translate_financials,
-    translate_profile,
     pivot_to_canonical_wide,
 )
+from operator1.clients.equity_provider import EquityProvider
+from operator1.clients.pit_base import PITClientError
 from operator1.config_loader import get_global_config
-from operator1.constants import CACHE_DIR, RAW_CACHE_DIR, DATE_START, DATE_END
-from operator1.types import VerifiedTarget, EntityData, ExtractionResult
+from operator1.constants import RAW_CACHE_DIR
+from operator1.types import EntityData, ExtractionResult, VerifiedTarget
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +68,7 @@ def _write_json(isin: str, name: str, data: Any) -> None:
 
 
 def _read_json(isin: str, name: str) -> Any:
-    with open(_json_cache_file(isin, name), "r", encoding="utf-8") as fh:
+    with open(_json_cache_file(isin, name), encoding="utf-8") as fh:
         return json.load(fh)
 
 

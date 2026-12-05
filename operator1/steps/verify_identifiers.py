@@ -8,11 +8,10 @@ country and profile fields needed by every downstream module.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from typing import Any
 
-from operator1.clients.pit_base import PITClientError
 from operator1.clients.equity_provider import EquityProvider
+from operator1.clients.pit_base import PITClientError
 from operator1.types import VerifiedTarget  # canonical definition in types.py
 
 logger = logging.getLogger(__name__)

@@ -7,7 +7,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -56,8 +55,7 @@ def _make_feature_df(days: int = 30, **overrides) -> pd.DataFrame:
         "hierarchy_tier5_weight": np.full(days, 0.25),
     }
 
-    for k, v in overrides.items():
-        defaults[k] = v
+    defaults.update(overrides)
 
     df = pd.DataFrame(defaults, index=idx)
 
@@ -223,7 +221,7 @@ class TestPass2RollingImputer(unittest.TestCase):
 
         df = _make_feature_df(30)
         # No missing values
-        estimated, confidence = _estimate_variable_rolling(df, "revenue")
+        estimated, _confidence = _estimate_variable_rolling(df, "revenue")
         self.assertTrue(estimated.isna().all())
 
     def test_observed_values_never_overwritten(self):
@@ -235,7 +233,7 @@ class TestPass2RollingImputer(unittest.TestCase):
         # Introduce some missing values
         df.loc[df.index[25:], "revenue"] = np.nan
 
-        result, coverage = run_estimation(df, variables=["revenue"])
+        result, _coverage = run_estimation(df, variables=["revenue"])
 
         # Check that observed values are preserved
         observed_mask = original_revenue.notna() & (df.index < df.index[25])
@@ -459,7 +457,7 @@ class TestEstimationIntegration(unittest.TestCase):
         from operator1.estimation.estimator import run_estimation
 
         df = _make_feature_df(20)
-        result, coverage = run_estimation(df)
+        _result, coverage = run_estimation(df)
 
         # No fills or estimates needed
         self.assertEqual(coverage.pass1_fills, {})

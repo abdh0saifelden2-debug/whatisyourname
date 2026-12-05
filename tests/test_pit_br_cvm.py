@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import pandas as pd
-import pytest
-
 
 class TestBRCvmClient:
     def test_import(self):
-        from operator1.clients.br_cvm_wrapper import BRCvmClient, BRCvmError
+        from operator1.clients.br_cvm_wrapper import BRCvmClient
         assert BRCvmClient is not None
 
     def test_instantiation(self, tmp_path):

@@ -307,7 +307,6 @@ def _run_cycle_impl(
     x = np.arange(len(series), dtype=float)
     slope, intercept = np.polyfit(x, series, 1)
     trend = slope * x + intercept
-    residual = series - trend
 
     total_var = np.var(series)
     trend_var = np.var(trend)

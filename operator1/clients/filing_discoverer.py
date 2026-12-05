@@ -21,17 +21,17 @@ All other Tier 2 markets have filing discoverers wired in.
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import date, timedelta
-from typing import Any, Protocol, runtime_checkable
+from datetime import UTC, date, timedelta
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import requests
 
-from operator1.http_utils import cached_get, HTTPError
+from operator1.http_utils import cached_get
 
 logger = logging.getLogger(__name__)
 
@@ -263,6 +263,12 @@ class BSEFilingDiscoverer:
 
             table = data.get("Table", [])
             if not table:
+                # Record the empty result rather than silently continuing: the
+                # ASX (line ~496) and SGX (line ~865) discoverers both surface a
+                # "nothing found" signal, and without it an empty API response is
+                # indistinguishable from a category that was never queried.
+                if len(str_cats) == 1:
+                    result.errors.append("No BSE filings found")
                 continue
 
             for item in table:
@@ -514,9 +520,7 @@ class ASXFilingDiscoverer:
             )
 
             # Filter based on requested categories
-            if is_shareholding and want_shareholding:
-                pass  # include
-            elif is_financial and want_financial:
+            if (is_shareholding and want_shareholding) or (is_financial and want_financial):
                 pass  # include
             else:
                 continue
@@ -524,10 +528,8 @@ class ASXFilingDiscoverer:
             # Parse date
             filing_date = ""
             if ann_date:
-                try:
+                with contextlib.suppress(Exception):
                     filing_date = ann_date[:10]
-                except Exception:
-                    pass
 
             if filing_date and filing_date < cutoff.isoformat():
                 continue
@@ -1453,8 +1455,8 @@ class JSEFilingDiscoverer:
                     ts_match = re.search(r"/Date\((\d+)", str(raw_date))
                     if ts_match:
                         ts_ms = int(ts_match.group(1))
-                        from datetime import datetime as _dt, timezone as _tz
-                        dt = _dt.fromtimestamp(ts_ms / 1000, tz=_tz.utc)
+                        from datetime import datetime as _dt
+                        dt = _dt.fromtimestamp(ts_ms / 1000, tz=UTC)
                         filing_date = dt.strftime("%Y-%m-%d")
                 except Exception:
                     pass
@@ -1642,7 +1644,7 @@ class BMVFilingDiscoverer:
 
         # Navigate to documents section
         doc_hits: list[dict] = []
-        try:
+        with contextlib.suppress(AttributeError, TypeError):
             doc_hits = (
                 panel
                 .get("busquedaGeneral", {})
@@ -1652,8 +1654,6 @@ class BMVFilingDiscoverer:
                 .get("documentos", {})
                 .get("hits", [])
             )
-        except (AttributeError, TypeError):
-            pass
 
         for hit in doc_hits:
             src = hit.get("_source", {})
@@ -2276,7 +2276,7 @@ def get_discoverer(market_id: str) -> FilingDiscoverer | None:
 
 # Module-level extraction cache to avoid redundant API calls.
 # Keyed by "market_id:ticker" -> DataFrame with ALL extracted fields.
-_extraction_cache: dict[str, "pd.DataFrame"] = {}
+_extraction_cache: dict[str, pd.DataFrame] = {}
 
 # Canonical field names by statement type for filtering.
 _INCOME_FIELDS = {
@@ -2303,6 +2303,9 @@ _STATEMENT_FIELD_MAP = {
 
 
 import threading
+
+if TYPE_CHECKING:
+    import pd
 
 # Thread lock for extraction cache -- ensures only one thread does the
 # discovery + LLM extraction per ticker, while others wait and use the
@@ -2347,7 +2350,7 @@ def _try_fuzzy_extraction(
     cache_key: str,
     market_id: str,
     ticker: str,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Try fuzzy PDF parser on discovered filings (no LLM needed).
 
     Downloads PDFs and uses camelot-py + fuzzy string matching to
@@ -2422,7 +2425,7 @@ def try_filing_extraction(
     market_id: str,
     statement_type: str = "income",
     llm_client: Any = None,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Attempt to extract financial data via filing discovery + LLM extraction.
 
     This is the main integration point for Tier 2 clients. It:
@@ -2525,7 +2528,7 @@ def try_filing_extraction(
     return _filter_by_statement_type(combined, statement_type)
 
 
-def _filter_by_statement_type(df: "pd.DataFrame", statement_type: str) -> "pd.DataFrame":
+def _filter_by_statement_type(df: pd.DataFrame, statement_type: str) -> pd.DataFrame:
     """Filter extraction result to only include fields for the requested statement type."""
     if df.empty or "canonical_name" not in df.columns:
         return df

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import importlib
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers for building synthetic test data
@@ -101,7 +99,7 @@ class TestRegimeDetectorInit(unittest.TestCase):
     """Test RegimeDetector initialization and defaults."""
 
     def test_default_n_regimes(self):
-        from operator1.models.regime_detector import RegimeDetector, DEFAULT_N_REGIMES
+        from operator1.models.regime_detector import DEFAULT_N_REGIMES, RegimeDetector
         det = RegimeDetector()
         self.assertEqual(det.n_regimes, DEFAULT_N_REGIMES)
 
@@ -141,7 +139,7 @@ class TestHMM(unittest.TestCase):
 
         with patch.dict(sys.modules, {"hmmlearn": None, "hmmlearn.hmm": None}):
             # Force reimport to pick up the mocked missing module.
-            regimes, probs = det.fit_hmm(returns, vol)
+            _regimes, _probs = det.fit_hmm(returns, vol)
 
         # Even with patched imports, the try/except inside should handle it.
         # We just verify it doesn't crash.
@@ -149,7 +147,7 @@ class TestHMM(unittest.TestCase):
 
     def test_hmm_insufficient_data(self):
         """HMM should return None with too few observations."""
-        from operator1.models.regime_detector import RegimeDetector, _MIN_OBS_HMM
+        from operator1.models.regime_detector import RegimeDetector
         det = RegimeDetector()
         short_ret = np.random.randn(10) * 0.02
         short_vol = np.abs(np.random.randn(10) * 0.1)
@@ -164,7 +162,7 @@ class TestHMM(unittest.TestCase):
         from operator1.models.regime_detector import RegimeDetector
         det = RegimeDetector()
         nan_arr = np.full(100, np.nan)
-        regimes, probs = det.fit_hmm(nan_arr, nan_arr)
+        regimes, _probs = det.fit_hmm(nan_arr, nan_arr)
         self.assertIsNone(regimes)
 
     def test_hmm_with_nans_in_middle(self):
@@ -184,7 +182,7 @@ class TestGMM(unittest.TestCase):
     """Test GMM regime clustering."""
 
     def test_gmm_insufficient_data(self):
-        from operator1.models.regime_detector import RegimeDetector, _MIN_OBS_GMM
+        from operator1.models.regime_detector import RegimeDetector
         det = RegimeDetector()
         short = np.random.randn(5)
         result = det.fit_gmm(short)
@@ -200,7 +198,7 @@ class TestGMM(unittest.TestCase):
     def test_gmm_produces_n_regimes(self):
         """GMM output should have labels in range [0, n_regimes)."""
         try:
-            from sklearn.mixture import GaussianMixture
+            from sklearn.mixture import GaussianMixture  # noqa: F401
         except ImportError:
             self.skipTest("scikit-learn not installed")
 
@@ -391,7 +389,7 @@ class TestDetectRegimesAndBreaks(unittest.TestCase):
         cache = _make_regime_cache(100)
         original_cols = set(cache.columns)
 
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
 
         new_cols = set(cache.columns) - original_cols
         # Should have at least these columns.
@@ -428,7 +426,7 @@ class TestDetectRegimesAndBreaks(unittest.TestCase):
         idx = pd.bdate_range("2024-01-02", periods=50)
         cache = pd.DataFrame({"close": np.random.randn(50) + 100}, index=idx)
 
-        cache, detector = detect_regimes_and_breaks(cache)
+        cache, _detector = detect_regimes_and_breaks(cache)
 
         self.assertIn("regime_label", cache.columns)
         self.assertIn("structural_break", cache.columns)
@@ -436,8 +434,8 @@ class TestDetectRegimesAndBreaks(unittest.TestCase):
 
     def test_returns_detector_instance(self):
         from operator1.models.regime_detector import (
-            detect_regimes_and_breaks,
             RegimeDetector,
+            detect_regimes_and_breaks,
         )
         cache = _make_regime_cache(100)
         _, detector = detect_regimes_and_breaks(cache, n_regimes=2)
@@ -680,13 +678,13 @@ class TestRegimeAndCausalityIntegration(unittest.TestCase):
 
     def test_full_pipeline_does_not_crash(self):
         """Run regime detection followed by causality on regime cache."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.causality import run_causality_analysis
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_regime_cache(200)
 
         # Step 1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=3)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=3)
 
         # Verify regime columns exist.
         self.assertIn("regime_label", cache.columns)
@@ -708,8 +706,8 @@ class TestRegimeAndCausalityIntegration(unittest.TestCase):
 
     def test_regime_columns_survive_causality(self):
         """Causality analysis should not remove regime columns."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.causality import run_causality_analysis
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_regime_cache(150)
         cache, _ = detect_regimes_and_breaks(cache, n_regimes=2)

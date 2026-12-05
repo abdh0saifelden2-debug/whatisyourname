@@ -22,9 +22,12 @@ RUNNING INSTRUCTIONS (for Roo agents in new chats):
 
 5. Final results appear in cache/backtest_AAPL_2024-12-31/full_backtest_results.json
 """
-import json, logging, os, pickle, sys, time, warnings
+import logging
+import pickle
+import time
+import warnings
 from pathlib import Path
-import numpy as np, pandas as pd
+import pandas as pd
 warnings.filterwarnings("ignore")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger("part1")
@@ -50,7 +53,7 @@ except Exception as e: logger.warning("Dual regime: %s", e)
 
 # ── 2. Granger causality ──
 try:
-    from operator1.models.granger_causality import compute_granger_causality, prune_features_by_causality
+    from operator1.models.granger_causality import compute_granger_causality
     gc_vars = [c for c in cache.columns if cache[c].dtype in ("float64","float32") and cache[c].notna().sum()>50][:25]
     results["granger"] = compute_granger_causality(cache, variables=gc_vars)
     logger.info("2/9 Granger: %d sig pairs", len(results["granger"].significant_pairs) if results["granger"].fitted else 0)

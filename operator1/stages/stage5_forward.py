@@ -111,8 +111,8 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
 
     # Walk-forward evaluation
     try:
-        from operator1.models.walk_forward import run_walk_forward
         from operator1.analysis.survival_timeline import compute_survival_timeline
+        from operator1.models.walk_forward import run_walk_forward
         _wf_timeline_result = compute_survival_timeline(cache)
         _wf_timeline_df = (
             _wf_timeline_result.timeline
@@ -146,11 +146,11 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
     state.mode_weights = None
     try:
         if state.forward_pass_result is not None and hasattr(state.forward_pass_result, "predictions_log"):
+            from operator1.models.prediction_aggregator import FixedShareForecaster
             from operator1.models.walk_forward import (
                 aggregate_forward_pass_errors,
                 compute_mode_confidence_sets,
             )
-            from operator1.models.prediction_aggregator import FixedShareForecaster
 
             _fp_log = getattr(state.forward_pass_result, "predictions_log", [])
             if _fp_log:
@@ -193,8 +193,8 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
     cache = state.cache
 
     try:
-        from operator1.models.monte_carlo import run_monte_carlo
         from operator1.analysis.threshold_registry import get_registry
+        from operator1.models.monte_carlo import run_monte_carlo
         _mc_returns = "equity_change_rate" if state.is_private else "return_1d"
         _mc_thresholds = None
         if state.adaptive_thresholds is not None and getattr(state.adaptive_thresholds, "adapted", False):

@@ -24,13 +24,10 @@ from typing import Any, Protocol, runtime_checkable
 
 import pandas as pd
 
-from operator1.clients.pit_base import PITClient, PITClientError
+from operator1.clients.pit_base import PITClient
 from operator1.clients.pit_registry import (
     MARKETS,
-    MarketInfo,
     get_market,
-    get_regions,
-    get_markets_by_region,
 )
 
 logger = logging.getLogger(__name__)
@@ -167,8 +164,9 @@ def create_pit_client(
 
     # Import and instantiate the appropriate client
     if market_id == "us_sec_edgar":
-        from operator1.clients.us_edgar import USEdgarClient
         import os as _os
+
+        from operator1.clients.us_edgar import USEdgarClient
         edgar_identity = (
             secrets.get("EDGAR_IDENTITY", "")
             or secrets.get("SEC_EDGAR_EMAIL", "")

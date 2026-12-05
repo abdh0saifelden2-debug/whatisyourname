@@ -33,7 +33,6 @@ def test_config_json_write_uses_utf8(tmp_path, monkeypatch):
 
 
 def test_sf_does_not_swallow_interrupts():
-    import importlib.util
 
     path = Path(__file__).resolve().parents[1] / "run_full_backtest_part4.py"
     src = path.read_text(encoding="utf-8")

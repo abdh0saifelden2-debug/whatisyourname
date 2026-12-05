@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check OCR cache state and show scored pages."""
-import sys, json
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 with open("cache/unilever_test.pdf", "rb") as f:
     pdf_bytes = f.read()
 
-from operator1.clients.fuzzy_pdf_parser import _ocr_cache_path, _load_ocr_cache
+from operator1.clients.fuzzy_pdf_parser import _load_ocr_cache
 
 cached = _load_ocr_cache(pdf_bytes)
 n = len(cached.get("page_texts", {}))

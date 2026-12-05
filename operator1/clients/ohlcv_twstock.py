@@ -11,7 +11,7 @@ Package: twstock 1.4.0
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date
 
 import pandas as pd
 
@@ -36,9 +36,10 @@ def fetch_ohlcv_twstock(
     DataFrame with columns: date, open, high, low, close, volume.
     """
     try:
+        from collections import namedtuple
+
         import twstock
         import twstock.stock as _ts_mod
-        from collections import namedtuple
     except ImportError:
         logger.debug("twstock not installed; falling back to yfinance")
         return pd.DataFrame()

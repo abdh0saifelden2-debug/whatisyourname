@@ -7,7 +7,6 @@ Usage:
 
 Each run processes 50 pages then exits. Re-run to continue.
 """
-import json
 import logging
 import sys
 from pathlib import Path
@@ -42,7 +41,6 @@ except FileNotFoundError:
 from operator1.clients.fuzzy_pdf_parser import (
     _ocr_extract_segments,
     _load_ocr_cache,
-    _ocr_cache_path,
 )
 
 # Check existing cache

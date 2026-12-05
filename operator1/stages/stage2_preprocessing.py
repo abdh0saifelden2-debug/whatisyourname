@@ -31,8 +31,9 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
     # Ensure raw statement DFs are loaded from parquet (they may be
     # missing from pickle state if loaded from a checkpoint -- the
     # staged runner serializes DFs separately as parquet files).
-    import pandas as pd
     from pathlib import Path
+
+    import pandas as pd
     _run_dir = Path(state.output_dir)
     for _df_name in ("income_df", "balance_df", "cashflow_df"):
         _df = getattr(state, _df_name, None)
@@ -44,8 +45,8 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
 
     try:
         from operator1.clients.frequency_separator import (
-            separate_by_period_type,
             build_highest_frequency_statement,
+            separate_by_period_type,
         )
     except ImportError as exc:
         logger.warning("Frequency separator not available: %s", exc)

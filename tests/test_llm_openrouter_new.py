@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestOpenRouterClient:
     def test_import(self):
@@ -117,7 +115,7 @@ class TestOpenRouterClient:
         assert result == "Partial text..."
 
     def test_specific_model_selection(self):
-        from operator1.clients.openrouter import OpenRouterClient, OPENROUTER_MODELS
+        from operator1.clients.openrouter import OPENROUTER_MODELS, OpenRouterClient
         # Pick first model from registry
         model_name = next(iter(OPENROUTER_MODELS))
         client = OpenRouterClient(api_key="test", model=model_name)

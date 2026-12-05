@@ -17,6 +17,7 @@ Spec refs: Phase F enhancement, recursive aggregation architecture.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from dataclasses import dataclass, field
@@ -594,10 +595,8 @@ def _interpolate_horizon(
     for label, h_days in horizon_map.items():
         val = forecasts_for_var.get(label)
         if val is not None:
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 points.append((h_days, float(val)))
-            except (TypeError, ValueError):
-                pass
 
     if not points:
         return None

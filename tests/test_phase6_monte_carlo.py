@@ -18,7 +18,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -101,7 +100,6 @@ class TestEstimateRegimeDistributions(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_regime_distributions
 
         np.random.seed(42)
-        n = 200
         returns = np.concatenate([
             np.random.randn(100) * 0.005 + 0.001,  # bull
             np.random.randn(100) * 0.03 - 0.002,    # bear
@@ -219,7 +217,7 @@ class TestEstimateTransitionMatrix(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_transition_matrix
 
         labels = np.array(["a", "a", np.nan, "b", "b"], dtype=object)
-        matrix, order = estimate_transition_matrix(labels)
+        matrix, _order = estimate_transition_matrix(labels)
 
         row_sums = matrix.sum(axis=1)
         np.testing.assert_allclose(row_sums, 1.0, atol=1e-10)
@@ -228,7 +226,7 @@ class TestEstimateTransitionMatrix(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_transition_matrix
 
         labels = np.array(["only"] * 50)
-        matrix, order = estimate_transition_matrix(labels)
+        matrix, _order = estimate_transition_matrix(labels)
 
         self.assertEqual(matrix.shape, (1, 1))
         self.assertAlmostEqual(matrix[0, 0], 1.0)
@@ -360,8 +358,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
 
     def test_output_shape(self):
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -382,8 +380,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_no_tilt_zero_weights(self):
         """Without importance tilt, log weights should be 0."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -404,8 +402,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_tilt_produces_nonzero_weights(self):
         """With importance tilt, log weights should be non-zero."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -427,8 +425,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_reproducibility(self):
         """Same seed should produce same paths."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         dist = [RegimeDistribution(mean=0.0, std=0.01, n_obs=100)]
@@ -449,8 +447,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_multi_regime_transitions(self):
         """Paths should use different distributions per regime."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -559,8 +557,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_returns_correct_shapes(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -589,8 +587,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_survival_flags_binary(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -614,8 +612,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_weights_normalized(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -640,8 +638,8 @@ class TestRunSimulation(unittest.TestCase):
         """With very safe initial values and low vol, most paths should
         survive."""
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -671,8 +669,8 @@ class TestRunSimulation(unittest.TestCase):
     def test_importance_sampling_activates(self):
         """With importance fraction > 0, importance sampling should be used."""
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -680,7 +678,7 @@ class TestRunSimulation(unittest.TestCase):
         tm = np.array([[1.0]])
         initial = {"current_ratio": 1.5}
 
-        survival, weights, ess = run_simulation(
+        _survival, _weights, ess = run_simulation(
             n_paths=200,
             horizon_steps=10,
             current_regime_idx=0,
@@ -897,7 +895,7 @@ class TestRunMonteCarlo(unittest.TestCase):
     """Test the top-level Monte Carlo pipeline."""
 
     def test_returns_result(self):
-        from operator1.models.monte_carlo import run_monte_carlo, MonteCarloResult
+        from operator1.models.monte_carlo import MonteCarloResult, run_monte_carlo
 
         cache = _make_mc_cache(200)
         result = run_monte_carlo(cache, n_paths=100, n_bootstrap=50)
@@ -908,8 +906,8 @@ class TestRunMonteCarlo(unittest.TestCase):
 
     def test_survival_probabilities_per_horizon(self):
         from operator1.models.monte_carlo import (
-            run_monte_carlo,
             DEFAULT_HORIZONS,
+            run_monte_carlo,
         )
 
         # Use 500 rows (>= 400 threshold) so DEFAULT_HORIZONS keys are used
@@ -925,8 +923,8 @@ class TestRunMonteCarlo(unittest.TestCase):
 
     def test_survival_stats_per_horizon(self):
         from operator1.models.monte_carlo import (
-            run_monte_carlo,
             DEFAULT_HORIZONS,
+            run_monte_carlo,
         )
 
         # Use 500 rows (>= 400 threshold) so DEFAULT_HORIZONS keys are used
@@ -1115,13 +1113,13 @@ class TestRegimeAndMonteCarloIntegration(unittest.TestCase):
 
     def test_pipeline_sequence(self):
         """Run regime detection followed by Monte Carlo on the same cache."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(200)
 
         # Step 1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
         self.assertIn("regime_label", cache.columns)
 
         # Step 2: Monte Carlo.
@@ -1132,8 +1130,8 @@ class TestRegimeAndMonteCarloIntegration(unittest.TestCase):
 
     def test_regime_columns_survive_monte_carlo(self):
         """Monte Carlo should not remove regime columns."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(150)
         cache, _ = detect_regimes_and_breaks(cache, n_regimes=2)
@@ -1150,14 +1148,14 @@ class TestFullPhase6Integration(unittest.TestCase):
 
     def test_regime_then_forecast_then_monte_carlo(self):
         """Full T6.1 -> T6.2 -> T6.3 pipeline."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(200)
 
         # T6.1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
 
         # T6.2: Forecasting.
         cache, forecast_result = run_forecasting(

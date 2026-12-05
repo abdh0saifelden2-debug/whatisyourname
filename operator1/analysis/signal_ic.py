@@ -20,9 +20,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 import pandas as pd
-from scipy import stats
 
 from operator1.config_loader import get_global_config
 

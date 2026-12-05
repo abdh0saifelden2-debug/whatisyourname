@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers for building synthetic test data
@@ -168,7 +166,7 @@ class TestAsOfMerge(unittest.TestCase):
 
     def test_lookahead_raises(self):
         """A future report_date applied to a past day must raise LookAheadError."""
-        from operator1.steps.cache_builder import _asof_merge_statement, LookAheadError
+        from operator1.steps.cache_builder import _asof_merge_statement
 
         daily_index = _make_daily_index(5)  # starts 2024-01-02
         # This statement has report_date in the past relative to the index,
@@ -201,8 +199,10 @@ class TestBuildEntityDailyCache(unittest.TestCase):
 
     def test_target_cache_has_all_columns(self):
         from operator1.steps.cache_builder import (
-            build_entity_daily_cache, build_date_index,
-            QUOTE_FIELDS, STATEMENT_FIELDS, PROFILE_FIELDS,
+            PROFILE_FIELDS,
+            QUOTE_FIELDS,
+            STATEMENT_FIELDS,
+            build_entity_daily_cache,
         )
 
         daily_index = _make_daily_index(20)
@@ -307,7 +307,7 @@ class TestSafeRatio(unittest.TestCase):
         from operator1.features.derived_variables import safe_ratio
         num = pd.Series([10.0])
         den = pd.Series([np.nan])
-        result, ism, inv = safe_ratio(num, den, "test")
+        result, _ism, inv = safe_ratio(num, den, "test")
         self.assertTrue(np.isnan(result.iloc[0]))
         self.assertEqual(inv.iloc[0], 1)
 
@@ -315,7 +315,7 @@ class TestSafeRatio(unittest.TestCase):
         from operator1.features.derived_variables import safe_ratio
         num = pd.Series([10.0])
         den = pd.Series([1e-15])  # smaller than EPSILON
-        result, ism, inv = safe_ratio(num, den, "test")
+        result, _ism, inv = safe_ratio(num, den, "test")
         self.assertTrue(np.isnan(result.iloc[0]))
         self.assertEqual(inv.iloc[0], 1)
 
@@ -323,7 +323,7 @@ class TestSafeRatio(unittest.TestCase):
         from operator1.features.derived_variables import safe_ratio
         num = pd.Series([10.0])
         den = pd.Series([-5.0])
-        result, ism, inv = safe_ratio(num, den, "test")
+        result, _ism, inv = safe_ratio(num, den, "test")
         self.assertAlmostEqual(result.iloc[0], -2.0)
         self.assertEqual(inv.iloc[0], 0)
 
@@ -340,7 +340,8 @@ class TestComputeDerivedVariables(unittest.TestCase):
 
     def test_all_derived_vars_present(self):
         from operator1.features.derived_variables import (
-            compute_derived_variables, DERIVED_VARIABLES,
+            DERIVED_VARIABLES,
+            compute_derived_variables,
         )
         cache = self._build_cache_df()
         result = compute_derived_variables(cache)
@@ -597,7 +598,8 @@ class TestMacroAlignment(unittest.TestCase):
 
     def test_merge_onto_target(self):
         from operator1.features.macro_alignment import (
-            align_macro_to_daily, merge_macro_onto_target,
+            align_macro_to_daily,
+            merge_macro_onto_target,
         )
 
         daily_index = _make_daily_index(10)
@@ -618,7 +620,8 @@ class TestMacroAlignment(unittest.TestCase):
 
     def test_real_return_computed(self):
         from operator1.features.macro_alignment import (
-            align_macro_to_daily, merge_macro_onto_target,
+            align_macro_to_daily,
+            merge_macro_onto_target,
         )
 
         daily_index = _make_daily_index(5)
@@ -638,8 +641,8 @@ class TestMacroAlignment(unittest.TestCase):
         )
 
     def test_empty_macro_dataset(self):
-        from operator1.steps.macro_mapping import MacroDataset
         from operator1.features.macro_alignment import align_macro_to_daily
+        from operator1.steps.macro_mapping import MacroDataset
         daily_index = _make_daily_index(5)
         ds = MacroDataset(country_iso3="UNKNOWN")
         result = align_macro_to_daily(ds, daily_index)
@@ -656,12 +659,13 @@ class TestPhase3Integration(unittest.TestCase):
     """End-to-end test: cache build -> derived vars -> aggregates -> macro."""
 
     def test_full_pipeline(self):
-        from operator1.steps.cache_builder import build_entity_daily_cache
         from operator1.features.derived_variables import compute_derived_variables
         from operator1.features.linked_aggregates import compute_linked_aggregates
         from operator1.features.macro_alignment import (
-            align_macro_to_daily, merge_macro_onto_target,
+            align_macro_to_daily,
+            merge_macro_onto_target,
         )
+        from operator1.steps.cache_builder import build_entity_daily_cache
         from operator1.steps.macro_mapping import MacroDataset
 
         daily_index = _make_daily_index(30)

@@ -498,7 +498,7 @@ def compute_geographic_metrics(
             "tpu=%s, tariff=%.4f (%d/5 columns populated)",
             geo_hhi if not np.isnan(geo_hhi) else 0,
             china_pct if not np.isnan(china_pct) else 0,
-            sc_hhi if sc_hhi > 0 else 0,
+            max(0, sc_hhi),
             f"{tpu:.1f}" if tpu is not None else "N/A",
             tariff_score if not np.isnan(tariff_score) else 0,
             n_computed,

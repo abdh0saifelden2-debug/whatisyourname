@@ -267,7 +267,7 @@ Runs all 15 base metrics + scorecard + position signal in dependency order. Sing
 
 ## 4.19 Advanced HF Methods
 
-**File:** `operator1/hedge_fund/advanced_methods.py` (965 lines)
+**File:** `operator1/hedge_fund/advanced_methods.py` (1,403 lines)
 **Pipeline step:** Step 6-HF (called from engine.py via `run_advanced_methods()`)
 
 **Note:** The plan document lists 15 aspirational methods; the actual `AdvancedMethodsResult` dataclass implements 19 fields across 3 phases (P1/P2/P3). Several plan-listed methods (Ohlson, Springate, Zmijewski, Laitinen, Beneish Extended, Revenue Quality, WC Efficiency, FCF Sustainability, Margin of Safety) are NOT implemented. Instead, the code contains market-data-driven methods like OU mean reversion, GARCH vol term structure, insider alignment, capital cycle, VRP proxy, and implied cost of capital.
@@ -310,7 +310,7 @@ Runs all 15 base metrics + scorecard + position signal in dependency order. Sing
 
 ## 4.20 Cross-Pipeline Insight Fusion
 
-**File:** `operator1/hedge_fund/fusion.py` (653 lines)
+**File:** `operator1/hedge_fund/fusion.py` (818 lines)
 **Pipeline step:** Step 6-HF (post-scorecard)
 
 **8 fusion methods:**

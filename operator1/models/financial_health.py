@@ -1292,7 +1292,6 @@ def compute_financial_health(
         result.altman_z = z_result
         if z_result.available and z_result.z_score_series is not None:
             cache["fh_altman_z_score"] = z_result.z_score_series
-            zone_map = {True: "safe", False: "grey"}  # placeholder
             cache["fh_altman_z_zone"] = z_result.z_score_series.apply(
                 lambda v: "safe" if v >= _Z_SAFE_THRESHOLD
                 else ("distress" if v <= _Z_DISTRESS_THRESHOLD else "grey")

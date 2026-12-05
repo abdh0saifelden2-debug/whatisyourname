@@ -16,15 +16,13 @@ from __future__ import annotations
 
 import logging
 
-import numpy as np
 import pandas as pd
 
 from operator1.hedge_fund.helpers import (
-    extract_quarterly_series,
     compute_rolling_slope,
+    extract_quarterly_series,
     get_hf_weight,
     normalize_score,
-    safe_divide,
 )
 from operator1.hedge_fund.types import FCFQualityResult, _score_label
 

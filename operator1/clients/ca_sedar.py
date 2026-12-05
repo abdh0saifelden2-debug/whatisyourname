@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import string
 import time
 from datetime import date
@@ -442,8 +441,7 @@ class CASedarClient:
                         agg["value"] += float(txn.get("marketvalue", 0) or 0)
                         agg["txn_count"] += 1
                         txn_date = txn.get("date", "")
-                        if txn_date > agg["last_date"]:
-                            agg["last_date"] = txn_date
+                        agg["last_date"] = max(agg["last_date"], txn_date)
 
                     for name, agg in holder_agg.items():
                         holders.append({

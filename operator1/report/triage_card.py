@@ -133,8 +133,8 @@ def generate_triage_card(
     fh_score = fh.get("latest_composite")
     lines.append("---")
     lines.append("")
-    lines.append(f"| Survival Probability | Health Score | Regime |")
-    lines.append(f"|:---:|:---:|:---:|")
+    lines.append("| Survival Probability | Health Score | Regime |")
+    lines.append("|:---:|:---:|:---:|")
     lines.append(
         f"| **{_pct(surv_prob)}** | "
         f"**{_safe_fmt(fh_score, '.0f')}/100** ({fh.get('latest_label', 'N/A')}) | "

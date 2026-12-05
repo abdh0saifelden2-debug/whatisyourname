@@ -114,7 +114,7 @@ logger = logging.getLogger("operator1.main")
 
 def _select_region() -> str:
     """Display region menu and return the chosen region name."""
-    from operator1.clients.pit_registry import get_regions, format_region_menu
+    from operator1.clients.pit_registry import format_region_menu, get_regions
 
     regions = get_regions()
     print(format_region_menu())
@@ -143,8 +143,8 @@ def _select_region() -> str:
 def _select_market(region: str) -> str:
     """Display market menu for a region and return the chosen market_id."""
     from operator1.clients.pit_registry import (
-        get_markets_by_region,
         format_market_menu,
+        get_markets_by_region,
     )
 
     markets = get_markets_by_region(region)
@@ -327,7 +327,6 @@ def _run_personal_data_checks(
     interactive: bool = False,
 ) -> None:
     """Personal data guard removed -- API keys and emails are now prompted at startup."""
-    pass
 
 
 def _create_pit_client(market_id: str, secrets: dict):
@@ -472,6 +471,29 @@ Non-interactive examples:
             "Auto-generated as cache/{company}_{end_date} if not set."
         ),
     )
+    parser.add_argument(
+        "--score", action="store_true",
+        help=(
+            "Fetch realised outcomes for every prediction in the ledger whose "
+            "target date has passed, then print accuracy metrics, and exit. "
+            "This is the scoring half of the prediction loop: the pipeline "
+            "records forecasts, this fills in what actually happened."
+        ),
+    )
+    parser.add_argument(
+        "--score-report", action="store_true",
+        help=(
+            "Print accuracy metrics from the ledger and exit, without fetching "
+            "any new outcomes. Use when offline or when nothing is due yet."
+        ),
+    )
+    parser.add_argument(
+        "--score-as-of", type=str, default="",
+        help=(
+            "Treat this ISO date (YYYY-MM-DD) as today when deciding which "
+            "predictions are due. Useful for back-dated scoring runs."
+        ),
+    )
     args = parser.parse_args()
 
     if args.verbose:
@@ -549,6 +571,19 @@ Non-interactive examples:
             )
         print(f"\n  Total: {len(get_all_macro_apis())} macro sources\n")
         return 0
+
+    # ------------------------------------------------------------------
+    # Scoring commands -- close the prediction loop.
+    #
+    # Run before secrets and market selection: scoring reads the ledger and
+    # (optionally) fetches prices, so it needs neither a market nor an LLM key.
+    # ------------------------------------------------------------------
+    if args.score or args.score_report:
+        return _run_scoring(
+            report_only=bool(args.score_report),
+            as_of=args.score_as_of or None,
+            output_dir=args.output_dir,
+        )
 
     # ------------------------------------------------------------------
     # Step 0: Load secrets (only GEMINI_API_KEY is required now)
@@ -865,8 +900,8 @@ Non-interactive examples:
     _cashflow_freq_groups: dict = {}
     try:
         from operator1.clients.frequency_separator import (
-            separate_by_period_type,
             build_highest_frequency_statement,
+            separate_by_period_type,
         )
 
         for label, stmt_ref in [("income", "income_df"), ("balance", "balance_df"), ("cashflow", "cashflow_df")]:
@@ -1342,7 +1377,8 @@ Non-interactive examples:
     if market_id == "ch_six":
         try:
             from operator1.features.six_derived_proxies import (
-                compute_six_proxies, seed_canonical_columns,
+                compute_six_proxies,
+                seed_canonical_columns,
             )
             six_proxy_result = compute_six_proxies(cache, target_profile)
             if six_proxy_result.computed:
@@ -1399,8 +1435,8 @@ Non-interactive examples:
         logger.info("")
         logger.info("Step 4b: Running estimation (Sudoku inference)...")
 
-        from operator1.estimation.estimator import run_estimation
         from operator1.config_loader import load_config
+        from operator1.estimation.estimator import run_estimation
 
         _global_cfg = load_config("global_config")
         _imputer_method = _global_cfg.get("estimation_imputer", "bayesian_ridge")
@@ -1523,9 +1559,12 @@ Non-interactive examples:
     logger.info("")
     logger.info("Step 5: Computing derived features...")
 
-    from operator1.features.derived_variables import compute_derived_variables
-    from operator1.analysis.survival_mode import compute_company_survival_flag, compute_survival_probability
     from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+    from operator1.analysis.survival_mode import (
+        compute_company_survival_flag,
+        compute_survival_probability,
+    )
+    from operator1.features.derived_variables import compute_derived_variables
 
     try:
         cache = compute_derived_variables(cache)
@@ -1537,8 +1576,8 @@ Non-interactive examples:
     _is_private = False
     try:
         from operator1.features.private_company_proxies import (
-            is_private_company,
             compute_private_company_proxies,
+            is_private_company,
             resolve_proxies,
         )
         _is_private = is_private_company(cache)
@@ -1843,6 +1882,7 @@ Non-interactive examples:
         _rel_dicts = {}
         try:
             from dataclasses import asdict as _asdict
+
             from operator1.models.graph_risk import compute_graph_risk_metrics
             for _grp, _ents in relationships.items():
                 if isinstance(_ents, list):
@@ -2050,8 +2090,8 @@ Non-interactive examples:
                 try:
                     from operator1.models.ownership_contagion import (
                         compute_ownership_contagion,
-                        inject_contagion_into_cache,
                         get_ownership_edge_weights,
+                        inject_contagion_into_cache,
                     )
                     contagion_result = compute_ownership_contagion(
                         target_holders=target_holders,
@@ -2075,7 +2115,9 @@ Non-interactive examples:
                     # edges; now we enhance it with ownership overlap weights.
                     if _ownership_edge_weights and graph_risk_result is not None:
                         try:
-                            from operator1.models.graph_risk import compute_graph_risk_metrics as _grc
+                            from operator1.models.graph_risk import (
+                                compute_graph_risk_metrics as _grc,
+                            )
                             _enhanced_gr = _grc(
                                 target_isin=target_profile.get("isin", ticker),
                                 relationships=_rel_dicts,
@@ -2286,7 +2328,7 @@ Non-interactive examples:
         # sentiment_result is a plain dict for the profile (no .articles).
         _news_articles = []
         try:
-            _news_articles = _sent_result.articles  # noqa: F821
+            _news_articles = _sent_result.articles
         except (NameError, AttributeError):
             _news_articles = []
         cache, catalyst_result = detect_product_catalysts(
@@ -2396,7 +2438,6 @@ Non-interactive examples:
         from operator1.analysis.adaptive_thresholds import (
             compute_adaptive_thresholds,
             threshold_set_to_survival_dict,
-            threshold_set_to_mc_dict,
         )
         _competitor_caches_for_thresh = {eid: linked_caches[eid]
                                        for eid in _entity_groups.get("competitors", [])
@@ -2469,7 +2510,7 @@ Non-interactive examples:
     # signals are pruned from _extra_vars.
     signal_ic_result = None
     try:
-        from operator1.analysis.signal_ic import compute_signal_ic, get_ic_weighted_signals
+        from operator1.analysis.signal_ic import compute_signal_ic
         signal_ic_result = compute_signal_ic(cache)
         if signal_ic_result and signal_ic_result.available:
             logger.info(
@@ -2518,10 +2559,10 @@ Non-interactive examples:
         logger.info("Step 5.5: Enriched survival timeline...")
 
         try:
-            from operator1.models.regime_detector import run_early_regime_detection
             from operator1.analysis.survival_timeline import (
                 compute_enriched_survival_timeline,
             )
+            from operator1.models.regime_detector import run_early_regime_detection
 
             # Early regime detection: runs HMM/GMM/PELT/BCP and adds regime
             # columns to cache. This replaces the separate regime detection
@@ -2621,13 +2662,13 @@ Non-interactive examples:
     _adaptive_model_params = None
     try:
         from operator1.analysis.adaptive_model_params import (
-            compute_blend_weights,
-            compute_regime_risk_multiplier,
-            compute_garman_klass_factor,
-            compute_transition_halflife,
+            AdaptiveModelParams,
             compute_adaptive_mc_params,
             compute_adaptive_participation_rate,
-            AdaptiveModelParams,
+            compute_blend_weights,
+            compute_garman_klass_factor,
+            compute_regime_risk_multiplier,
+            compute_transition_halflife,
         )
         _adaptive_model_params = AdaptiveModelParams()
 
@@ -2678,14 +2719,14 @@ Non-interactive examples:
     # Step 5k.2: Tier 3 adaptive parameters (windows, NN, noise, patterns)
     _adaptive_tier3 = None
     try:
+        from operator1.analysis.adaptive_model_params import compute_effective_sample_size
         from operator1.analysis.adaptive_windows import (
+            AdaptiveTier3Params,
             compute_adaptive_windows,
             compute_nn_hyperparams,
             compute_pattern_thresholds,
             compute_stale_threshold,
-            AdaptiveTier3Params,
         )
-        from operator1.analysis.adaptive_model_params import compute_effective_sample_size
 
         _detected_freq = (
             filing_calendar_result.detected_frequency
@@ -2919,8 +2960,9 @@ Non-interactive examples:
     logger.info("")
     logger.info("Step 7: Building company profile...")
 
-    from operator1.report.profile_builder import build_company_profile
     from dataclasses import asdict as _asdict
+
+    from operator1.report.profile_builder import build_company_profile
 
     def _safe_float(val) -> float | None:
         """Convert to JSON-safe float (None for NaN/Inf/None)."""
@@ -3650,9 +3692,50 @@ Non-interactive examples:
                     model_used=_model_used,
                     survival_regime=_surv_regime,
                     run_date=_backtest_end_date,
+                    cache=cache,
                 )
             except Exception as _pl_exc:
                 logger.debug("Prediction log storage failed: %s", _pl_exc)
+
+        # Append to the durable prediction ledger.
+        #
+        # `store_predictions` above writes a per-run summary that is overwritten
+        # next run; the ledger is append-only, which is what makes accuracy
+        # measurable across runs. Strictly additive: nothing in the pipeline
+        # reads the ledger, and a ledger failure must never fail the run.
+        if pred_result is not None and hasattr(pred_result, "predictions"):
+            try:
+                from operator1.monitoring.prediction_ledger import (
+                    LEDGER_PATH,
+                    append_predictions,
+                    build_records,
+                )
+
+                _ledger_model_used = {}
+                if forecast_result is not None and hasattr(forecast_result, "model_used"):
+                    _ledger_model_used = forecast_result.model_used
+
+                _ledger_as_of = (
+                    str(_backtest_end_date) if _backtest_end_date
+                    else date.today().isoformat()
+                )
+                _ledger_records = build_records(
+                    run_id=f"{market_info.market_id}:{ticker}:{_ledger_as_of}",
+                    market_id=market_info.market_id,
+                    company=ticker,
+                    as_of=_ledger_as_of,
+                    predictions=pred_result.predictions,
+                    model_used=_ledger_model_used,
+                    cache=cache,
+                    n_rows=len(cache) if cache is not None else 0,
+                )
+                _ledger_added = append_predictions(
+                    _ledger_records,
+                    Path(args.output_dir) / LEDGER_PATH.name,
+                )
+                logger.info("Prediction ledger: %d new record(s)", _ledger_added)
+            except Exception as _ledger_exc:
+                logger.warning("Prediction ledger append skipped: %s", _ledger_exc)
 
         # Validate profile completeness before report generation
         try:
@@ -3734,6 +3817,54 @@ Non-interactive examples:
     return 0
 
 
+def _run_scoring(*, report_only: bool, as_of: str | None, output_dir: str = "cache") -> int:
+    """Score due ledger predictions and print accuracy metrics.
+
+    This is the second half of the prediction loop. ``append_predictions``
+    records what the pipeline forecast; this fills in what actually happened,
+    several days later, and reports how accurate the forecasts were.
+
+    Parameters
+    ----------
+    report_only:
+        Skip the outcome fetch and only print metrics from what is already
+        scored. Offline-safe.
+    as_of:
+        Treat this ISO date as today when deciding which predictions are due.
+    output_dir:
+        Directory holding ``prediction_ledger.jsonl``. Defaults to ``cache``,
+        matching the pipeline's own output directory.
+    """
+    from operator1.monitoring import prediction_ledger as pl
+    from operator1.monitoring import score_runs as sr
+
+    ledger_path = Path(output_dir) / pl.LEDGER_PATH.name
+
+    if not ledger_path.exists():
+        logger.error(
+            "No prediction ledger found at %s. Run the pipeline (or a backtest) "
+            "first so there are predictions to score.",
+            ledger_path,
+        )
+        return 1
+
+    if report_only:
+        report = sr.write_report(ledger_path)
+    else:
+        counts = sr.score_due(ledger_path, as_of=as_of)
+        logger.info(
+            "Scoring: %d due, %d scored, %d pending, %d gave up",
+            counts["due"], counts["scored"], counts["pending"], counts["gave_up"],
+        )
+        report = sr.write_report(ledger_path)
+
+    # Print the human-readable view to stdout so the result is visible without
+    # opening cache/prediction_metrics.md.
+    print()
+    print(pl.render_report_markdown(report))
+    return 0
+
+
 def _generate_report_only(args: argparse.Namespace, secrets: dict) -> int:
     """Generate report from an existing profile JSON."""
     profile_path = Path(args.output_dir) / "company_profile.json"
@@ -3741,7 +3872,7 @@ def _generate_report_only(args: argparse.Namespace, secrets: dict) -> int:
         logger.error("No existing profile found at %s. Run full pipeline first.", profile_path)
         return 1
 
-    with open(profile_path, "r", encoding="utf-8") as fh:
+    with open(profile_path, encoding="utf-8") as fh:
         profile = json.load(fh)
 
     from operator1.clients.llm_factory import create_llm_client

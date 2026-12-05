@@ -15,6 +15,7 @@ API: https://opendart.fss.or.kr/api (free, API key required)
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -208,7 +209,7 @@ class KRDartClient:
 
     def _search_via_direct_api(self, query: str) -> list[dict[str, Any]]:
         """Search companies via direct DART API."""
-        from operator1.http_utils import cached_get, HTTPError
+        from operator1.http_utils import cached_get
 
         params: dict[str, Any] = {
             "crtfc_key": self._api_key,
@@ -392,11 +393,6 @@ class KRDartClient:
             return None
 
         # Map statement_type to dart-fss report type
-        fs_type_map = {
-            "income": "CFS",  # Consolidated Financial Statements
-            "balance": "CFS",
-            "cashflow": "CFS",
-        }
 
         try:
             # Get financial statements for last 2 years
@@ -410,7 +406,7 @@ class KRDartClient:
 
             # dart-fss returns a dict of DataFrames keyed by report type
             rows: list[dict] = []
-            for report_key, report_df in fs.items() if isinstance(fs, dict) else [(None, fs)]:
+            for _report_key, report_df in fs.items() if isinstance(fs, dict) else [(None, fs)]:
                 if not isinstance(report_df, pd.DataFrame) or report_df.empty:
                     continue
 
@@ -594,6 +590,7 @@ class KRDartClient:
         and parenthetical content) to handle Korean label variations.
         """
         import re
+
         from operator1.clients.canonical_translator import _DART_MAP, _IFRS_MAP
         combined = {**_DART_MAP, **_IFRS_MAP}
 
@@ -855,10 +852,10 @@ class KRDartClient:
 
     def _resolve_via_corp_code_xml_zip(self, identifier: str) -> str:
         """Last-resort: download corpCode.xml bulk ZIP (~5MB) from DART."""
-        import zipfile
         import io
         import json as _json
         import xml.etree.ElementTree as ET
+        import zipfile
 
         try:
             resp = requests.get(
@@ -982,7 +979,7 @@ class KRDartClient:
             import dart_fss
             dart_fss.set_api_key(self._api_key)
 
-            for year_offset in range(0, years + 1):
+            for year_offset in range(years + 1):
                 bsns_year = str(date.today().year - year_offset)
                 for reprt_code, month_day in report_periods:
                     try:
@@ -1001,10 +998,8 @@ class KRDartClient:
                         top_pcts: list[float] = []
                         for item in items:
                             pct = 0.0
-                            try:
+                            with contextlib.suppress(ValueError, TypeError):
                                 pct = float(str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(",", ""))
-                            except (ValueError, TypeError):
-                                pass
                             if pct > 0:
                                 total_pct += pct
                                 holder_count += 1
@@ -1112,15 +1107,11 @@ class KRDartClient:
             for item in items:
                 name = item.get("nm", "") or item.get("stock_nm", "")
                 shares = 0
-                try:
+                with contextlib.suppress(ValueError, TypeError):
                     shares = int(str(item.get("bsis_posesn_stock_co", "0")).replace(",", ""))
-                except (ValueError, TypeError):
-                    pass
                 pct = 0.0
-                try:
+                with contextlib.suppress(ValueError, TypeError):
                     pct = float(str(item.get("bsis_posesn_stock_qota_rt", "0")).replace(",", ""))
-                except (ValueError, TypeError):
-                    pass
                 if name:
                     holders.append({
                         "name": name,
@@ -1138,7 +1129,7 @@ class KRDartClient:
         # Fallback: hyslr_sttus (shareholder status by report period)
         try:
             import dart_fss
-            for year_offset in range(0, 3):
+            for year_offset in range(3):
                 bsns_year = str(date.today().year - year_offset)
                 for reprt_code in ("11011", "11012", "11013", "11014"):
                     try:
@@ -1154,15 +1145,11 @@ class KRDartClient:
                                 continue
                             seen_names.add(name)
                             shares = 0
-                            try:
+                            with contextlib.suppress(ValueError, TypeError):
                                 shares = int(str(item.get("trmend_posesn_stock_co", "0")).replace(",", ""))
-                            except (ValueError, TypeError):
-                                pass
                             pct = 0.0
-                            try:
+                            with contextlib.suppress(ValueError, TypeError):
                                 pct = float(str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(",", ""))
-                            except (ValueError, TypeError):
-                                pass
                             holders.append({
                                 "name": name,
                                 "shares": shares,
@@ -1285,7 +1272,7 @@ class KRDartClient:
 
         # --- Path 2: Treasury stock changes (buybacks) ---
         try:
-            for year_offset in range(0, 3):
+            for year_offset in range(3):
                 bsns_year = str(date.today().year - year_offset)
                 for reprt_code in ("11011", "11012", "11013", "11014"):
                     try:
@@ -1382,10 +1369,9 @@ class KRDartClient:
 
     def _extract_segments_from_xbrl(self, identifier: str) -> dict:
         """Internal: download XBRL ZIP and parse segment revenue."""
-        import re
-        import zipfile
         import io
         import xml.etree.ElementTree as ET
+        import zipfile
 
         empty = {"n_segments": 0, "segments": {}, "descriptions": {}}
 
@@ -1512,7 +1498,7 @@ class KRDartClient:
         import datetime
         now = datetime.date.today()
         # Search last 2 years for annual reports
-        for year_offset in range(0, 3):
+        for year_offset in range(3):
             year = now.year - year_offset
             try:
                 r = requests.get(

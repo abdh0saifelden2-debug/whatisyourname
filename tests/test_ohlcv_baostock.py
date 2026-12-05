@@ -40,11 +40,17 @@ class TestBaostockCodeConversion:
         assert _to_baostock_code("sz.000001") == "sz.000001"
 
 
+@pytest.mark.network
 class TestBaostockFetch:
-    """Live tests -- these hit the baostock server."""
+    """Live tests -- these hit the baostock server.
+
+    Require both the optional ``baostock`` package and a reachable endpoint, so
+    they are marked ``network`` (skipped by default; run with ``-m network``).
+    """
 
     def test_fetch_moutai(self):
         """Fetch Kweichow Moutai (Shanghai 600519)."""
+        pytest.importorskip("baostock", reason="baostock package not installed")
         from operator1.clients.ohlcv_baostock import fetch_ohlcv_baostock
         df = fetch_ohlcv_baostock("600519", years=1)
         assert isinstance(df, pd.DataFrame)

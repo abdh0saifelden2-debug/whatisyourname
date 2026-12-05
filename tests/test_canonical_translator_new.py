@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import pandas as pd
-import pytest
 
 
 class TestCanonicalTranslator:
     def test_canonical_sets_defined(self):
         from operator1.clients.canonical_translator import (
-            CANONICAL_INCOME, CANONICAL_BALANCE, CANONICAL_CASHFLOW, CANONICAL_PROFILE,
+            CANONICAL_BALANCE,
+            CANONICAL_CASHFLOW,
+            CANONICAL_INCOME,
+            CANONICAL_PROFILE,
         )
         assert "revenue" in CANONICAL_INCOME
         assert "total_assets" in CANONICAL_BALANCE
@@ -71,6 +73,6 @@ class TestCanonicalTranslator:
         assert len(cmap) > 0
 
     def test_map_concept(self):
-        from operator1.clients.canonical_translator import _map_concept, _IFRS_MAP
+        from operator1.clients.canonical_translator import _IFRS_MAP, _map_concept
         result = _map_concept("ifrs-full:Revenue", _IFRS_MAP)
         assert result == "revenue"

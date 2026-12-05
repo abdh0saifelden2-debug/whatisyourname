@@ -14,7 +14,6 @@ import inspect
 import json
 import logging
 import os
-import pkgutil
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any

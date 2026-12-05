@@ -16,14 +16,12 @@ Methods:
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-
-from operator1.hedge_fund.helpers import normalize_score, safe_divide
 
 logger = logging.getLogger(__name__)
 
@@ -110,11 +108,7 @@ def compute_anomaly_routing(hf_profile: dict) -> tuple[list[dict], bool]:
         value = _get_nested(hf_profile, path)
         triggered = False
 
-        if comparison == "eq" and value == threshold:
-            triggered = True
-        elif comparison == "gt" and value is not None and isinstance(value, (int, float)) and value > threshold:
-            triggered = True
-        elif comparison == "lt" and value is not None and isinstance(value, (int, float)) and value < threshold:
+        if (comparison == "eq" and value == threshold) or (comparison == "gt" and value is not None and isinstance(value, (int, float)) and value > threshold) or (comparison == "lt" and value is not None and isinstance(value, (int, float)) and value < threshold):
             triggered = True
         elif comparison == "is_none_breach" and value is None:
             # debt_to_ebitda = None means negative EBITDA = breach
@@ -291,9 +285,8 @@ def compute_catalyst_weight_regime(
             return "catalyst_zone"     # imminent: vol + positioning dominate
         elif days_to_catalyst <= 30:
             return "pre_catalyst"      # approaching: momentum + drift dominate
-    if days_since_last_catalyst is not None:
-        if days_since_last_catalyst <= 5:
-            return "post_catalyst"     # PEAD + surprise reaction dominate
+    if days_since_last_catalyst is not None and days_since_last_catalyst <= 5:
+        return "post_catalyst"     # PEAD + surprise reaction dominate
     return "normal"                    # fundamentals dominate
 
 
@@ -520,7 +513,7 @@ def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
         if len(scores) < 3:
             # Not enough signals for clustering -- equal weights
             n = max(len(scores), 1)
-            return {k: 1.0 / n for k in scores}, {}
+            return dict.fromkeys(scores, 1.0 / n), {}
 
         # Build correlation matrix from score values
         names = list(scores.keys())
@@ -723,10 +716,8 @@ def run_fusion(
         )
 
         # Method 9: HRP signal combination (Phase 9)
-        try:
+        with contextlib.suppress(Exception):
             result.hrp_weights, result.signal_clustering = compute_hrp_signal_weights(hf_profile)
-        except Exception:
-            pass
 
         # Method 10: Brier calibration (Phase 9)
         try:

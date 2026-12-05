@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -262,7 +262,7 @@ def _extract_ifrs_facts(
     facts = xbrl_data.get("facts", {})
     rows: list[dict] = []
 
-    for fact_id, fact in facts.items():
+    for fact in facts.values():
         dims = fact.get("dimensions", {})
         concept = dims.get("concept", "")
         canonical = _IFRS_CONCEPT_MAP.get(concept)
@@ -355,7 +355,7 @@ def _fuzzy_match_entity(
         choices[eid] = _clean_company_name(info.get("name", "").lower())
 
     try:
-        from rapidfuzz import process, fuzz
+        from rapidfuzz import fuzz, process
         # WRatio is the best general-purpose scorer -- it automatically
         # picks the best combination of ratio, partial_ratio,
         # token_sort_ratio, and token_set_ratio.
@@ -367,7 +367,7 @@ def _fuzzy_match_entity(
             limit=10,
         )
         results = []
-        for match_name, score, eid in matches:
+        for _match_name, score, eid in matches:
             results.append((eid, entities[eid], score))
         return results
 
@@ -544,7 +544,7 @@ class EUEsefClient:
                 return results
             # Also try without country filter for exact name match
             if self._country_code:
-                filings2, entities2 = _xf_get_filings(entity_name=name, limit=5)
+                _filings2, entities2 = _xf_get_filings(entity_name=name, limit=5)
                 if entities2:
                     return [{
                         "ticker": e["identifier"][:20],
@@ -1068,7 +1068,7 @@ class EUEsefClient:
         geo_segments: dict[str, float] = {}
         segment_details: dict[str, dict[str, float]] = {}
 
-        for fact_id, fact in facts.items():
+        for fact in facts.values():
             dims = fact.get("dimensions", {})
             concept = dims.get("concept", "")
 

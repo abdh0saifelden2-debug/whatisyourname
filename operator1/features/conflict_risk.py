@@ -27,11 +27,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
 
 from operator1.scoring_weights import get_weight
+
+if TYPE_CHECKING:
+    import pd
 
 logger = logging.getLogger(__name__)
 
@@ -236,18 +239,19 @@ _UCDP_CANDIDATE_CSV_URL = (
 )
 
 # Module-level cache for the bulk CSV (avoid re-downloading per country)
-_ucdp_csv_cache: "pd.DataFrame | None" = None
+_ucdp_csv_cache: pd.DataFrame | None = None
 _ucdp_csv_cache_time: float = 0.0
 _UCDP_CSV_TTL = 86400  # 24 hours
 
 
-def _fetch_ucdp_csv() -> "pd.DataFrame":
+def _fetch_ucdp_csv() -> pd.DataFrame:
     """Download and cache the UCDP candidate GED CSV (no auth needed).
 
     Returns a DataFrame with columns: country_id, country, date_start,
     type_of_violence, best (fatalities), etc.
     """
     import time
+
     import pandas as pd
 
     global _ucdp_csv_cache, _ucdp_csv_cache_time
@@ -932,10 +936,10 @@ def assess_linked_entity_conflict(
 # ---------------------------------------------------------------------------
 
 def inject_conflict_risk_into_cache(
-    cache: "pd.DataFrame",
+    cache: pd.DataFrame,
     conflict_result: ConflictRiskResult,
     linked_conflict: dict[str, Any] | None = None,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Add conflict risk columns to the daily cache DataFrame.
 
     Parameters
@@ -970,9 +974,9 @@ def inject_conflict_risk_into_cache(
 
 
 def _apply_time_varying_conflict(
-    cache: "pd.DataFrame",
+    cache: pd.DataFrame,
     conflict_result: ConflictRiskResult,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Set conflict flags to 0 before the conflict start date.
 
     For countries with known conflict start dates, the daily cache

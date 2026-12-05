@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -71,7 +70,7 @@ def _parse_relationship_year(value: str) -> pd.Timestamp | None:
         return None
     try:
         # Try full date first, then year-month, then year-only
-        for fmt in ("%Y-%m-%d", "%Y-%m", "%Y"):
+        for _fmt in ("%Y-%m-%d", "%Y-%m", "%Y"):
             try:
                 return pd.Timestamp(value)
             except ValueError:

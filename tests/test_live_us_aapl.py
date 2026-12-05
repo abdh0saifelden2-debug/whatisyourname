@@ -107,7 +107,7 @@ class TestUSFullPipeline(unittest.TestCase):
                 country_iso2=COUNTRY,
                 pit_client=pit_client,
             )
-        except Exception as exc:
+        except Exception:
             # Fallback to minimal cache if real builder fails
             cache = build_minimal_cache(
                 self.__class__._ohlcv,
@@ -166,7 +166,7 @@ class TestUSFullPipeline(unittest.TestCase):
         result = self.__class__._result
         cache = self.__class__._cache
         print(f"\n{'='*60}")
-        print(f"US AAPL Pipeline Summary")
+        print("US AAPL Pipeline Summary")
         print(f"{'='*60}")
         print(f"Cache rows: {len(cache)}")
         print(f"OHLCV rows: {len(self.__class__._ohlcv)}")

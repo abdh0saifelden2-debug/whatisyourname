@@ -42,7 +42,6 @@ import io
 import json
 import logging
 import re
-import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any

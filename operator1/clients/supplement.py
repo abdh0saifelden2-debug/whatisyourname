@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from operator1.http_utils import cached_get, cached_post, HTTPError
+from operator1.http_utils import cached_get, cached_post
 
 logger = logging.getLogger(__name__)
 
@@ -354,11 +354,7 @@ def b3_enrich(ticker: str = "", cnpj: str = "", name: str = "") -> dict[str, Any
         company_cnpj = item.get("CNPJ_CIA", "")
         company_name = item.get("DENOM_SOCIAL", "")
 
-        if ticker and cd_cvm == str(ticker):
-            pass
-        elif cnpj and company_cnpj == cnpj:
-            pass
-        elif name and name.lower() in company_name.lower():
+        if (ticker and cd_cvm == str(ticker)) or (cnpj and company_cnpj == cnpj) or (name and name.lower() in company_name.lower()):
             pass
         else:
             continue

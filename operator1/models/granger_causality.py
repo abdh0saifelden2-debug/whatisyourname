@@ -141,7 +141,7 @@ def compute_granger_causality(
                     # Find best lag
                     best_lag = min(
                         range(1, max_lag + 1),
-                        key=lambda l: test_result[l][0]["ssr_ftest"][1],
+                        key=lambda lbl: test_result[lbl][0]["ssr_ftest"][1],
                     )
                     result.significant_pairs.append({
                         "source": source,
@@ -272,8 +272,8 @@ def _try_pcmci(
     """
     try:
         from tigramite import data_processing as pp
-        from tigramite.pcmci import PCMCI
         from tigramite.independence_tests.parcorr import ParCorr
+        from tigramite.pcmci import PCMCI
     except ImportError:
         return None
 
@@ -443,7 +443,6 @@ def compute_time_varying_granger(
             "pairs": list(current_pairs),
         })
 
-        prev_pairs = current_pairs
 
     # Identify emerging and disappearing pairs from the last two windows
     emerging: list[tuple[str, str]] = []
@@ -451,8 +450,8 @@ def compute_time_varying_granger(
     if len(windows_results) >= 2:
         prev_set = set(tuple(p) for p in windows_results[-2].get("pairs", []))
         curr_set = set(tuple(p) for p in windows_results[-1].get("pairs", []))
-        emerging = [p for p in curr_set - prev_set]
-        disappearing = [p for p in prev_set - curr_set]
+        emerging = list(curr_set - prev_set)
+        disappearing = list(prev_set - curr_set)
 
     # Current window result (most recent)
     current_result = compute_granger_causality(

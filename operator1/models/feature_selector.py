@@ -179,7 +179,7 @@ def select_features_regime_importance(
 
     all_selected = set()
     regime_importances: dict[str, dict[str, float]] = {}
-    global_p_values: dict[str, float] = {f: 1.0 for f in valid}
+    global_p_values: dict[str, float] = dict.fromkeys(valid, 1.0)
 
     for regime in regimes:
         if regime == "all":

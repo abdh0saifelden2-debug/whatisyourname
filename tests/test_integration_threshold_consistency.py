@@ -10,10 +10,6 @@ Survival_mode says "normal" but MC says 0% survival, or vice versa.
 
 from __future__ import annotations
 
-import numpy as np
-import pandas as pd
-import pytest
-
 from tests.conftest import AAPL_EXPECTED
 
 

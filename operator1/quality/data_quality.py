@@ -25,10 +25,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR, EPSILON
+from operator1.constants import CACHE_DIR
 from operator1.features.derived_variables import DERIVED_VARIABLES
 
 logger = logging.getLogger(__name__)
@@ -39,7 +38,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-from operator1.types import LookAheadError  # noqa: F401 -- re-export
+from operator1.types import LookAheadError
 
 
 class LookAheadBatchError(LookAheadError):
@@ -156,7 +155,7 @@ def audit_missing_flags(
     checked = set()
 
     for col in df.columns:
-        if col.startswith("is_missing_") or col.startswith("invalid_math_"):
+        if col.startswith(("is_missing_", "invalid_math_")):
             continue
 
         flag_col = f"is_missing_{col}"
@@ -258,7 +257,7 @@ def compute_coverage(
 
     n = len(df)
     if n == 0:
-        return {v: 0.0 for v in variable_list}
+        return dict.fromkeys(variable_list, 0.0)
 
     coverage: dict[str, float] = {}
     for var in variable_list:

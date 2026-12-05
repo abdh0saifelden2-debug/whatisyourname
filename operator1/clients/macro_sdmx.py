@@ -100,7 +100,7 @@ def fetch_macro_ecb(
             )
             if data and hasattr(data, "data") and data.data:
                 for ds in data.data:
-                    for sk, obs_dict in ds.series.items():
+                    for obs_dict in ds.series.values():
                         values = []
                         dates = []
                         for tp, obs_list in obs_dict.items():

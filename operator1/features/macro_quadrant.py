@@ -110,7 +110,9 @@ def _extract_yearly_value(
     return result if not result.empty else None
 
 
-from operator1.features.macro_alignment import align_yearly_series_to_daily as _align_yearly_to_daily  # noqa: E501
+from operator1.features.macro_alignment import (
+    align_yearly_series_to_daily as _align_yearly_to_daily,
+)
 
 
 def _classify_quadrant(

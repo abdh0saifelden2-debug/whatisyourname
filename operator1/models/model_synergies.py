@@ -18,7 +18,6 @@ from the main pipeline at the appropriate point.
 from __future__ import annotations
 
 import logging
-import math
 from typing import Any
 
 import numpy as np
@@ -118,7 +117,7 @@ def inject_cycle_phase_features(
     n = len(cache)
     t = np.arange(n, dtype=float)
 
-    for i, cycle in enumerate(dominant_cycles[:3]):  # top 3 cycles
+    for _i, cycle in enumerate(dominant_cycles[:3]):  # top 3 cycles
         if isinstance(cycle, dict):
             period = cycle.get("period_days", cycle.get("period"))
         else:
@@ -181,7 +180,6 @@ def compute_pattern_drift_adjustment(
 
     # Net signal: positive = bullish, negative = bearish
     net = recent_bullish - recent_bearish
-    total = recent_bullish + recent_bearish
 
     # Convert to multiplier: max +/-20% drift adjustment
     adjustment = 1.0 + 0.04 * net  # each net signal = 4% drift
@@ -491,7 +489,7 @@ def compute_peer_adjusted_thresholds(
     # Collect peer values for each threshold metric
     for metric, static_threshold in thresholds.items():
         peer_values = []
-        for isin, peer_cache in linked_caches.items():
+        for peer_cache in linked_caches.values():
             if metric in peer_cache.columns:
                 latest = peer_cache[metric].dropna()
                 if not latest.empty:
@@ -761,7 +759,7 @@ def apply_pre_forecasting_synergies(
 
     # Synergy B: Inject cycle phase features
     cache = inject_cycle_phase_features(cache, cycle_result)
-    cycle_cols = [c for c in cache.columns if c.startswith("cycle_phase_") or c.startswith("cycle_cos_")]
+    cycle_cols = [c for c in cache.columns if c.startswith(("cycle_phase_", "cycle_cos_"))]
     if cycle_cols:
         metadata["cycle_features_added"] = cycle_cols
 

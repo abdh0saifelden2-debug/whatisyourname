@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -82,7 +80,7 @@ def _compute_peer_coverage(
     coverage: dict[str, float] = {}
     n = len(df)
     if n == 0:
-        return {v: 0.0 for v in variables}
+        return dict.fromkeys(variables, 0.0)
     for var in variables:
         if var in df.columns:
             coverage[var] = float(df[var].notna().sum() / n)

@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as dist_version
 from pathlib import Path
@@ -76,6 +76,7 @@ class DashboardState:
         self.skip_models: bool = False
         self.gen_pdf: bool = False
         self.data_mode: str = "wrappers"
+        self.kaggle_mode: bool = False
         self.keys: dict[str, str] = {}
         self.dep_status: dict[str, bool] = {}
         self.dep_versions: dict[str, str] = {}
@@ -143,7 +144,7 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
     try:
         import yaml
         config_path = Path("config/global_config.yml")
-        with open(config_path, "r", encoding="utf-8") as f:
+        with open(config_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         if subkey:
             if key not in cfg or not isinstance(cfg[key], dict):
@@ -1337,6 +1338,61 @@ def render_analyze():
         if state.llm_provider:
             cmd.extend(["--llm-provider", state.llm_provider])
 
+        # Kaggle mode: package this run for Kaggle's GPU/CPU box instead of
+        # executing locally.  The kaggle_runner builds a private dataset with
+        # the repo + kaggle.env keys, pushes a kernel that runs main.py there,
+        # and streams status/log events back on the same telemetry channel the
+        # local monitor already reads.
+        if state.kaggle_mode:
+            job_dir = Path("cache/kaggle")
+            job_dir.mkdir(parents=True, exist_ok=True)
+            job_path = job_dir / "job.json"
+            # The kernel appends its own --output-dir /kaggle/working/cache, so
+            # drop the local one from main_args to avoid a duplicate flag.
+            kaggle_args = list(cmd[2:])  # drop "python main.py"
+            for _i, _a in enumerate(kaggle_args):
+                if _a == "--output-dir" and _i + 1 < len(kaggle_args):
+                    del kaggle_args[_i:_i + 2]
+                    break
+            job_path.write_text(
+                json.dumps({
+                    "market": state.market_id,
+                    "company": state.company,
+                    "main_args": kaggle_args,
+                    "created_at": datetime.now().astimezone().isoformat(),
+                }, indent=2),
+                encoding="utf-8",
+            )
+            kaggle_cmd = [
+                sys.executable, "-m", "operator1.monitoring.kaggle_runner",
+                "--job", str(job_path),
+            ]
+            result = rc.start_run(
+                kaggle_cmd,
+                run_id=f"kaggle:{state.market_id}:{state.company}",
+                company=state.company,
+                market=state.market_id,
+            )
+            if not result.get("ok"):
+                ui.notify(
+                    f"Could not start Kaggle run: {result.get('reason', 'unknown')}",
+                    type="negative",
+                )
+                return
+            ui.notify(
+                f"Kaggle run started (pid {result['pid']}). Pushing dataset + kernel...",
+                type="positive", timeout=8000,
+            )
+            state.add_history({
+                "company": state.company,
+                "market": state.market_id,
+                "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "status": "Running on Kaggle",
+                "pid": result["pid"],
+            })
+            monitor.refresh()
+            return
+
         result = rc.start_run(
             cmd,
             run_id=f"{state.market_id}:{state.company}",
@@ -1530,8 +1586,8 @@ def render_report():
                 ui.label("Zoom, pan, and hover over charts for details.").classes("text-sm text-gray-400 mb-2")
                 # Serve the HTML file and embed via iframe
                 _mount_static("/report_assets", report_dir)
-                ui.html(f'<iframe src="/report_assets/interactive_dashboard.html" '
-                        f'style="width:100%; height:800px; border:none; border-radius:8px;"></iframe>')
+                ui.html('<iframe src="/report_assets/interactive_dashboard.html" '
+                        'style="width:100%; height:800px; border:none; border-radius:8px;"></iframe>')
 
         with ui.tab_panel(tab_charts):
             # Candlestick chart (from DearPyGui GPU chart concept)
@@ -1597,8 +1653,8 @@ def render_report():
                 ui.label("Performance Tearsheet (quantstats)").classes("text-lg font-bold")
                 ui.label("40+ performance metrics: Sharpe, Sortino, max drawdown, rolling returns, and more.").classes("text-sm text-gray-400 mb-2")
                 _mount_static("/report_assets", report_dir)
-                ui.html(f'<iframe src="/report_assets/tearsheet.html" '
-                        f'style="width:100%; height:800px; border:none; border-radius:8px; background:white;"></iframe>')
+                ui.html('<iframe src="/report_assets/tearsheet.html" '
+                        'style="width:100%; height:800px; border:none; border-radius:8px; background:white;"></iframe>')
 
     # Download buttons (at the bottom of the Report page)
     ui.separator()
@@ -1654,8 +1710,8 @@ def render_scoring_weights():
     """Scoring weights panel -- view and edit all tweakable model parameters."""
     from operator1.scoring_weights import (
         get_scoring_weights,
-        save_scoring_weights,
         reload_scoring_weights,
+        save_scoring_weights,
     )
 
     ui.label("Scoring Weights").classes("text-2xl font-bold")
@@ -1672,8 +1728,8 @@ def render_scoring_weights():
     if config_path.exists():
         import os
         mtime = os.path.getmtime(config_path)
-        from datetime import datetime, timezone
-        mtime_str = datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        from datetime import datetime
+        mtime_str = datetime.fromtimestamp(mtime, tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
         status_label.text = f"Loaded from config/scoring_weights.yml (last modified: {mtime_str})"
         status_label.classes(replace="text-sm mb-4 monokai-green")
     else:
@@ -2115,7 +2171,6 @@ def render_scoring_weights():
     with ui.row().classes("gap-4"):
         ui.button("Save All Weights", icon="save", on_click=_collect_and_save).props("color=primary")
         ui.button("Reload from Disk", icon="refresh", on_click=_reset_defaults).props("color=grey outline")
-        save_status
 
 
 # ---------------------------------------------------------------------------
@@ -2146,7 +2201,11 @@ def render_health():
             pct = (healthy / total * 100) if total > 0 else 0
             ui.label(f"{pct:.0f}% operational").classes("text-lg font-bold")
             ui.label(f"Last check: {last_check[:16] if len(last_check) > 16 else last_check}").classes("text-sm text-gray-400")
-            ui.button("Run Full Check", icon="refresh", on_click=_run_health_check).classes("bg-monokai-purple")
+            with ui.row().classes("gap-2"):
+                ui.button("Run Full Check", icon="refresh", on_click=_run_health_check).classes("bg-monokai-purple")
+                ui.button("Run Kaggle Check", icon="cloud", on_click=_run_kaggle_health_check).classes("bg-monokai-teal")
+                ui.switch("Kaggle Mode", value=False).bind_value(state, "kaggle_mode").classes("mt-1")
+                ui.tooltip("Run health checks on Kaggle dataset mirrors and Cloudflare fallbacks")
 
         ui.linear_progress(value=healthy / total if total > 0 else 0).classes("mt-2")
 
@@ -2157,30 +2216,55 @@ def render_health():
 
     # Tabs
     with ui.tabs().classes("w-full mt-4") as tabs:
-        tab_markets = ui.tab("Markets")
+        tab_all = ui.tab("All Markets")
+        tab_healthy = ui.tab("Healthy")
+        tab_degraded = ui.tab("Degraded")
+        tab_critical = ui.tab("Critical")
+        tab_kaggle = ui.tab("Kaggle Mirrors")
         tab_deps = ui.tab("Dependencies")
 
-    with ui.tab_panels(tabs, value=tab_markets).classes("w-full"):
-        with ui.tab_panel(tab_markets):
+    with ui.tab_panels(tabs, value=tab_all).classes("w-full"):
+        with ui.tab_panel(tab_all):
             markets = health_data.get("markets", {})
 
             if not markets:
                 ui.label("No health data available. Click 'Run Full Check' to scan all 25 markets.").classes("text-gray-400 mt-4")
             else:
-                # Tier 1
-                ui.label("Tier 1 Markets").classes("text-lg font-bold mt-4")
-                tier1_ids = ["us_sec_edgar", "uk_companies_house", "eu_esef", "fr_esef",
-                             "de_esef", "jp_jquants", "kr_dart", "tw_mops", "br_cvm", "cl_cmf"]
-                with ui.row().classes("gap-3 flex-wrap"):
-                    for mid in tier1_ids:
-                        _health_card(mid, markets.get(mid, {}))
+                _render_market_table(markets)
 
-                # Tier 2
-                ui.label("Tier 2 Markets").classes("text-lg font-bold mt-4")
-                tier2_ids = [m for m in markets if m not in tier1_ids]
-                with ui.row().classes("gap-3 flex-wrap"):
-                    for mid in tier2_ids:
-                        _health_card(mid, markets.get(mid, {}))
+        with ui.tab_panel(tab_healthy):
+            markets = health_data.get("markets", {})
+            healthy_markets = {k: v for k, v in markets.items() if v.get("status") == "healthy"}
+            if not healthy_markets:
+                ui.label("No healthy markets.").classes("text-gray-400 mt-4")
+            else:
+                _render_market_table(healthy_markets)
+
+        with ui.tab_panel(tab_degraded):
+            markets = health_data.get("markets", {})
+            degraded_markets = {k: v for k, v in markets.items() if v.get("status") == "degraded"}
+            if not degraded_markets:
+                ui.label("No degraded markets.").classes("text-gray-400 mt-4")
+            else:
+                _render_market_table(degraded_markets)
+
+        with ui.tab_panel(tab_critical):
+            markets = health_data.get("markets", {})
+            critical_markets = {k: v for k, v in markets.items() if v.get("status") == "critical"}
+            if not critical_markets:
+                ui.label("No critical markets.").classes("text-gray-400 mt-4")
+            else:
+                _render_market_table(critical_markets)
+
+        with ui.tab_panel(tab_kaggle):
+            markets = health_data.get("markets", {})
+            # Filter for Kaggle-specific entries
+            kaggle_markets = {k: v for k, v in markets.items() 
+                            if k.startswith("kaggle_") or k.startswith("br_cvm_kaggle")}
+            if not kaggle_markets:
+                ui.label("No Kaggle mirror data available. Click 'Run Kaggle Check' to test dataset mirrors.").classes("text-gray-400 mt-4")
+            else:
+                _render_market_table(kaggle_markets)
 
         with ui.tab_panel(tab_deps):
             ui.label("Dependency Status").classes("text-lg font-bold mt-4")
@@ -2206,6 +2290,49 @@ def render_health():
                 ui.table(columns=columns, rows=rows).classes("w-full mt-1")
 
 
+def _render_market_table(markets: dict):
+    """Render markets as a table with colored status icons."""
+    columns = [
+        {"name": "status_icon", "label": "Status", "field": "status_icon", "sortable": True},
+        {"name": "market", "label": "Market", "field": "market", "sortable": True},
+        {"name": "level", "label": "Level", "field": "level", "sortable": True},
+        {"name": "latency", "label": "Latency (ms)", "field": "latency", "sortable": True},
+        {"name": "pattern", "label": "Pattern", "field": "pattern", "sortable": True},
+        {"name": "deep_status", "label": "Deep Probe", "field": "deep_status", "sortable": True},
+        {"name": "drift", "label": "Drift", "field": "drift", "sortable": True},
+    ]
+    rows = []
+    for mid, data in markets.items():
+        status = data.get("status", "unknown")
+        icons = {"healthy": "check_circle", "degraded": "warning",
+                 "critical": "error", "unknown": "help"}
+        icon = icons.get(status, "help")
+        
+        # Extract deep probe info
+        probes = data.get("probes", [])
+        deep_probe = None
+        for p in probes:
+            if isinstance(p, dict) and p.get("level") == "L4_deep":
+                deep_probe = p
+                break
+        
+        pattern = deep_probe.get("pattern", "") if deep_probe else ""
+        dp_status = deep_probe.get("status", "") if deep_probe else ""
+        drift = "DRIFT" if deep_probe and deep_probe.get("schema_drift") else ""
+        
+        rows.append({
+            "status_icon": f"<span style='color: {'green' if status=='healthy' else 'orange' if status=='degraded' else 'red' if status=='critical' else 'gray'};'>{icon}</span>",
+            "market": mid,
+            "level": data.get("level_passed", "--"),
+            "latency": data.get("latency_ms", 0),
+            "pattern": pattern.upper() if pattern else "-",
+            "deep_status": dp_status if dp_status else "-",
+            "drift": drift,
+        })
+    
+    ui.table(columns=columns, rows=rows, row_key="market").classes("w-full")
+
+
 def _health_card(market_id: str, data: dict):
     """Single market health card with deep probe details."""
     status = data.get("status", "unknown")
@@ -2224,7 +2351,7 @@ def _health_card(market_id: str, data: dict):
             deep_probe = p
             break
 
-    with ui.expansion(text="").classes(f"min-w-32 {color} rounded"):
+    with ui.card().classes(f"min-w-32 {color} rounded"):
         with ui.row().classes("items-center gap-2"):
             icons = {"healthy": "check_circle", "degraded": "warning",
                      "critical": "error", "unknown": "help"}
@@ -2303,6 +2430,23 @@ async def _run_health_check():
             _safe_notify("Health check complete! Refresh the page.", type="positive")
         else:
             _safe_notify("Health check failed", type="negative")
+    except Exception as exc:
+        _safe_notify(f"Error: {exc}", type="negative")
+
+
+async def _run_kaggle_health_check():
+    _safe_notify("Running Kaggle health check (dataset mirrors, Cloudflare fallbacks)...", type="info")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "operator1.monitoring.health_check", "--json", "--kaggle",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await proc.communicate()
+        if proc.returncode == 0:
+            _safe_notify("Kaggle health check complete! Refresh the page.", type="positive")
+        else:
+            _safe_notify("Kaggle health check failed", type="negative")
     except Exception as exc:
         _safe_notify(f"Error: {exc}", type="negative")
 
@@ -2446,7 +2590,9 @@ def render_model_tests():
 
         try:
             from operator1.monitoring.model_tests import (
-                MODEL_TESTS, _IMPORT_ONLY_TESTS, _build_synthetic_cache,
+                _IMPORT_ONLY_TESTS,
+                MODEL_TESTS,
+                _build_synthetic_cache,
                 run_single_test,
             )
 
@@ -2501,7 +2647,9 @@ def render_model_tests():
 
         try:
             from operator1.monitoring.model_tests import (
-                MODEL_TESTS, _IMPORT_ONLY_TESTS, _build_synthetic_cache,
+                _IMPORT_ONLY_TESTS,
+                MODEL_TESTS,
+                _build_synthetic_cache,
                 run_single_test,
             )
 

@@ -23,7 +23,6 @@ from __future__ import annotations
 import logging
 import warnings
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -118,8 +117,8 @@ def _run_heckman(
     Returns (estimated, confidence) or None if the model fails.
     """
     try:
-        from statsmodels.discrete.discrete_model import Probit
         import statsmodels.api as sm
+        from statsmodels.discrete.discrete_model import Probit
     except ImportError:
         logger.debug("statsmodels not available -- skipping Heckman")
         return None
@@ -416,8 +415,8 @@ def _run_gain(
 
     try:
         from operator1.estimation.gain_imputer import (
-            train_and_impute_gain,
             _check_torch,
+            train_and_impute_gain,
         )
     except ImportError:
         logger.debug("GAIN imputer module not available")

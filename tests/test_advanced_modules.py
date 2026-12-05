@@ -8,7 +8,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -57,7 +56,7 @@ class TestPIDController(unittest.TestCase):
         self.assertAlmostEqual(out, 1.0, places=1)
 
     def test_output_is_clamped(self):
-        from operator1.models.pid_controller import PIDController, MIN_MULTIPLIER, MAX_MULTIPLIER
+        from operator1.models.pid_controller import MAX_MULTIPLIER, MIN_MULTIPLIER, PIDController
         pid = PIDController(variable="test")
         # Feed massive errors
         for _ in range(100):
@@ -90,14 +89,14 @@ class TestPIDBank(unittest.TestCase):
         self.assertIn("close", bank)
 
     def test_compute_adjustment(self):
-        from operator1.models.pid_controller import create_pid_bank, compute_pid_adjustment
+        from operator1.models.pid_controller import compute_pid_adjustment, create_pid_bank
         bank = create_pid_bank(["close", "revenue"])
         result = compute_pid_adjustment(bank, {"close": 2.0, "revenue": 0.5})
         self.assertEqual(result.n_variables, 2)
         self.assertGreater(result.mean_multiplier, 1.0)
 
     def test_result_to_dict(self):
-        from operator1.models.pid_controller import create_pid_bank, compute_pid_adjustment
+        from operator1.models.pid_controller import compute_pid_adjustment, create_pid_bank
         bank = create_pid_bank(["close"])
         result = compute_pid_adjustment(bank, {"close": 1.0})
         d = result.to_dict()
@@ -189,7 +188,7 @@ class TestGraphRisk(unittest.TestCase):
 
     def test_build_graph(self):
         from operator1.models.graph_risk import build_entity_graph
-        nodes, adj = build_entity_graph("TARGET", self._sample_relationships())
+        nodes, _adj = build_entity_graph("TARGET", self._sample_relationships())
         self.assertEqual(len(nodes), 7)  # 1 target + 6 linked
         self.assertTrue(nodes[0].is_target)
 

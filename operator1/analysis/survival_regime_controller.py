@@ -225,8 +225,9 @@ def get_soft_transition_config(
     ModelConfig
         Interpolated config (or current if no transition needed).
     """
-    import numpy as np
     from dataclasses import asdict
+
+    import numpy as np
 
     current_config = get_model_config(current_regime)
 

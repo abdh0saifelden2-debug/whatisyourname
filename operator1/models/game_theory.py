@@ -214,7 +214,6 @@ def _cournot_analysis(
 
     # Estimate demand parameters from observed data
     total_revenue = sum(f.revenue for f in all_firms)
-    avg_price_proxy = total_revenue / n  # crude proxy
 
     # Marginal cost proxies (from operating margins)
     costs = []

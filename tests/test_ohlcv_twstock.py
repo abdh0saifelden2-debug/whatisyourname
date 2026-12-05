@@ -5,9 +5,6 @@ from __future__ import annotations
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
-import pytest
-
 
 class TestOHLCVTwstock:
     """Tests for operator1.clients.ohlcv_twstock."""
@@ -17,8 +14,9 @@ class TestOHLCVTwstock:
         assert callable(fetch_ohlcv_twstock)
 
     def test_fetch_with_mock(self):
-        from operator1.clients.ohlcv_twstock import fetch_ohlcv_twstock
         from collections import namedtuple
+
+        from operator1.clients.ohlcv_twstock import fetch_ohlcv_twstock
 
         mock_stock_instance = MagicMock()
         mock_stock_instance.date = [date(2023, 1, 2), date(2023, 1, 3)]

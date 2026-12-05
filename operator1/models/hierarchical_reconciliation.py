@@ -116,7 +116,7 @@ def _estimate_covariance(
     """
     # Flatten residuals into a matrix (n_obs x n_series)
     all_residuals = []
-    for freq, res_list in sorted(residuals.items()):
+    for _freq, res_list in sorted(residuals.items()):
         if res_list:
             all_residuals.append(np.array(res_list))
 

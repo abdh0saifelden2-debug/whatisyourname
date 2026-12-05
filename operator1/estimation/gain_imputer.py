@@ -16,9 +16,7 @@ Requires ``torch >= 2.0``.  Falls back gracefully if unavailable.
 from __future__ import annotations
 
 import logging
-import warnings
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -103,7 +101,7 @@ def train_and_impute_gain(
         return result
 
     import torch
-    import torch.nn as nn
+    from torch import nn
 
     # Build joint matrix
     all_cols = list(set(feature_cols + target_vars))
@@ -179,7 +177,7 @@ def train_and_impute_gain(
     d_loss_val = 0.0
     g_loss_val = 0.0
 
-    for epoch in range(epochs):
+    for _epoch in range(epochs):
         # Shuffle indices
         perm = torch.randperm(n_rows)
 

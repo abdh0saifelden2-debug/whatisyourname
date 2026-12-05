@@ -25,8 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -39,20 +38,20 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _LAUNCH_PATTERNS = [
-    re.compile(r"\b(launch|launches|launched|launching)\b", re.I),
-    re.compile(r"\b(new product|new device|new service|new platform)\b", re.I),
-    re.compile(r"\b(release|released|releases|releasing)\b", re.I),
-    re.compile(r"\b(announce|announced|announces|unveil|unveiled)\b", re.I),
-    re.compile(r"\b(next[- ]gen|generation|upgrade|redesign)\b", re.I),
-    re.compile(r"\b(partnership|collaboration|deal|acquisition)\b", re.I),
-    re.compile(r"\b(AI|artificial intelligence|machine learning)\b", re.I),
-    re.compile(r"\b(expansion|enters? market|new market)\b", re.I),
+    re.compile(r"\b(launch|launches|launched|launching)\b", re.IGNORECASE),
+    re.compile(r"\b(new product|new device|new service|new platform)\b", re.IGNORECASE),
+    re.compile(r"\b(release|released|releases|releasing)\b", re.IGNORECASE),
+    re.compile(r"\b(announce|announced|announces|unveil|unveiled)\b", re.IGNORECASE),
+    re.compile(r"\b(next[- ]gen|generation|upgrade|redesign)\b", re.IGNORECASE),
+    re.compile(r"\b(partnership|collaboration|deal|acquisition)\b", re.IGNORECASE),
+    re.compile(r"\b(AI|artificial intelligence|machine learning)\b", re.IGNORECASE),
+    re.compile(r"\b(expansion|enters? market|new market)\b", re.IGNORECASE),
 ]
 
 _NEGATIVE_PATTERNS = [
-    re.compile(r"\b(recall|lawsuit|fine|penalty|investigation)\b", re.I),
-    re.compile(r"\b(decline|drop|fall|loss|warning|downgrade)\b", re.I),
-    re.compile(r"\b(layoff|restructur|cut|close|shut)\b", re.I),
+    re.compile(r"\b(recall|lawsuit|fine|penalty|investigation)\b", re.IGNORECASE),
+    re.compile(r"\b(decline|drop|fall|loss|warning|downgrade)\b", re.IGNORECASE),
+    re.compile(r"\b(layoff|restructur|cut|close|shut)\b", re.IGNORECASE),
 ]
 
 

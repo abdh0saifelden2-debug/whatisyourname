@@ -56,6 +56,10 @@ python-doctr>=1.0            # docTR deep learning OCR (Mindee) for image-based 
 curl_cffi>=0.13              # Chrome TLS impersonation for Tadawul, MOPS WAF bypass
 onnxruntime>=1.19            # ONNX neural net for Bundesanzeiger CAPTCHA solving
 
+# Kaggle dataset mirrors (BR CVM fallback when the CVM portal is WAF-blocked).
+# Also provides the CLI/API used by the dashboard's Kaggle-mode runner.
+kaggle>=1.6
+
 # News sentiment
 gnews==0.4.3
 feedparser==6.0.12

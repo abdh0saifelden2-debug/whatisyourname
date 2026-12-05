@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -219,7 +218,7 @@ class TestSplitEstimationPipeline:
         df = sample_feature_table
         variables = ["revenue", "net_income", "short_term_debt", "long_term_debt"]
 
-        result_df, coverage = run_estimation(
+        result_df, _coverage = run_estimation(
             df, variables=variables, imputer_method="split",
         )
 
@@ -233,7 +232,7 @@ class TestSplitEstimationPipeline:
         from operator1.estimation.estimator import run_estimation
 
         df = sample_feature_table
-        result_df, coverage = run_estimation(
+        _result_df, coverage = run_estimation(
             df, variables=["free_cash_flow", "net_debt"],
             imputer_method="split",
         )
@@ -249,7 +248,7 @@ class TestSplitEstimationPipeline:
         df = sample_feature_table
         variables = ["revenue", "net_income"]
 
-        result_df, coverage = run_estimation(
+        _result_df, coverage = run_estimation(
             df, variables=variables, imputer_method="split",
         )
 
@@ -294,7 +293,7 @@ class TestSplitEstimationPipeline:
         from operator1.estimation.estimator import run_estimation
 
         df = sample_feature_table
-        result_df, coverage = run_estimation(
+        result_df, _coverage = run_estimation(
             df, variables=["revenue"], imputer_method="bayesian_ridge",
         )
 

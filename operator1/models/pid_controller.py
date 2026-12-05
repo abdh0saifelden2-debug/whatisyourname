@@ -255,7 +255,7 @@ def create_pid_bank(
         # Scale gains by tier importance (higher tier = more responsive)
         scale = 1.0
         if tier_weights:
-            for tier_name, weight in tier_weights.items():
+            for weight in tier_weights.values():
                 # Higher weights = more important = more responsive PID
                 if weight > 0.25:
                     scale = 1.2

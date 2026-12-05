@@ -33,7 +33,6 @@ from operator1.features.frequency_resampler import (
     detect_all_filing_frequencies,
     detect_native_filing_frequency,
     get_frequencies_slow_to_fast,
-    get_frequency_config,
     is_annual_only_market,
     resample_cache_to_frequency,
 )
@@ -232,11 +231,11 @@ def run_single_frequency_pipeline(
         )
     else:
         try:
+            from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
             from operator1.analysis.survival_mode import (
                 compute_company_survival_flag,
                 compute_survival_probability,
             )
-            from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
             cache["company_survival_mode_flag"] = compute_company_survival_flag(cache, freq=freq)
             cache["survival_probability"] = compute_survival_probability(cache)
             # At Q/A/S frequencies, use discrete-time survival instead of Cox PH
@@ -304,8 +303,8 @@ def run_single_frequency_pipeline(
     # Step 4b: Walk-forward evaluation (need at least 30 periods)
     if resampled.n_periods >= 30 and not skip_models and forecast_summary:
         try:
-            from operator1.models.walk_forward import run_walk_forward
             from operator1.analysis.survival_timeline import compute_survival_timeline
+            from operator1.models.walk_forward import run_walk_forward
             _wf_tl = compute_survival_timeline(cache)
             _wf_modes = (
                 _wf_tl.timeline["survival_mode"]

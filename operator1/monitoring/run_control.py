@@ -18,14 +18,15 @@ dashboard unit.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
-import sys
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from operator1.monitoring import stage_events as telemetry
 
@@ -177,10 +178,8 @@ def stop_run(grace_s: float = 5.0) -> dict[str, Any]:
             break
         time.sleep(0.2)
     else:
-        try:
+        with contextlib.suppress(OSError):
             _signal(signal.SIGKILL)
-        except OSError:
-            pass
 
     telemetry.emit("run_failed", message="stopped by user")
     return {"ok": True, "pid": pid_int}

@@ -119,7 +119,7 @@ def calibrate_sector_strategicness(
 
     # Count sectors among linked entities
     sector_counts: dict[str, int] = {}
-    for _id, cache in linked_caches.items():
+    for cache in linked_caches.values():
         # Try to get sector from profile columns if available
         sector = None
         for col in ("sector", "industry"):

@@ -10,7 +10,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -168,7 +167,8 @@ class TestGetModeAtDate(unittest.TestCase):
 
     def test_lookup(self):
         from operator1.analysis.survival_timeline import (
-            compute_survival_timeline, get_mode_at_date,
+            compute_survival_timeline,
+            get_mode_at_date,
         )
 
         cache = _make_cache(50)
@@ -180,7 +180,8 @@ class TestGetModeAtDate(unittest.TestCase):
 
     def test_unknown_date(self):
         from operator1.analysis.survival_timeline import (
-            compute_survival_timeline, get_mode_at_date,
+            compute_survival_timeline,
+            get_mode_at_date,
         )
 
         cache = _make_cache(50)
@@ -269,8 +270,8 @@ class TestWalkForwardEngine(unittest.TestCase):
         self.assertFalse(math.isnan(result.overall_mae))
 
     def test_retrain_at_switch_points(self):
-        from operator1.models.walk_forward import run_walk_forward
         from operator1.analysis.survival_timeline import compute_survival_timeline
+        from operator1.models.walk_forward import run_walk_forward
 
         cache = _make_cache(150)
         tl = compute_survival_timeline(cache)
@@ -297,7 +298,8 @@ class TestWalkForwardEngine(unittest.TestCase):
 
     def test_mode_weights_extraction(self):
         from operator1.models.walk_forward import (
-            run_walk_forward, get_mode_weights_from_walk_forward,
+            get_mode_weights_from_walk_forward,
+            run_walk_forward,
         )
 
         cache = _make_cache(150)
@@ -428,7 +430,8 @@ class TestCacheEnrichment(unittest.TestCase):
 
     def test_macro_fields_placeholder(self):
         from operator1.steps.cache_builder import (
-            MACRO_INDICATOR_FIELDS, PROTECTION_SCORE_FIELDS,
+            MACRO_INDICATOR_FIELDS,
+            PROTECTION_SCORE_FIELDS,
         )
         # Verify the tuples exist and are non-empty
         self.assertGreater(len(MACRO_INDICATOR_FIELDS), 0)
@@ -494,11 +497,12 @@ class TestEndToEndIntegration(unittest.TestCase):
 
     def test_full_pipeline(self):
         from operator1.analysis.survival_timeline import compute_survival_timeline
-        from operator1.models.walk_forward import (
-            run_walk_forward, get_mode_weights_from_walk_forward,
-        )
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
+        )
+        from operator1.models.walk_forward import (
+            get_mode_weights_from_walk_forward,
+            run_walk_forward,
         )
 
         # Step 1: Build cache with survival flags

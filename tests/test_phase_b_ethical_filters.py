@@ -24,8 +24,7 @@ def _make_cache(days: int = 20, **overrides) -> pd.DataFrame:
         "fcf_yield": np.full(days, 0.04),
         "fcf_margin": np.full(days, 0.12),
     }
-    for k, v in overrides.items():
-        defaults[k] = v
+    defaults.update(overrides)
     return pd.DataFrame(defaults, index=idx)
 
 
@@ -172,8 +171,9 @@ class TestCombinedFilters(unittest.TestCase):
 class TestRequestLogFlush(unittest.TestCase):
 
     def test_flush_creates_file(self):
-        import tempfile
         import os
+        import tempfile
+
         from operator1.http_utils import _request_log, flush_request_log
 
         # Clear any stale entries from previous tests, then add a fake entry

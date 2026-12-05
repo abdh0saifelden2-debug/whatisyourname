@@ -7,11 +7,9 @@ These tests hit REAL APIs -- they are skipped when network is unavailable.
 from __future__ import annotations
 
 import logging
-import os
 import socket
 import tempfile
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -126,13 +124,13 @@ def build_real_cache(
     Falls back to build_minimal_cache() if any step fails.
     """
     try:
-        from operator1.steps.data_extraction import extract_all_data, EntityData, ExtractionResult
+        from operator1.features.derived_variables import compute_derived_variables
         from operator1.steps.cache_builder import (
-            build_all_caches, build_entity_daily_cache, build_date_index,
+            build_all_caches,
             enrich_cache_with_indicators,
         )
+        from operator1.steps.data_extraction import extract_all_data
         from operator1.steps.verify_identifiers import VerifiedTarget
-        from operator1.features.derived_variables import compute_derived_variables
 
         # Step 1: Verify target via PIT client (gets profile + correct fields)
         try:

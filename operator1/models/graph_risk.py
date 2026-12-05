@@ -32,9 +32,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    import pd
 
 logger = logging.getLogger(__name__)
 
@@ -295,10 +298,9 @@ def _simulate_contagion(
             new_frontier: set[int] = set()
             for node in frontier:
                 for nb in adjacency.get(node, []):
-                    if nb not in infected:
-                        if rng.random() < contagion_prob:
-                            infected.add(nb)
-                            new_frontier.add(nb)
+                    if nb not in infected and rng.random() < contagion_prob:
+                        infected.add(nb)
+                        new_frontier.add(nb)
             frontier = new_frontier
             if not frontier:
                 break
@@ -479,8 +481,8 @@ def compute_graph_risk_metrics(
     contagion_sims: int = DEFAULT_CONTAGION_SIMS,
     random_state: int = 42,
     edge_weights: dict[str, float] | None = None,
-    target_cache: "pd.DataFrame | None" = None,
-    linked_caches: dict[str, "pd.DataFrame"] | None = None,
+    target_cache: pd.DataFrame | None = None,
+    linked_caches: dict[str, pd.DataFrame] | None = None,
 ) -> GraphRiskResult:
     """Compute all graph-theoretic risk metrics.
 
@@ -586,7 +588,7 @@ def compute_graph_risk_metrics(
 
         # Contagion from each non-target node, measure impact on target
         # Pick the most connected non-target node as the seed
-        non_target = [i for i in range(1, n)]
+        non_target = list(range(1, n))
         if non_target:
             seed = max(non_target, key=lambda i: len(adjacency.get(i, [])))
             if node_weights:

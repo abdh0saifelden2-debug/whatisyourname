@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -751,17 +750,36 @@ def _compute_per_share(df: pd.DataFrame) -> pd.DataFrame:
     equity = df.get("total_equity", pd.Series(np.nan, index=df.index))
     revenue = df.get("revenue", pd.Series(np.nan, index=df.index))
 
+    # At Q/A/S the numerators are at native filing scale, so eps_calc matches the
+    # reported eps_diluted and no annualization is applied (see docstring).
+    #
+    # At D/W/M the numerator is an interpolated rate (~1/90 of a quarter at D), so
+    # eps_calc and revenue_per_share come out roughly an order of magnitude too
+    # small. `_ANNUALIZE_MULT` is deliberately 1.0 for D/W/M because the daily
+    # cache is mixed-scale, so there is no safe multiplier to apply here. The
+    # siblings (`_compute_roa`, `_compute_profitability`) resolve this the same
+    # way: compute for backward compatibility and flag the distortion. The
+    # correct values are forward-filled from the Q/A pipelines during
+    # multi-frequency fusion, so a wrong-but-flagged value is preferable to a
+    # silently wrong one.
+    if freq not in _NATIVE_RATIO_FREQS:
+        logger.debug(
+            "per-share at freq=%s: flow numerator is an interpolated rate; "
+            "eps_calc/revenue_per_share will be distorted until Q/A fusion "
+            "forward-fills them",
+            freq,
+        )
+
     # EPS = net_income / shares (FLOW/STOCK)
     # At Q: this gives quarterly EPS (matches eps_diluted from filings)
-    # At D: this gives daily NI rate / shares (garbage)
     result, ism, inv = safe_ratio(net_income, shares, "eps_calc")
     _set_ratio_columns(df, "eps_calc", result, ism, inv)
 
-    # Book value per share
+    # Book value per share -- STOCK/STOCK, correct at every frequency.
     result, ism, inv = safe_ratio(equity, shares, "book_value_per_share")
     _set_ratio_columns(df, "book_value_per_share", result, ism, inv)
 
-    # Revenue per share
+    # Revenue per share (FLOW/STOCK) -- same frequency caveat as EPS.
     result, ism, inv = safe_ratio(revenue, shares, "revenue_per_share")
     _set_ratio_columns(df, "revenue_per_share", result, ism, inv)
 

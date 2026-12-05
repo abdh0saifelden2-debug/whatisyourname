@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestTWMopsClient:
     def test_import(self):
-        from operator1.clients.tw_mops_wrapper import TWMopsClient, TWMopsError
+        from operator1.clients.tw_mops_wrapper import TWMopsClient
         assert TWMopsClient is not None
 
     def test_instantiation(self, tmp_path):
@@ -16,7 +14,7 @@ class TestTWMopsClient:
         assert client.market_id == "tw_mops"
 
     def test_roc_date_conversion(self):
-        from operator1.clients.tw_mops_wrapper import _roc_to_ce, _ce_to_roc
+        from operator1.clients.tw_mops_wrapper import _ce_to_roc, _roc_to_ce
         assert _roc_to_ce(113) == 2024
         assert _roc_to_ce(112) == 2023
         assert _ce_to_roc(2024) == 113

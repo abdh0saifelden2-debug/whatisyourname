@@ -1,9 +1,19 @@
 # Complete Data Flow and Model Contract Map
 
-*Last updated: 2026-05-09*
+*Sections 1-4 (current data flow): verified 2026-12-03.*
+*Appendix (S1-S45 fix log): historical record, kept as written.*
 
 Every model in the Operator 1 pipeline, from raw cache construction through
 report generation, with expected vs actual inputs, outputs, and operations.
+
+**Measured facts (2026-12-03):**
+- **46** sub-stages are registered in `operator1/stages/runner.py`
+  (`_build_registry()`). Stage 1's 11 sub-stages live separately in
+  `backtest_runner._SUBSTAGE_ORDER` because they run before a `PipelineState`
+  exists. Earlier revisions of this document said "30 sub-stages"; that was the
+  count before the Stage 2 frequency pipeline and the Stage 7.5 HF split landed.
+- **25 markets** registered (`python main.py --list-markets`).
+- **161,571** lines of Python total; `operator1/` is 123,240 of that.
 
 **Legend:**
 - OK = expected matches actual
@@ -195,7 +205,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `ticker`, `market_id` | Same | OK |
 | **Output** | cache + `put_call_ratio`, `risk_reversal_25d`, `iv_skew`, `vix_term_structure`, `skew_index`, `variance_risk_premium`; `options_signal_result` | Same | OK |
 | **Operation** | Fetches full options surface via yfinance. Computes 6 forward-looking features: put/call OI ratio, 25-delta risk reversal, OTM/ATM IV skew, VIX/VIX3M term structure, CBOE SKEW index, variance risk premium (IV30 - RV21). These are leading indicators -- institutional positioning visible in options before price moves. | Same | OK |
-| **Location** | `operator1/features/options_signals.py` (~530 lines) | | |
+| **Location** | `operator1/features/options_signals.py` (~539 lines) | | |
 | **Profile** | Stored in `profile["options_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C16. Cross-Asset Sector Rotation Signals -- `compute_cross_asset_signals()` (NEW -- 2026-04-18)
@@ -205,7 +215,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `sector` string | Same | OK |
 | **Output** | cache + `sector_relative_strength`, `sector_rank_12m`, `sector_dispersion`, `yield_curve_10y2y`, `usd_momentum_21d`, `cross_asset_stress`; `cross_asset_result` | Same | OK |
 | **Operation** | Tracks 11 sector ETFs + Treasury yields + USD + gold via yfinance to detect institutional capital rotation before it hits individual stocks. Computes relative strength, rank, dispersion, yield curve slope, USD momentum, composite stress index. | Same | OK |
-| **Location** | `operator1/features/cross_asset_signals.py` (~420 lines) | | |
+| **Location** | `operator1/features/cross_asset_signals.py` (~427 lines) | | |
 | **Profile** | Stored in `profile["cross_asset_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C17. Event Calendar Features -- `compute_event_calendar_features()` (NEW -- 2026-04-18)
@@ -215,7 +225,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `ticker`, `filing_calendar_result`, `reference_date` | Same | OK |
 | **Output** | cache + `days_to_next_event`, `event_uncertainty_premium`, `fomc_proximity`, `earnings_proximity`, `event_density_30d`; `event_calendar_result` | Same | OK |
 | **Operation** | Tracks known upcoming events (FOMC meetings, estimated earnings, political dates from `config/event_calendar.json`) and computes proximity features that adjust prediction confidence. Used by conformal for interval widening near events and by PEAD for drift decay. | Same | OK |
-| **Location** | `operator1/features/event_calendar.py` (~340 lines) | | |
+| **Location** | `operator1/features/event_calendar.py` (~338 lines) | | |
 | **Profile** | Stored in `profile["event_calendar_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C18. Behavioral Signals -- `compute_behavioral_signals()` (NEW -- 2026-05-01)
@@ -225,7 +235,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache (requires `inst_flow_momentum` from Step 5.inst, `beta_252d` from derived_variables) | Same | OK |
 | **Output** | cache + `anchoring_52w_high`, `anchoring_52w_low`, `disposition_effect_proxy`, `attention_spike`, `lottery_characteristics` | Same | OK |
 | **Operation** | 5 behavioral finance signals: 52-week high/low anchoring (George & Hwang 2004), disposition effect proxy (Shefrin & Statman 1985), attention spike (Barber & Odean 2008), lottery characteristics composite (Bali, Cakici & Whitelaw 2011). Must run AFTER institutional flow (requires `inst_flow_momentum`). | Same | OK |
-| **Location** | `operator1/features/behavioral_signals.py` (121 lines) | | |
+| **Location** | `operator1/features/behavioral_signals.py` (129 lines) | | |
 
 ### C19. Complexity Signals -- `compute_complexity_signals()` (NEW -- 2026-05-01)
 
@@ -234,7 +244,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache with `return_1d`, `close` | Same | OK |
 | **Output** | cache + `sample_entropy_21d`, `perm_entropy_21d`, `lz_complexity`, `approx_entropy_price` | Same | OK |
 | **Operation** | 4 information-theoretic complexity measures: sample entropy (Richman & Moorman 2000), permutation entropy (Bandt & Pompe 2002), Lempel-Ziv complexity (1976), approximate entropy on price (Pincus 1991). Inlined from `antropy`/`tsfresh` -- zero added dependencies. High complexity signals low predictability (conformal band widening). | Same | OK |
-| **Location** | `operator1/features/complexity_signals.py` (254 lines) | | |
+| **Location** | `operator1/features/complexity_signals.py` (256 lines) | | |
 
 ### C20. Feature Normalization -- `compute_feature_normalization()` (NEW -- 2026-05-01)
 
@@ -243,7 +253,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache with `survival_regime` column (from hierarchy_weights) | Same | OK |
 | **Output** | cache + ~35 columns: `{var}_zscore_63d`, `{var}_percentile_252d`, `{var}_change_21d` for 10 key variables + `{var}_regime_zscore` for 5 survival-critical variables | Same | OK |
 | **Operation** | MUST run LAST in feature pipeline before temporal models. Rolling z-scores (63d), percentile ranks (252d), and level changes (21d) for 10 key variables. Regime-conditional expanding z-scores for 5 survival variables using per-regime mean/std. Enables "is this unusual FOR THIS REGIME?" detection. | Same | OK |
-| **Location** | `operator1/features/feature_normalization.py` (130 lines) | | |
+| **Location** | `operator1/features/feature_normalization.py` (135 lines) | | |
 
 ### C21. Geographic Supply Chain Risk -- `compute_geographic_metrics()` (NEW -- 2026-04-18)
 
@@ -288,7 +298,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `cache`, `linked_caches` (peer data from Step 5f), `regime_detector` (from Step 5.5), `fh_composite_scores` | Same | OK |
 | **Output** | `ThresholdSet` with calibrated survival thresholds, regime mixer thresholds, vanity thresholds, FH label breakpoints | Same | OK |
-| **Location** | `operator1/analysis/adaptive_thresholds.py` (837 lines) | | |
+| **Location** | `operator1/analysis/adaptive_thresholds.py` (836 lines) | | |
 | **Operation** | 5 methods: (A) **Peer Percentile** (Huber 1981) -- survival triggers at P10/P90 of sector peer distribution, MAD-based fallback for small groups. (D) **BOCPD Deterioration Tightening** (Adams & MacKay 2007) -- when own-history shows structural downward shift, thresholds tighten by 20%. (E) **Sector Z-Score** (Iglewicz & Hoaglin 1993) -- vanity metrics flagged at 2 modified-Z-scores from sector median. (H) **Jenks Natural Breaks** (Fisher 1958) -- FH composite labels from optimal class boundaries via DP. (J) **HMM Emission Crossover** (Rabiner 1989) -- regime mixer thresholds from HMM Gaussian crossover point. | Same | OK |
 | **Downstream** | Consumed by `compute_company_survival_flag()` (recalibrated), `compute_survival_probability()` (recalibrated), `compute_hierarchy_weights()` (re-run), `run_monte_carlo()` (via `threshold_set_to_mc_dict()`), `compute_dual_regimes()` (via `threshold_set_to_regime_dict()`) | Same | OK |
 | **Fallback** | All thresholds have textbook defaults; adapted only when sufficient peer data or HMM results are available. Absolute floors prevent over-adaptation. | Same | OK |
@@ -299,7 +309,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `cache`, `regime_detector`, `enriched_timeline_result`, Cox/sigmoid series | Same | OK |
 | **Output** | `AdaptiveModelParams` with: blend weights, risk multiplier, GK factor, transition halflife, MC params, participation rate, PID gains, contagion probs, train splits, confidence bounds | Same | OK |
-| **Location** | `operator1/analysis/adaptive_model_params.py` (1186 lines) | | |
+| **Location** | `operator1/analysis/adaptive_model_params.py` (1,215 lines) | | |
 | **Operation** | 10+ methods: (5) **Kish Effective Sample Size** (Kish 1965) -- true information content from interpolation weights. (6) **Inverse-Variance Blending** (Cochrane 1954) -- Cox/sigmoid blend from prediction variance. (7) **Lambda PID Tuning** (Dahlin 1968) -- PID gains from error ACF half-life. (8a) **Copula Tail Contagion** (Joe 2014) -- edge-specific contagion from tail dependence. (8b) **Amihud Participation Rate** (Amihud 2002) -- liquidation rate from illiquidity. (9a) **Regime Risk Multiplier** -- HMM volatility ratio. (9b) **Garman-Klass Factor** (1980) -- intraday low from OHLC volatility. (9c) **Transition Half-Life** -- from enriched timeline switch durations. (10) **Precision-Targeted MC** (Glasserman 2003) -- path count for target SE. Also includes Category A (train splits, confidence bounds, percentile scoring) and Category C (conflict scoring, OHLC noise, Hurst exponent, bootstrap spread). | Same | OK |
 | **Downstream** | Consumed by `survival_probability` (re-blended), `run_monte_carlo()` (n_paths, is_tilt), `run_forward_pass()` (PID gains), graph_risk (contagion probs), ownership_contagion (participation rate) | Same | OK |
 
@@ -309,7 +319,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `filing_calendar_result.detected_frequency`, `cache`, Kish n_eff | Same | OK |
 | **Output** | `AdaptiveTier3Params` with: filing-anchored windows, NN hyperparams, particle noise, pattern thresholds, stale threshold, entity scoring weights | Same | OK |
-| **Location** | `operator1/analysis/adaptive_windows.py` (553 lines) | | |
+| **Location** | `operator1/analysis/adaptive_windows.py` (552 lines) | | |
 | **Operation** | 7 methods: (11) **Filing-Frequency-Anchored Windows** (Nyquist-Shannon) -- all rolling windows are integer multiples of filing period (short=base/3, medium=base, long=2*base, trend=4*base). (12) **Scaling-Law NN Architecture** (Kaplan 2020) -- d_model/hidden_dim proportional to n_eff. (13) **Innovation-Based Particle Noise** (Mehra 1970) -- state/obs noise from difference series std. (14) **Distribution-Based Pattern Thresholds** (Bulkowski 2008) -- doji=P10, body=P50 of body/range ratio. (16) **Confidence Decay Half-Life** -- proportional to filing period. (18) **Filing-Frequency Staleness** -- 2x filing period. (19) **Market-Specific Entity Scoring** -- CJK markets get higher ticker weight, lower name weight. | Same | OK |
 | **Downstream** | Windows consumed by derived_variables, forecasting, forward_pass, burnout. NN params consumed by transformer_forecaster. Pattern thresholds consumed by pattern_detector. Staleness consumed by filing_calendar. | Same | OK |
 
@@ -402,7 +412,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | **Input** | cache, `extra_variables` list, `regime_labels` | Same | OK |
 | **Output** | `FeatureSelectionResult` with `boruta_confirmed`, `boruta_tentative`, `regime_selected` (per-regime), `mrmr_selected`, `method_contributions`, `n_input`, `n_output` | Same | OK |
 | **Operation** | 3-layer feature selection replacing Granger-based pruning: (1) **Boruta** (Kursa & Rudnicki 2010) -- shadow-feature importance test via random forest, identifies confirmed/tentative/rejected features. (2) **PIMP** (Altmann 2010) -- Permutation Importance with P-values, per-regime feature ranking. (3) **mRMR** (Peng, Long & Ding 2005) -- minimum Redundancy Maximum Relevance, selects complementary feature set. Union of all three methods retained. | Same | OK |
-| **Location** | `operator1/models/feature_selector.py` (~500 lines) | | |
+| **Location** | `operator1/models/feature_selector.py` (~432 lines) | | |
 | **Profile** | Stored in `profile["feature_selection"]` | Same | OK |
 
 ### F8. Forecasting -- `run_forecasting()`
@@ -553,7 +563,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | cache, `forecast_result`, `mc_result`, `copula_result`, `granger_result`, `cycle_result`, `dtw_result`, `conformal_result` | Same | OK |
 | **Output** | `ModelDiagnosticsResult` with `n_models_assessed`, `n_models_on_track`, `overall_robustness`, per-model `expected_path` vs `actual_path` comparison | Same | OK |
-| **Location** | `operator1/monitoring/model_diagnostics.py` (875 lines) | | |
+| **Location** | `operator1/monitoring/model_diagnostics.py` (935 lines) | | |
 | **Operation** | For each of 10 models (Kalman, GARCH, VAR, LSTM, Tree, MC, Copula, Granger, Cycle, DTW, Conformal), pre-computes what it SHOULD produce based on data characteristics, then compares against what it actually produced. Produces per-model robustness ratings (on_track/degraded/failed). | Same | OK |
 | **Profile** | Stored in `profile["model_diagnostics"]` via `result.to_dict()` | Same | OK |
 | **Report** | Rendered in sections 19.95-19.98 (Unified Survival System + Scenario Analysis + Model Diagnostics) in Premium tier | Same | OK |
@@ -696,7 +706,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 ### W6: `vanity.py` -- WIRED
 
 **Status:** FIXED
-**Location:** `operator1/analysis/vanity.py` (637 lines)
+**Location:** `operator1/analysis/vanity.py` (649 lines)
 **Tests:** `tests/test_vanity_v2.py` (dedicated), referenced in `test_phase4_analysis.py`, `test_phase7_report.py`
 
 | | Expected | Actual | Status |
@@ -708,7 +718,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 ### W7: `supplement.py` -- WIRED
 
 **Status:** FIXED
-**Location:** `operator1/clients/supplement.py` (549 lines)
+**Location:** `operator1/clients/supplement.py` (555 lines)
 **Tests:** `tests/test_supplement_and_translator.py`
 
 | | Expected | Actual | Status |
@@ -762,7 +772,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | All local variables from main.py's `main()` function | Same | OK |
 | **Output** | Serializable state bag: `cache.parquet` + `state_{sub_stage}.pkl` per checkpoint | Same | OK |
-| **Location** | `operator1/pipeline_state.py` (401 lines) | | |
+| **Location** | `operator1/pipeline_state.py` (567 lines) | | |
 | **Operation** | Replaces hundreds of local variables in main.py. Each sub-stage reads/writes to PipelineState. Between sub-stages, state serializes to disk (Parquet for DataFrames, pickle for model results) so execution can resume in a fresh process. Supports linked_caches, linked_agg_df, raw statement DFs, and multi-frequency sub-directory helpers. | Same | OK |
 
 ### I2. Stage Runner -- `run_stages()`
@@ -771,7 +781,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `PipelineState`, `stage_spec` string (e.g. "3", "4.1", "3-6", "all") | Same | OK |
 | **Output** | Mutated PipelineState with all sub-stage results populated + disk checkpoints | Same | OK |
-| **Location** | `operator1/stages/runner.py` (279 lines) | | |
+| **Location** | `operator1/stages/runner.py` (436 lines) | | |
 | **Operation** | Dispatches sub-stages with checkpoint save/resume. Parses stage specs, filters registry, loads from previous checkpoint if resuming. Each sub-stage wrapped in try/except with failed checkpoint save. | Same | OK |
 
 ### I3. Sub-Stage Modules (5 files, ~1,360 lines total)
@@ -849,7 +859,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | cache DataFrame, segment data dict | Same | OK |
 | **Output** | cache + `segment_hhi`, `cannibalization_rate`, `network_effect_score`, `input_cost_pressure`, `growth_runway_quarters`, `maturity_concentration`, `estimated_market_share`, `dominant_segment_growth`, `net_new_revenue_pct` | Same | OK |
-| **Location** | `operator1/features/product_metrics.py` (289 lines, NEW) | | |
+| **Location** | `operator1/features/product_metrics.py` (579 lines, NEW) | | |
 | **Operation** | Computes quantitative product metrics from segment revenue data. HHI measures concentration risk. Cannibalization rate detects revenue shifts between segments. Network effects scored from revenue acceleration patterns. | Same | OK |
 | **Downstream** | Consumed by temporal models (via `_extra_vars`), Monte Carlo (`segment_hhi` for concentration risk flag), profile builder (`profile["product_segments"]`) | Same | OK |
 
@@ -877,7 +887,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | Raw statement DFs, cache, all upstream model results | Same | OK |
 | **Output** | 15 additional investment-grade metrics (Piotroski F-Score, Ohlson-Udell, Altman Z''', forensic CF, Merton default, etc.) | Same | OK |
-| **Location** | `operator1/hedge_fund/advanced_methods.py` (911 lines, NEW) | | |
+| **Location** | `operator1/hedge_fund/advanced_methods.py` (1,403 lines, NEW) | | |
 | **Profile** | Stored in `profile["hedge_fund"]["advanced_methods"]` | Same | OK |
 
 ### L2. Cross-Pipeline Insight Fusion -- `hedge_fund/fusion.py`
@@ -886,7 +896,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | HF results, multi-frequency results, signal IC, filing calendar, survival controller | Same | OK |
 | **Output** | 8-method fused insights combining HF metrics with pipeline temporal/multi-freq results | Same | OK |
-| **Location** | `operator1/hedge_fund/fusion.py` (652 lines, NEW) | | |
+| **Location** | `operator1/hedge_fund/fusion.py` (818 lines, NEW) | | |
 | **Operation** | Fuses: (1) signal quality from IC, (2) filing frequency alignment, (3) survival regime context, (4) multi-frequency trend consistency, (5) cross-method convergence scoring, (6) regime-conditional HF weighting, (7) temporal decay adjustment, (8) confidence calibration | Same | OK |
 
 ---

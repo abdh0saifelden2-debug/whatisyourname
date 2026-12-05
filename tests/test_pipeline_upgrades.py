@@ -11,13 +11,9 @@ replaced by inline ThreadPoolExecutor usage in the estimator (Fix 5).
 
 from __future__ import annotations
 
-import time
-from datetime import date
-
 import numpy as np
 import pandas as pd
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Upgrade 2: Profile Schema Validation
@@ -28,7 +24,7 @@ class TestProfileSchema:
 
     def test_valid_profile(self):
         """Test that a complete profile passes validation."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -41,7 +37,7 @@ class TestProfileSchema:
 
     def test_missing_required_key(self):
         """Test that missing keys are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         del profile["conflict_risk"]
@@ -52,7 +48,7 @@ class TestProfileSchema:
 
     def test_none_value_caught(self):
         """Test that None values are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -63,7 +59,7 @@ class TestProfileSchema:
 
     def test_missing_available_flag(self):
         """Test that optional sections missing 'available' flag are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -90,7 +86,8 @@ class TestHistoricalConflictTimeVarying:
     def test_ukraine_pre_war_peaceful(self):
         """Ukraine cache should show flag=0 before 2022-02-24."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         # Cache spanning 2021-2023 (before and after war)
@@ -114,7 +111,8 @@ class TestHistoricalConflictTimeVarying:
     def test_peaceful_country_unchanged(self):
         """US cache should have flag=0 for all dates (no time-varying change)."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         dates = pd.bdate_range("2021-01-01", "2025-01-01")
@@ -128,7 +126,8 @@ class TestHistoricalConflictTimeVarying:
     def test_recent_cache_all_flagged(self):
         """If cache is entirely after the conflict start, all days should be flagged."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         # Cache starting after Ukraine war
@@ -226,7 +225,8 @@ class TestEstimationConflictIntegration:
     def test_conflict_columns_available_for_estimator(self):
         """Verify conflict columns exist in cache before estimation runs."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         dates = pd.bdate_range("2025-01-01", periods=50)

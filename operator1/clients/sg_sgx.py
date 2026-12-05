@@ -960,7 +960,9 @@ class SGSgxClient:
                             # --- Stage 2: Shareholding extraction ---
                             # Extract text ONLY from pages containing
                             # shareholding keywords (page-level isolation).
-                            import pdfplumber as _pdfp, io as _io
+                            import io as _io
+
+                            import pdfplumber as _pdfp
                             _SH_KEYWORDS = (
                                 "substantial shareholder",
                                 "statistics of shareholding",

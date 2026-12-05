@@ -23,7 +23,6 @@ from __future__ import annotations
 import logging
 import warnings
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -437,11 +436,11 @@ def _ensemble_estimates(
 
         # Weighted average: weight by confidence
         est_stack = pd.DataFrame(
-            {n: e for n, e in zip(method_names, estimates)},
+            dict(zip(method_names, estimates)),
             index=df.index,
         )
         wt_stack = pd.DataFrame(
-            {n: w for n, w in zip(method_names, weights)},
+            dict(zip(method_names, weights)),
             index=df.index,
         )
 

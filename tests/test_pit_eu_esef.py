@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 
 class TestEUEsefClient:
     """Tests for operator1.clients.eu_esef_wrapper.EUEsefClient."""
 
     def test_import(self):
-        from operator1.clients.eu_esef_wrapper import EUEsefClient, EUEsefError
+        from operator1.clients.eu_esef_wrapper import EUEsefClient
         assert EUEsefClient is not None
 
     def test_instantiation_default(self, tmp_path):

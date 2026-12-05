@@ -27,7 +27,6 @@ import subprocess
 import sys
 import time
 import warnings
-from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -89,7 +88,7 @@ def _save_progress(stage_idx: int, elapsed: float) -> None:
     progress["total_elapsed"] = round(
         sum(progress["stage_times"].values()), 1,
     )
-    with open(_PROGRESS_FILE, "w") as f:
+    with open(_PROGRESS_FILE, "w", encoding="utf-8") as f:
         json.dump(progress, f, indent=2)
 
 
@@ -97,7 +96,7 @@ def _load_progress() -> dict:
     """Load progress from disk. Returns empty dict if none."""
     if _PROGRESS_FILE.exists():
         try:
-            with open(_PROGRESS_FILE) as f:
+            with open(_PROGRESS_FILE, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -222,7 +221,7 @@ def _run_monte_carlo(results: dict) -> dict:
 def _run_garch(results: dict) -> dict:
     """Sub-stage 3: GARCH volatility forecasting."""
     cache = pd.read_parquet(RUN_DIR / "cache.parquet")
-    from operator1.models.forecasting import fit_garch, HORIZONS
+    from operator1.models.forecasting import HORIZONS, fit_garch
     try:
         returns = cache["return_1d"].dropna().values
         garch_fcast, garch_met = fit_garch(returns, n_forecast=252)
@@ -244,7 +243,7 @@ def _run_garch(results: dict) -> dict:
 def _run_kalman(results: dict) -> dict:
     """Sub-stage 4: Kalman filter on close price."""
     cache = pd.read_parquet(RUN_DIR / "cache.parquet")
-    from operator1.models.forecasting import fit_kalman, HORIZONS
+    from operator1.models.forecasting import HORIZONS, fit_kalman
     try:
         close = cache["close"].dropna().values
         k_fcast, k_met = fit_kalman(close, n_forecast=252)
@@ -266,7 +265,7 @@ def _run_kalman(results: dict) -> dict:
 def _run_xgboost(results: dict) -> dict:
     """Sub-stage 5: XGBoost tree ensemble on close."""
     cache = pd.read_parquet(RUN_DIR / "cache.parquet")
-    from operator1.models.forecasting import fit_tree_ensemble, HORIZONS
+    from operator1.models.forecasting import HORIZONS, fit_tree_ensemble
     try:
         feature_cols = [
             c for c in cache.columns
@@ -602,7 +601,7 @@ def _run_ensemble(results: dict) -> dict:
     }
 
     output_path = RUN_DIR / "lean_backtest_results.json"
-    with open(output_path, "w") as f:
+    with open(output_path, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, default=str)
     logger.info("\nResults saved to %s", output_path)
 
@@ -731,7 +730,9 @@ def main() -> int:
         # But just in case (e.g., Windows), fall through:
         logger.warning("os.execv returned -- falling back to subprocess")
         cmd = [sys.executable, __file__, "--stage", str(stage_idx + 1)]
-        result = subprocess.run(cmd)
+        # The return code is read explicitly below and propagated, so `check`
+        # stays False: raising here would lose the child's return code.
+        result = subprocess.run(cmd, check=False)
         return result.returncode
     else:
         logger.info("\nAll %d sub-stages complete. DONE.", len(SUBSTAGES))

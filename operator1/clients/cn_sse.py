@@ -21,15 +21,14 @@ Coverage: ~5,000+ listed companies on SSE/SZSE, ~$10T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-
-from operator1.http_utils import cached_get, HTTPError
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +155,8 @@ class CNSseClient:
         self._company_cache: list[dict[str, Any]] | None = None
 
         try:
-            import baostock
+            # Availability gate: download succeeds -> flag set below.
+            import baostock  # noqa: F401
             self._baostock_available = True
             logger.info("baostock available for Chinese market data")
         except ImportError:
@@ -326,10 +326,8 @@ class CNSseClient:
 
         except Exception as exc:
             logger.debug("baostock profile enrichment failed for %s: %s", identifier, exc)
-            try:
+            with contextlib.suppress(Exception):
                 bs.logout()
-            except Exception:
-                pass
 
     def _enrich_from_yfinance(self, identifier: str, raw: dict) -> None:
         """Enrich profile with yfinance data (name, sector, industry, market_cap)."""
@@ -561,8 +559,7 @@ class CNSseClient:
         code = identifier.split(".")[0].strip()
         # Strip exchange prefixes (sh, sz, bj)
         for prefix in ("sh", "sz", "bj", "SH", "SZ", "BJ"):
-            if code.startswith(prefix):
-                code = code[len(prefix):]
+            code = code.removeprefix(prefix)
         return code.zfill(6)
 
     def get_holders(self, identifier: str) -> list[dict[str, Any]]:
@@ -803,16 +800,12 @@ class CNSseClient:
                         name = str(row.get("股东名称", row.get("shareholder_name", "")))
                         change_type = str(row.get("变动方向", row.get("change_direction", "")))
                         shares = 0
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             shares = int(float(row.get("变动数量", row.get("change_num", 0))))
-                        except (ValueError, TypeError):
-                            pass
                         date_str = str(row.get("变动日期", row.get("change_date", "")))
                         pct_after = 0.0
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             pct_after = float(row.get("变动后持股比例", row.get("hold_ratio_after", 0)))
-                        except (ValueError, TypeError):
-                            pass
 
                         # Map Chinese transaction types
                         if "增" in change_type or "买" in change_type:

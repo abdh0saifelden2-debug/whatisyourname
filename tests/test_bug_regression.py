@@ -149,7 +149,7 @@ class TestHMMCovarianceFallback(unittest.TestCase):
         volatility = np.abs(returns)
 
         detector = RegimeDetector(n_regimes=4, random_state=42)
-        regimes, probs = detector.fit_hmm(returns, volatility)
+        regimes, _probs = detector.fit_hmm(returns, volatility)
 
         # Should succeed (possibly with diag fallback), not crash
         if regimes is not None:

@@ -47,6 +47,7 @@ Coverage: ~4,800+ listed companies on BSE, ~$4T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -442,8 +443,9 @@ def _extract_holders_from_sast(
 
                     # Parse SAST PDF for shareholding data
                     try:
-                        import pdfplumber
                         import io
+
+                        import pdfplumber
 
                         with pdfplumber.open(io.BytesIO(resp.content)) as pdf:
                             text = ""
@@ -794,10 +796,8 @@ class INBseClient:
                 raw["name"] = matches[0].get("Scrip_Name", "")
                 raw["isin"] = matches[0].get("ISIN_NUMBER", "")
                 raw["ticker"] = matches[0].get("scrip_id", identifier)
-                try:
+                with contextlib.suppress(ValueError, TypeError):
                     raw["market_cap"] = str(float(matches[0].get("Mktcap", 0) or 0) * 1e7)
-                except (ValueError, TypeError):
-                    pass
             else:
                 logger.debug("BSE: ticker %s not found in scrip directory", identifier)
                 return
@@ -810,10 +810,8 @@ class INBseClient:
                 raw["name"] = dir_match[0].get("Scrip_Name", "")
                 raw["isin"] = dir_match[0].get("ISIN_NUMBER", "")
                 raw["ticker"] = dir_match[0].get("scrip_id", identifier)
-                try:
+                with contextlib.suppress(ValueError, TypeError):
                     raw["market_cap"] = str(float(dir_match[0].get("Mktcap", 0) or 0) * 1e7)
-                except (ValueError, TypeError):
-                    pass
 
         # Fetch detailed info from ComHeadernew (works globally)
         try:
@@ -1060,7 +1058,9 @@ class INBseClient:
                                 from operator1.clients.fuzzy_pdf_parser import _extract_tables_text
                                 text = _extract_tables_text(pdf_bytes)
                             except (ImportError, AttributeError):
-                                import pdfplumber as _pdfp, io as _io
+                                import io as _io
+
+                                import pdfplumber as _pdfp
                                 with _pdfp.open(_io.BytesIO(pdf_bytes)) as pdf:
                                     text = "\n".join(
                                         (p.extract_text() or "") for p in pdf.pages

@@ -15,10 +15,15 @@ This is the final part. It:
 5. Compares predictions vs actuals
 6. Outputs comprehensive results JSON
 """
-import json, logging, math, os, pickle, sys, time, warnings
-from dataclasses import dataclass, field
+import json
+import logging
+import math
+import pickle
+import time
+import warnings
 from pathlib import Path
-import numpy as np, pandas as pd
+import numpy as np
+import pandas as pd
 warnings.filterwarnings("ignore")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger("part4")
@@ -278,7 +283,7 @@ def _sf(v):
     try:
         f = float(v)
         return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-    except: return None
+    except (TypeError, ValueError): return None
 
 output = {
     "ticker": "AAPL",

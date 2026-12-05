@@ -21,7 +21,6 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)

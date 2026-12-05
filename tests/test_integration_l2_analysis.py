@@ -34,8 +34,8 @@ class TestL2SurvivalOnSynthetic:
             assert valid.max() <= 1.0, f"Survival prob max={valid.max()}"
 
     def test_hierarchy_weights_sum_approximately_100(self, synthetic_cache):
-        from operator1.analysis.survival_mode import compute_company_survival_flag
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+        from operator1.analysis.survival_mode import compute_company_survival_flag
         synthetic_cache["company_survival_mode_flag"] = compute_company_survival_flag(
             synthetic_cache
         )

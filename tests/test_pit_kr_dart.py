@@ -5,12 +5,10 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
-import pytest
-
 
 class TestKRDartClient:
     def test_import(self):
-        from operator1.clients.kr_dart_wrapper import KRDartClient, KRDartError
+        from operator1.clients.kr_dart_wrapper import KRDartClient
         assert KRDartClient is not None
 
     def test_instantiation(self, tmp_path):

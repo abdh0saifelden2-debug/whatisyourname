@@ -24,6 +24,7 @@ Coverage: ~4,000+ listed companies on LSE, $3.18T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -34,7 +35,7 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.http_utils import cached_get, HTTPError
+from operator1.http_utils import HTTPError, cached_get
 
 logger = logging.getLogger(__name__)
 
@@ -565,8 +566,9 @@ class UKCompaniesHouseClient:
 
         # Download the document via the Document API (supports content negotiation).
         try:
-            import requests
             import base64
+
+            import requests
 
             auth_headers: dict[str, str] = {"User-Agent": "Operator1/1.0"}
             if self._api_key:
@@ -635,9 +637,10 @@ class UKCompaniesHouseClient:
         # Try ixbrl-parse library first (verified API from research log)
         # Docs: https://github.com/cybermaggedon/ixbrl-parse/blob/master/README.md
         try:
-            from lxml import etree as ET
-            from ixbrl_parse.ixbrl import parse as ixbrl_parse
             import io
+
+            from ixbrl_parse.ixbrl import parse as ixbrl_parse
+            from lxml import etree as ET
 
             # Strip XML declaration to avoid lxml "Unicode strings with
             # encoding declaration are not supported" error.
@@ -650,11 +653,11 @@ class UKCompaniesHouseClient:
             tree = ET.parse(io.StringIO(clean_content))
             ixbrl = ixbrl_parse(tree)
 
-            from operator1.clients.canonical_translator import _UKGAAP_MAP, _IFRS_MAP
+            from operator1.clients.canonical_translator import _IFRS_MAP, _UKGAAP_MAP
             combined_map = {**_UKGAAP_MAP, **_IFRS_MAP}
 
             # Access parsed values via ixbrl.values dict
-            for val_id, val_obj in ixbrl.values.items():
+            for val_obj in ixbrl.values.values():
                 concept = getattr(val_obj, "name", "")
                 raw_value = val_obj.to_value() if hasattr(val_obj, "to_value") else None
 
@@ -681,7 +684,8 @@ class UKCompaniesHouseClient:
         # Regex fallback: extract ix:nonFraction elements from the HTML
         try:
             import re
-            from operator1.clients.canonical_translator import _UKGAAP_MAP, _IFRS_MAP
+
+            from operator1.clients.canonical_translator import _IFRS_MAP, _UKGAAP_MAP
             combined_map = {**_UKGAAP_MAP, **_IFRS_MAP}
 
             # Match ix:nonFraction elements: <ix:nonFraction name="uk-gaap:Turnover" ...>VALUE</ix:nonFraction>
@@ -825,7 +829,7 @@ class UKCompaniesHouseClient:
                         sym = q.get("symbol", "")
                         exchange = q.get("exchange", "")
                         # LSE tickers end in .L, AIM in .IL
-                        if sym.endswith(".L") or sym.endswith(".IL") or "LSE" in exchange:
+                        if sym.endswith((".L", ".IL")) or "LSE" in exchange:
                             yf_symbols.append(sym)
                 except Exception:
                     pass
@@ -951,22 +955,16 @@ class UKCompaniesHouseClient:
 
                     text = str(row.get("Text", ""))
                     shares = 0
-                    try:
+                    with contextlib.suppress(ValueError, TypeError):
                         shares = int(row.get("Shares", 0))
-                    except (ValueError, TypeError):
-                        pass
 
                     value = 0.0
-                    try:
+                    with contextlib.suppress(ValueError, TypeError):
                         value = float(row.get("Value", 0))
-                    except (ValueError, TypeError):
-                        pass
 
                     tx_date = ""
-                    try:
+                    with contextlib.suppress(Exception):
                         tx_date = str(row.get("Start Date", ""))
-                    except Exception:
-                        pass
 
                     # Classify transaction type from text field
                     text_lower = text.lower()
@@ -1105,8 +1103,9 @@ class UKCompaniesHouseClient:
 
     def _extract_segments_from_pdf(self, identifier: str) -> dict[str, Any]:
         """Download annual accounts PDF and extract segment data."""
-        import requests as _requests
         import base64
+
+        import requests as _requests
 
         empty: dict[str, Any] = {"n_segments": 0, "segments": {}, "descriptions": {}}
 

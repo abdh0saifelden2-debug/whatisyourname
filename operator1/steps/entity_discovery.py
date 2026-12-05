@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from operator1.clients.pit_base import PITClientError
 from operator1.clients.equity_provider import EquityProvider
 from operator1.clients.llm_base import LLMClient
+from operator1.clients.pit_base import PITClientError
 from operator1.config_loader import get_global_config
 from operator1.constants import CACHE_DIR, MATCH_SCORE_THRESHOLD, SECTOR_PEER_FALLBACK_COUNT
 
@@ -115,7 +115,7 @@ def _load_progress() -> dict[str, Any]:
     """Load discovery progress from disk."""
     if os.path.exists(_PROGRESS_PATH):
         try:
-            with open(_PROGRESS_PATH, "r", encoding="utf-8") as fh:
+            with open(_PROGRESS_PATH, encoding="utf-8") as fh:
                 return json.load(fh)
         except (json.JSONDecodeError, OSError):
             pass
@@ -241,7 +241,7 @@ def _load_static_competitors(
         if not sector_match:
             continue
 
-        for industry_key, companies in industries.items():
+        for companies in industries.values():
             if not isinstance(companies, list):
                 continue
             for comp in companies:
@@ -365,7 +365,7 @@ def _resolve_entity_cross_region(
     all_clients: list[EquityProvider] | None,
     target_country: str,
     target_sector: str,
-) -> "LinkedEntity | None":
+) -> LinkedEntity | None:
     """Resolve an entity by searching the primary PIT client first, then
     all other region clients.
 
@@ -743,31 +743,20 @@ def discover_linked_entities(
         except Exception:
             pass
 
-        # Use single-call discovery (more reliable with free-tier LLM providers
-        # that have strict rate limits -- 3-call burns through the budget and
-        # all 3 fail, leaving nothing for the fallback either).
-        _used_3call = False
-        if False and hasattr(llm_client, "propose_linked_entities_3call"):
-            try:
-                proposals = llm_client.propose_linked_entities_3call(
-                    target_profile, sector_hints=sector_hints,
-                    available_markets=_available_markets,
-                )
-                _used_3call = bool(proposals)
-            except Exception as exc:
-                logger.warning("3-call entity discovery failed: %s; falling back to single call", exc)
-
-        # Fall back to single-call if 3-call is unavailable or failed
-        if not _used_3call:
-            proposals = llm_client.propose_linked_entities(
-                target_profile, sector_hints=sector_hints,
-                available_markets=_available_markets,
-            )
+        # Single-call discovery. The 3-call strategy (international + local +
+        # gap-fill) is intentionally NOT used: with free-tier LLM providers the
+        # three calls exhaust the rate budget, all three fail, and nothing is
+        # left for the fallback either. ``propose_linked_entities_3call`` still
+        # exists on the client and can be re-enabled when a paid key makes it
+        # viable -- that is why this is a deliberate choice, not dead code.
+        proposals = llm_client.propose_linked_entities(
+            target_profile, sector_hints=sector_hints,
+            available_markets=_available_markets,
+        )
 
         logger.info(
-            "LLM proposed entities for %d groups (%s): %s",
+            "LLM proposed entities for %d groups (single-call): %s",
             len(proposals),
-            "3-call" if _used_3call else "single-call",
             {g: len(v) for g, v in proposals.items()},
         )
     else:

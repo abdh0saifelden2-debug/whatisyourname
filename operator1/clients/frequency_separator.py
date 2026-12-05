@@ -31,8 +31,6 @@ import numpy as np
 import pandas as pd
 
 from operator1.estimation.frequency_interpolator import (
-    FLOW_VARIABLES,
-    STOCK_VARIABLES,
     classify_variable,
     detect_frequency_from_dates,
 )
@@ -194,9 +192,7 @@ def backfill_from_lower_frequency(
     for c in low_freq_df.columns:
         if c == date_col or "date" in c.lower() or c == "period_type":
             continue
-        if c not in high_cols:
-            low_only_cols.append(c)
-        elif c in result.columns and result[c].isna().all():
+        if c not in high_cols or (c in result.columns and result[c].isna().all()):
             low_only_cols.append(c)
 
     if not low_only_cols:

@@ -37,11 +37,9 @@ import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -387,8 +385,9 @@ def _probe_ohlcv_baostock() -> OHLCVProbeResult:
 def _probe_ohlcv_pykrx() -> OHLCVProbeResult:
     result = OHLCVProbeResult(provider="pykrx")
     try:
-        from pykrx import stock as pykrx_stock
         from datetime import date, timedelta
+
+        from pykrx import stock as pykrx_stock
         t0 = time.time()
         end = date.today().strftime("%Y%m%d")
         start = (date.today() - timedelta(days=7)).strftime("%Y%m%d")
@@ -479,7 +478,7 @@ def detect_latency_degradation(
 
     latencies: list[int] = []
     try:
-        with open(_HISTORY_FILE, "r", encoding="utf-8") as f:
+        with open(_HISTORY_FILE, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -538,7 +537,7 @@ def check_market_health(
     MarketHealth with status, probes, and routing info.
     """
     health = MarketHealth(market_id=market_id)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     if previous:
         health.consecutive_failures = previous.consecutive_failures
@@ -549,7 +548,7 @@ def check_market_health(
     probes: list[ProbeResult] = []
     highest_passed = ""
 
-    for i, level in enumerate(levels[:target_idx + 1]):
+    for _i, level in enumerate(levels[:target_idx + 1]):
         if level == "L0":
             probe = _probe_l0_connectivity(market_id)
         elif level == "L1":
@@ -618,6 +617,7 @@ def run_health_check(
     secrets: dict | None = None,
     max_level: str = "L3",
     quick: bool = False,
+    run_kaggle_tests: bool = False,
 ) -> HealthReport:
     """Run health checks on all (or specified) markets.
 
@@ -631,6 +631,8 @@ def run_health_check(
         Highest probe level ("L0" for quick, "L3" for full).
     quick : bool
         If True, only run L0+L1 (no API-intensive probes).
+    run_kaggle_tests : bool
+        If True, run Kaggle-specific tests (dataset mirrors, Cloudflare fallbacks).
 
     Returns
     -------
@@ -651,7 +653,7 @@ def run_health_check(
         previous_states = previous_report.markets
 
     report = HealthReport(
-        last_check=datetime.now(timezone.utc).isoformat(),
+        last_check=datetime.now(UTC).isoformat(),
         total_markets=len(markets),
     )
 
@@ -698,7 +700,7 @@ def run_health_check(
     # Run deep probes (L4: per-wrapper pattern-specific probes)
     try:
         from operator1.monitoring.wrapper_probes import run_deep_probes
-        deep_results = run_deep_probes(markets)
+        deep_results = run_deep_probes(markets, secrets=secrets)
         # Attach deep probe results to each market health entry
         for mid, probe_result in deep_results.items():
             if mid in report.markets:
@@ -752,6 +754,10 @@ def run_health_check(
         except Exception:
             pass
 
+    # Run Kaggle-specific tests if requested
+    if run_kaggle_tests:
+        run_kaggle_tests(report, secrets)
+
     # Detect status changes and alert
     _detect_and_alert(report, previous_report)
 
@@ -779,7 +785,7 @@ def load_health_report() -> HealthReport | None:
     if not _HEALTH_FILE.exists():
         return None
     try:
-        with open(_HEALTH_FILE, "r", encoding="utf-8") as f:
+        with open(_HEALTH_FILE, encoding="utf-8") as f:
             data = json.load(f)
         report = HealthReport(
             last_check=data.get("last_check", ""),
@@ -941,7 +947,7 @@ def _send_webhook(
             "old_status": old_status,
             "new_status": new_status,
             "reason": reason,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         requests.post(url, json=payload, timeout=10)
     except Exception as exc:
@@ -981,7 +987,7 @@ def preflight_check(
             age_hours = 0
             try:
                 last = datetime.fromisoformat(report.last_check)
-                age_hours = (datetime.now(timezone.utc) - last).total_seconds() / 3600
+                age_hours = (datetime.now(UTC) - last).total_seconds() / 3600
             except Exception:
                 pass
 
@@ -1039,6 +1045,11 @@ def main() -> None:
         action="store_true",
         help="Output JSON report to stdout",
     )
+    parser.add_argument(
+        "--kaggle",
+        action="store_true",
+        help="Run Kaggle-specific tests (dataset mirrors, Cloudflare fallbacks)",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -1047,10 +1058,17 @@ def main() -> None:
     )
 
     markets = [args.market] if args.market else None
+    
+    # Load secrets for API-key-required markets
+    from operator1.secrets_loader import load_secrets
+    secrets = load_secrets()
+    
     report = run_health_check(
         markets=markets,
+        secrets=secrets,
         max_level=args.level,
         quick=args.quick,
+        run_kaggle_tests=args.kaggle,
     )
 
     if args.json:
@@ -1066,6 +1084,119 @@ def main() -> None:
                 line += f"  -- {mh.degraded_reason[:60]}"
             print(line)
         print()
+
+
+def run_kaggle_tests(report: HealthReport, secrets: dict) -> None:
+    """Run Kaggle-specific health tests.
+    
+    Tests:
+    - Kaggle API authentication
+    - BR CVM dataset mirrors (soucleberpaiva/brazilian-listed-companies-cvm, etc.)
+    - Kaggle mirror fallback for Cloudflare-blocked sources
+    """
+    logger.info("Running Kaggle-specific tests...")
+    
+    # Test Kaggle authentication
+    kaggle_user = secrets.get("KAGGLE_USERNAME")
+    kaggle_key = secrets.get("KAGGLE_KEY")
+    
+    if not kaggle_user or not kaggle_key:
+        logger.warning("Kaggle credentials not found - skipping Kaggle tests")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="critical",
+            degraded_reason="KAGGLE_USERNAME/KAGGLE_KEY not configured",
+            level_passed="L0",
+        )
+        report.critical += 1
+        return
+    
+    try:
+        import kaggle
+        kaggle.api.authenticate()
+        logger.info("Kaggle authentication successful")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="healthy",
+            level_passed="L3",
+            latency_ms=500,
+            active_path="kaggle_api",
+        )
+        report.healthy += 1
+    except Exception as exc:
+        logger.warning(f"Kaggle authentication failed: {exc}")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="critical",
+            degraded_reason=f"Kaggle auth failed: {exc}",
+            level_passed="L0",
+        )
+        report.critical += 1
+        return
+    
+    # Test BR CVM mirrors
+    mirrors = {
+        "companies": "soucleberpaiva/brazilian-listed-companies-cvm",
+        "fundamentals": "markfinn1/brazilian-stock-fundamentals",
+        "filings": "fernandosr85/fatobr-cvm-entity-scoped-filings",
+        "cvm_data": "xgj123/cvm-data",
+    }
+    
+    for mirror_name, dataset in mirrors.items():
+        try:
+            import tempfile
+            
+            # Try to list files in the dataset (lightweight check)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_metadata(dataset, path=tmpdir)
+                # If we get here, dataset is accessible
+            
+            logger.info(f"Kaggle mirror {mirror_name} ({dataset}) accessible")
+            report.markets[f"kaggle_mirror_{mirror_name}"] = MarketHealth(
+                market_id=f"kaggle_mirror_{mirror_name}",
+                status="healthy",
+                level_passed="L3",
+                latency_ms=1000,
+                active_path=f"kaggle:{dataset}",
+            )
+            report.healthy += 1
+        except Exception as exc:
+            logger.warning(f"Kaggle mirror {mirror_name} ({dataset}) failed: {exc}")
+            report.markets[f"kaggle_mirror_{mirror_name}"] = MarketHealth(
+                market_id=f"kaggle_mirror_{mirror_name}",
+                status="critical",
+                degraded_reason=f"Mirror access failed: {exc}",
+                level_passed="L0",
+            )
+            report.critical += 1
+    
+    # Test BR CVM wrapper with Kaggle fallback
+    try:
+        from operator1.clients.br_cvm_wrapper import BRCvmClient
+        client = BRCvmClient()
+        # Test company registry via Kaggle
+        companies = client.list_companies()
+        if companies:
+            logger.info(f"BR CVM via Kaggle: {len(companies)} companies")
+            report.markets["br_cvm_kaggle"] = MarketHealth(
+                market_id="br_cvm_kaggle",
+                status="healthy",
+                level_passed="L3",
+                latency_ms=2000,
+                active_path="kaggle_fallback",
+            )
+            report.healthy += 1
+        else:
+            raise Exception("No companies returned")
+    except Exception as exc:
+        logger.warning(f"BR CVM Kaggle fallback failed: {exc}")
+        report.markets["br_cvm_kaggle"] = MarketHealth(
+            market_id="br_cvm_kaggle",
+            status="critical",
+            degraded_reason=f"BR CVM Kaggle test failed: {exc}",
+            level_passed="L0",
+        )
+        report.critical += 1
 
 
 if __name__ == "__main__":

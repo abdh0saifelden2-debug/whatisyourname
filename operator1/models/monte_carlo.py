@@ -38,10 +38,8 @@ Spec refs: Sec 17
 from __future__ import annotations
 
 import logging
-import warnings
 from dataclasses import dataclass, field
-from typing import Any, Sequence
-
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Market-cap survival floor (Fama-French size quintile calibration)
@@ -66,7 +64,7 @@ def get_mcap_survival_floor(market_cap: float) -> float:
 
 
 def anchor_mc_survival(
-    mc_result: "MonteCarloResult | None",
+    mc_result: MonteCarloResult | None,
     market_cap: float | None = None,
     merton_pd: float | None = None,
 ) -> None:
@@ -96,19 +94,16 @@ def anchor_mc_survival(
 
     _logger = logging.getLogger(__name__)
     for horizon, data in mc_result.survival_probability.items():
-        if isinstance(data, dict) and "mean" in data:
-            if data["mean"] < floor:
-                _logger.info(
-                    "MC survival anchor [%s]: %.1f%% -> %.1f%% (floor=%s)",
-                    horizon, data["mean"] * 100, floor * 100, source,
-                )
-                data["mean"] = floor
-                data["floor_source"] = source
+        if isinstance(data, dict) and "mean" in data and data["mean"] < floor:
+            _logger.info(
+                "MC survival anchor [%s]: %.1f%% -> %.1f%% (floor=%s)",
+                horizon, data["mean"] * 100, floor * 100, source,
+            )
+            data["mean"] = floor
+            data["floor_source"] = source
 
 import numpy as np
 import pandas as pd
-
-from operator1.config_loader import load_config
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +251,7 @@ def get_sector_aware_thresholds(
             thresholds.update(overrides)
             logger.info(
                 "MC: sector-aware thresholds applied for '%s': %s",
-                sector, {k: v for k, v in overrides.items()},
+                sector, dict(overrides.items()),
             )
             break
     return thresholds
@@ -426,7 +421,8 @@ def estimate_regime_distributions(
             # causing Normal MC to underestimate tail probability by 10-100x.
             if len(regime_returns) >= 30:
                 try:
-                    from scipy.stats import jarque_bera, t as t_dist
+                    from scipy.stats import jarque_bera
+                    from scipy.stats import t as t_dist
                     _jb_stat, _jb_p = jarque_bera(regime_returns)
                     if _jb_p < 0.05:
                         _t_params = t_dist.fit(regime_returns)
@@ -568,9 +564,7 @@ def check_survival_triggers(
         if np.isnan(val):
             continue
 
-        if comparison == "lt" and val < threshold:
-            return True
-        elif comparison == "gt" and val > threshold:
+        if (comparison == "lt" and val < threshold) or (comparison == "gt" and val > threshold):
             return True
 
     return False
@@ -971,7 +965,7 @@ def run_simulation(
 
     # Nominal paths (no tilt).
     if n_nominal > 0:
-        ret_nom, lw_nom = simulate_return_paths(
+        ret_nom, _lw_nom = simulate_return_paths(
             n_nominal,
             horizon_steps,
             current_regime_idx,
@@ -1187,7 +1181,7 @@ def detect_current_regime(
 
 def compute_anticipated_survival(
     cache: pd.DataFrame,
-    mc_result: "MonteCarloResult",
+    mc_result: MonteCarloResult,
     horizon_days: int = 63,
     n_paths: int = 5000,
     random_state: int = 42,
@@ -1284,10 +1278,7 @@ def compute_anticipated_survival(
                     _vals[var] += sens * r * _vals[var]
 
                 # Check trigger
-                if direction == "lt" and _vals[var] < threshold:
-                    triggered = True
-                    break
-                elif direction == "gt" and _vals[var] > threshold:
+                if (direction == "lt" and _vals[var] < threshold) or (direction == "gt" and _vals[var] > threshold):
                     triggered = True
                     break
 

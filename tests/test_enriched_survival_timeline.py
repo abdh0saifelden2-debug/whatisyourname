@@ -12,21 +12,16 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from operator1.analysis.survival_timeline import (
     COMBINED_STATES,
     SURVIVAL_MODES,
-    EnrichedTimelineResult,
-    SurvivalTimelineResult,
     _map_combined_state,
     classify_survival_mode,
     compute_enriched_survival_timeline,
     compute_survival_timeline,
-    get_mode_at_date,
     get_switch_dates,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

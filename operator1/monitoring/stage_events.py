@@ -50,10 +50,11 @@ import os
 import re
 import threading
 import time
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 try:  # pragma: no cover - Windows fallback
     import fcntl
@@ -131,10 +132,8 @@ def _locked() -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             yield
         finally:
-            try:
+            with suppress(OSError):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
 
 
 def _read_current_unlocked() -> dict[str, Any]:
@@ -199,6 +198,13 @@ def emit(event: str, **fields: Any) -> None:
             with open(_events_path(), "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+            # Read the live state once: the `kaggle_log_line` branch below needs
+            # the current `log_path` to append to.  `current` was previously
+            # undefined here (it only existed as a local inside
+            # `_write_current_unlocked`), so every kaggle_log_line raised
+            # NameError inside the swallowing `except` and remote Kaggle log
+            # lines were silently dropped.
+            current = _read_current_unlocked()
             patch: dict[str, Any] = {"last_event": event, "last_message": fields.get("message", "")}
             reset: tuple[str, ...] = ()
 
@@ -241,6 +247,16 @@ def emit(event: str, **fields: Any) -> None:
                     patch["elapsed"] = fields["elapsed"]
             elif event == "substage_failed":
                 patch["last_error"] = fields.get("message", "")
+            elif event == "kaggle_log_line":
+                # Append log line to the log file for dashboard streaming
+                if fields.get("message"):
+                    log_path = current.get("log_path", "")
+                    if log_path:
+                        try:
+                            with open(log_path, "a", encoding="utf-8") as lf:
+                                lf.write(fields["message"] + chr(10))
+                        except Exception:
+                            pass
             elif event == "run_done":
                 patch.update(status="done", finished_at=stamp,
                              stage_label="complete", stage_started_at=None,
@@ -497,7 +513,7 @@ class ProgressHandler(logging.Handler):
     control flow.
     """
 
-    def emit(self, record: logging.LogRecord) -> None:  # noqa: D102 - logging API
+    def emit(self, record: logging.LogRecord) -> None:
         try:
             message = record.getMessage()
         except Exception:  # pragma: no cover

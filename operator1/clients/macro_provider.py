@@ -189,7 +189,7 @@ def fetch_macro(
     # not well covered by wbgapi (e.g. Taiwan)
     if len(results) < 3:
         try:
-            from operator1.clients.macro_dgbas import _fetch_imf_series, _IMF_TW_SERIES
+            from operator1.clients.macro_dgbas import _fetch_imf_series
             # IMF uses ISO-2 codes; build URLs dynamically for any country
             _IMF_BASE = "http://dataservices.imf.org/REST/SDMX_JSON.svc"
             imf_series = {

@@ -6,7 +6,6 @@ import importlib
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestOHLCVPykrx:
@@ -44,7 +43,6 @@ class TestOHLCVPykrx:
         assert "close" in result.columns
 
     def test_fetch_empty_on_exception(self):
-        from operator1.clients.ohlcv_pykrx import fetch_ohlcv_pykrx
 
         mock_stock = MagicMock()
         mock_stock.get_market_ohlcv.side_effect = Exception("KRX error")

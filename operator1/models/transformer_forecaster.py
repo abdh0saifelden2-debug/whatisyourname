@@ -21,11 +21,13 @@ Integration:
 from __future__ import annotations
 
 import logging
-import warnings
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    import pd
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +86,10 @@ def _build_transformer_model(
     Returns (model_class_instance, torch_module).
     Raises ImportError if torch is not available.
     """
-    import torch
-    import torch.nn as nn
     import math
+
+    import torch
+    from torch import nn
 
     class PositionalEncoding(nn.Module):
         """Sinusoidal positional encoding for temporal order."""
@@ -161,7 +164,7 @@ def _build_transformer_model(
 
 
 def train_transformer(
-    cache: "pd.DataFrame",
+    cache: pd.DataFrame,
     variables: list[str],
     *,
     lookback: int = _DEFAULT_LOOKBACK,
@@ -192,7 +195,6 @@ def train_transformer(
     -------
     TransformerResult with forecasts and training metadata.
     """
-    import pandas as pd
 
     # Cap lookback to available data for lower-frequency caches (A/Q/M)
     lookback = min(lookback, max(3, len(cache) // 3))
@@ -210,8 +212,8 @@ def train_transformer(
     # mechanism can distinguish stale from fresh observations.
     try:
         from operator1.models._frequency_classifier import (
-            classify_column_frequency,
             add_filing_timing_features,
+            classify_column_frequency,
         )
         extra_timing = []
         for v in available[:10]:
@@ -231,7 +233,7 @@ def train_transformer(
 
     try:
         import torch
-        import torch.nn as nn
+        from torch import nn
         from torch.utils.data import DataLoader, TensorDataset
     except ImportError:
         result.error = "PyTorch not available"
@@ -396,7 +398,7 @@ def train_transformer(
 
 
 def predict_transformer_multihorizon(
-    cache: "pd.DataFrame",
+    cache: pd.DataFrame,
     variables: list[str],
     horizons: dict[str, int] | None = None,
     **train_kwargs: Any,
@@ -432,7 +434,6 @@ def predict_transformer_multihorizon(
     # Extend to multi-horizon by applying the 1-step forecast iteratively
     # (simplified: scale the 1-step change by horizon)
     base_forecasts = result.forecasts.copy()
-    import pandas as pd
 
     available = [v for v in variables if v in cache.columns]
     current_vals = {}

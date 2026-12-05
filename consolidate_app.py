@@ -1,5 +1,5 @@
-import subprocess
 import os
+import subprocess
 
 # Function to extract a file from a feature branch without switching branches
 

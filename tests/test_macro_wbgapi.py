@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroWbgapi:
@@ -49,5 +48,5 @@ class TestMacroWbgapi:
             result = fetch_macro_wbgapi("US", years=5)
 
         assert len(result) > 0
-        for name, series in result.items():
+        for series in result.values():
             assert isinstance(series, pd.Series)
