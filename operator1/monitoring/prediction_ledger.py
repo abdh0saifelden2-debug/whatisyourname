@@ -566,6 +566,124 @@ def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def cross_sectional_ic(
+    scored: Iterable[dict[str, Any]],
+    *,
+    horizon: str | None = None,
+    min_instruments: int = 5,
+    n_buckets: int = 5,
+) -> dict[str, Any]:
+    """Rank IC and quantile spread across instruments in one cross-section.
+
+    The existing ``signal_ic`` measures time-series IC: within one company, does
+    a signal correlate with that company's own later return. This answers a
+    different question -- *across companies on the same date*, does the point
+    forecast rank them in the right order? A signal can look useful in
+    time-series and carry no cross-sectional information at all, which is the
+    failure mode that matters when comparing peers.
+
+    Records are grouped by ``target_date`` so each group is a genuine
+    cross-section (every instrument scored against the same realised date).
+
+    Parameters
+    ----------
+    horizon:
+        Restrict to one horizon label (e.g. ``"5d"``). Different horizons have
+        different target dates, so mixing them splits the cross-section.
+    min_instruments:
+        A cross-section below this size is skipped; a rank correlation over
+        three names is noise.
+    n_buckets:
+        Quantile buckets for the spread. The returned spread is
+        ``mean(top bucket) - mean(bottom bucket)`` on realised returns.
+
+    Returns
+    -------
+    dict with:
+        ``n_cross_sections``, ``mean_rank_ic``, ``median_rank_ic``,
+        ``rank_ic_by_date`` (date -> ic), ``quantile_spreads``
+        (bucket -> mean realised), ``monotonic`` (buckets rise with rank), and
+        ``horizon`` / ``n_instruments_total``.
+    """
+    rows = [
+        r for r in (scored or [])
+        if isinstance(r, dict)
+        and _finite(r.get("point")) is not None
+        and _finite(r.get("realised")) is not None
+        and r.get("target_date")
+        and (horizon is None or str(r.get("horizon")) == horizon)
+    ]
+    empty: dict[str, Any] = {
+        "n_cross_sections": 0,
+        "mean_rank_ic": float("nan"),
+        "median_rank_ic": float("nan"),
+        "rank_ic_by_date": {},
+        "quantile_spreads": {},
+        "monotonic": None,
+        "horizon": horizon,
+        "n_instruments_total": 0,
+    }
+    if not rows:
+        return empty
+
+    # One record per (date, company): a company with several variables would
+    # otherwise be counted several times in the same cross-section.
+    by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        d = str(r["target_date"])
+        key = f"{r.get('market_id', '')}:{r.get('company', '')}"
+        by_date.setdefault(d, {})[key] = r
+
+    rank_ics: dict[str, float] = {}
+    bucket_values: dict[int, list[float]] = {}
+    for d, instruments in sorted(by_date.items()):
+        if len(instruments) < min_instruments:
+            continue
+        recs = list(instruments.values())
+        points = pd.Series([float(r["point"]) for r in recs])
+        realised = pd.Series([float(r["realised"]) for r in recs])
+        # Rank IC = Spearman = Pearson on ranks. Guard zero variance, which
+        # happens when every forecast is identical.
+        if points.nunique() < 2 or realised.nunique() < 2:
+            continue
+        ic = float(points.rank().corr(realised.rank()))
+        if math.isnan(ic):
+            continue
+        rank_ics[d] = ic
+
+        # Quantile spread over realised returns.
+        try:
+            buckets = pd.qcut(points.rank(method="first"), n_buckets, labels=False)
+            for b, v in zip(buckets, realised, strict=True):
+                bucket_values.setdefault(int(b), []).append(float(v))
+        except ValueError:
+            pass  # too few distinct values to cut
+
+    if not rank_ics:
+        return {**empty, "n_instruments_total": sum(len(v) for v in by_date.values())}
+
+    ics = list(rank_ics.values())
+    spreads = {
+        f"q{b + 1}": (sum(v) / len(v) if v else float("nan"))
+        for b, v in sorted(bucket_values.items())
+    }
+    ordered = [spreads[k] for k in sorted(spreads)]
+    monotonic = None
+    if len(ordered) >= 2 and not any(math.isnan(x) for x in ordered):
+        monotonic = all(ordered[i] <= ordered[i + 1] for i in range(len(ordered) - 1))
+
+    return {
+        "n_cross_sections": len(rank_ics),
+        "mean_rank_ic": sum(ics) / len(ics),
+        "median_rank_ic": sorted(ics)[len(ics) // 2],
+        "rank_ic_by_date": {d: round(v, 4) for d, v in rank_ics.items()},
+        "quantile_spreads": {k: round(v, 4) for k, v in spreads.items()},
+        "monotonic": monotonic,
+        "horizon": horizon,
+        "n_instruments_total": sum(len(v) for v in by_date.values()),
+    }
+
+
 def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     """Build the full metrics report, stratified by horizon/model/n_real_obs."""
     rows = [r for r in (scored or []) if isinstance(r, dict)]
@@ -610,6 +728,13 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # Conditional coverage: marginal coverage can look correct while being
     # badly wrong for narrow (easy) or wide (hard) predictions.
     report["size_stratified_coverage"] = size_stratified_coverage(rows)
+    # Cross-sectional view: does the forecast rank instruments correctly on the
+    # same date? Reported per horizon because each horizon has its own target
+    # date, so a mixed set would not be a single cross-section.
+    horizons_seen = sorted({str(r.get("horizon", "")) for r in rows} - {""})
+    report["cross_sectional"] = {
+        h: cross_sectional_ic(rows, horizon=h) for h in horizons_seen
+    }
     return report
 
 
@@ -675,4 +800,35 @@ def render_report_markdown(report: dict[str, Any]) -> str:
         for k, v in ssc.items():
             lines.append(f"| {k} | {_fmt(v)} |")
         lines.append("")
+
+    xs_all = report.get("cross_sectional") or {}
+    xs_any = {h: v for h, v in xs_all.items() if v.get("n_cross_sections")}
+    if xs_any:
+        lines += [
+            "## Cross-sectional ranking (does the forecast order peers correctly?)",
+            "",
+            "*Rank IC across instruments on the same target date. A signal can "
+            "correlate with a company's own later return (time-series IC) and "
+            "still carry no cross-sectional information.*",
+            "",
+            "| horizon | cross-sections | instruments | mean rank IC | median | "
+            "monotonic |",
+            "|---|---|---|---|---|---|",
+        ]
+        for h, v in sorted(xs_any.items()):
+            lines.append(
+                f"| {h} | {v['n_cross_sections']} | {v['n_instruments_total']} | "
+                f"{_fmt(v['mean_rank_ic'])} | {_fmt(v['median_rank_ic'])} | "
+                f"{v.get('monotonic')} |"
+            )
+        lines.append("")
+        for h, v in sorted(xs_any.items()):
+            spreads = v.get("quantile_spreads") or {}
+            if spreads:
+                lines.append(f"Mean realised return by forecast quintile ({h}):")
+                lines.append("")
+                lines += ["| " + " | ".join(spreads) + " |",
+                          "|" + "---|" * len(spreads)]
+                lines.append("| " + " | ".join(_fmt(x) for x in spreads.values()) + " |")
+                lines.append("")
     return "\n".join(lines)

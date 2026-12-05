@@ -545,3 +545,73 @@ def test_score_due_then_report_produces_metrics(tmp_path: Path) -> None:
     report = sr.write_report(ledger)
     assert report["n_scored"] == 1
     assert report["overall"]["coverage"] == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Cross-sectional IC
+# ---------------------------------------------------------------------------
+# Time-series IC asks "within this company, does the signal predict its own later
+# return?". Cross-sectional IC asks "across companies on the same date, does the
+# forecast rank them correctly?". A signal can pass the first and fail the
+# second, which is what matters when comparing peers.
+
+
+def _xt(company: str, point: float, realised: float, *, horizon: str = "5d",
+        target_date: str = "2024-01-09") -> dict:
+    return {
+        "schema_version": pl.SCHEMA_VERSION,
+        "run_id": "r", "variable": "close", "horizon": horizon,
+        "market_id": "us_sec_edgar", "company": company,
+        "point": point, "realised": realised, "target_date": target_date,
+    }
+
+
+def test_cross_sectional_ic_perfect_ranking() -> None:
+    scored = [_xt(f"C{i}", float(i), float(i) * 2) for i in range(1, 8)]
+    result = pl.cross_sectional_ic(scored, horizon="5d")
+    assert result["n_cross_sections"] == 1
+    assert result["mean_rank_ic"] == pytest.approx(1.0)
+    assert result["monotonic"] is True
+
+
+def test_cross_sectional_ic_inverted_ranking() -> None:
+    scored = [_xt(f"C{i}", float(i), -float(i)) for i in range(1, 8)]
+    result = pl.cross_sectional_ic(scored, horizon="5d")
+    assert result["mean_rank_ic"] == pytest.approx(-1.0)
+    assert result["monotonic"] is False
+
+
+def test_cross_sectional_ic_skips_small_sections() -> None:
+    """A rank correlation over three names is noise, not signal."""
+    scored = [_xt(f"C{i}", float(i), float(i)) for i in range(1, 4)]
+    result = pl.cross_sectional_ic(scored, horizon="5d", min_instruments=5)
+    assert result["n_cross_sections"] == 0
+
+
+def test_cross_sectional_ic_handles_zero_variance() -> None:
+    """Identical forecasts cannot be ranked; the section must be skipped."""
+    scored = [_xt(f"C{i}", 10.0, float(i)) for i in range(1, 8)]
+    result = pl.cross_sectional_ic(scored, horizon="5d")
+    assert result["n_cross_sections"] == 0
+
+
+def test_cross_sectional_ic_empty_input() -> None:
+    result = pl.cross_sectional_ic([])
+    assert result["n_cross_sections"] == 0
+    assert math.isnan(result["mean_rank_ic"])
+
+
+def test_cross_sectional_ic_separates_dates() -> None:
+    """Two dates are two cross-sections, not one mixed ranking."""
+    scored = (
+        [_xt(f"A{i}", float(i), float(i), target_date="2024-01-09") for i in range(1, 7)]
+        + [_xt(f"B{i}", float(i), float(i), target_date="2024-02-09") for i in range(1, 7)]
+    )
+    result = pl.cross_sectional_ic(scored, horizon="5d")
+    assert result["n_cross_sections"] == 2
+
+
+def test_summarise_includes_cross_sectional() -> None:
+    report = pl.summarise([_xt(f"C{i}", float(i), float(i)) for i in range(1, 8)])
+    assert "cross_sectional" in report
+    assert "5d" in report["cross_sectional"]
