@@ -362,24 +362,37 @@ def _exec_comp_excess(
 def _buyback_waste(df: pd.DataFrame) -> pd.Series:
     """Compute buyback waste.
 
-    If the company is buying back stock (``share_buybacks > 0``) while
+    If the company is buying back stock (``stock_buybacks > 0``) while
     ``free_cash_flow_ttm_asof < 0``, the full buyback amount is waste.
+
+    The canonical cache field is ``stock_buybacks`` -- that is the name every
+    producer emits (``canonical_translator``, ``cache_builder``,
+    ``frequency_interpolator``, ``tw_mops_wrapper``, ``llm_filing_extractor``).
+    Reading only ``share_buybacks`` here silently produced a constant 0 for
+    every company, because no producer ever wrote that name.
+    ``share_buybacks`` is still accepted as a legacy alias.
 
     Returns NaN where inputs are missing.
     """
-    buybacks = df.get("share_buybacks", pd.Series(np.nan, index=df.index))
+    buybacks = df.get("stock_buybacks")
+    if buybacks is None:
+        buybacks = df.get("share_buybacks")
     fcf_ttm = df.get(
         "free_cash_flow_ttm_asof",
-        df.get("free_cash_flow", pd.Series(np.nan, index=df.index)),
+        df.get("free_cash_flow"),
     )
 
-    waste = buybacks.where(
-        buybacks.notna() & fcf_ttm.notna() & (buybacks > 0) & (fcf_ttm < 0),
-        other=0.0,
-    )
-    waste = waste.where(buybacks.notna() | fcf_ttm.notna(), other=np.nan)
+    # Three outcomes must stay distinguishable:
+    #   waste -> buybacks > 0 while FCF is negative
+    #   0     -> both inputs known and no waste occurred
+    #   NaN   -> an input is missing, so waste is *unknown*, not zero
+    # Collapsing the third case into 0 would report "no wasteful buybacks" for a
+    # company whose buyback data was simply never fetched.
+    if buybacks is None or fcf_ttm is None:
+        return pd.Series(np.nan, index=df.index)
 
-    return waste
+    waste_amount = buybacks.where((buybacks > 0) & (fcf_ttm < 0), other=0.0)
+    return waste_amount.where(buybacks.notna() & fcf_ttm.notna(), other=np.nan)
 
 
 # ---------------------------------------------------------------------------

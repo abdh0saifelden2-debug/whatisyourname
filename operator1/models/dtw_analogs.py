@@ -231,12 +231,16 @@ def find_historical_analogs(
 
     # Select variables
     if variables is None:
-        candidates = [
+        # Distinct name: `candidates` below is the DTW analog list of
+        # (distance, start, end) tuples. Reusing one name for a list[str] and
+        # then a list[tuple] made the two collide for any type checker and
+        # invited a future bug where a string reaches the tuple unpack.
+        _default_variables = [
             "close", "return_1d", "volatility_21d", "volume",
             "debt_to_equity_abs", "current_ratio", "cash_ratio",
             "free_cash_flow_ttm_asof", "gross_margin", "operating_margin",
         ]
-        variables = [v for v in candidates if v in cache.columns]
+        variables = [v for v in _default_variables if v in cache.columns]
 
     if len(variables) < 2:
         logger.warning("Fewer than 2 DTW variables available")
@@ -260,7 +264,7 @@ def find_historical_analogs(
     candidates: list[tuple[float, int, int]] = []  # (distance, start_idx, end_idx)
     search_end = n_rows - query_window - min_gap
 
-    for start in range(0, search_end):
+    for start in range(search_end):
         end = start + query_window
         candidate = normalised[start:end]
         dist = _dtw_distance(query, candidate)
@@ -280,7 +284,7 @@ def find_historical_analogs(
                 peer_norm, _, _ = _normalise_features(peer_matrix)
                 peer_rows = len(peer_norm)
                 peer_search_end = peer_rows - query_window - forecast_horizon
-                for start in range(0, max(peer_search_end, 0)):
+                for start in range(max(peer_search_end, 0)):
                     end = start + query_window
                     candidate = peer_norm[start:end]
                     # Use the subset of features common to both
@@ -339,7 +343,7 @@ def find_historical_analogs(
 
     # Detect method used
     try:
-        from dtaidistance import dtw  # type: ignore[import-untyped]  # noqa: F401
+        from dtaidistance import dtw  # type: ignore[import-untyped]
         result.method = "dtw_dtaidistance"
     except ImportError:
         try:

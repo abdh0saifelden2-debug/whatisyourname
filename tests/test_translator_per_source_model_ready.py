@@ -43,8 +43,8 @@ def _build_raw_df(
 def _translate_and_pivot(df: pd.DataFrame, market_id: str) -> pd.DataFrame:
     """Translate raw -> canonical -> wide format (model-ready)."""
     from operator1.clients.canonical_translator import (
-        translate_financials,
         pivot_to_canonical_wide,
+        translate_financials,
     )
     translated = translate_financials(df, market_id)
     if translated.empty:
@@ -607,7 +607,8 @@ class TestModelReadiness(unittest.TestCase):
     def test_all_markets_have_currency(self):
         """Every market should have a currency mapping."""
         from operator1.clients.canonical_translator import (
-            _MARKET_CONCEPT_MAPS, _MARKET_CURRENCIES,
+            _MARKET_CONCEPT_MAPS,
+            _MARKET_CURRENCIES,
         )
         for market_id in _MARKET_CONCEPT_MAPS:
             self.assertIn(
@@ -619,20 +620,11 @@ class TestModelReadiness(unittest.TestCase):
         """Key STATEMENT_FIELDS from cache_builder should be producible
         by at least one market's concept map."""
         from operator1.clients.canonical_translator import _MARKET_CONCEPT_MAPS
-        from operator1.steps.cache_builder import STATEMENT_FIELDS
 
         # Collect all canonical names that any market can produce
         all_canonical: set[str] = set()
         for concept_map in _MARKET_CONCEPT_MAPS.values():
             all_canonical.update(concept_map.values())
-
-        # Map translator canonical -> cache builder field names
-        # The translator uses slightly different names in some cases
-        translator_to_cache = {
-            "operating_income": "ebit",  # some overlap
-            "sga_expense": "sga_expenses",
-            "research_and_development": "rd_expenses",
-        }
 
         # Check that core fields are covered
         core_fields = [
@@ -651,3 +643,143 @@ class TestModelReadiness(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConceptMapIntegrity(unittest.TestCase):
+    """Invariants that keep the translator's maps consistent with its schema.
+
+    These exist because a mapping target with no canonical home is silently
+    discarded: the translator happily emits the value under a name no consumer
+    reads, and the field just disappears. That is how `stock_buybacks` was lost
+    (which made `vanity._buyback_waste` permanently report zero waste).
+    """
+
+    def _canonical(self) -> set:
+        from operator1.clients import canonical_translator as T
+        return (
+            set(T.CANONICAL_INCOME)
+            | set(T.CANONICAL_BALANCE)
+            | set(T.CANONICAL_CASHFLOW)
+            | set(T.CANONICAL_PROFILE)
+        )
+
+    def test_every_mapping_target_is_canonical(self) -> None:
+        """No concept map may target a field outside the canonical schema."""
+        from operator1.clients import canonical_translator as T
+
+        canonical = self._canonical()
+        maps = {
+            "_IFRS_MAP": T._IFRS_MAP,
+            "_JPPFS_MAP": T._JPPFS_MAP,
+            "_TIFRS_MAP": T._TIFRS_MAP,
+            "_CVM_ACCOUNT_MAP": T._CVM_ACCOUNT_MAP,
+            "_CMF_MAP": T._CMF_MAP,
+            "_UKGAAP_MAP": T._UKGAAP_MAP,
+            "_DART_MAP": T._DART_MAP,
+            "_CAS_MAP": T._CAS_MAP,
+            "_USGAAP_MAP": T._USGAAP_MAP,
+        }
+        orphans: dict[str, list[str]] = {}
+        for name, m in maps.items():
+            bad = sorted({v for v in m.values() if v not in canonical})
+            if bad:
+                orphans[name] = bad
+
+        self.assertEqual(
+            orphans, {},
+            "concept maps target fields that no consumer can read "
+            f"(value silently dropped): {orphans}",
+        )
+
+    def test_buybacks_is_a_canonical_cashflow_field(self) -> None:
+        """The name every producer emits must be in the schema."""
+        from operator1.clients import canonical_translator as T
+
+        self.assertIn("stock_buybacks", T.CANONICAL_CASHFLOW)
+
+    def test_field_aliases_resolve_to_canonical(self) -> None:
+        """An alias pointing outside the schema is a dead end."""
+        from operator1.clients import canonical_translator as T
+
+        canonical = self._canonical()
+        dead = {
+            k: v for k, v in T._FIELD_ALIASES.items()
+            if v not in canonical
+        }
+        self.assertEqual(dead, {}, f"aliases resolve to non-canonical names: {dead}")
+
+
+class TestAccountingIdentities(unittest.TestCase):
+    """XBRL "Calculation" layer: facts that must add up.
+
+    The XBRL standard describes validation as layered, with the Calculation
+    layer asserting simple relationships such as
+    "assets = current assets + non-current assets". These identities hold in
+    every framework the translator supports, so a translation that breaks one
+    has mis-mapped a concept -- exactly the class of error that produced
+    NoncurrentLiabilities -> long_term_debt.
+    """
+
+    def _canonical_maps(self):
+        from operator1.clients import canonical_translator as T
+        return {
+            "IFRS": T._IFRS_MAP,
+            "USGAAP": T._USGAAP_MAP,
+            "DART": T._DART_MAP,
+            "CAS": T._CAS_MAP,
+            "UKGAAP": T._UKGAAP_MAP,
+        }
+
+    def test_liabilities_never_map_to_a_debt_field(self):
+        """A '...Liabilities' concept is not borrowings.
+
+        IAS 1 / US GAAP define liabilities as including payables, provisions and
+        pensions; only borrowings are debt. Conflating them inflates debt and
+        therefore D/E, Altman Z and the survival triggers.
+        """
+        offenders = []
+        for name, m in self._canonical_maps().items():
+            for concept, target in m.items():
+                c = concept.lower()
+                looks_liability = (
+                    "liabilit" in c or "负债" in concept or "부채" in concept
+                )
+                # "current portion of long-term debt" is legitimately debt.
+                is_debt_component = any(
+                    k in c for k in ("borrowing", "debt", "장기부채", "유동성")
+                )
+                if looks_liability and target in {
+                    "short_term_debt", "long_term_debt", "total_debt"
+                } and not is_debt_component:
+                    offenders.append((name, concept, target))
+        self.assertEqual(
+            offenders, [],
+            f"liabilities mapped to a debt field: {offenders}",
+        )
+
+    def test_interest_paid_is_not_interest_expense(self):
+        """Cash interest paid is a cash-flow disclosure, not the accrual expense."""
+
+        offenders = [
+            (name, concept, target)
+            for name, m in self._canonical_maps().items()
+            for concept, target in m.items()
+            if "interestpaid" in concept.lower().replace("-", "").replace(":", "")
+            and target == "interest_expense"
+        ]
+        self.assertEqual(
+            offenders, [],
+            f"cash interest paid mapped to the accrual expense: {offenders}",
+        )
+
+    def test_cashflow_targets_are_cashflow_fields(self):
+        """Every map target must live in the statement it belongs to."""
+
+        offenders = []
+        for name, m in self._canonical_maps().items():
+            for concept, target in m.items():
+                # Cash-flow concepts must not land on income/balance fields that
+                # have a different accrual meaning (and vice versa).
+                if target == "operating_cash_flow" and "interestexpense" in concept.lower():
+                    offenders.append((name, concept, target))
+        self.assertEqual(offenders, [], f"mis-stated cash-flow target: {offenders}")

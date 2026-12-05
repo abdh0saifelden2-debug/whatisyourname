@@ -20,12 +20,13 @@ Important: SEC requires a User-Agent header with contact info.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -187,7 +188,7 @@ class USEdgarClient:
                 logger.info("sec-edgar-api client initialized")
             except ImportError:
                 logger.error("Neither edgartools nor sec-edgar-api is installed")
-                raise USEdgarError("init", "No SEC EDGAR library available")
+                raise USEdgarError("init", "No SEC EDGAR library available") from None
         return self._sec_api_client
 
     def _get_edgar_company(self, identifier: str):
@@ -655,23 +656,10 @@ class USEdgarClient:
         ]
 
         # Segment axis dimension keys
-        segment_axes = [
-            "us-gaap:StatementBusinessSegmentsAxis",
-            "srt:ConsolidationItemsAxis",
-            "us-gaap:StatementOperatingActivitiesSegmentAxis",
-        ]
 
         # Product axis dimension keys
-        product_axes = [
-            "srt:ProductOrServiceAxis",
-            "us-gaap:ProductOrServiceAxis",
-        ]
 
         # Geographic axis dimension keys (Gap 2)
-        geographic_axes = [
-            "srt:StatementGeographicalAxis",
-            "us-gaap:StatementGeographicalAxis",
-        ]
 
         segments: dict[str, float] = {}
         geo_segments: dict[str, float] = {}
@@ -782,7 +770,6 @@ class USEdgarClient:
         Tries 10-K first (US domestic filers), then 20-F (foreign filers
         like Toyota, Sony, Honda that have US ADR listings).
         """
-        import requests
 
         try:
             self._init_edgartools()
@@ -803,18 +790,16 @@ class USEdgarClient:
 
             # Extract text from the filing
             text = ""
-            try:
+            with contextlib.suppress(Exception):
                 text = latest_10k.text()[:50000] if hasattr(latest_10k, "text") else ""
-            except Exception:
-                pass
 
             if not text:
                 return {}
 
             # Use text-based segment extraction patterns
             from operator1.clients.fuzzy_pdf_parser import (
-                _extract_segments_from_text,
                 _extract_geo_segments_from_text,
+                _extract_segments_from_text,
                 _parse_segment_descriptions,
                 _parse_segment_paragraphs,
             )
@@ -1043,6 +1028,7 @@ class USEdgarClient:
         #     COMPANY CONFORMED NAME: BERKSHIRE HATHAWAY INC
         try:
             import re
+
             import requests as _requests
 
             self._init_edgartools()
@@ -1160,10 +1146,8 @@ class USEdgarClient:
                     if proxy_filings is not None and len(proxy_filings) > 0:
                         latest_proxy = proxy_filings[0]
                         proxy_text = ""
-                        try:
+                        with contextlib.suppress(Exception):
                             proxy_text = latest_proxy.text()[:20000] if hasattr(latest_proxy, "text") else ""
-                        except Exception:
-                            pass
                         if proxy_text:
                             proxy_holders = self._extract_holders_from_proxy_text(proxy_text)
                             filing_date = str(getattr(latest_proxy, "filing_date", ""))
@@ -1261,10 +1245,8 @@ class USEdgarClient:
                     shares = 0
                     shares_match = re.search(r"([\d,]+)\s+(?:shares|common)", line, re.IGNORECASE)
                     if shares_match:
-                        try:
+                        with contextlib.suppress(ValueError):
                             shares = int(shares_match.group(1).replace(",", ""))
-                        except ValueError:
-                            pass
                     holders.append({
                         "name": name,
                         "shares": shares,
@@ -1642,8 +1624,7 @@ class USEdgarClient:
                 _cleaned = response.strip()
                 if "```" in _cleaned:
                     _cleaned = _cleaned.split("```")[1]
-                    if _cleaned.startswith("json"):
-                        _cleaned = _cleaned[4:]
+                    _cleaned = _cleaned.removeprefix("json")
                     _cleaned = _cleaned.strip()
                 mappings = _json.loads(_cleaned)
                 result = {}
@@ -1953,7 +1934,15 @@ class USEdgarClient:
 
             for unit_key in ("USD", "USD/shares", "shares"):
                 entries = units.get(unit_key, [])
-                for entry in entries:
+                # The companyfacts JSON flattens EVERY context into one array:
+                # consolidated totals and dimensional (segment / product /
+                # geography) facts sit side by side with no dimension metadata.
+                # Dimensional facts are the ones WITHOUT a `frame` field, so
+                # preferring frame-bearing entries keeps segment revenue from
+                # being mistaken for the consolidated total.
+                consolidated = [e for e in entries if e.get("frame")]
+                candidates = consolidated or entries
+                for entry in candidates:
                     form = entry.get("form", "")
                     if form not in ("10-K", "10-Q", "20-F"):
                         continue

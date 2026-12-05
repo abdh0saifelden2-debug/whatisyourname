@@ -36,11 +36,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import TYPE_CHECKING
-
-import numpy as np
-import pandas as pd
 
 if TYPE_CHECKING:
     from operator1.pipeline_state import PipelineState
@@ -94,7 +92,7 @@ def run_2_0_resample_prep(state: PipelineState) -> None:
 # Internal: run one frequency in an isolated thread
 # ---------------------------------------------------------------------------
 
-def _run_freq_isolated(state: "PipelineState", freq: str, prior_context_freq: str | None) -> str:
+def _run_freq_isolated(state: PipelineState, freq: str, prior_context_freq: str | None) -> str:
     """Run a single frequency pipeline in an isolated thread.
 
     Each thread loads its own resampled cache from disk, runs the full
@@ -114,8 +112,8 @@ def _run_freq_isolated(state: "PipelineState", freq: str, prior_context_freq: st
     Raises:
         Exception on pipeline failure (caught by caller).
     """
-    from operator1.steps.multi_frequency_runner import run_single_frequency_pipeline
     from operator1.stages.stage7_integration import _get_mf_secrets
+    from operator1.steps.multi_frequency_runner import run_single_frequency_pipeline
 
     resampled = state.load_mf_cache(freq)
     if resampled is None:
@@ -155,7 +153,7 @@ def _run_freq_isolated(state: "PipelineState", freq: str, prior_context_freq: st
 # Sequential mode: one frequency at a time with checkpoint resume
 # ---------------------------------------------------------------------------
 
-def _run_freq_sequential(state: "PipelineState", freq: str, prior_context_freq: str | None) -> None:
+def _run_freq_sequential(state: PipelineState, freq: str, prior_context_freq: str | None) -> None:
     """Run one frequency pipeline sequentially with checkpoint resume + memory cleanup.
 
     Reuses _run_freq_isolated() but adds:
@@ -187,37 +185,37 @@ def _run_freq_sequential(state: "PipelineState", freq: str, prior_context_freq: 
     logger.info("[%s] Sequential pipeline complete, memory freed", freq)
 
 
-def run_2_seq_annual(state: "PipelineState") -> None:
+def run_2_seq_annual(state: PipelineState) -> None:
     """2.S.A: Run Annual frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.A: Annual pipeline (sequential)")
     _run_freq_sequential(state, "A", prior_context_freq=None)
 
 
-def run_2_seq_quarterly(state: "PipelineState") -> None:
+def run_2_seq_quarterly(state: PipelineState) -> None:
     """2.S.Q: Run Quarterly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.Q: Quarterly pipeline (sequential)")
     _run_freq_sequential(state, "Q", prior_context_freq="A")
 
 
-def run_2_seq_semiannual(state: "PipelineState") -> None:
+def run_2_seq_semiannual(state: PipelineState) -> None:
     """2.S.S: Run Semi-annual frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.S: Semi-annual pipeline (sequential)")
     _run_freq_sequential(state, "S", prior_context_freq="Q")
 
 
-def run_2_seq_monthly(state: "PipelineState") -> None:
+def run_2_seq_monthly(state: PipelineState) -> None:
     """2.S.M: Run Monthly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.M: Monthly pipeline (sequential)")
     _run_freq_sequential(state, "M", prior_context_freq="Q")
 
 
-def run_2_seq_weekly(state: "PipelineState") -> None:
+def run_2_seq_weekly(state: PipelineState) -> None:
     """2.S.W: Run Weekly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.W: Weekly pipeline (sequential)")
     _run_freq_sequential(state, "W", prior_context_freq="Q")
 
 
-def run_2_seq_daily(state: "PipelineState") -> None:
+def run_2_seq_daily(state: PipelineState) -> None:
     """2.S.D: Run Daily frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.D: Daily pipeline (sequential)")
     _run_freq_sequential(state, "D", prior_context_freq="Q")
@@ -400,11 +398,11 @@ def run_2_F_fusion(state: PipelineState) -> None:
     # the now-correct flow-based ones (fcf_yield, revenue decline, Altman Z).
     if n_filled > 0:
         try:
+            from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
             from operator1.analysis.survival_mode import (
                 compute_company_survival_flag,
                 compute_survival_probability,
             )
-            from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
 
             # Use "Q" trigger set since ratios are now at Q-quality
             cache["company_survival_mode_flag"] = compute_company_survival_flag(
@@ -441,7 +439,7 @@ def run_2_F_fusion(state: PipelineState) -> None:
 # Dynamic registry builder: parallel or sequential based on config
 # ---------------------------------------------------------------------------
 
-def build_freq_substages() -> list[tuple[str, callable]]:
+def build_freq_substages() -> list[tuple[str, Callable[[PipelineState], None]]]:
     """Build frequency pipeline sub-stages based on config mode.
 
     Reads ``frequency_pipeline.mode`` from ``config/global_config.yml``:

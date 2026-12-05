@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestUSEdgarClient:
@@ -82,3 +81,43 @@ class TestUSEdgarClient:
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         result = client.get_executives("AAPL")
         assert isinstance(result, list)
+
+
+# ---------------------------------------------------------------------------
+# XBRL dimensional filtering
+# ---------------------------------------------------------------------------
+# The SEC companyfacts JSON flattens every context into one array: a concept's
+# units[USD] mixes the consolidated total with segment / product / geography
+# facts and carries no dimension metadata. The only reliable signal is the
+# `frame` field, which dimensional facts lack. Reading all entries lets segment
+# revenue masquerade as total revenue.
+
+
+def _select_consolidated(entries):
+    """Mirror the selection rule used by _fetch_statement_fallback."""
+    consolidated = [e for e in entries if e.get("frame")]
+    candidates = consolidated or entries
+    return [e for e in candidates if e.get("form") in ("10-K", "10-Q", "20-F")]
+
+
+def test_segment_facts_excluded_when_consolidated_present():
+    entries = [
+        {"val": 383_285_000_000, "form": "10-K", "frame": "CY2023"},  # total
+        {"val": 200_583_000_000, "form": "10-K"},                      # segment
+        {"val": 85_200_000_000, "form": "10-K"},                       # segment
+    ]
+    assert [e["val"] for e in _select_consolidated(entries)] == [383_285_000_000]
+
+
+def test_dimension_filter_falls_back_when_no_frame_available():
+    """Some filers omit `frame`; all entries are then kept (no better signal)."""
+    entries = [{"val": 100, "form": "10-K"}, {"val": 200, "form": "10-K"}]
+    assert len(_select_consolidated(entries)) == 2
+
+
+def test_dimension_filter_excludes_non_periodic_forms():
+    entries = [
+        {"val": 1, "form": "8-K", "frame": "CY2023"},
+        {"val": 2, "form": "10-K", "frame": "CY2023"},
+    ]
+    assert [e["val"] for e in _select_consolidated(entries)] == [2]

@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -28,7 +29,7 @@ logger = logging.getLogger("operator1.stages.runner")
 # Registry: all sub-stages in execution order
 # ---------------------------------------------------------------------------
 
-def _build_registry() -> list[tuple[str, callable]]:
+def _build_registry() -> list[tuple[str, Callable[[PipelineState], None]]]:
     """Build the full ordered registry of sub-stages.
 
     Imports are deferred to avoid circular imports and to only load
@@ -42,8 +43,8 @@ def _build_registry() -> list[tuple[str, callable]]:
       Stage 3: Temporal models (on daily cache WITH correct Q/A ratios)
       Stage 4-7: Forward modeling, ensemble, integration, HF
     """
-    from operator1.stages.stage2_preprocessing import STAGE_2_SUBSTAGES
     from operator1.stages.stage2_freq_pipeline import build_freq_substages
+    from operator1.stages.stage2_preprocessing import STAGE_2_SUBSTAGES
     from operator1.stages.stage3_temporal import STAGE_3_SUBSTAGES
     from operator1.stages.stage4_forecasting import STAGE_4_SUBSTAGES
     from operator1.stages.stage5_forward import STAGE_5_SUBSTAGES
@@ -62,7 +63,7 @@ def _build_registry() -> list[tuple[str, callable]]:
 
 
 # Map sub-stage IDs to the previous sub-stage for state loading
-def _build_dep_map(registry: list[tuple[str, callable]]) -> dict[str, str | None]:
+def _build_dep_map(registry: list[tuple[str, Callable[[PipelineState], None]]]) -> dict[str, str | None]:
     """Build dependency map: sub_stage -> previous sub_stage."""
     deps: dict[str, str | None] = {}
     prev = None
@@ -94,19 +95,16 @@ def _matches_stage(sub_id: str, stage_spec: str) -> bool:
     '4' matches '4.1'.
     '7.4' matches '7.4.0', '7.4.1', etc.
     """
-    if sub_id == stage_spec:
-        return True
-    # Prefix match: spec "3" matches "3.1", spec "7.4" matches "7.4.0"
-    if sub_id.startswith(stage_spec + "."):
-        return True
-    return False
+    # Exact match, or a dotted prefix so spec "3" matches "3.1" and
+    # spec "7.4" matches "7.4.0".
+    return sub_id == stage_spec or sub_id.startswith(stage_spec + ".")
 
 
 def _filter_substages(
-    registry: list[tuple[str, callable]],
+    registry: list[tuple[str, Callable[[PipelineState], None]]],
     start: str | None,
     end: str | None,
-) -> list[tuple[str, callable]]:
+) -> list[tuple[str, Callable[[PipelineState], None]]]:
     """Filter registry to include sub-stages between start and end (inclusive).
 
     Returns an empty list if the spec matches nothing, preventing
@@ -226,7 +224,7 @@ def _start_budget_watchdog(sub_id: str, budget_s: float) -> threading.Event:
     return stop
 
 
-def _validate_state_for_substage(state: "PipelineState", sub_id: str) -> None:
+def _validate_state_for_substage(state: PipelineState, sub_id: str) -> None:
     """Check that required fields are populated before running a sub-stage."""
     required = _SUBSTAGE_REQUIREMENTS.get(sub_id, [])
     missing = [f for f in required if getattr(state, f, None) is None]
@@ -238,7 +236,7 @@ def _validate_state_for_substage(state: "PipelineState", sub_id: str) -> None:
 
 
 def run_stages(
-    state: "PipelineState",
+    state: PipelineState,
     stage_spec: str = "all",
     *,
     save_checkpoints: bool = True,

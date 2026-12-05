@@ -38,6 +38,9 @@ CANONICAL_INCOME = {
     "revenue", "gross_profit", "operating_income", "ebit", "ebitda",
     "net_income", "taxes", "interest_expense", "cost_of_revenue",
     "rd_expenses", "sga_expenses", "eps_basic", "eps_diluted",
+    # CAS (China) reports admin and selling expense separately; both are SG&A
+    # components and were previously unmapped targets.
+    "sga_admin", "sga_selling",
 }
 
 # Balance sheet canonical names
@@ -47,12 +50,29 @@ CANONICAL_BALANCE = {
     "short_term_debt", "long_term_debt", "total_debt",
     "retained_earnings", "goodwill", "intangible_assets",
     "receivables", "inventory", "payables",
+    # Decomposition fields. These were previously mapping targets with no
+    # canonical home, so the values were produced under names no consumer read
+    # and were silently discarded (DART: 비유동자산/비유동부채/유형자산).
+    "non_current_assets", "non_current_liabilities", "ppe_net",
+    "common_stock",
+    # DART 단기금융상품 (short-term financial instruments) is a liquid asset
+    # sitting between cash and receivables; it feeds the quick-ratio numerator.
+    "short_term_investments",
 }
 
 # Cash flow canonical names
 CANONICAL_CASHFLOW = {
     "operating_cash_flow", "investing_cf", "financing_cf",
     "capex", "free_cash_flow", "dividends_paid",
+    # Share repurchases. `stock_buybacks` is the name every producer emits
+    # (cache_builder, frequency_interpolator, tw_mops_wrapper, and this module);
+    # it was missing here, so US GAAP buybacks landed in a field no consumer
+    # read -- and vanity._buyback_waste silently reported zero waste.
+    "stock_buybacks",
+    # Non-cash add-back reported by DART and used by the cash-flow bridge.
+    "depreciation_amortization",
+    # Interest income is a cash-flow line for financials.
+    "interest_income",
 }
 
 # Profile canonical field names
@@ -87,7 +107,11 @@ _IFRS_MAP: dict[str, str] = {
     "ifrs-full:CurrentAssets": "current_assets",
     "ifrs-full:CurrentLiabilities": "current_liabilities",
     "ifrs-full:CashAndCashEquivalents": "cash_and_equivalents",
-    "ifrs-full:NoncurrentLiabilities": "long_term_debt",
+    # NOTE: NoncurrentLiabilities is ALL non-current liabilities (payables,
+    # provisions, pensions, deferred tax), NOT borrowings. Mapping it to
+    # long_term_debt inflated debt and corrupted D/E, Altman Z and the
+    # survival triggers. It now lands in the non-current liability field.
+    "ifrs-full:NoncurrentLiabilities": "non_current_liabilities",
     "ifrs-full:RetainedEarnings": "retained_earnings",
     "ifrs-full:Goodwill": "goodwill",
     "ifrs-full:IntangibleAssetsOtherThanGoodwill": "intangible_assets",
@@ -269,7 +293,8 @@ _UKGAAP_MAP: dict[str, str] = {
     "uk-gaap:ProfitLossOnOrdinaryActivitiesBeforeTax": "ebit",
     "uk-gaap:ProfitLossForPeriod": "net_income",
     "uk-gaap:TaxOnProfitOnOrdinaryActivities": "taxes",
-    "uk-gaap:InterestPayableAndSimilarCharges": "interest_expense",
+    # Accrued interest liability (balance sheet), NOT the period expense.
+    "uk-gaap:InterestPayableAndSimilarCharges": "payables",
     # Income statement -- FRS 102 (iXBRL tags from Companies House filings)
     "frs102:TurnoverRevenue": "revenue",
     "frs102:Turnover": "revenue",
@@ -280,7 +305,8 @@ _UKGAAP_MAP: dict[str, str] = {
     "frs102:ProfitLossBeforeTax": "ebit",
     "frs102:ProfitLossForPeriod": "net_income",
     "frs102:TaxOnProfit": "taxes",
-    "frs102:InterestPayable": "interest_expense",
+    # Accrued interest liability (balance sheet), NOT the period expense.
+    "frs102:InterestPayable": "payables",
     # Income statement -- bare names (no namespace prefix)
     "Turnover": "revenue",
     "TurnoverRevenue": "revenue",
@@ -475,8 +501,10 @@ _USGAAP_MAP: dict[str, str] = {
     "us-gaap:InterestExpenseDebt": "interest_expense",
     "us-gaap:InterestExpenseDebtExcludingAmortization": "interest_expense",
     "us-gaap:InterestCostsIncurred": "interest_expense",
-    "us-gaap:InterestPaid": "interest_expense",
-    "us-gaap:InterestPaidNet": "interest_expense",
+    # Supplementary cash-flow disclosure, not the accrual expense.
+    "us-gaap:InterestPaid": "operating_cash_flow",
+    # Supplementary cash-flow disclosure, not the accrual expense.
+    "us-gaap:InterestPaidNet": "operating_cash_flow",
     "us-gaap:Assets": "total_assets",
     "us-gaap:Liabilities": "total_liabilities",
     "us-gaap:StockholdersEquity": "total_equity",
@@ -504,8 +532,10 @@ _USGAAP_MAP: dict[str, str] = {
     "InterestExpenseDebt": "interest_expense",
     "InterestExpenseDebtExcludingAmortization": "interest_expense",
     "InterestCostsIncurred": "interest_expense",
-    "InterestPaid": "interest_expense",
-    "InterestPaidNet": "interest_expense",
+    # Supplementary cash-flow disclosure, not the accrual expense.
+    "InterestPaid": "operating_cash_flow",
+    # Supplementary cash-flow disclosure, not the accrual expense.
+    "InterestPaidNet": "operating_cash_flow",
     "SellingGeneralAndAdministrativeExpense": "sga_expenses",
     "ResearchAndDevelopmentExpense": "rd_expenses",
     "Assets": "total_assets",
@@ -717,14 +747,12 @@ def _normalize_numeric(value: Any) -> float | None:
             # US format: 1,234.56
             s = s.replace(",", "")
     elif "," in s:
-        # Could be EU decimal (1234,56) or US thousands (1,234)
+        # Could be EU decimal (1234,56) or US thousands (1,234). Exactly one
+        # comma with at most two trailing digits is the EU decimal form; every
+        # other shape is thousands grouping.
         parts = s.split(",")
-        if len(parts) == 2 and len(parts[1]) <= 2:
-            # Likely EU decimal
-            s = s.replace(",", ".")
-        else:
-            # Likely US thousands
-            s = s.replace(",", "")
+        _is_eu_decimal = len(parts) == 2 and len(parts[1]) <= 2
+        s = s.replace(",", ".") if _is_eu_decimal else s.replace(",", "")
 
     try:
         result = float(s)
@@ -1190,7 +1218,7 @@ def _ask_llm_for_concepts(
         from operator1.clients.llm_factory import create_llm_client
     except ImportError:
         logger.debug("LLM factory not available; skipping concept resolution")
-        return {c: "" for c in concepts}
+        return dict.fromkeys(concepts, "")
 
     canonical_list = ", ".join(_TARGET_CANONICAL_FIELDS)
     concept_list = "\n".join(f"  - {c}" for c in concepts)
@@ -1226,8 +1254,7 @@ Respond with ONLY valid JSON, no markdown formatting."""
         text = response.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[-1]
-            if text.endswith("```"):
-                text = text[:-3]
+            text = text.removesuffix("```")
         text = text.strip()
 
         result = json.loads(text)
@@ -1250,7 +1277,7 @@ Respond with ONLY valid JSON, no markdown formatting."""
     except Exception as exc:
         logger.debug("LLM concept resolution failed: %s", exc)
 
-    return {c: "" for c in concepts}
+    return dict.fromkeys(concepts, "")
 
 
 def translate_with_llm_fallback(
