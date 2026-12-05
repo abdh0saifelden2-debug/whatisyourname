@@ -17,7 +17,8 @@ import warnings
 from pathlib import Path
 import pandas as pd
 warnings.filterwarnings("ignore")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%H:%M:%S")
+from operator1.logging_setup import setup_logging
+setup_logging()
 logger = logging.getLogger("part2")
 from dotenv import load_dotenv; load_dotenv()
 

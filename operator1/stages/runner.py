@@ -380,11 +380,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-        datefmt="%H:%M:%S",
-    )
+    from operator1.logging_setup import setup_logging
+
+    setup_logging()
 
     if args.list_stages:
         for sid in get_available_stages():

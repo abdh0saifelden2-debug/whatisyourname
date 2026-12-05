@@ -43,11 +43,9 @@ import pandas as pd
 # Logging
 # ---------------------------------------------------------------------------
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-    datefmt="%H:%M:%S",
-)
+from operator1.logging_setup import setup_logging
+
+setup_logging()
 logger = logging.getLogger("backtest_runner")
 
 

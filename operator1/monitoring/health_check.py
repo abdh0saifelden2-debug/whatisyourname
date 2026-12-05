@@ -1052,10 +1052,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(style="compact")
 
     markets = [args.market] if args.market else None
     

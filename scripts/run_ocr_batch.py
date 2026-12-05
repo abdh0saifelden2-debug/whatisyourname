@@ -13,12 +13,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-    datefmt="%H:%M:%S",
-    stream=sys.stdout,
+from operator1.clients.fuzzy_pdf_parser import (
+    _ocr_extract_segments,
+    _load_ocr_cache,
 )
+
+from operator1.logging_setup import setup_logging
+
+setup_logging()
 logger = logging.getLogger("ocr_batch")
 
 # Handle --reset flag
@@ -37,11 +39,6 @@ try:
 except FileNotFoundError:
     logger.error("PDF not found at %s -- download it first", pdf_path)
     sys.exit(1)
-
-from operator1.clients.fuzzy_pdf_parser import (
-    _ocr_extract_segments,
-    _load_ocr_cache,
-)
 
 # Check existing cache
 cached = _load_ocr_cache(pdf_bytes)

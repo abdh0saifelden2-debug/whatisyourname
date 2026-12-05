@@ -47,22 +47,16 @@ _LOG_FILE = _LOG_DIR / "pipeline_run.md"
 
 
 def _setup_logging() -> None:
-    """Configure logging to both console and a markdown log file.
+    """Configure console logging plus the pipeline's markdown run log.
 
-    The markdown log is saved to ``cache/pipeline_run.md`` so that users
-    can review the full pipeline output after the run completes.
+    The console handler comes from :func:`operator1.logging_setup.setup_logging`
+    so every entry point produces the same console format. This function adds
+    what is unique to a full pipeline run: a markdown log at
+    ``cache/pipeline_run.md`` that users can read after the run completes.
     """
-    root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
+    from operator1.logging_setup import setup_logging
 
-    # Console handler
-    console = logging.StreamHandler()
-    console.setLevel(logging.INFO)
-    console.setFormatter(logging.Formatter(
-        "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-        datefmt="%H:%M:%S",
-    ))
-    root_logger.addHandler(console)
+    root_logger = setup_logging(level=logging.INFO, force=True)
 
     # Markdown file handler -- writes a fenced code block for easy reading
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -3837,6 +3831,14 @@ def _run_scoring(*, report_only: bool, as_of: str | None, output_dir: str = "cac
     """
     from operator1.monitoring import prediction_ledger as pl
     from operator1.monitoring import score_runs as sr
+
+    # This runs at module scope before argparse, so main's default console
+    # format is already installed. The scoring commands have always used the
+    # compact format (no timestamp), so re-apply it here rather than letting the
+    # format depend on which entry point happened to win.
+    from operator1.logging_setup import setup_logging
+
+    setup_logging(style="compact", force=True)
 
     ledger_path = Path(output_dir) / pl.LEDGER_PATH.name
 
