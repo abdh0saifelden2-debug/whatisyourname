@@ -19,10 +19,16 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
+if TYPE_CHECKING:
+    # Only referenced from annotations. The runtime imports stay function-local
+    # so a heavy module (torch/arch) is never pulled in just to import this file.
+    from operator1.models.forecasting import ForecastResult
+    from operator1.models.monte_carlo import MonteCarloResult
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -76,7 +82,7 @@ def _make_forecast_result(
     variables: list[str] | None = None,
     *,
     include_failures: bool = False,
-) -> "ForecastResult":
+) -> ForecastResult:
     """Build a synthetic ForecastResult for testing."""
     from operator1.models.forecasting import ForecastResult, ModelMetrics
 
@@ -122,7 +128,7 @@ def _make_forecast_result(
     return result
 
 
-def _make_mc_result() -> "MonteCarloResult":
+def _make_mc_result() -> MonteCarloResult:
     """Build a synthetic MonteCarloResult for testing."""
     from operator1.models.monte_carlo import MonteCarloResult
 
@@ -458,16 +464,25 @@ class TestConfidenceScore(unittest.TestCase):
 class TestTechnicalAlphaMask(unittest.TestCase):
     """Test Technical Alpha OHLC masking."""
 
-    def test_open_high_close_masked(self):
+    def test_open_high_close_computed_not_masked(self):
+        """All four OHLC values are computed; masking is deferred to the report.
+
+        Per plans/layer-3-temporal-models-complete-variable-chart.md: the
+        Technical Alpha mask moved to report-only and no longer zeroes out OHLC
+        in the aggregator, so downstream models (OHLC predictor, recursive
+        aggregator, HF position signal) keep full OHLC data.
+        """
         from operator1.models.prediction_aggregator import apply_technical_alpha_mask
 
         cache = _make_cache(50)
         mask = apply_technical_alpha_mask(cache, {})
 
-        self.assertIsNone(mask.next_day_open)
-        self.assertIsNone(mask.next_day_high)
-        self.assertIsNone(mask.next_day_close)
-        self.assertTrue(mask.mask_applied)
+        # Masking is not applied at this layer.
+        self.assertFalse(mask.mask_applied)
+        # ... and every OHLC estimate is therefore present and ordered.
+        for attr in ("next_day_open", "next_day_high", "next_day_low", "next_day_close"):
+            self.assertIsNotNone(getattr(mask, attr), f"{attr} should be computed")
+        self.assertLessEqual(mask.next_day_low, mask.next_day_high)
 
     def test_low_is_visible(self):
         from operator1.models.prediction_aggregator import apply_technical_alpha_mask
@@ -495,7 +510,9 @@ class TestTechnicalAlphaMask(unittest.TestCase):
 
         mask = apply_technical_alpha_mask(cache, {})
 
-        self.assertTrue(mask.mask_applied)
+        # Without a close column there is nothing to estimate from, so no
+        # masking is applied and the low estimate is NaN (never a fake number).
+        self.assertFalse(mask.mask_applied)
         self.assertTrue(math.isnan(mask.next_day_low))
 
     def test_all_nan_close(self):
@@ -607,8 +624,8 @@ class TestSavePredictions(unittest.TestCase):
 
     def test_creates_parquet_and_json(self):
         from operator1.models.prediction_aggregator import (
-            PredictionAggregatorResult,
             HorizonPrediction,
+            PredictionAggregatorResult,
             TechnicalAlphaMask,
             save_predictions,
         )
@@ -635,8 +652,8 @@ class TestSavePredictions(unittest.TestCase):
 
     def test_parquet_has_correct_columns(self):
         from operator1.models.prediction_aggregator import (
-            PredictionAggregatorResult,
             HorizonPrediction,
+            PredictionAggregatorResult,
             save_predictions,
         )
 
@@ -706,8 +723,8 @@ class TestSavePredictions(unittest.TestCase):
     def test_roundtrip_parquet(self):
         """Data written to parquet should survive a round-trip read."""
         from operator1.models.prediction_aggregator import (
-            PredictionAggregatorResult,
             HorizonPrediction,
+            PredictionAggregatorResult,
             save_predictions,
         )
 
@@ -758,8 +775,8 @@ class TestRunPredictionAggregation(unittest.TestCase):
 
     def test_returns_result(self):
         from operator1.models.prediction_aggregator import (
-            run_prediction_aggregation,
             PredictionAggregatorResult,
+            run_prediction_aggregation,
         )
 
         cache = _make_cache(100)
@@ -786,8 +803,8 @@ class TestRunPredictionAggregation(unittest.TestCase):
         self.assertIn("current_ratio", result.predictions)
 
     def test_all_horizons_present(self):
-        from operator1.models.prediction_aggregator import run_prediction_aggregation
         from operator1.models.forecasting import HORIZONS
+        from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache(100)
         fr = _make_forecast_result(["current_ratio"])
@@ -803,7 +820,13 @@ class TestRunPredictionAggregation(unittest.TestCase):
                 f"Missing horizon {h_label}",
             )
 
-    def test_technical_alpha_applied(self):
+    def test_technical_alpha_computed_at_prediction_layer(self):
+        """The aggregator computes Technical Alpha but does not mask OHLC.
+
+        Masking is a report-layer concern (see TestTechnicalAlphaMask), so here
+        the values must all be present and the low estimate must be a real
+        number.
+        """
         from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache(100)
@@ -813,11 +836,12 @@ class TestRunPredictionAggregation(unittest.TestCase):
             cache, fr, save_to_cache=False,
         )
 
-        self.assertTrue(result.technical_alpha.mask_applied)
-        self.assertIsNone(result.technical_alpha.next_day_open)
-        self.assertIsNone(result.technical_alpha.next_day_high)
-        self.assertIsNone(result.technical_alpha.next_day_close)
-        self.assertFalse(math.isnan(result.technical_alpha.next_day_low))
+        ta = result.technical_alpha
+        self.assertFalse(ta.mask_applied)
+        self.assertFalse(math.isnan(ta.next_day_low))
+        # Full OHLC is retained for downstream models.
+        for attr in ("next_day_open", "next_day_high", "next_day_close"):
+            self.assertIsNotNone(getattr(ta, attr), f"{attr} should be computed")
 
     def test_ensemble_weights_populated(self):
         from operator1.models.prediction_aggregator import run_prediction_aggregation
@@ -851,7 +875,9 @@ class TestRunPredictionAggregation(unittest.TestCase):
         cache = _make_cache(100)
         fr = _make_forecast_result()
 
-        result = run_prediction_aggregation(
+        # Called for its side effect: save_to_cache writes the parquet + json
+        # files asserted below. The returned object is not needed here.
+        run_prediction_aggregation(
             cache, fr, save_to_cache=True, cache_dir=self._tmpdir,
         )
 
@@ -889,8 +915,9 @@ class TestRunPredictionAggregation(unittest.TestCase):
         self.assertEqual(result.current_regime, "unknown")
 
     def test_prediction_date_set(self):
-        from operator1.models.prediction_aggregator import run_prediction_aggregation
         from datetime import date
+
+        from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache(50)
         fr = _make_forecast_result()
@@ -1138,15 +1165,15 @@ class TestFullPhase6Integration(unittest.TestCase):
 
     def test_full_pipeline(self):
         """Run all Phase 6 modules in sequence."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
         from operator1.models.monte_carlo import run_monte_carlo
         from operator1.models.prediction_aggregator import run_prediction_aggregation
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_cache(200)
 
         # T6.1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
         self.assertIn("regime_label", cache.columns)
 
         # T6.2: Forecasting.
@@ -1174,8 +1201,10 @@ class TestFullPhase6Integration(unittest.TestCase):
 
         self.assertTrue(result.fitted)
         self.assertGreater(len(result.predictions), 0)
-        self.assertTrue(result.technical_alpha.mask_applied)
-        self.assertIsNone(result.technical_alpha.next_day_open)
+        # Technical Alpha values are computed here; display masking is applied
+        # at report render time, not in the aggregator.
+        self.assertFalse(result.technical_alpha.mask_applied)
+        self.assertIsNotNone(result.technical_alpha.next_day_open)
         self.assertFalse(math.isnan(result.technical_alpha.next_day_low))
 
         # Verify persistence.
@@ -1190,9 +1219,9 @@ class TestFullPhase6Integration(unittest.TestCase):
 
     def test_pipeline_with_no_mc(self):
         """T6.4 should work even if T6.3 is skipped."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
         from operator1.models.prediction_aggregator import run_prediction_aggregation
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_cache(150)
 
@@ -1274,7 +1303,7 @@ class TestConformalIntegration(unittest.TestCase):
         from operator1.models.prediction_aggregator import get_conformal_interval
 
         cr = self._make_conformal_result()
-        lower, upper, used = get_conformal_interval("nonexistent", "1d", cr)
+        lower, _upper, used = get_conformal_interval("nonexistent", "1d", cr)
 
         self.assertFalse(used)
         self.assertTrue(math.isnan(lower))
@@ -1282,16 +1311,17 @@ class TestConformalIntegration(unittest.TestCase):
     def test_conformal_fallback_when_none(self):
         from operator1.models.prediction_aggregator import get_conformal_interval
 
-        lower, upper, used = get_conformal_interval("x", "1d", None)
+        _lower, _upper, used = get_conformal_interval("x", "1d", None)
         self.assertFalse(used)
 
     def test_conformal_fallback_low_calibration(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import get_conformal_interval
 
         ci = SimpleNamespace(lower=1.3, upper=1.7, calibration_size=5)
         cr = SimpleNamespace(intervals={"x": {"1d": ci}})
-        lower, upper, used = get_conformal_interval("x", "1d", cr)
+        _lower, _upper, used = get_conformal_interval("x", "1d", cr)
 
         self.assertFalse(used)
 
@@ -1367,6 +1397,7 @@ class TestRegimeProbabilityBlending(unittest.TestCase):
 
     def test_regime_blend_empty_probs(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_regime_blended_weights
 
         drr = SimpleNamespace(
@@ -1374,7 +1405,7 @@ class TestRegimeProbabilityBlending(unittest.TestCase):
             fund_regime_probs=pd.DataFrame(),
         )
         base = {"kalman": 1.0}
-        blended, applied = compute_regime_blended_weights(base, drr)
+        _blended, applied = compute_regime_blended_weights(base, drr)
 
         self.assertFalse(applied)
 
@@ -1409,6 +1440,7 @@ class TestCopulaTailRiskAdjustment(unittest.TestCase):
 
     def test_low_crisis_no_widening(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_copula_tail_adjustment
 
         cr = SimpleNamespace(
@@ -1420,6 +1452,7 @@ class TestCopulaTailRiskAdjustment(unittest.TestCase):
 
     def test_high_crisis_widens_bands(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_copula_tail_adjustment
 
         cr = SimpleNamespace(
@@ -1431,6 +1464,7 @@ class TestCopulaTailRiskAdjustment(unittest.TestCase):
 
     def test_full_pipeline_with_copula(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache()
@@ -1459,11 +1493,12 @@ class TestDTWAnalogChannel(unittest.TestCase):
     def test_no_dtw_returns_none(self):
         from operator1.models.prediction_aggregator import compute_dtw_analog_forecast
 
-        point, lo, hi = compute_dtw_analog_forecast("x", 100.0, None, "1d")
+        point, _lo, _hi = compute_dtw_analog_forecast("x", 100.0, None, "1d")
         self.assertIsNone(point)
 
     def test_dtw_with_analogs(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_dtw_analog_forecast
 
         dtw = SimpleNamespace(
@@ -1483,6 +1518,7 @@ class TestDTWAnalogChannel(unittest.TestCase):
 
     def test_dtw_nan_last_value(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_dtw_analog_forecast
 
         dtw = SimpleNamespace(
@@ -1490,11 +1526,12 @@ class TestDTWAnalogChannel(unittest.TestCase):
             empirical_return_mean=0.02, empirical_return_p5=-0.05,
             empirical_return_p95=0.08, forecast_horizon_days=5,
         )
-        point, lo, hi = compute_dtw_analog_forecast("x", float("nan"), dtw, "5d")
+        point, _lo, _hi = compute_dtw_analog_forecast("x", float("nan"), dtw, "5d")
         self.assertIsNone(point)
 
     def test_full_pipeline_with_dtw(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache()
@@ -1536,6 +1573,7 @@ class TestCausalPropagation(unittest.TestCase):
 
     def test_granger_propagation(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import apply_granger_causal_propagation
 
         cache = _make_cache()
@@ -1564,6 +1602,7 @@ class TestCausalPropagation(unittest.TestCase):
     def test_granger_nan_source_forecast_safe(self):
         """NaN source forecast should not propagate NaN to target."""
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import apply_granger_causal_propagation
 
         agg = {"a": {"1d": float("nan")}, "b": {"1d": 4.0}}
@@ -1585,6 +1624,7 @@ class TestCausalPropagation(unittest.TestCase):
     def test_granger_circular_links_no_feedback(self):
         """Circular Granger links (A->B and B->A) should not amplify."""
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import apply_granger_causal_propagation
 
         agg = {"a": {"1d": 2.0}, "b": {"1d": 4.0}}
@@ -1627,6 +1667,7 @@ class TestSHAPAttachment(unittest.TestCase):
 
     def test_shap_with_explanations(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import get_shap_explanation
 
         expl = SimpleNamespace(
@@ -1643,6 +1684,7 @@ class TestSHAPAttachment(unittest.TestCase):
 
     def test_full_pipeline_with_shap(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache()
@@ -1679,6 +1721,7 @@ class TestRecencyWeightedRMSE(unittest.TestCase):
 
     def test_with_day_errors(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_recency_weighted_rmse
 
         errors = [
@@ -1695,6 +1738,7 @@ class TestRecencyWeightedRMSE(unittest.TestCase):
 
     def test_wrong_variable_returns_nan(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import compute_recency_weighted_rmse
 
         errors = [
@@ -1717,6 +1761,7 @@ class TestFullPotentialIntegration(unittest.TestCase):
 
     def test_all_optional_inputs(self):
         from types import SimpleNamespace
+
         from operator1.models.prediction_aggregator import run_prediction_aggregation
 
         cache = _make_cache()
@@ -1848,10 +1893,17 @@ class TestFullPotentialIntegration(unittest.TestCase):
         self.assertFalse(result.recency_weighted_rmse_used)
         self.assertEqual(result.regime_blend_method, "hard_label")
 
-        # All predictions should use rmse interval source.
+        # All predictions should use the RMSE interval rule. Assert the prefix
+        # rather than equality: `interval_source` is a provenance string that
+        # legitimately accumulates suffixes (+bma, +cap_base, +iv, ...) whenever
+        # a widening or clamping step fires. Exact equality would fail the
+        # moment any of those is active for unrelated reasons.
         for var_preds in result.predictions.values():
             for pred in var_preds.values():
-                self.assertEqual(pred.interval_source, "rmse")
+                self.assertTrue(
+                    pred.interval_source.startswith("rmse"),
+                    f"expected an rmse-derived interval, got {pred.interval_source!r}",
+                )
                 self.assertIsNone(pred.analog_forecast)
 
 

@@ -7,24 +7,21 @@ and cache injection with mocked API responses.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import numpy as np
 import pandas as pd
-import pytest
 
 from operator1.features.conflict_risk import (
     ACTIVE_WAR_COUNTRIES,
     FRAGILE_CONFLICT_STATES,
     SANCTIONED_COUNTRIES,
     ConflictRiskResult,
+    _analyze_ucdp_events,
+    _compute_intensity_score,
     assess_conflict_risk,
     assess_linked_entity_conflict,
     inject_conflict_risk_into_cache,
-    _analyze_ucdp_events,
-    _compute_intensity_score,
 )
-
 
 # ---------------------------------------------------------------------------
 # Static list tests
@@ -113,19 +110,22 @@ class TestUCDPAnalysis:
     def test_escalation_trend(self):
         today = date.today()
         # 20 events in last 90 days, 5 in previous 90 days -> escalating
-        events = []
-        for i in range(20):
-            events.append({
+        events = [
+            {
                 "date_start": (today - timedelta(days=i * 3)).isoformat(),
                 "best": 1,
                 "type_of_violence": 1,
-            })
-        for i in range(5):
-            events.append({
+            }
+            for i in range(20)
+        ]
+        events.extend(
+            {
                 "date_start": (today - timedelta(days=100 + i * 10)).isoformat(),
                 "best": 1,
                 "type_of_violence": 1,
-            })
+            }
+            for i in range(5)
+        )
         result = _analyze_ucdp_events(events)
         assert result["trend"] == "escalating"
 

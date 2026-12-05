@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
-import pytest
-
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -70,7 +67,7 @@ class TestMacroQuadrant:
         from operator1.features.macro_quadrant import compute_macro_quadrant
         cache = _make_cache()
         macro = _make_macro_data()
-        result_cache, result = compute_macro_quadrant(cache, macro)
+        result_cache, _result = compute_macro_quadrant(cache, macro)
 
         expected = [
             "macro_growth_vs_trend", "macro_inflation_vs_target",
@@ -162,7 +159,7 @@ class TestPeerRanking:
         from operator1.features.peer_ranking import compute_peer_ranking
         cache = _make_cache(100)
         peers = _make_peer_caches(3, 100)
-        result_cache, result = compute_peer_ranking(cache, peers)
+        result_cache, _result = compute_peer_ranking(cache, peers)
 
         assert "peer_rank_composite" in result_cache.columns
         assert "peer_rank_label" in result_cache.columns
@@ -279,7 +276,7 @@ class TestNewsSentiment:
         from operator1.features.news_sentiment import compute_news_sentiment
         cache = _make_cache(100)
         news = _make_news_df(30, 100)
-        result_cache, result = compute_news_sentiment(cache, news_df=news)
+        result_cache, _result = compute_news_sentiment(cache, news_df=news)
 
         expected = [
             "sentiment_score", "sentiment_count",
@@ -294,7 +291,7 @@ class TestNewsSentiment:
         cache = _make_cache(100)
         news = _make_news_df(20, 100)
         # No Gemini client -> keyword fallback
-        result_cache, result = compute_news_sentiment(cache, news_df=news)
+        _result_cache, result = compute_news_sentiment(cache, news_df=news)
 
         assert result.scoring_method == "keyword"
         assert result.n_articles_scored == 20
@@ -349,10 +346,41 @@ class TestNewsSentiment:
         score = _keyword_score("Decline in sales and lawsuit leads to loss")
         assert score < 0
 
-    def test_keyword_scorer_neutral(self):
+    def test_keyword_scorer_neutral(self, monkeypatch):
+        """A sentiment-free sentence scores ~0 under the KEYWORD fallback.
+
+        `_keyword_score` prefers VADER when it is installed, and VADER assigns
+        this sentence a small non-zero compound (it is a learned lexicon, not a
+        keyword counter). The test's intent is the keyword path, so VADER is
+        forced unavailable rather than the assertion being loosened -- otherwise
+        a scoring change would silently pass.
+        """
+        import builtins
+
+        from operator1.features import news_sentiment
+
+        real_import = builtins.__import__
+
+        def _no_vader(name, *args, **kwargs):
+            if name.startswith("vaderSentiment"):
+                raise ImportError("VADER disabled for this test")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", _no_vader)
+        score = news_sentiment._keyword_score(
+            "The quick brown fox jumps over the lazy dog"
+        )
+        assert score == 0.0, f"keyword fallback scored {score!r}, expected 0.0"
+
+    def test_scorer_neutral_tolerance_with_vader(self):
+        """With VADER (or the fallback), a sentiment-free sentence is near zero.
+
+        This is the tolerant contract: whichever scorer is active, an
+        emotionally empty sentence must not swing to a strong signal.
+        """
         from operator1.features.news_sentiment import _keyword_score
         score = _keyword_score("The quick brown fox jumps over the lazy dog")
-        assert score == 0.0
+        assert abs(score) < 0.5, f"neutral sentence scored {score!r}, expected near zero"
 
 
 # ===========================================================================
@@ -400,9 +428,9 @@ class TestProfileBuilderNewSections:
 
     def test_all_sections_unavailable(self):
         from operator1.report.profile_builder import (
-            _build_sentiment_section,
-            _build_peer_ranking_section,
             _build_macro_quadrant_section,
+            _build_peer_ranking_section,
+            _build_sentiment_section,
         )
         assert _build_sentiment_section(None, None)["available"] is False
         assert _build_peer_ranking_section(None, None)["available"] is False

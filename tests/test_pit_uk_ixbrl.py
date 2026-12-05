@@ -7,7 +7,6 @@ correctly parses iXBRL financial data using ixbrl-parse and regex fallback.
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
-import pytest
 
 
 class TestIXBRLValueExtraction:
@@ -30,18 +29,28 @@ class TestIXBRLValueExtraction:
 </body>
 </html>"""
 
+    def _mock_response(self) -> MagicMock:
+        """Build a response mock matching the interface the client actually uses.
+
+        `_extract_ixbrl_values` gates on `resp.headers.get("Content-Type", "")`
+        before accepting the body. A bare MagicMock returns a MagicMock for
+        `.headers`, so `"html" in ct` is False and the body is silently dropped
+        -- the test then fails for a reason that has nothing to do with parsing.
+        """
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.text = self.SAMPLE_IXBRL_HTML
+        mock_response.content = self.SAMPLE_IXBRL_HTML.encode()
+        mock_response.headers = {"Content-Type": "application/xhtml+xml"}
+        return mock_response
+
     def test_regex_fallback_extracts_values(self, tmp_path):
         """When ixbrl-parse is not installed, regex fallback should work."""
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
 
         client = UKCompaniesHouseClient(api_key="test_key", cache_dir=tmp_path)
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.text = self.SAMPLE_IXBRL_HTML
-        mock_response.content = self.SAMPLE_IXBRL_HTML.encode()
-
-        with patch("requests.get", return_value=mock_response):
+        with patch("requests.get", return_value=self._mock_response()):
             # Force ImportError on ixbrl_parse to test regex fallback
             with patch.dict("sys.modules", {"ixbrl_parse": None, "ixbrl_parse.ixbrl": None}):
                 values = client._extract_ixbrl_values("00000001", "txn123")
@@ -74,12 +83,7 @@ class TestIXBRLValueExtraction:
         mock_ixbrl_module = MagicMock()
         mock_ixbrl_module.parse = mock_parse_fn
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.text = self.SAMPLE_IXBRL_HTML
-        mock_response.content = self.SAMPLE_IXBRL_HTML.encode()
-
-        with patch("requests.get", return_value=mock_response):
+        with patch("requests.get", return_value=self._mock_response()):
             with patch.dict("sys.modules", {
                 "ixbrl_parse": MagicMock(),
                 "ixbrl_parse.ixbrl": mock_ixbrl_module,

@@ -29,7 +29,7 @@ def _load_expected_ranges() -> dict:
     path = FIXTURE_DIR / "expected_ranges.yml"
     if not path.exists():
         return {}
-    with open(path, "r", encoding="utf-8") as fh:
+    with open(path, encoding="utf-8") as fh:
         return yaml.safe_load(fh) or {}
 
 
@@ -125,3 +125,40 @@ def aapl_profile() -> dict:
     if not path.exists():
         return {"name": "Apple Inc", "ticker": "AAPL", "sector": "Technology"}
     return json.loads(path.read_text())
+
+
+# ---------------------------------------------------------------------------
+# Network-test gating
+# ---------------------------------------------------------------------------
+# Several suites are documented as "skipped by default" because they hit live
+# exchange endpoints (SEC EDGAR, TWSE, etc.).  Until now nothing enforced that:
+# `@pytest.mark.network` was a label with no hook behind it, so a plain
+# `pytest tests/` reached out to the internet and failed on a flaky endpoint.
+#
+# Run them explicitly with either:
+#   pytest -m network
+#   pytest --run-network
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--run-network",
+        action="store_true",
+        default=False,
+        help="run tests marked @pytest.mark.network (they call live endpoints)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if config.getoption("--run-network"):
+        return
+    # `-m network` already selects them, so honour an explicit marker selection.
+    marker_expr = config.getoption("-m", default="") or ""
+    if "network" in marker_expr:
+        return
+    skip_network = pytest.mark.skip(
+        reason="live network test; run with `-m network` or `--run-network`"
+    )
+    for item in items:
+        if "network" in item.keywords:
+            item.add_marker(skip_network)

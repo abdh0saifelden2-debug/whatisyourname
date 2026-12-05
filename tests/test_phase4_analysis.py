@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers for building synthetic test data
@@ -60,8 +58,7 @@ def _make_feature_df(days: int = 20, **overrides) -> pd.DataFrame:
     }
 
     # Apply overrides
-    for k, v in overrides.items():
-        defaults[k] = v
+    defaults.update(overrides)
 
     df = pd.DataFrame(defaults, index=idx)
 
@@ -234,11 +231,27 @@ class TestCompanySurvivalFlag(unittest.TestCase):
         self.assertTrue((flag == 1).all())
 
     def test_negative_fcf_yield_triggers(self):
+        """fcf_yield < 0 triggers survival mode at NATIVE filing frequency.
+
+        The trigger is intentionally gated to Q/A/S. At D/W/M the value comes
+        from flow-variable interpolation (~0.04% instead of ~3.3%), so it is not
+        trustworthy -- see
+        plans/per-frequency-survival-criteria-design.md: "we still SKIP it at D
+        freq because the D-freq trigger set doesn't include it".
+        """
         from operator1.analysis.survival_mode import compute_company_survival_flag
         df = _make_feature_df(10, fcf_yield=np.full(10, -0.05),
                               cash_and_equivalents=np.full(10, 0.0))
-        flag = compute_company_survival_flag(df)
+        flag = compute_company_survival_flag(df, freq="Q")
         self.assertTrue((flag == 1).all())
+
+    def test_negative_fcf_yield_does_not_trigger_at_daily(self):
+        """The same input must NOT trigger at daily frequency (documented gate)."""
+        from operator1.analysis.survival_mode import compute_company_survival_flag
+        df = _make_feature_df(10, fcf_yield=np.full(10, -0.05),
+                              cash_and_equivalents=np.full(10, 0.0))
+        flag = compute_company_survival_flag(df, freq="D")
+        self.assertTrue((flag == 0).all())
 
     def test_deep_drawdown_triggers(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
@@ -612,10 +625,10 @@ class TestPhase4Integration(unittest.TestCase):
     """End-to-end: quality -> survival -> vanity -> weights."""
 
     def test_full_pipeline(self):
-        from operator1.quality.data_quality import run_quality_checks
+        from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
         from operator1.analysis.survival_mode import compute_survival_flags
         from operator1.analysis.vanity import compute_vanity_percentage
-        from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+        from operator1.quality.data_quality import run_quality_checks
 
         df = _make_feature_df(30)
 

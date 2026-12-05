@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -27,15 +28,35 @@ class _Status:
         self.failure_message = failure_message
 
 
+class _FakeSSEStream:
+    """Fake SSE stream that yields log events."""
+
+    def __init__(self, events):
+        self._events = list(events)
+        self._i = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._i >= len(self._events):
+            raise StopIteration
+        event = self._events[self._i]
+        self._i += 1
+        return event
+
+
 class _FakeApi:
     """Returns a scripted sequence of statuses, then repeats the last."""
 
-    def __init__(self, statuses, *, fail_times=0, log="hello from kernel"):
+    def __init__(self, statuses, *, fail_times=0, log="hello from kernel", sse_events=None):
         self._statuses = list(statuses)
         self._i = 0
         self._fail_times = fail_times
         self._log = log
+        self._sse_events = sse_events
         self.logs_calls = 0
+        self.sse_stream_calls = 0
 
     def kernels_status(self, kernel):
         if self._fail_times > 0:
@@ -48,6 +69,38 @@ class _FakeApi:
     def kernels_logs(self, kernel):
         self.logs_calls += 1
         return self._log
+
+    def parse_kernel_string(self, kernel):
+        """Parse kernel ref into (owner, slug, version)."""
+        parts = kernel.split("/")
+        if len(parts) == 3:
+            return parts[0], parts[1], parts[2]
+        return parts[0], parts[1], None
+
+    def build_kaggle_client(self):
+        """Return a fake client for SSE streaming."""
+        if self._sse_events is not None:
+            class FakeClient:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    pass
+                class _http:
+                    _endpoint = "https://www.kaggle.com"
+                    _env = None
+                    class _session:
+                        headers: ClassVar[dict] = {}
+                        auth = None
+                _http_client = _http()
+            return FakeClient()
+        raise RuntimeError("SSE not available")
+
+    def _stream_kernel_logs_sse(self, kernel_ref, version=None):
+        """Fake SSE stream method for testing."""
+        self.sse_stream_calls += 1
+        if self._sse_events is not None:
+            return iter(self._sse_events)
+        raise RuntimeError("SSE not available")
 
 
 @pytest.fixture(autouse=True)
@@ -177,3 +230,68 @@ def test_kernel_self_check_supports_multi_key():
     # arrange, so depending on it made every unattended run fail.
     assert "UserSecretsClient" not in script
     assert "kaggle.env" in script
+
+
+def test_sse_streaming_emits_log_lines(monkeypatch):
+    """SSE streaming path should emit log lines and parse progress events."""
+    # SSE events with log data that matches progress patterns
+    sse_events = [
+        {"data": "[1/3] Running sub-stage 1.1.1"},
+        {"data": "Step 1: Fetching data"},
+        {"data": "Sub-stage 1.1.1 completed in 5.2s"},
+    ]
+    api = _FakeApi(
+        ["QUEUED", "RUNNING", "COMPLETE"],
+        sse_events=sse_events,
+    )
+    # Monkeypatch the SSE streaming function to use our fake
+    def fake_sse_stream(api_obj, kernel_ref, version=None):
+        api_obj.sse_stream_calls += 1
+        return iter(sse_events)
+    monkeypatch.setattr(kr, "_stream_kernel_logs_sse", fake_sse_stream)
+    
+    rc = kr._poll_kernel(api, "user/kernel", emit_done=True)
+    assert rc == 0
+    events = _events()
+    assert events.count("run_done") == 1
+    assert "run_failed" not in events
+    # SSE stream should have been called
+    assert api.sse_stream_calls >= 1
+    # Log lines should have been emitted via telemetry
+    log_events = [e for e in telemetry.read_events(200) if e["event"] == "kaggle_log_line"]
+    assert len(log_events) >= 3
+
+
+def test_sse_streaming_fallback_to_polling(monkeypatch):
+    """When SSE fails, should fall back to polling log file."""
+    # No SSE events configured - will raise RuntimeError
+    api = _FakeApi(
+        ["QUEUED", "RUNNING", "COMPLETE"],
+        log="[1/3] Running sub-stage 1.1.1\nSub-stage 1.1.1 completed in 5.2s",
+    )
+    # Monkeypatch the SSE streaming function to simulate failure
+    def fake_sse_stream_fail(api_obj, kernel_ref, version=None):
+        api_obj.sse_stream_calls += 1
+        raise RuntimeError("SSE not available")
+    monkeypatch.setattr(kr, "_stream_kernel_logs_sse", fake_sse_stream_fail)
+    
+    # Monkeypatch kernels_output to create a local log file
+    from pathlib import Path
+    
+    def fake_kernels_output(kernel, path, file_pattern, force, quiet):
+        log_dir = Path(path)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = log_dir / "kernel_run.log"
+        log_file.write_text(
+            "[1/3] Running sub-stage 1.1.1\nSub-stage 1.1.1 completed in 5.2s\n",
+            encoding="utf-8"
+        )
+    
+    api.kernels_output = fake_kernels_output
+    
+    rc = kr._poll_kernel(api, "user/kernel", emit_done=True)
+    assert rc == 0
+    events = _events()
+    assert events.count("run_done") == 1
+    # Should have fallen back to polling (SSE stream called but failed)
+    assert api.sse_stream_calls >= 1

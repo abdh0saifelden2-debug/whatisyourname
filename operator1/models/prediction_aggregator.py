@@ -57,7 +57,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -69,12 +69,10 @@ from operator1.constants import CACHE_DIR
 from operator1.models.forecasting import (
     HORIZONS,
     BaseModelWrapper,
-    BaselineWrapper,
     ForecastResult,
-    ForwardPassResult,
     ModelMetrics,
-    _load_tier_variables,
     _get_tier_for_variable,
+    _load_tier_variables,
 )
 from operator1.models.monte_carlo import MonteCarloResult
 
@@ -158,6 +156,21 @@ MIN_RMSE_FOR_WEIGHTING: float = 1e-10
 # Default volatility when none is available in the cache.
 DEFAULT_VOLATILITY: float = 0.02
 
+# Fallback cap settings when config/global_config.yml has no `uncertainty_bands`
+# block (older checkouts). Kept in code so a missing key can never crash a run.
+_DEFAULT_CAP_MODE: str = "dispersion"
+_DEFAULT_CAP_SIGMA_MULTIPLE: float = 6.0
+
+# Minimum observations before trusting a variable's own dispersion estimate.
+_MIN_OBS_FOR_DISPERSION: int = 30
+
+# Width cap as a multiple of the honest (pre-widening) base half-width.
+# The widening phases each multiply the interval by a bounded factor; their
+# product is what this caps. Chosen from the documented factors: tier 1/0.3
+# ~ 3.3, copula ~ 3, and the base already carries survival x (1 + 2.0) ~ 3.
+# 12 keeps real widening reachable while still stopping runaway stacking.
+_CAP_MAX_BASE_MULTIPLE: float = 12.0
+
 
 # ---------------------------------------------------------------------------
 # Fixed Share Forecaster (Herbster & Warmuth 1998)
@@ -198,7 +211,7 @@ class FixedShareForecaster:
         self._eta = eta
         self._adaptive = adaptive
         # Initialize uniform weights
-        self._weights = {name: 1.0 / self._n for name in self._models}
+        self._weights = dict.fromkeys(self._models, 1.0 / self._n)
 
     def update(
         self,
@@ -246,7 +259,7 @@ class FixedShareForecaster:
         """Return current normalized weights."""
         total = sum(self._weights.values())
         if total <= 0:
-            return {name: 1.0 / self._n for name in self._models}
+            return dict.fromkeys(self._models, 1.0 / self._n)
         return {name: w / total for name, w in self._weights.items()}
 
     def filter_by_mcs(
@@ -446,7 +459,7 @@ def compute_ensemble_weights(
     if total <= 0:
         # Uniform fallback.
         n = len(inv_rmse)
-        return {name: 1.0 / n for name in inv_rmse}
+        return dict.fromkeys(inv_rmse, 1.0 / n)
 
     return {name: w / total for name, w in inv_rmse.items()}
 
@@ -1198,6 +1211,90 @@ def compute_uncertainty_bands(
     return lower_ci, upper_ci
 
 
+def _prediction_interval_cfg() -> dict[str, Any]:
+    """Read the ``uncertainty_bands`` config block, with safe defaults.
+
+    A missing key must never break a run, so every value falls back to the
+    module-level default rather than raising.
+    """
+    try:
+        from operator1.config_loader import load_config
+        cfg = load_config("global_config").get("uncertainty_bands", {}) or {}
+    except Exception:
+        cfg = {}
+    return {
+        "cap_mode": str(cfg.get("cap_mode", _DEFAULT_CAP_MODE) or _DEFAULT_CAP_MODE),
+        "cap_sigma_multiple": float(
+            cfg.get("cap_sigma_multiple", _DEFAULT_CAP_SIGMA_MULTIPLE)
+        ),
+    }
+
+
+def _interval_width_cap(
+    *,
+    var_name: str,
+    point: float,
+    base_hw: float | None,
+    last_value: float | None = None,
+    horizon_days: int = 1,
+    cache: pd.DataFrame | None = None,
+) -> tuple[float | None, str]:
+    """Maximum plausible half-width for *var_name* at *horizon_days*.
+
+    The cap exists to stop multiplicative blow-up (tier x copula x floor x
+    disagreement x IV x ATH x MC all multiply), NOT to define the interval.
+
+    It is expressed as a **multiple of the honest base half-width**, because
+    that is the only scale guaranteed to be commensurate with the variable:
+
+    * A multiple of ``point`` binds permanently for ratio-type variables
+      (``current_ratio`` ~1.6, ``debt_to_equity`` ~1.0), silently discarding
+      every widening step. That was the ``abs_cap`` bug -- it pinned
+      ``hw/|point|`` to exactly 0.500000 for both variables at every horizon.
+    * A multiple of the variable's raw dispersion is *also* wrong here: the
+      RMSE-based base interval is legitimately ~4.8x the daily-change sigma
+      (validation RMSE, not realised stdev), so a 6-sigma cap would bind at
+      every horizon too and the widening phases would still be erased.
+
+    A point-relative ceiling is deliberately NOT part of the normal path. For a
+    ratio variable like ``current_ratio`` (~1.6) the honest interval legitimately
+    exceeds 50% of its own level, so any ``c * |point|`` ceiling binds always and
+    reintroduces exactly the bug this replaces. The cap is therefore a pure
+    multiple of the base interval, which is unit-consistent for every variable.
+
+    Returns
+    -------
+    (half_width_cap, kind)
+        ``kind`` is recorded in ``interval_source`` so a clamped interval is
+        auditable downstream. ``(None, "off")`` means no cap.
+    """
+    cfg = _prediction_interval_cfg()
+    if cfg.get("cap_mode") == "off":
+        return None, "off"
+
+    # Primary: bounded multiple of the honest base interval.
+    if base_hw is not None and math.isfinite(base_hw) and base_hw > 0:
+        return base_hw * _CAP_MAX_BASE_MULTIPLE, "base"
+
+    # Degenerate case only: no usable base interval, so there is nothing on a
+    # meaningful scale to bound against. Fall back to the variable's observed
+    # range (still unit-consistent), and only then to a fraction of the point.
+    if cache is not None and var_name in getattr(cache, "columns", ()):
+        try:
+            s = pd.to_numeric(cache[var_name], errors="coerce").dropna()
+            if len(s) >= _MIN_OBS_FOR_DISPERSION:
+                observed_range = float(s.max() - s.min())
+                if math.isfinite(observed_range) and observed_range > 0:
+                    return 1.5 * observed_range, "range"
+        except Exception:
+            pass
+
+    if math.isfinite(point) and point != 0:
+        return abs(point) * 0.50, "point"
+
+    return None, "off"
+
+
 def compute_confidence_score(
     rmse: float,
     rmse_reference: float,
@@ -1529,7 +1626,7 @@ def compute_regime_blended_weights(
                             "high_vol": 1.4, "healthy": 0.9, "stressed": 1.1,
                             "distress": 1.1}
             else:
-                affinity = {r: 1.0 for r in list(market_probs.keys()) + list(fund_probs.keys())}
+                affinity = dict.fromkeys(list(market_probs.keys()) + list(fund_probs.keys()), 1.0)
             model_regime_affinity[model_name] = affinity
 
     # Compute blended weights: for each model, multiply base weight by
@@ -1945,8 +2042,8 @@ def save_predictions(
 
     # -- Parquet: flattened predictions table --
     rows: list[dict[str, Any]] = []
-    for var_name, horizons in result.predictions.items():
-        for h_label, pred in horizons.items():
+    for horizons in result.predictions.values():
+        for pred in horizons.values():
             rows.append({
                 "variable": pred.variable,
                 "horizon": pred.horizon,
@@ -2565,7 +2662,7 @@ def apply_reject_option(
     for var, horizons in predictions.items():
         if not isinstance(horizons, dict):
             continue
-        for h, hp in horizons.items():
+        for hp in horizons.values():
             upper = getattr(hp, "upper_ci", None)
             lower = getattr(hp, "lower_ci", None)
             pf = getattr(hp, "point_forecast", None)
@@ -3097,6 +3194,16 @@ def run_prediction_aggregation(
                     except Exception:
                         pass
 
+            # Capture the honest base half-width BEFORE any multiplicative
+            # widening. The width cap is defined relative to this, so the
+            # widening phases below (tier, copula, floor, disagreement, IV, ATH)
+            # can act freely up to a bounded multiple of the base interval.
+            _base_hw = (
+                (upper - lower) / 2.0
+                if not (math.isnan(upper) or math.isnan(lower) or math.isnan(point))
+                else float("nan")
+            )
+
             # ----------------------------------------------------------
             # Phase 2.5: Per-tier confidence multipliers (survival mode).
             # In survival mode, Tier 4/5 predictions are less reliable.
@@ -3247,19 +3354,33 @@ def run_prediction_aggregation(
                 except Exception:
                     pass
 
-            # Absolute cap: 50% of price at any horizon
-            if not math.isnan(point) and abs(point) > 0:
-                _abs_max_hw = abs(point) * 0.50
-                _cur_hw_abs = (upper - lower) / 2.0
-                if _cur_hw_abs > _abs_max_hw:
-                    lower = point - _abs_max_hw
-                    upper = point + _abs_max_hw
-                    interval_source += "+abs_cap"
+            # Width cap -- safety net only.  Must scale with the variable's own
+            # dispersion, never with the point forecast: a fixed fraction of
+            # `point` binds permanently for ratio-type variables and erases
+            # every widening step above it (survival, BMA, copula, IV, ATH).
+            #
+            # `min`/`max` keep the point inside the interval even when the cap
+            # is tighter than the current width, so ordering can never invert.
+            if not math.isnan(point) and not math.isnan(lower) and not math.isnan(upper):
+                _cap_hw, _cap_kind = _interval_width_cap(
+                    var_name=var_name,
+                    point=point,
+                    base_hw=_base_hw,
+                    last_value=last_value,
+                    horizon_days=horizon_days,
+                    cache=cache,
+                )
+                if _cap_hw is not None and _cap_hw > 0:
+                    _cur_hw = (upper - lower) / 2.0
+                    if _cur_hw > _cap_hw:
+                        lower = min(point, point - _cap_hw)
+                        upper = max(point, point + _cap_hw)
+                        interval_source += f"+cap_{_cap_kind}"
 
             # ----------------------------------------------------------
             # Phase 4: DTW analog forecast.
             # ----------------------------------------------------------
-            analog_point, analog_lower, analog_upper = compute_dtw_analog_forecast(
+            analog_point, _analog_lower, _analog_upper = compute_dtw_analog_forecast(
                 var_name, last_value, dtw_result, h_label,
             )
 
@@ -3592,7 +3713,7 @@ def run_prediction_aggregation(
             # If the model_used for a prediction is favored by routing,
             # boost its confidence; if disfavored, dampen it.
             if hasattr(result, "predictions") and result.predictions:
-                for _var, _horizons in result.predictions.items():
+                for _horizons in result.predictions.values():
                     if isinstance(_horizons, dict):
                         for _h, _hp in _horizons.items():
                             _mu = getattr(_hp, "model_used", "")
@@ -3617,7 +3738,7 @@ def run_prediction_aggregation(
             # Confidence multiplier: 0.7 + 0.3*support => range [0.79, 1.0]
             _feat_mult = 0.7 + 0.3 * _support
             if hasattr(result, "predictions") and result.predictions:
-                for _var, _horizons in result.predictions.items():
+                for _horizons in result.predictions.values():
                     if isinstance(_horizons, dict):
                         for _h, _hp in _horizons.items():
                             _conf = getattr(_hp, "confidence", float("nan"))
@@ -3650,7 +3771,7 @@ def run_prediction_aggregation(
                 _ec_n = 0
                 for _ecv in result.predictions:
                     if _ecv == "close" and isinstance(result.predictions[_ecv], dict):
-                        for _ech, _echp in result.predictions[_ecv].items():
+                        for _echp in result.predictions[_ecv].values():
                             if hasattr(_echp, "point_forecast") and _echp.point_forecast:
                                 _echp.point_forecast *= (1 + _ec_drift)
                                 _ec_n += 1
