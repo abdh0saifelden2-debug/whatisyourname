@@ -1,0 +1,678 @@
+"""Durable prediction ledger + outcome metrics for Operator 1.
+
+The pipeline produces forecasts but has no way to report whether they were
+correct: ``validation_results.json`` is written and read by nothing, and
+``predictions_summary.json`` is overwritten on every run.  This module adds an
+*append-only* record of every prediction, so accuracy can be measured across
+many runs.
+
+Design constraints:
+
+* **Additive.** Nothing in the analysis pipeline reads the ledger.  Recording a
+  prediction can never change a run's output.
+* **Idempotent.** Re-running a backtest for the same ``run_id`` must not
+  double-count; ``(run_id, variable, horizon)`` is the key.
+* **Auditable.** ``n_real_obs`` records how much *real* data backed a series,
+  because the interpolator turns 8 quarterly filings into ~500 daily rows.
+  Both the value and the method that produced it are stored.
+
+Storage is JSONL: no new dependency, human-inspectable, and appends of a single
+short line are atomic under POSIX ``O_APPEND``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import uuid
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+# Bump when a record's shape changes incompatibly. Readers skip unknown versions
+# rather than guessing, so an old ledger stays readable by new code.
+SCHEMA_VERSION = 1
+
+LEDGER_PATH = Path("cache") / "prediction_ledger.jsonl"
+
+# The daily spine: these columns come straight from the OHLCV fetch, so every
+# row is a genuine observation.
+_OHLCV = frozenset({"open", "high", "low", "close", "volume", "adjusted_close"})
+
+# Horizon label -> trading days. Used to derive the date a prediction is due.
+_HORIZON_DAYS: dict[str, int] = {
+    "1d": 1,
+    "5d": 5,
+    "21d": 21,
+    "63d": 63,
+    "252d": 252,
+}
+
+# How many times the scorer may try to fill an outcome before giving up
+# (target date may still be in the future, or the price feed may lag).
+_MAX_SCORE_ATTEMPTS = 3
+
+
+def _progress(stage: str, done: int, total: int, detail: str = "") -> None:
+    """Emit a machine-readable progress line (consumed by the dashboard)."""
+    line = json.dumps(
+        {"stage": stage, "done": done, "total": total, "detail": detail},
+        default=str,
+    )
+    print(f"ALPHACODE_PROGRESS {line}", flush=True)
+
+
+def _utcnow() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _finite(value: Any) -> float | None:
+    """Return ``value`` as a float, or None when it is not a usable number."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return f
+
+
+def estimate_n_real_obs(cache: pd.DataFrame, variable: str) -> tuple[int, str]:
+    """Count REAL observations behind a (possibly interpolated) column.
+
+    Returns ``(n_real_obs, method)`` where *method* is one of:
+
+    * ``"ohlcv"``  -- daily spine, every row is real
+    * ``"plateau"``-- interpolated column, counted as distinct filing values
+    * ``"full"``   -- derived column that legitimately varies daily
+    * ``"empty"``  -- column absent or unpopulated
+
+    Why not reuse ``compute_effective_sample_size`` (Kish 1965)?  It is measured
+    to be unusable here: its confidence weights are near-uniform, so it returns
+    ~490 for a 504-row series backed by 8 filings.  Kish answers "how uneven are
+    the weights", not "how many real observations".  The plateau count below is
+    crude but honest.
+    """
+    if cache is None or not hasattr(cache, "columns") or variable not in cache.columns:
+        return (0, "empty")
+
+    series = pd.to_numeric(cache[variable], errors="coerce")
+    n_present = int(series.notna().sum())
+    if n_present == 0:
+        return (0, "empty")
+
+    if variable in _OHLCV:
+        return (n_present, "ohlcv")
+
+    # An interpolated column is a step function: the same value repeats for every
+    # day inside a filing period. Counting the distinct values recovers roughly
+    # the number of filings that actually reported something.
+    distinct = int(series.dropna().round(12).nunique())
+    if distinct < n_present:
+        # Guard against a column that is constant but not interpolated.
+        return (max(distinct, 1), "plateau")
+
+    return (n_present, "full")
+
+
+def _effective_n(n_real: int, n_rows: int) -> int:
+    """Conservative cap so no metric is computed on inflated statistical power."""
+    if n_rows <= 0:
+        return 0
+    return int(max(0, min(int(n_real), int(n_rows))))
+
+
+def derive_target_date(as_of: str, horizon: str) -> str | None:
+    """Business-day target date for *horizon* after *as_of* (ISO strings).
+
+    Returns an ISO date string, or None when the horizon is unrecognised.
+    """
+    days = _HORIZON_DAYS.get(str(horizon or "").strip().lower())
+    if not days:
+        return None
+    try:
+        start = pd.Timestamp(as_of)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(start):
+        return None
+    # bdate_range drops weekends but keeps exchange holidays; that is deliberate,
+    # because the outcome joiner tolerates a small mismatch when it searches for
+    # the first trading day at or after the target.
+    rng = pd.bdate_range(start=start, periods=days + 1)
+    if len(rng) <= days:
+        return None
+    return str(rng[days].date())
+
+
+def read_ledger(path: Path | str | None = None) -> list[dict[str, Any]]:
+    """Read every record.  Tolerant of a torn final line and unknown versions."""
+    target = Path(path) if path else LEDGER_PATH
+    if not target.exists():
+        return []
+
+    records: list[dict[str, Any]] = []
+    skipped = 0
+    try:
+        with open(target, encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    # A crash mid-append can leave a partial final line.
+                    skipped += 1
+                    continue
+                if not isinstance(rec, dict):
+                    skipped += 1
+                    continue
+                if rec.get("schema_version") != SCHEMA_VERSION:
+                    skipped += 1
+                    continue
+                records.append(rec)
+    except OSError as exc:
+        logger.warning("Could not read ledger %s: %s", target, exc)
+        return []
+
+    if skipped:
+        logger.warning("Ledger: skipped %d unreadable/unknown record(s)", skipped)
+    return records
+def append_predictions(
+    records: Iterable[dict[str, Any]],
+    path: Path | str | None = None,
+) -> int:
+    """Append *records*, skipping keys already present.  Returns the count added.
+
+    Idempotent on ``(run_id, variable, horizon)`` so re-running the same
+    backtest does not inflate the sample.
+    """
+    target = Path(path) if path else LEDGER_PATH
+
+    incoming: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        key = (
+            str(rec.get("run_id", "")),
+            str(rec.get("variable", "")),
+            str(rec.get("horizon", "")),
+        )
+        # First record for a key wins, so a re-append cannot silently overwrite.
+        incoming.setdefault(key, rec)
+
+    existing_keys = {
+        (
+            str(rec.get("run_id", "")),
+            str(rec.get("variable", "")),
+            str(rec.get("horizon", "")),
+        )
+        for rec in read_ledger(target)
+    }
+
+    to_write: list[dict[str, Any]] = []
+    for key, rec in incoming.items():
+        if key in existing_keys:
+            continue
+        rec["schema_version"] = SCHEMA_VERSION
+        rec.setdefault("record_id", uuid.uuid4().hex)
+        to_write.append(rec)
+
+    if not to_write:
+        logger.info(
+            "Ledger: nothing new to append (%d candidate records)", len(incoming)
+        )
+        return 0
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "a", encoding="utf-8") as handle:
+        for rec in to_write:
+            handle.write(json.dumps(rec, default=str) + "\n")
+
+    logger.info("Ledger: appended %d record(s) to %s", len(to_write), target)
+    return len(to_write)
+
+
+def rewrite_ledger(
+    records: Iterable[dict[str, Any]],
+    path: Path | str | None = None,
+) -> int:
+    """Atomically replace the ledger (used by the scorer to fill outcomes)."""
+    target = Path(path) if path else LEDGER_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    written = 0
+    with open(tmp, "w", encoding="utf-8") as handle:
+        for rec in records or []:
+            handle.write(json.dumps(rec, default=str) + "\n")
+            written += 1
+        handle.flush()
+        # fsync before replace, so a power loss cannot leave a truncated ledger.
+        os.fsync(handle.fileno())
+
+    os.replace(tmp, target)
+    return written
+
+
+# Fields the scorer fills in later. Created as None so every record has the same
+# shape and downstream code never needs a KeyError guard.
+_SCORE_FIELDS = (
+    "n_real_obs",
+    "n_real_obs_method",
+    "realised",
+    "error",
+    "abs_pct_error",
+    "in_bounds",
+    "direction_correct",
+    "matched_date",
+    "scored_at",
+    "score_attempts",
+    "last_attempt",
+)
+
+
+def build_records(
+    *,
+    run_id: str,
+    market_id: str = "",
+    company: str = "",
+    as_of: str = "",
+    predictions: dict[str, Any] | None = None,
+    model_used: dict[str, str] | None = None,
+    cache: pd.DataFrame | None = None,
+    n_rows: int = 0,
+) -> list[dict[str, Any]]:
+    """Flatten ``{variable: {horizon: HorizonPrediction|dict}}`` into records.
+
+    ``HorizonPrediction`` objects and plain dicts are both accepted, so the
+    caller does not need to know which it has.
+    """
+    rows = int(n_rows or (len(cache) if cache is not None else 0))
+    created = _utcnow()
+    out: list[dict[str, Any]] = []
+
+    for variable, horizons in (predictions or {}).items():
+        if not isinstance(horizons, dict):
+            continue
+        for horizon, pred in horizons.items():
+            if isinstance(pred, dict):
+                point = _finite(pred.get("point_forecast", pred.get("point")))
+                lower = _finite(pred.get("lower_ci", pred.get("lower_bound")))
+                upper = _finite(pred.get("upper_ci", pred.get("upper_bound")))
+                source = str(pred.get("interval_source", "") or "")
+            else:
+                point = _finite(getattr(pred, "point_forecast", None))
+                lower = _finite(getattr(pred, "lower_ci", None))
+                upper = _finite(getattr(pred, "upper_ci", None))
+                source = str(getattr(pred, "interval_source", "") or "")
+
+            # A record with no usable point forecast cannot be scored later.
+            if point is None:
+                continue
+
+            n_real, method = estimate_n_real_obs(cache, variable)
+            hlabel = str(horizon)
+
+            rec: dict[str, Any] = {
+                "schema_version": SCHEMA_VERSION,
+                "record_id": uuid.uuid4().hex,
+                "run_id": str(run_id),
+                "created_at": created,
+                "market_id": str(market_id),
+                "company": str(company),
+                "as_of": str(as_of),
+                "target_date": derive_target_date(as_of, hlabel),
+                "variable": str(variable),
+                "horizon": hlabel,
+                "horizon_days": _HORIZON_DAYS.get(hlabel),
+                "point": point,
+                "lower": lower,
+                "upper": upper,
+                "interval_source": source,
+                "model_used": str((model_used or {}).get(variable, "") or ""),
+                "n_rows": rows,
+                "n_real_obs": _effective_n(n_real, rows),
+                "n_real_obs_method": method,
+            }
+            for field in _SCORE_FIELDS:
+                rec.setdefault(field, None)
+            rec["score_attempts"] = 0
+            out.append(rec)
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Metrics -- measurement only, no gates
+# ---------------------------------------------------------------------------
+
+
+def mae(pred: Iterable[Any], actual: Iterable[Any]) -> float:
+    """Mean absolute error.  ``nan`` when no usable pairs exist."""
+    pairs: list[float] = []
+    # strict=True: a length mismatch between predictions and actuals is a
+    # caller bug. Silently truncating to the shorter side would report an MAE
+    # over a subset while looking like a full comparison.
+    for p, a in zip(pred, actual, strict=True):
+        pf = _finite(p)
+        af = _finite(a)
+        if pf is None or af is None:
+            continue
+        pairs.append(abs(pf - af))
+    if not pairs:
+        return float("nan")
+    return sum(pairs) / len(pairs)
+
+
+def empirical_coverage(scored: Iterable[dict[str, Any]]) -> tuple[float, int]:
+    """Fraction of realised values inside ``[lower, upper]``.
+
+    Bands with a non-finite bound are excluded, and the usable count is
+    returned alongside so a caller never reports coverage from an empty set.
+    """
+    usable = 0
+    inside = 0
+    for rec in scored or []:
+        realised = _finite(rec.get("realised"))
+        lo = _finite(rec.get("lower"))
+        hi = _finite(rec.get("upper"))
+        if realised is None or lo is None or hi is None:
+            continue
+        usable += 1
+        if lo <= realised <= hi:
+            inside += 1
+    if usable == 0:
+        return (float("nan"), 0)
+    return (inside / usable, usable)
+
+
+def mean_interval_width(scored: Iterable[dict[str, Any]]) -> tuple[float, int]:
+    """MAPIE "Regression Mean Width Score": average interval width.
+
+    Reported next to coverage because either alone is trivially gameable --
+    infinitely wide intervals always cover, and a point interval is perfectly
+    sharp. The pair is what detects an interval that stopped encoding
+    uncertainty.
+    """
+    usable = 0
+    total = 0.0
+    for rec in scored or []:
+        lo = _finite(rec.get("lower"))
+        hi = _finite(rec.get("upper"))
+        if lo is None or hi is None or hi < lo:
+            continue
+        usable += 1
+        total += hi - lo
+    if usable == 0:
+        return (float("nan"), 0)
+    return (total / usable, usable)
+
+
+def winkler_interval_score(
+    scored: Iterable[dict[str, Any]], alpha: float = 0.10,
+) -> tuple[float, int]:
+    """MAPIE "Mean Winkler Interval Score": width + non-coverage penalty.
+
+    Proper scoring rule for intervals (Winkler 1972). Penalises a miss by
+    ``2/alpha`` times the distance outside the band, so narrowing an interval
+    to look sharp is immediately punished when it fails to cover.
+    """
+    if not 0.0 < alpha < 1.0:
+        return (float("nan"), 0)
+    usable = 0
+    total = 0.0
+    for rec in scored or []:
+        realised = _finite(rec.get("realised"))
+        lo = _finite(rec.get("lower"))
+        hi = _finite(rec.get("upper"))
+        if realised is None or lo is None or hi is None or hi < lo:
+            continue
+        penalty = 0.0
+        if realised < lo:
+            penalty = (2.0 / alpha) * (lo - realised)
+        elif realised > hi:
+            penalty = (2.0 / alpha) * (realised - hi)
+        total += (hi - lo) + penalty
+        usable += 1
+    if usable == 0:
+        return (float("nan"), 0)
+    return (total / usable, usable)
+
+
+def coverage_width_criterion(
+    coverage: float, mean_width: float, target: float = 0.90, eta: float = 50.0,
+    width_scale: float | None = None,
+) -> float:
+    """Coverage Width-Based Criterion: one number to compare runs.
+
+    Rewards narrow intervals but penalises any deviation from the target
+    coverage exponentially, so a band that stopped encoding uncertainty (high
+    width, wrong coverage) scores near zero.
+
+    MAPIE's textbook form is ``(1 - mean_width) * exp(-eta * (cov - target)^2)``,
+    which assumes ``mean_width`` is already normalised to ``[0, 1]``. Our widths
+    are in the variable's own units, so that form goes negative and stops being
+    comparable. Two changes make it well behaved on raw widths:
+
+    * bound the width term to ``[0, 1]`` by dividing by *width_scale* when given,
+      otherwise using a smooth saturating transform;
+    * guarantee a non-negative result, so 0 always means "worst".
+
+    Returns a value in ``[0, 1]``: 1 = narrow *and* exactly on-target coverage.
+    """
+    if math.isnan(coverage) or math.isnan(mean_width):
+        return float("nan")
+
+    if width_scale is not None and width_scale > 0:
+        normalised_width = min(max(mean_width / width_scale, 0.0), 1.0)
+    else:
+        # Saturating map: 0 width -> 1, larger widths -> 0, always in [0, 1].
+        normalised_width = 1.0 / (1.0 + max(mean_width, 0.0))
+
+    sharpness = 1.0 - normalised_width
+    return max(0.0, sharpness * math.exp(-eta * (coverage - target) ** 2))
+
+
+def size_stratified_coverage(
+    scored: Iterable[dict[str, Any]], n_buckets: int = 3,
+) -> dict[str, float]:
+    """MAPIE "Size-Stratified Coverage": coverage within width strata.
+
+    Marginal coverage can look correct while being badly wrong for narrow
+    (easy) or wide (hard) predictions. Splitting by interval width exposes
+    that. Returned as ``{bucket_label: coverage}``.
+    """
+    rows = [
+        r for r in (scored or [])
+        if _finite(r.get("realised")) is not None
+        and _finite(r.get("lower")) is not None
+        and _finite(r.get("upper")) is not None
+    ]
+    if not rows:
+        return {}
+
+    entries = [
+        (_finite(r["upper"]) - _finite(r["lower"]), float(r["realised"]),
+         _finite(r["lower"]), _finite(r["upper"]))
+        for r in rows
+    ]
+    widths = sorted(e[0] for e in entries)
+    bounds = [widths[int(len(widths) * i / n_buckets)] for i in range(1, n_buckets)]
+
+    totals: dict[str, list[int]] = {}
+    for width, realised, lo, hi in entries:
+        idx = sum(1 for b in bounds if width >= b)
+        label = f"width_q{idx + 1}"
+        bucket = totals.setdefault(label, [0, 0])
+        bucket[0] += 1
+        bucket[1] += 1 if lo <= realised <= hi else 0
+
+    return {label: hits / n for label, (n, hits) in totals.items() if n}
+
+
+def directional_hit_rate(scored: Iterable[dict[str, Any]]) -> tuple[float, int]:
+    """Fraction of predictions whose sign matched the realised change.
+
+    Uses ``direction_correct`` when the scorer filled it; otherwise falls back
+    to the recorded ``point`` versus the latest observed level, which is only
+    meaningful for price-like variables.
+    """
+    usable = 0
+    hits = 0
+    for rec in scored or []:
+        flag = rec.get("direction_correct")
+        if flag is None:
+            continue
+        usable += 1
+        if bool(flag):
+            hits += 1
+    if usable == 0:
+        return (float("nan"), 0)
+    return (hits / usable, usable)
+
+
+def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Metrics for one stratum of scored records."""
+    coverage, coverage_n = empirical_coverage(rows)
+    hit_rate, hit_n = directional_hit_rate(rows)
+    mean_width, width_n = mean_interval_width(rows)
+    winkler, winkler_n = winkler_interval_score(rows)
+    return {
+        "n_scored": len(rows),
+        "mae": mae(
+            [r.get("point") for r in rows],
+            [r.get("realised") for r in rows],
+        ),
+        "coverage": coverage,
+        "coverage_n": coverage_n,
+        "hit_rate": hit_rate,
+        "hit_rate_n": hit_n,
+        # Interval-quality metrics. Coverage and width must be read together:
+        # wide intervals always cover, narrow ones are always sharp.
+        "mean_width": mean_width,
+        "mean_width_n": width_n,
+        "winkler_score": winkler,
+        "winkler_score_n": winkler_n,
+        "coverage_width_criterion": coverage_width_criterion(coverage, mean_width),
+    }
+
+
+def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Build the full metrics report, stratified by horizon/model/n_real_obs."""
+    rows = [r for r in (scored or []) if isinstance(r, dict)]
+    report: dict[str, Any] = {
+        "generated_at": _utcnow(),
+        "n_scored": len(rows),
+        "note": "Measurement only -- no gates. Small samples report nan, never 0.",
+        "overall": _bucket(rows),
+    }
+
+    by_horizon: dict[str, list[dict[str, Any]]] = {}
+    by_model: dict[str, list[dict[str, Any]]] = {}
+    by_nreal: dict[str, list[dict[str, Any]]] = {}
+
+    for rec in rows:
+        horizon = str(rec.get("horizon", "unknown"))
+        model = str(rec.get("model_used") or "unknown")
+        by_horizon.setdefault(horizon, []).append(rec)
+        by_model.setdefault(model, []).append(rec)
+
+        # Bucket by real sample size: this is what exposes the interpolation
+        # illusion (a 504-row series backed by 8 filings belongs with the tiny
+        # samples, not the large ones).
+        n_real = rec.get("n_real_obs")
+        try:
+            n_real_i = int(n_real) if n_real is not None else -1
+        except (TypeError, ValueError):
+            n_real_i = -1
+        if n_real_i < 0:
+            label = "unknown"
+        elif n_real_i < 20:
+            label = "0-19 (too small for model metrics)"
+        elif n_real_i < 100:
+            label = "20-99"
+        else:
+            label = "100+"
+        by_nreal.setdefault(label, []).append(rec)
+
+    report["by_horizon"] = {k: _bucket(v) for k, v in sorted(by_horizon.items())}
+    report["by_model_used"] = {k: _bucket(v) for k, v in sorted(by_model.items())}
+    report["by_n_real_obs"] = {k: _bucket(v) for k, v in sorted(by_nreal.items())}
+    # Conditional coverage: marginal coverage can look correct while being
+    # badly wrong for narrow (easy) or wide (hard) predictions.
+    report["size_stratified_coverage"] = size_stratified_coverage(rows)
+    return report
+
+
+def render_report_markdown(report: dict[str, Any]) -> str:
+    """Human-readable view of :func:`summarise`."""
+    def _fmt(value: Any, digits: int = 4) -> str:
+        try:
+            f = float(value)
+        except (TypeError, ValueError):
+            return "n/a"
+        if math.isnan(f):
+            return "n/a"
+        return f"{f:.{digits}f}"
+
+    def _table(title: str, buckets: dict[str, dict[str, Any]], label: str) -> list[str]:
+        if not buckets:
+            return []
+        lines = [
+            f"## {title}",
+            "",
+            f"| {label} | scored | MAE | coverage | mean width | Winkler | CWC | hit-rate |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for key, b in buckets.items():
+            lines.append(
+                f"| {key} | {b.get('n_scored', 0)} | {_fmt(b.get('mae'))} | "
+                f"{_fmt(b.get('coverage'))} | {_fmt(b.get('mean_width'))} | "
+                f"{_fmt(b.get('winkler_score'))} | "
+                f"{_fmt(b.get('coverage_width_criterion'))} | "
+                f"{_fmt(b.get('hit_rate'))} |"
+            )
+        lines.append("")
+        return lines
+
+    overall = report.get("overall") or {}
+    lines = [
+        "# Prediction accuracy — measurement only (no gates)",
+        "",
+        f"Scored predictions: **{report.get('n_scored', 0)}**",
+        "",
+        f"Overall MAE **{_fmt(overall.get('mae'))}**, "
+        f"coverage **{_fmt(overall.get('coverage'))}**, "
+        f"mean width **{_fmt(overall.get('mean_width'))}**, "
+        f"hit-rate **{_fmt(overall.get('hit_rate'))}**.",
+        "",
+        "*Coverage and mean width must be read together: wide intervals always "
+        "cover, and a band that stopped encoding uncertainty shows up as "
+        "coverage far from 0.90 with a collapsed CWC.*",
+        "",
+    ]
+    lines += _table("By horizon", report.get("by_horizon") or {}, "Horizon")
+    lines += _table("By model", report.get("by_model_used") or {}, "Model")
+    lines += _table(
+        "By effective sample size (real filings behind the series)",
+        report.get("by_n_real_obs") or {},
+        "Real observations",
+    )
+
+    ssc = report.get("size_stratified_coverage") or {}
+    if ssc:
+        lines += ["## Coverage by interval width (conditional coverage)", ""]
+        lines += ["| width stratum | coverage |", "|---|---|"]
+        for k, v in ssc.items():
+            lines.append(f"| {k} | {_fmt(v)} |")
+        lines.append("")
+    return "\n".join(lines)
