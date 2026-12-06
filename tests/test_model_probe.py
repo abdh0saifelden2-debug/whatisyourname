@@ -27,6 +27,7 @@ from operator1.model_probe import (
     _SERIES_MODELS,
     DEFAULT_SEED,
     SEED_SENSITIVE,
+    SLOW,
     STATEFUL,
     is_seed_sensitive,
     oracle,
@@ -37,9 +38,8 @@ from operator1.model_probe import (
 # loudly rather than silently dropping out of coverage.
 PROBEABLE = sorted(_SERIES_MODELS | _CACHE_MODELS | _NO_INPUT_MODELS)
 
-# Known-slow models: they run the full Monte Carlo path. Covered, but given a
-# larger budget and fewer repetitions.
-SLOW = {"run_monte_carlo"}
+# SLOW now comes from operator1.model_probe so the CLI and the tests cannot
+# drift apart on which models take minutes.
 
 
 @pytest.mark.parametrize("name", PROBEABLE)
@@ -183,3 +183,55 @@ def test_oracle_detects_small_numeric_changes() -> None:
     b = np.arange(10.0)
     b[3] += 1e-9
     assert oracle(a) != oracle(b)
+
+
+# ---------------------------------------------------------------------------
+# Where the dependencies live
+#
+# fit_lstm and fit_transformer need torch, which the laptop does not have. They
+# silently degrade to a tree/linear estimator and return a normal-looking
+# result. Reporting that as "ok" is a false pass -- the model was never
+# exercised -- and it would hide exactly the gap Kaggle exists to close.
+# ---------------------------------------------------------------------------
+
+
+def test_used_fallback_detects_the_torch_degradation():
+    """A fallback result must be distinguishable from a real one."""
+    from operator1.model_probe import used_fallback
+
+    result = probe("fit_transformer")
+    reason = used_fallback(result)
+    # Without torch this is a fallback; with torch it is a real run.
+    import importlib.util
+
+    if importlib.util.find_spec("torch") is None:
+        assert reason, "torch-less transformer run reported as a real result"
+    else:
+        assert reason == "", "a genuine transformer run was flagged as a fallback"
+
+
+def test_used_fallback_is_empty_for_a_genuine_model():
+    """Models that always run for real must not be flagged."""
+    from operator1.model_probe import used_fallback
+
+    assert used_fallback(probe("fit_ets")) == ""
+    assert used_fallback(probe("fit_kalman")) == ""
+
+
+def test_registry_includes_the_models_that_need_torch():
+    """The torch models are registered even though the laptop cannot run them.
+
+    Omitting them would make the registry quietly describe only what the laptop
+    can do, which is the opposite of the point.
+    """
+    assert "fit_lstm" in PROBEABLE
+    assert "fit_transformer" in PROBEABLE
+    assert "fit_lstm" in SLOW
+    assert "fit_transformer" in SLOW
+
+
+def test_slow_models_are_still_registered():
+    """SLOW is a scheduling hint for the CLI, not an exclusion list."""
+    assert SLOW.issubset(set(PROBEABLE)), (
+        f"SLOW names models outside the registry: {sorted(SLOW - set(PROBEABLE))}"
+    )

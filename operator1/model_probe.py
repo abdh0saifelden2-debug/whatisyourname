@@ -50,12 +50,14 @@ import pandas as pd
 __all__ = [
     "DEFAULT_SEED",
     "SEED_SENSITIVE",
+    "SLOW",
     "STATEFUL",
     "is_seed_sensitive",
     "model_inputs",
     "oracle",
     "probe",
     "seeded",
+    "used_fallback",
 ]
 
 # Chosen once so "same seed" is a fixed, documented promise rather than a
@@ -174,6 +176,12 @@ _SERIES_MODELS = frozenset(
 
 _CACHE_MODELS = frozenset(
     {
+        # These need torch, or are simply too slow for the laptop. They are
+        # excluded from nothing: probe() will run them wherever their
+        # dependencies exist, which in practice means Kaggle. See the CLI at the
+        # end of this module for running the whole registry there.
+        "fit_lstm",
+        "fit_transformer",
         "run_monte_carlo",
         "run_copula_analysis",
         "run_cycle_decomposition",
@@ -214,6 +222,12 @@ _NO_INPUT_MODELS = frozenset(
 #       reusing a long-lived bank should expect convergence, not noise.
 STATEFUL: frozenset[str] = frozenset({"compute_pid_adjustment"})
 
+# Models that take minutes rather than seconds. Not excluded from the registry --
+# they run fine on Kaggle -- but the CLI can skip them with --skip-slow.
+SLOW: frozenset[str] = frozenset(
+    {"run_sensitivity_analysis", "fit_transformer", "fit_lstm", "run_monte_carlo"}
+)
+
 
 
 def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
@@ -236,6 +250,14 @@ def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
         from operator1.models.forecasting import fit_garch
         returns = np.diff(data, prepend=data[0]) / data
         return fit_garch(returns, n_forecast=kwargs.get("n_forecast", 21))
+    if name == "fit_lstm":
+        from operator1.models.forecasting import fit_lstm
+        return fit_lstm(data, n_forecast=kwargs.get("n_forecast", 21),
+                        epochs=kwargs.get("epochs", 5),
+                        random_state=kwargs.get("seed", DEFAULT_SEED))
+    if name == "fit_transformer":
+        from operator1.models.forecasting import fit_transformer
+        return fit_transformer(data, n_forecast=kwargs.get("n_forecast", 21))
     if name == "run_monte_carlo":
         from operator1.models.monte_carlo import run_monte_carlo
         return run_monte_carlo(data, n_paths=kwargs.get("n_paths", 1500))
@@ -403,3 +425,134 @@ def oracle(result: Any) -> str:
 
     payload = json.dumps(normalise(result), default=str, sort_keys=True, allow_nan=True)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def used_fallback(result: Any) -> str:
+    """Did this result come from a fallback rather than the real model?
+
+    Both torch models silently degrade to a tree/linear estimator when torch is
+    missing, and return a normal-looking ForecastResult. Reporting that as "ok"
+    would be a false pass -- the model was never exercised. This inspects the
+    result's metrics for the fallback marker and returns a short reason, or an
+    empty string when the real model ran.
+    """
+    def _is_metrics(obj: Any) -> bool:
+        return hasattr(obj, "model_name") or hasattr(obj, "error")
+
+    metrics = getattr(result, "metrics", None)
+    if metrics is None and isinstance(result, tuple):
+        # fit_lstm returns (forecasts, ModelMetrics); pick the element that
+        # actually carries metrics, not the first non-sequence one.
+        metrics = next((x for x in result if _is_metrics(x)), None)
+    if metrics is None and _is_metrics(result):
+        metrics = result
+    metrics = metrics if isinstance(metrics, (list, tuple)) else [metrics]
+    for m in metrics:
+        name = str(getattr(m, "model_name", "") or "")
+        err = str(getattr(m, "error", "") or "")
+        # Three independent signals, because the two torch models report
+        # differently: transformer names itself "..._fallback", lstm switches to
+        # "gradient_boosting", and both set fitted=False when they could not
+        # train. Any one of them means the real model did not run.
+        if (
+            "fallback" in name.lower()
+            or "fallback" in err.lower()
+            or "not installed" in err.lower()
+            or "requires torch" in err.lower()
+            or getattr(m, "fitted", None) is False
+        ):
+            return (err or name)[:120]
+    return ""
+
+
+def _run_registry_cli(argv: list[str] | None = None) -> int:
+    """Run every registered model and report a machine-readable verdict.
+
+    Purpose: some models cannot run on the laptop at all (no torch) or are too
+    slow for it (Sobol, genetic optimiser). Kaggle has the dependencies and the
+    CPU, so this CLI is what makes the registry meaningful there -- it exercises
+    every model wherever it can actually execute, and writes a JSON report the
+    local machine can read back.
+
+    Exit code 0 when every model that was attempted succeeded.
+    """
+    import argparse
+    import json
+    import platform
+    import sys
+    import time
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default="model_probe_report.json",
+                        help="where to write the JSON report")
+    parser.add_argument("--only", nargs="*", help="subset of model names")
+    parser.add_argument("--skip-slow", action="store_true",
+                        help="omit the models known to take minutes")
+    args = parser.parse_args(argv)
+
+    names = sorted(_SERIES_MODELS | _CACHE_MODELS | _NO_INPUT_MODELS)
+    if args.only:
+        names = [n for n in names if n in set(args.only)]
+    if args.skip_slow:
+        names = [n for n in names if n not in SLOW]
+
+    try:
+        import importlib.util as _ilu
+        have_torch = _ilu.find_spec("torch") is not None
+    except Exception:
+        have_torch = False
+
+    report = {
+        "platform": platform.platform(),
+        "python": sys.version.split()[0],
+        "torch_available": have_torch,
+        "registry_size": len(names),
+        "results": [],
+    }
+
+    failures = 0
+    for name in names:
+        started = time.time()
+        entry: dict[str, Any] = {"model": name, "seed_sensitive": name in SEED_SENSITIVE,
+                                 "stateful": name in STATEFUL}
+        try:
+            first = oracle(probe(name, seed=DEFAULT_SEED))
+            second = oracle(probe(name, seed=DEFAULT_SEED))
+            other = oracle(probe(name, seed=DEFAULT_SEED + 1))
+            fallback = used_fallback(probe(name, seed=DEFAULT_SEED))
+            entry.update(
+                # "skipped" is deliberately distinct from "ok": a model that
+                # fell back (no torch) was never exercised, and counting it as a
+                # pass is how a gap stays hidden.
+                status="skipped" if fallback else "ok",
+                fallback_reason=fallback,
+                reproducible=(first == second),
+                seed_sensitive=(first != other),
+                agrees_with_record=((first != other) == (name in SEED_SENSITIVE)),
+            )
+        except Exception as exc:
+            entry.update(status="fail", error=f"{type(exc).__name__}: {exc}"[:200])
+            failures += 1
+        entry["seconds"] = round(time.time() - started, 2)
+        report["results"].append(entry)
+        marker = {"ok": "ok  ", "fail": "FAIL", "skipped": "SKIP"}[entry["status"]]
+        print(
+            f"[{marker}] {name:28} {entry['seconds']:>7.2f}s "
+            f"{entry.get('error') or entry.get('fallback_reason', '')}",
+            flush=True,
+        )
+
+    report["failures"] = failures
+    report["ok"] = sum(1 for r in report["results"] if r["status"] == "ok")
+    report["skipped_by_dependency"] = [
+        r["model"] for r in report["results"] if r["status"] == "skipped"
+    ]
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2)
+    print(f"\nwrote {args.out}: {len(names)} models, {failures} failure(s), "
+          f"torch={'yes' if have_torch else 'no'}", flush=True)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run_registry_cli())
