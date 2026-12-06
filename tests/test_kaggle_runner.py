@@ -283,6 +283,77 @@ def test_kernel_slug_is_derived_per_market_and_company():
     assert kr._slug("us_sec_edgar") != kr._slug("ca_sedar")
 
 
+def test_publish_artifacts_copies_only_the_allowlist(tmp_path):
+    """A finished run publishes its results -- and nothing it should not.
+
+    The kernel writes into /kaggle/working/cache and that tree is pulled back
+    verbatim. Copying it wholesale into cache/ would let a remote run overwrite
+    the dashboard's own state, so only allowlisted names may cross over.
+    """
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "company_profile.json").write_text("{}", encoding="utf-8")
+    (artifacts / "data_quality_report.json").write_text("{}", encoding="utf-8")
+    (artifacts / "report").mkdir()
+    (artifacts / "report" / "premium_report.md").write_text("# r", encoding="utf-8")
+
+    # Must never be published, even though the kernel may leave them behind.
+    (artifacts / "dashboard_state.json").write_text("secret", encoding="utf-8")
+    (artifacts / "analysis_history.json").write_text("secret", encoding="utf-8")
+
+    target = tmp_path / "cache"
+    target.mkdir()
+
+    published = kr._publish_artifacts(artifacts, target=target)
+
+    assert set(published) == {"company_profile.json", "data_quality_report.json", "report"}
+    assert (target / "company_profile.json").exists()
+    assert (target / "report" / "premium_report.md").exists()
+    # The dashboard's own state must be untouched.
+    assert not (target / "dashboard_state.json").exists()
+    assert not (target / "analysis_history.json").exists()
+
+
+def test_publish_artifacts_tolerates_a_missing_artifact(tmp_path):
+    """A run that produced fewer files still publishes what it has."""
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "company_profile.json").write_text("{}", encoding="utf-8")
+
+    target = tmp_path / "cache"
+    target.mkdir()
+
+    assert kr._publish_artifacts(artifacts, target=target) == ["company_profile.json"]
+
+
+def test_publish_artifacts_writes_an_audit_trail(tmp_path, monkeypatch):
+    """Every publish leaves a record of where the results came from."""
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "company_profile.json").write_text("{}", encoding="utf-8")
+    target = tmp_path / "cache"
+    target.mkdir()
+    kdir = tmp_path / "kaggle_dir"
+    monkeypatch.setattr(kr, "KAGGLE_DIR", kdir)
+
+    kr._publish_artifacts(artifacts, target=target)
+
+    record = json.loads((kdir / "last_published.json").read_text(encoding="utf-8"))
+    assert record["files"] == ["company_profile.json"]
+    assert str(artifacts) in record["from"]
+
+
+def test_publish_artifacts_returns_empty_when_nothing_matches(tmp_path):
+    """No matching artifacts is not an error -- it just publishes nothing."""
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "unrelated.log").write_text("x", encoding="utf-8")
+    target = tmp_path / "cache"
+    target.mkdir()
+
+    assert kr._publish_artifacts(artifacts, target=target) == []
+
+
 def test_dataset_reuse_skips_upload_when_unchanged(tmp_path, monkeypatch):
     # When the dataset exists and the stored fingerprint matches the current
     # repo, push_job must NOT call dataset_create_version/_new.

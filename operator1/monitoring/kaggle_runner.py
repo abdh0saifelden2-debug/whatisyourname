@@ -118,6 +118,55 @@ def _emit_done(index: int, total: int, label: str) -> None:
     telemetry.emit("substage_done", stage="Kaggle", index=index, total=total, label=label)
 
 
+# Artifacts a finished kernel may publish into the dashboard's cache/.
+# Allowlisted on purpose: a blanket copy would let a run overwrite the
+# dashboard's own state (dashboard_state.json, run_state/, analysis_history).
+_PUBLISH_ALLOW = (
+    "company_profile.json",
+    "estimation_coverage.json",
+    "data_quality_report.json",
+    "report",
+)
+
+
+def _publish_artifacts(artifacts_dir: Path, target: Path = Path("cache")) -> list[str]:
+    """Copy a finished kernel's outputs into the dashboard's cache directory.
+
+    The kernel writes to /kaggle/working/cache, which is pulled back to
+    ``cache/kaggle/<owner>_<kernel>/``. The Report tab reads ``cache/``, so
+    without this step a completed Kaggle run looks like it produced nothing.
+
+    Returns the names copied, for logging and the run record.
+    """
+    published: list[str] = []
+    for name in _PUBLISH_ALLOW:
+        src = artifacts_dir / name
+        if not src.exists():
+            continue
+        dst = target / name
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        published.append(name)
+
+    if published:
+        KAGGLE_DIR.mkdir(parents=True, exist_ok=True)
+        (KAGGLE_DIR / "last_published.json").write_text(
+            json.dumps(
+                {
+                    "at": datetime.now().astimezone().isoformat(),
+                    "from": str(artifacts_dir),
+                    "files": published,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    return published
+
+
 def repo_fingerprint() -> str:
     """SHA-256 of the repo source tree (dirs in _COPY_DIRS, files in _COPY_FILES).
 
@@ -874,6 +923,19 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
                 )
             except Exception as exc:
                 print(f"Warning: artifact pull failed: {exc}", flush=True)
+
+            # Hand the finished run's outputs to the dashboard. Without this the
+            # artifacts sit under cache/kaggle/... while the Report tab reads
+            # cache/, so a Kaggle run looks like it produced nothing. Best-effort:
+            # a publish failure must not turn a completed kernel into a failed run.
+            with contextlib.suppress(Exception):
+                published = _publish_artifacts(artifacts_dir)
+                if published:
+                    telemetry.emit(
+                        "kaggle_status",
+                        stage="Kaggle",
+                        label="Published to cache/: " + ", ".join(published),
+                    )
 
             if final_status == "COMPLETE":
                 telemetry.emit(

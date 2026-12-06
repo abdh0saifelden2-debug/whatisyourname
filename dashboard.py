@@ -1450,13 +1450,40 @@ def _update_markets(region: str, market_select):
 # Page: Report
 # ---------------------------------------------------------------------------
 
+def _report_base_dir() -> Path:
+    """Where the newest analysis results live.
+
+    ``cache/`` first, so a local run behaves exactly as before. If it has no
+    profile, fall back to the newest pulled-down Kaggle artifact directory that
+    does -- otherwise a run that finished on Kaggle looks like it produced
+    nothing, because its outputs sit under ``cache/kaggle/<owner>_<kernel>/``.
+    """
+    if (Path("cache") / "company_profile.json").exists():
+        return Path("cache")
+    kdir = Path("cache") / "kaggle"
+    if kdir.is_dir():
+        candidates = [
+            c for c in kdir.iterdir()
+            if c.is_dir() and (c / "company_profile.json").exists()
+        ]
+        if candidates:
+            candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            return candidates[0]
+    return Path("cache")
+
+
 def render_report():
     """Report viewer with tabs including interactive plotly dashboard."""
     ui.label("Analysis Report").classes("text-2xl font-bold")
 
-    # Discover all report files (support both old and new naming)
-    report_dir = Path("cache/report")
-    profile_path = Path("cache/company_profile.json")
+    # Results from a local run, or the newest Kaggle run that has one.
+    base_dir = _report_base_dir()
+    report_dir = base_dir / "report"
+    profile_path = base_dir / "company_profile.json"
+    if base_dir != Path("cache"):
+        ui.label(f"Showing results from Kaggle run: {base_dir.name}").classes(
+            "text-sm text-gray-400"
+        )
 
     # Find the best available markdown report
     report_path = None

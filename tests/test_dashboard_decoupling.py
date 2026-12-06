@@ -102,3 +102,31 @@ def test_long_background_tasks_notify_safely():
     assert "def _safe_notify(" in source
     health = _function_source("_run_health_check")
     assert "ui.notify(" not in health.replace("_safe_notify(", "")
+
+
+# ---------------------------------------------------------------------------
+# Kaggle results must be visible in the Report tab.
+#
+# The kernel writes its outputs to /kaggle/working/cache, which is pulled back
+# to cache/kaggle/<owner>_<kernel>/. The Report tab reads cache/. Without a
+# fallback, a completed Kaggle run renders as "No report available", which looks
+# exactly like a failed run.
+# ---------------------------------------------------------------------------
+
+
+def test_report_falls_back_to_the_newest_kaggle_artifacts():
+    body = _function_source("_report_base_dir")
+    # Local results always win, so local behaviour is unchanged.
+    assert 'Path("cache") / "company_profile.json"' in body
+    # Then the newest Kaggle artifact directory that actually has a profile.
+    assert 'Path("cache") / "kaggle"' in body
+    assert "company_profile.json" in body
+    assert "st_mtime" in body
+
+
+def test_render_report_uses_the_resolved_base_dir():
+    body = _function_source("render_report")
+    assert "_report_base_dir()" in body
+    # The old hardcoded pair must be gone, or the fallback is dead code.
+    assert 'report_dir = Path("cache/report")' not in body
+    assert 'profile_path = Path("cache/company_profile.json")' not in body
