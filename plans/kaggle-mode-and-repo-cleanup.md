@@ -694,3 +694,75 @@ publication (Steps 4-5, still open).
   sessions, so installs are per-run.
 - Kaggle image is **Python 3.13**; the laptop is 3.12. Pins cannot be shared.
 - No API to re-execute an existing version — a run always implies a push.
+
+---
+
+# PART 9 — v7: verified against real Kaggle hardware
+
+A real run was executed end to end on Kaggle (market `ca_sedar`, company AAPL),
+using the saved credentials and the account's own quota. Result: **the pipeline
+completed on Kaggle.**
+
+## 9.1 Proof it works
+
+| Evidence | Value |
+|---|---|
+| Dataset entries | 226, including `main.py` and the full `operator1/` package |
+| Kernel status | `COMPLETE` |
+| Log line | `Core imports OK: numpy, pandas, scipy, sklearn` |
+| Log line | `Profile saved: /kaggle/working/cache/company_profile.json` |
+| Profile content | 63 top-level sections, 114 predictions |
+| Exit | `main.py exited with 0` |
+
+This closes the question the plan was opened to answer. Before the fix the
+dataset held 2 files; now it holds the source, and the kernel runs it.
+
+## 9.2 Steps 4 and 5 are DONE
+
+`_publish_artifacts()` copies `company_profile.json`, `estimation_coverage.json`,
+`data_quality_report.json` and `report/` into `cache/`, allowlisted so a remote
+run cannot overwrite `dashboard_state.json` or `analysis_history.json`.
+`dashboard._report_base_dir()` falls back to the newest Kaggle artifact
+directory. Verified against the real artifacts: `cache/company_profile.json` is
+now the profile from the Kaggle run (63 sections, identity
+"Apple CDR (CAD Hedged)").
+
+## 9.3 Four bugs that only the live run could expose
+
+None were reachable from a local run or the unit suite.
+
+1. **`file_pattern="*"`** is not a valid regex ("nothing to repeat"). Every
+   `kernels_output` call raised `ValueError` and the enclosing `except`
+   swallowed it, so artifacts never arrived and only logs came back.
+2. **`_publish_artifacts` looked in the wrong directory.** The kernel writes to
+   `/kaggle/working/cache`, so results sit at `<artifacts>/cache/...`, not the
+   artifact root. It published nothing and looked like it worked.
+3. **`TypeError: must be real number, not dict`** — `MonteCarloResult`
+   `.survival_probability` is a `dict[str, float]` but was logged with `%.4f`.
+   logging swallows the formatting error, so the message was simply never
+   printed. (Note `FrequencyResult.survival_probability` is a `float`, so the
+   same field name two lines away is fine.)
+4. **`pid_controller` was missing the `available` flag** the schema requires —
+   the only one of the eight optional sections without it.
+
+Also hardened: `generate_all_reports` no longer lets one tier's failure (premium
+needs `quantstats`/`mplfinance`) destroy the basic and pro reports, which is how
+the live run produced no markdown report at all.
+
+## 9.4 Still open
+
+- **Root cause of the report-tier failure is not identified.** The isolation and
+  the diagnostic message are fixed; the actual `bool` value needs `quantstats`
+  or `mplfinance`, neither installed on the laptop. The next live run will name
+  the tier and the type.
+- Steps 6-8 (Kaggle health check, fingerprint compare, settings rows) remain.
+- `enable_gpu`/`enable_tpu` are hardcoded `False` and no `acc` is passed, so no
+  GPU is ever requested. This is why `fit_lstm`/`fit_transformer` fall back on
+  Kaggle. Worth requesting `NvidiaTeslaT4` once a CPU run is the baseline.
+- Numeric parity with local runs is not guaranteed (Kaggle is 3.13, laptop 3.12).
+
+## 9.5 Credentials
+
+The user authorised use of the saved Kaggle credentials and quota for this work
+and will rotate them afterwards. No key value was printed at any point; the
+dataset carries them in `kaggle.env`, which stays inside the private dataset.
