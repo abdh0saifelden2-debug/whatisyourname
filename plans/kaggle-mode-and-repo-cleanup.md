@@ -631,3 +631,66 @@ appears in the local `cache/`.
 - `python-doctr` / `onnxruntime` are intentionally not installed on Kaggle in
   this plan, so UK-OCR / Bundesanzeiger-CAPTCHA features degrade there.
 - Deleting `.venv` or `cache/`.
+---
+
+# PART 8 — v6: executed, plus external comparison
+
+Status of the plan above, verified by running it rather than reading it.
+
+## 8.1 What is now DONE
+
+| Step | State | Proof |
+|---|---|---|
+| 1 Ship real code | **done** | bundle 2 files -> **225 members, 17.4 MB**, `main.py` + `operator1/` present, no `.pyc`/`__pycache__`/`cache/` |
+| 2 `requirements-kaggle.txt` | **done** | file exists, unpinned, no `nicegui`/`pytest`/`torch` |
+| 3 Kernel install block + core gate | **done** | template compiles; installs `requirements-kaggle.txt`; returns exit **4** if numpy/pandas/scipy/sklearn missing; stage3 deliberately not applied |
+
+Both causes in Part 1 were correct. `_is_ignored()` matches the **relative** path
+now; `_COPY_FILES` carries `main.py` and `requirements-kaggle.txt`;
+`build_repo_zip()` raises when the bundle has no `main.py`.
+
+Also fixed (pre-existing, found here): `kernel_slug` was the hardcoded literal
+`operator1-ca-sedar-aapl` for **every** job while the job's own `company` was
+read and ignored, so any other target pushed under AAPL's name and two distinct
+jobs collided on one kernel. Now derived per `(market, company)` and
+byte-identical for `ca_sedar/AAPL`.
+
+## 8.2 What is NOT done (the honest gap list)
+
+| Step | State | Why it matters |
+|---|---|---|
+| 4 `_publish_artifacts` | **not done** | artifacts land in `cache/kaggle/<owner>_<kernel>/`; nothing copies `company_profile.json`/`report/` into `cache/`, so the Report tab still won't show a Kaggle run |
+| 5 Report-tab fallback | **not done** | same symptom as 4 |
+| 6 Kaggle-side health check | **not done** | `health_check --kaggle` exists but no `--health-only` path in the runner |
+| 7 fingerprint compare | **not done** | low value: saves packaging only, since Kaggle has no re-run API |
+| 8 Settings rows | **not done** | credentials already ship via the dataset, so this is convenience |
+
+Remaining kernel-side risks worth checking on the first live run:
+`enable_gpu`/`enable_tpu` are hardcoded `False` and no `acc` is passed to
+`kernels_push`, so a GPU is never requested. That is correct while the models
+fall back to CPU, but it is *why* `fit_lstm`/`fit_transformer` fall back. Ask for
+GPU explicitly (`acc="NvidiaTeslaT4"`) only when the run needs it.
+
+## 8.3 External comparison (researched, not assumed)
+
+| Project | Pattern | What we adopted / lack |
+|---|---|---|
+| **Kaggle Studio** (VS Code, 8.1k installs) | "Develop locally, run on Kaggle compute": push script, toggle gpu/tpu, **auto-download outputs to `.kaggle-outputs/`** | Same architecture as ours. Their artifact auto-download is exactly our missing Steps 4-5. |
+| **kaggle-notebook-deploy** / `kaggle-script-action` | `git push` -> GitHub Actions -> `kernels push` | Fire-and-forget; no local stream. We are closer to the target than these. |
+| **kernelpipes** | DAG of kernel steps + separate status-poll steps | Pipeline composition on Kaggle. Out of scope for one company, relevant if we ever fan out markets. |
+| **Kaggle CLI reference** | `push --timeout --accelerator --no-run`, `logs --follow --interval` | Confirms `acc`/timeout exist; `--no-run` is the only "save without executing". |
+
+**Conclusion:** our local-orchestration design is not unusual — it is the same
+shape as the most-installed tool in this space. We were not lacking an
+architecture; we were lacking working source delivery (now fixed) and artifact
+publication (Steps 4-5, still open).
+
+## 8.4 Platform facts that constrain the design (verified)
+
+- One code file per kernel (`code_file`); auxiliary code must arrive via a
+  dataset. Our single-zip-in-a-dataset design is therefore required, not a
+  preference.
+- `/kaggle/input` is read-only; `/kaggle/working` does not persist between
+  sessions, so installs are per-run.
+- Kaggle image is **Python 3.13**; the laptop is 3.12. Pins cannot be shared.
+- No API to re-execute an existing version — a run always implies a push.
