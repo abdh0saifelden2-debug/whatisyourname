@@ -50,6 +50,8 @@ import pandas as pd
 __all__ = [
     "DEFAULT_SEED",
     "SEED_SENSITIVE",
+    "STATEFUL",
+    "is_seed_sensitive",
     "model_inputs",
     "oracle",
     "probe",
@@ -153,6 +155,10 @@ def model_inputs(name: str) -> Any:
         return _series()
     if name in _CACHE_MODELS:
         return _cache()
+    if name in _NO_INPUT_MODELS:
+        # These build their own inputs (constants, fixed holder lists, fixed
+        # forecast dicts); there is no shared input to hand them.
+        return None
     raise KeyError(f"no standalone input defined for model {name!r}")
 
 
@@ -175,8 +181,39 @@ _CACHE_MODELS = frozenset(
         "run_sensitivity_analysis",
         "detect_regimes_and_breaks",
         "compute_financial_health",
+        "detect_patterns",
+        "select_features_mrmr",
+        "predict_ohlc_series",
+        "analyze_competitive_dynamics",
+        "compute_dual_regimes",
+        "compute_ownership_contagion",
+        "compute_shap_explanations",
     }
 )
+
+# Models whose probe builds its own fixed inputs rather than taking the shared
+# cache, so they are addressed by name only.
+_NO_INPUT_MODELS = frozenset(
+    {
+        "compute_pid_adjustment",
+        "compute_graph_risk_metrics",
+        "reconcile_temporal_forecasts",
+        "compute_regime_consensus",
+        "fuse_survival_probabilities",
+    }
+)
+
+# Models that carry state between calls, so "same input twice -> same output"
+# holds only when the caller starts from a fresh object. Listed so the
+# distinction is explicit rather than looking like nondeterminism.
+#
+#   compute_pid_adjustment -- a PID controller accumulates its integral term.
+#       Feeding one bank the same error repeatedly deliberately ramps the
+#       multiplier (measured: 1.12, 1.14, 1.16, 1.18, 1.20). probe() builds a
+#       fresh bank each call, so the probe itself is deterministic; a caller
+#       reusing a long-lived bank should expect convergence, not noise.
+STATEFUL: frozenset[str] = frozenset({"compute_pid_adjustment"})
+
 
 
 def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
@@ -220,6 +257,62 @@ def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
     if name == "compute_financial_health":
         from operator1.models.financial_health import compute_financial_health
         return compute_financial_health(data, {}, "daily", "Technology")
+    if name == "detect_patterns":
+        from operator1.models.pattern_detector import detect_patterns
+        return detect_patterns(data)
+    if name == "select_features_mrmr":
+        from operator1.models.feature_selector import select_features_mrmr
+        cols = [c for c in ("close", "revenue", "net_income", "total_debt", "ebit", "gross_margin")
+                if c in data.columns]
+        return select_features_mrmr(data, "return_1d", cols)
+    if name == "predict_ohlc_series":
+        from operator1.models.ohlc_predictor import predict_ohlc_series
+        return predict_ohlc_series(data)
+    if name == "analyze_competitive_dynamics":
+        from operator1.models.game_theory import analyze_competitive_dynamics
+        return analyze_competitive_dynamics(data, {"peer_a": data.copy()}, "target")
+    if name == "compute_dual_regimes":
+        from operator1.models.regime_mixer import compute_dual_regimes
+        return compute_dual_regimes(data)
+    if name == "compute_ownership_contagion":
+        from operator1.models.ownership_contagion import compute_ownership_contagion
+        holders = [{"name": "Fund A", "pct": 0.08}, {"name": "Fund B", "pct": 0.05}]
+        competitors = {"peer_a": [{"name": "Fund A", "pct": 0.07}]}
+        return compute_ownership_contagion(holders, competitors, data, 0.6, 0.3)
+    if name == "compute_shap_explanations":
+        from operator1.models.explainability import compute_shap_explanations
+        return compute_shap_explanations(data, {"close": 100.0})
+    if name == "compute_pid_adjustment":
+        from operator1.models.pid_controller import PIDController, compute_pid_adjustment
+        # Fresh bank per call: PID state is intentional, not noise (see STATEFUL).
+        bank = {v: PIDController(variable=v) for v in ("close", "revenue")}
+        return compute_pid_adjustment(bank, {"close": 0.2, "revenue": -0.1})
+    if name == "compute_graph_risk_metrics":
+        from operator1.models.graph_risk import compute_graph_risk_metrics
+        relationships = {
+            "subsidiaries": [{"isin": "B", "name": "b", "relationship": "subsidiary", "weight": 0.6}],
+            "suppliers": [{"isin": "C", "name": "c", "relationship": "supplier", "weight": 0.3}],
+        }
+        return compute_graph_risk_metrics("TARGET", relationships)
+    if name == "reconcile_temporal_forecasts":
+        from operator1.models.hierarchical_reconciliation import reconcile_temporal_forecasts
+        forecasts = {"close": {"1d": 100.0, "5d": 101.0, "21d": 103.0, "252d": 110.0}}
+        residuals = {"close": [0.5, -0.2, 0.1, 0.3]}
+        return reconcile_temporal_forecasts(forecasts, residuals)
+    if name == "compute_regime_consensus":
+        from operator1.models.frequency_fusion import compute_regime_consensus
+        frequency_results = {
+            "daily": {"regime": "bull", "confidence": 0.7},
+            "weekly": {"regime": "bull", "confidence": 0.6},
+        }
+        return compute_regime_consensus(frequency_results, {"daily": "up", "weekly": "up"})
+    if name == "fuse_survival_probabilities":
+        from operator1.models.frequency_fusion import fuse_survival_probabilities
+        frequency_results = {
+            "daily": {"survival_252d": 0.80},
+            "weekly": {"survival_252d": 0.75},
+        }
+        return fuse_survival_probabilities(frequency_results, (0.8, 0.6, 0.9))
     raise KeyError(f"no dispatch defined for model {name!r}")
 
 

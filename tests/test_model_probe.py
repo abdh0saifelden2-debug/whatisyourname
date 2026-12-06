@@ -23,9 +23,11 @@ import pytest
 
 from operator1.model_probe import (
     _CACHE_MODELS,
+    _NO_INPUT_MODELS,
     _SERIES_MODELS,
     DEFAULT_SEED,
     SEED_SENSITIVE,
+    STATEFUL,
     is_seed_sensitive,
     oracle,
     probe,
@@ -33,7 +35,7 @@ from operator1.model_probe import (
 
 # The full probeable set. Kept here so a model removed from the registry fails
 # loudly rather than silently dropping out of coverage.
-PROBEABLE = sorted(_SERIES_MODELS | _CACHE_MODELS)
+PROBEABLE = sorted(_SERIES_MODELS | _CACHE_MODELS | _NO_INPUT_MODELS)
 
 # Known-slow models: they run the full Monte Carlo path. Covered, but given a
 # larger budget and fewer repetitions.
@@ -112,6 +114,49 @@ def test_sensitive_models_are_a_subset_of_probeable() -> None:
     """The sensitivity table cannot name a model the harness cannot run."""
     unknown = SEED_SENSITIVE - set(PROBEABLE)
     assert not unknown, f"SEED_SENSITIVE names unprobeable models: {sorted(unknown)}"
+
+
+def test_stateful_models_are_a_subset_of_probeable() -> None:
+    """The statefulness table cannot name a model the harness cannot run."""
+    unknown = STATEFUL - set(PROBEABLE)
+    assert not unknown, f"STATEFUL names unprobeable models: {sorted(unknown)}"
+
+
+def test_stateful_and_seed_sensitive_are_disjoint() -> None:
+    """State and randomness are different failure modes with different fixes.
+
+    A model that is seed-sensitive draws random numbers; a stateful one carries
+    a value forward. Conflating them would send a reader looking for the wrong
+    thing, so a name may not appear in both tables.
+    """
+    both = STATEFUL & SEED_SENSITIVE
+    assert not both, f"models listed as both stateful and random: {sorted(both)}"
+
+
+def test_pid_is_stateful_by_design_not_random() -> None:
+    """A PID bank accumulates its integral term; that is the intended behaviour.
+
+    probe() builds a fresh bank each call, so its result is reproducible. This
+    test pins both halves: reproducible through probe(), and deliberately
+    ramping when one bank is fed the same error repeatedly. If the ramp ever
+    disappears, the controller stopped integrating and that is a real change.
+    """
+    from operator1.models.pid_controller import PIDController, compute_pid_adjustment
+
+    assert oracle(probe("compute_pid_adjustment")) == oracle(probe("compute_pid_adjustment"))
+
+    bank = {v: PIDController(variable=v) for v in ("close",)}
+    multipliers = [
+        compute_pid_adjustment(bank, {"close": 0.2}).mean_multiplier for _ in range(5)
+    ]
+    assert multipliers == sorted(multipliers), "integral term should accumulate, not oscillate"
+    assert multipliers[-1] > multipliers[0], "constant error should ramp the multiplier"
+
+
+def test_no_input_models_need_no_data() -> None:
+    """Models that build their own inputs accept data=None."""
+    for name in sorted(_NO_INPUT_MODELS):
+        assert probe(name) is not None, f"{name} returned None without input"
 
 
 def test_default_seed_is_stable() -> None:
