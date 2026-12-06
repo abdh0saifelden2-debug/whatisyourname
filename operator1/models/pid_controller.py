@@ -82,6 +82,12 @@ class PIDBankResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            # profile_schema requires every optional section to carry an
+            # 'available' flag. Without it the live Kaggle run reported
+            # "Section 'pid_controller' is missing 'available' flag", and the
+            # dashboard cannot tell "not computed" from "computed with no
+            # variables". n_variables is the honest signal.
+            "available": self.n_variables > 0,
             "mean_multiplier": round(self.mean_multiplier, 4),
             "max_multiplier": round(self.max_multiplier, 4),
             "min_multiplier": round(self.min_multiplier, 4),

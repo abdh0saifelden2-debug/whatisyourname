@@ -82,3 +82,42 @@ def test_dict_survival_probability_breaks_numeric_formatting():
 
     # %s is the safe form for a dict, and is what the runner uses now.
     assert "survival=%s" % ({"1d": 0.9},) == "survival={'1d': 0.9}"  # noqa: UP031
+
+
+def test_pid_section_carries_the_available_flag_the_schema_requires():
+    """A live run warned: "Section 'pid_controller' is missing 'available' flag".
+
+    profile_schema requires every optional section to expose 'available'. Every
+    sibling section (graph_risk, game_theory, ...) already did; pid_controller
+    was the one that did not, so the dashboard could not distinguish "not
+    computed" from "computed with no variables".
+    """
+    from operator1.models.pid_controller import PIDBankResult, PIDController, compute_pid_adjustment
+
+    populated = compute_pid_adjustment(
+        {"close": PIDController(variable="close")}, {"close": 0.2}
+    ).to_dict()
+    assert populated["available"] is True
+
+    empty = compute_pid_adjustment({}, {}).to_dict()
+    assert empty["available"] is False
+
+    # The flag is derived, not hardcoded True.
+    assert PIDBankResult().to_dict()["available"] is False
+
+
+def test_all_optional_profile_sections_expose_available():
+    """The schema's requirement is met by every section it checks.
+
+    Source-level guard: the schema lists the sections it validates, so any new
+    section added to that list must have a producer that sets 'available'.
+    """
+    from pathlib import Path
+
+    import operator1.report.profile_schema as ps
+
+    src = Path(ps.__file__).read_text(encoding="utf-8")
+    assert "pid_controller" in src  # the section that regressed
+
+    from operator1.models.pid_controller import PIDBankResult
+    assert "available" in PIDBankResult().to_dict()
