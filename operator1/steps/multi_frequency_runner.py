@@ -351,7 +351,19 @@ def run_single_frequency_pipeline(
                         pass
                 if mc_result and hasattr(mc_result, "survival_probability"):
                     mc_survival = mc_result.survival_probability
-                    logger.info("[%s] Monte Carlo: survival=%.4f", freq, mc_survival or 0)
+                    # survival_probability is a dict keyed by horizon
+                    # ({"1d": .., "252d": ..}), not a float. Logging it with %f
+                    # raises "TypeError: must be real number, not dict" inside
+                    # logging's emit(), which prints a traceback to stderr and
+                    # drops the record -- the message never appears at all.
+                    if isinstance(mc_survival, dict):
+                        preview = ", ".join(
+                            f"{k}={v:.4f}" if isinstance(v, (int, float)) else f"{k}={v}"
+                            for k, v in list(mc_survival.items())[:4]
+                        )
+                    else:
+                        preview = f"{mc_survival:.4f}" if isinstance(mc_survival, (int, float)) else str(mc_survival)
+                    logger.info("[%s] Monte Carlo: survival=%s", freq, preview or "n/a")
         except Exception as exc:
             logger.debug("[%s] Monte Carlo skipped: %s", freq, exc)
 
@@ -647,7 +659,8 @@ def run_multi_frequency_pipeline(
         "MULTI-FREQUENCY COMPLETE: %d/%d frequencies in %.1fs",
         len(results), len(frequencies), total_elapsed,
     )
-    for freq, result in results.items():
+    # result.label carries the frequency name, so the dict key is not needed here.
+    for result in results.values():
         logger.info(
             "  %s: %d periods, trend=%s, survival=%.3f (%.1fs)",
             result.label, result.n_periods, result.trend_direction,

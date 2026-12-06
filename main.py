@@ -3765,13 +3765,24 @@ Non-interactive examples:
                 generate_pdf=args.pdf,
             )
             for tier_name, report_output in all_reports.items():
+                # A tier must return a dict. If it does not, say which tier and
+                # what came back instead, rather than letting the real error
+                # surface later as the uninformative "'bool' object has no
+                # attribute 'get'" seen on a live Kaggle run.
+                if not isinstance(report_output, dict):
+                    logger.warning(
+                        "  %s report: unexpected result type %s (expected dict)",
+                        tier_name.capitalize(),
+                        type(report_output).__name__,
+                    )
+                    continue
                 logger.info(
                     "  %s report: %s",
                     tier_name.capitalize(),
                     report_output.get("markdown_path"),
                 )
-            premium = all_reports.get("premium", {})
-            if premium.get("pdf_path"):
+            premium = all_reports.get("premium") or {}
+            if isinstance(premium, dict) and premium.get("pdf_path"):
                 logger.info("PDF saved: %s", premium["pdf_path"])
         except Exception as exc:
             logger.error("Report generation failed: %s", exc)

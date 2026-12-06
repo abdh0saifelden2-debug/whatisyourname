@@ -5889,19 +5889,29 @@ def generate_all_reports(
     results: dict[str, dict[str, Any]] = {}
 
     for tier in (ReportTier.BASIC, ReportTier.PRO, ReportTier.PREMIUM):
-        results[tier.value] = generate_report(
-            profile,
-            llm_client=llm_client,
-            cache=cache,
-            output_dir=output_dir,
-            generate_pdf=generate_pdf,
-            generate_chart_images=generate_chart_images,
-            tier=tier,
-            mode=mode,
-        )
+        try:
+            results[tier.value] = generate_report(
+                profile,
+                llm_client=llm_client,
+                cache=cache,
+                output_dir=output_dir,
+                generate_pdf=generate_pdf,
+                generate_chart_images=generate_chart_images,
+                tier=tier,
+                mode=mode,
+            )
+        except Exception as exc:
+            # One tier failing must not take the other two with it. Without this
+            # the whole Step 8 block in main.py is skipped and the run produces
+            # no report at all, which is how an optional tier (premium, which
+            # depends on quantstats/mplfinance) can silently cost the basic
+            # report too. The error is logged with the tier name so it is
+            # actionable.
+            logger.error("Report tier %s failed: %s", tier.value, exc, exc_info=True)
+            results[tier.value] = {"markdown_path": None, "tier": tier.value, "error": str(exc)}
 
     logger.info(
-        "All three reports generated: %s",
-        ", ".join(r["markdown_path"] for r in results.values()),
+        "Reports generated: %s",
+        ", ".join(f"{k}={'ok' if r.get('markdown_path') else 'failed'}" for k, r in results.items()),
     )
     return results

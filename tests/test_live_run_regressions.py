@@ -1,0 +1,84 @@
+"""Regressions found by running the pipeline on real Kaggle hardware.
+
+Both of these were invisible to the unit suite and to a local run; they only
+appeared when the full pipeline executed on Kaggle with a real cache. Each test
+below reproduces the exact failure that was observed there.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from operator1.models.monte_carlo import MonteCarloResult
+from operator1.report.report_generator import ReportTier, generate_all_reports
+
+
+def test_survival_probability_is_a_dict_but_must_be_logged_by_volume():
+    """The type that caused 'TypeError: must be real number, not dict'.
+
+    MonteCarloResult.survival_probability is keyed by horizon. Logging it with
+    ``%.4f`` makes logging's own emit() raise, which prints a traceback to
+    stderr and silently drops the record. This pins the type so a change to it
+    is noticed here rather than on the next live run.
+    """
+    result = MonteCarloResult()
+    assert isinstance(result.survival_probability, dict), (
+        "survival_probability is no longer a dict; the formatting workaround in "
+        "multi_frequency_runner.py can be simplified"
+    )
+
+
+def test_multi_frequency_runner_formats_dict_survival_safely():
+    """The runner must not hand a dict to a numeric format spec."""
+    from pathlib import Path
+
+    import operator1.steps.multi_frequency_runner as mfr
+
+    source = Path(mfr.__file__).read_text(encoding="utf-8")
+    assert 'survival=%.4f' not in source, (
+        "a dict survival_probability is being formatted with %f again"
+    )
+    # And it must handle the dict explicitly.
+    assert "isinstance(mc_survival, dict)" in source
+
+
+def test_one_failing_report_tier_does_not_lose_the_others(monkeypatch):
+    """A premium-only failure must not cost the basic report.
+
+    Observed on Kaggle: premium (quantstats/mplfinance) raised, the exception
+    escaped generate_all_reports, and main.py logged 'Report generation failed'
+    -- so no markdown report was produced at all, even though basic and pro
+    were fine.
+    """
+    import operator1.report.report_generator as rg
+
+    real = rg.generate_report
+
+    def flaky(profile, *, tier, **kwargs):
+        if tier == ReportTier.PREMIUM:
+            raise RuntimeError("quantstats missing")
+        return real(profile, tier=tier, **kwargs)
+
+    monkeypatch.setattr(rg, "generate_report", flaky)
+
+    results = generate_all_reports(profile={"identity": {"name": "X"}}, llm_client=None)
+
+    assert set(results) == {"basic", "pro", "premium"}
+    assert results["basic"].get("markdown_path")
+    assert results["premium"]["error"] == "quantstats missing"
+    # Every value is still a dict, which is the contract main.py relies on.
+    assert all(isinstance(v, dict) for v in results.values())
+
+
+def test_dict_survival_probability_breaks_numeric_formatting():
+    """Documents the mechanism, so the workarounds are not cargo-culted.
+
+    ``"%.4f" % {"1d": 0.9}`` raises TypeError: must be real number, not dict.
+    That is exactly what logging does inside emit() when a dict is passed as the
+    argument to a numeric format spec, and the record is then dropped.
+    """
+    with pytest.raises(TypeError, match="must be real number"):
+        _ = "survival=%.4f" % ({"1d": 0.9},)  # noqa: UP031 -- the %-format is the subject
+
+    # %s is the safe form for a dict, and is what the runner uses now.
+    assert "survival=%s" % ({"1d": 0.9},) == "survival={'1d': 0.9}"  # noqa: UP031
