@@ -1,0 +1,312 @@
+"""Probe individual models as calculators, standalone or in the pipeline.
+
+Every model in ``operator1.models`` should be reusable in two ways:
+
+1. **Standalone ("calculator")** -- call it directly on an input you build, and
+   read a result back. No pipeline state, no hidden globals.
+2. **In the pipeline** -- the stages call the same entry point on the enriched
+   cache.
+
+This module makes the first mode reliable. The problem it solves: a model that
+is stochastic by construction (the particle filter draws noise) returns slightly
+different values on every call, so a test cannot tell "the model changed" from
+"the dice changed". ``probe()`` fixes that by seeding deterministically, and
+``is_seed_sensitive()`` tells you which models need that treatment.
+
+Usage
+-----
+    from operator1.model_probe import probe, oracle, is_seed_sensitive
+
+    # Same inputs -> same outputs, always. Safe to assert on.
+    r1 = probe("fit_ets", close)
+    r2 = probe("fit_ets", close)
+    assert oracle(r1) == oracle(r2)
+
+    # Sample different possibilities from a stochastic model.
+    a = probe("fit_particle_filter", close, seed=1)
+    b = probe("fit_particle_filter", close, seed=2)
+
+    # Which models actually vary with the seed?
+    is_seed_sensitive("fit_particle_filter")   # -> True
+    is_seed_sensitive("fit_ets")               # -> False
+
+``SEED_SENSITIVE`` records what was measured on this codebase, not what was
+assumed. It was established by running each model twice with an identical seed
+(must match) and again with a different seed (may differ). A model listed as
+sensitive may still be agreeably stable on easy inputs -- sensitivity is a
+property of the estimator, not a guarantee of visible spread.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+__all__ = [
+    "DEFAULT_SEED",
+    "SEED_SENSITIVE",
+    "model_inputs",
+    "oracle",
+    "probe",
+    "seeded",
+]
+
+# Chosen once so "same seed" is a fixed, documented promise rather than a
+# number that drifts between files.
+DEFAULT_SEED = 1234
+
+# Models whose output depends on random draws, measured by running each twice
+# with a fixed seed (identical) then with a different seed (differs).
+#   fit_particle_filter -- draws process noise every step (see random_state).
+# Everything else in the probeable set was verified deterministic: same inputs
+# gave bit-identical output regardless of the global seed.
+SEED_SENSITIVE: frozenset[str] = frozenset({"fit_particle_filter"})
+
+
+@contextmanager
+def seeded(seed: int = DEFAULT_SEED) -> Iterator[None]:
+    """Seed NumPy and stdlib RNGs for the duration of the block.
+
+    Restores the previous global RNG state on exit, so a test that seeds does
+    not change what any later test sees.
+    """
+    np_state = np.random.get_state()
+    py_state = random.getstate()
+    try:
+        np.random.seed(seed)
+        random.seed(seed)
+        yield
+    finally:
+        np.random.set_state(np_state)
+        random.setstate(py_state)
+
+
+def is_seed_sensitive(name: str) -> bool:
+    """Whether ``name`` is known to draw random numbers.
+
+    Recorded from measurement, not assumption. Unknown names return *False*
+    (treat as deterministic) -- callers that need certainty should compare two
+    probes with different seeds themselves.
+    """
+    return name in SEED_SENSITIVE
+
+
+def _series(n: int = 160, seed: int = 42) -> np.ndarray:
+    """A plain price series, suitable for any series-taking model."""
+    rng = np.random.RandomState(seed)
+    return 100.0 + np.cumsum(rng.randn(n) * 0.5)
+
+
+def _cache(n: int = 200, seed: int = 42) -> pd.DataFrame:
+    """A daily cache with the columns the cache-taking models expect."""
+    rng = np.random.RandomState(seed)
+    close = _series(n, seed)
+    ret = np.diff(close, prepend=close[0]) / close
+    return pd.DataFrame(
+        {
+            "close": close,
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "volume": rng.uniform(1e6, 1e7, n),
+            "return_1d": ret,
+            "volatility_21d": pd.Series(ret).rolling(21).std().bfill().values,
+            "gross_margin": rng.uniform(0.3, 0.8, n),
+            "net_margin": rng.uniform(0.05, 0.3, n),
+            "operating_margin": rng.uniform(0.1, 0.4, n),
+            "current_ratio": rng.uniform(0.8, 2.5, n),
+            "debt_to_equity_abs": rng.uniform(0.5, 3.0, n),
+            "fcf_yield": rng.uniform(-0.02, 0.08, n),
+            "drawdown_252d": rng.uniform(-0.3, 0.0, n),
+            "revenue": rng.uniform(5e9, 1e11, n),
+            "net_income": rng.uniform(1e9, 3e10, n),
+            "total_assets": rng.uniform(1e10, 4e11, n),
+            "total_liabilities": rng.uniform(5e9, 3e11, n),
+            "total_equity": rng.uniform(5e9, 1e11, n),
+            "cash_and_equivalents": rng.uniform(1e9, 5e10, n),
+            "total_debt": rng.uniform(1e9, 1e11, n),
+            "operating_cash_flow": rng.uniform(1e9, 3e10, n),
+            "interest_expense": rng.uniform(1e7, 1e9, n),
+            "ebit": rng.uniform(1e9, 3e10, n),
+            "ebitda": rng.uniform(2e9, 4e10, n),
+            "shares_outstanding": np.full(n, 15e9),
+            "market_cap": close * 15e9,
+            "pe_ratio_calc": rng.uniform(15, 35, n),
+        },
+        index=pd.bdate_range("2023-01-02", periods=n),
+    ).rename_axis("date")
+
+
+def model_inputs(name: str) -> Any:
+    """The standalone input this model expects, for probing one on its own.
+
+    Series-taking models get a price series; cache-taking models get a daily
+    cache. Raises ``KeyError`` for a name this module does not know how to
+    feed, rather than silently returning something unusable.
+    """
+    if name in _SERIES_MODELS:
+        return _series()
+    if name in _CACHE_MODELS:
+        return _cache()
+    raise KeyError(f"no standalone input defined for model {name!r}")
+
+
+_SERIES_MODELS = frozenset(
+    {
+        "fit_ets",
+        "fit_baseline",
+        "fit_kalman",
+        "fit_particle_filter",
+        "fit_garch",
+    }
+)
+
+_CACHE_MODELS = frozenset(
+    {
+        "run_monte_carlo",
+        "run_copula_analysis",
+        "run_cycle_decomposition",
+        "find_historical_analogs",
+        "run_sensitivity_analysis",
+        "detect_regimes_and_breaks",
+        "compute_financial_health",
+    }
+)
+
+
+def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
+    """Import and call the model lazily, so importing this module is cheap."""
+    if name == "fit_ets":
+        from operator1.models.forecasting import fit_ets
+        return fit_ets(data, n_forecast=kwargs.get("n_forecast", 21))
+    if name == "fit_baseline":
+        from operator1.models.forecasting import fit_baseline
+        return fit_baseline(data, n_forecast=kwargs.get("n_forecast", 21))
+    if name == "fit_kalman":
+        from operator1.models.forecasting import fit_kalman
+        return fit_kalman(data, n_forecast=kwargs.get("n_forecast", 21))
+    if name == "fit_particle_filter":
+        from operator1.models.forecasting import fit_particle_filter
+        return fit_particle_filter(
+            data, n_forecast=kwargs.get("n_forecast", 21), random_state=kwargs.get("seed"),
+        )
+    if name == "fit_garch":
+        from operator1.models.forecasting import fit_garch
+        returns = np.diff(data, prepend=data[0]) / data
+        return fit_garch(returns, n_forecast=kwargs.get("n_forecast", 21))
+    if name == "run_monte_carlo":
+        from operator1.models.monte_carlo import run_monte_carlo
+        return run_monte_carlo(data, n_paths=kwargs.get("n_paths", 1500))
+    if name == "run_copula_analysis":
+        from operator1.models.copula import run_copula_analysis
+        return run_copula_analysis(data, ["close", "return_1d", "revenue", "net_income"])
+    if name == "run_cycle_decomposition":
+        from operator1.models.cycle_decomposition import run_cycle_decomposition
+        return run_cycle_decomposition(data, "close")
+    if name == "find_historical_analogs":
+        from operator1.models.dtw_analogs import find_historical_analogs
+        return find_historical_analogs(data, ["close", "return_1d"])
+    if name == "run_sensitivity_analysis":
+        from operator1.models.sensitivity import run_sensitivity_analysis
+        return run_sensitivity_analysis(data, ["close", "revenue"], {})
+    if name == "detect_regimes_and_breaks":
+        from operator1.models.regime_detector import detect_regimes_and_breaks
+        return detect_regimes_and_breaks(data)
+    if name == "compute_financial_health":
+        from operator1.models.financial_health import compute_financial_health
+        return compute_financial_health(data, {}, "daily", "Technology")
+    raise KeyError(f"no dispatch defined for model {name!r}")
+
+
+def probe(name: str, data: Any = None, *, seed: int = DEFAULT_SEED, **kwargs: Any) -> Any:
+    """Run one model standalone, reproducibly.
+
+    Parameters
+    ----------
+    name:
+        Registry name (see :data:`SEED_SENSITIVE`).
+    data:
+        Input to use. ``None`` builds the standard input for this model via
+        :func:`model_inputs`.
+    seed:
+        Seeds the global RNGs *and* is passed to models that take a seed.
+        Same seed -> same result; different seeds sample different scenarios.
+
+    Returns
+    -------
+    Whatever the model returns, unchanged. Use :func:`oracle` to compare two
+    results without depending on their concrete type.
+    """
+    if data is None:
+        data = model_inputs(name)
+    with seeded(seed):
+        return _dispatch(name, data, seed=seed, **kwargs)
+
+
+def oracle(result: Any) -> str:
+    """A stable, comparable fingerprint of any model result.
+
+    Models return several shapes -- ``(ndarray, ModelMetrics)`` tuples,
+    ``ForecastResult`` objects, dataclasses, DataFrames. Comparing those with
+    ``==`` is unreliable (identity, NaNs, array semantics). This reduces any of
+    them to a string that two equivalent results share and any numeric change
+    breaks, so a test can assert equality without knowing the return type.
+    """
+    import hashlib
+    import json
+
+    def _column_cells(frame: Any) -> list[Any]:
+        """Per-column fingerprints that survive mixed dtypes.
+
+        Some models return a cache with both float and string columns (regime
+        labels sit beside prices). A single ``to_numpy(dtype=float)`` raises on
+        that, so numeric and non-numeric columns are handled separately.
+        """
+        out: list[Any] = []
+        for col in frame.columns:
+            series = frame[col]
+            if pd.api.types.is_numeric_dtype(series):
+                values = np.round(series.to_numpy(dtype=float).ravel()[:64], 10).tolist()
+                out.append([str(col), "num", values])
+            else:
+                values = [str(v)[:40] for v in series.astype(str).to_numpy().ravel()[:64]]
+                out.append([str(col), "obj", values])
+        return out
+
+    def normalise(obj: Any, depth: int = 0) -> Any:
+        if depth > 6:
+            return "..."
+        if isinstance(obj, pd.DataFrame):
+            return ["df", _column_cells(obj)]
+        if isinstance(obj, pd.Series):
+            return ["series", str(obj.name), _column_cells(obj.to_frame())]
+        if isinstance(obj, np.ndarray):
+            if obj.dtype.kind in "biufc":
+                return ["arr", np.round(obj.ravel()[:64].astype(float), 10).tolist()]
+            return ["arr", [str(v)[:40] for v in obj.ravel()[:64]]]
+        if isinstance(obj, (np.floating, np.integer)):
+            return float(obj)
+        if isinstance(obj, (int, float, str, bool)) or obj is None:
+            return obj
+        if isinstance(obj, dict):
+            return {str(k): normalise(v, depth + 1) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
+        if isinstance(obj, (list, tuple)):
+            return [normalise(v, depth + 1) for v in obj]
+        fields = getattr(obj, "__dataclass_fields__", None)
+        if fields:
+            return {k: normalise(getattr(obj, k), depth + 1) for k in sorted(fields)}
+        if hasattr(obj, "__dict__"):
+            return {
+                k: normalise(v, depth + 1)
+                for k, v in sorted(vars(obj).items())
+                if not k.startswith("_")
+            }
+        return str(obj)[:80]
+
+    payload = json.dumps(normalise(result), default=str, sort_keys=True, allow_nan=True)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]

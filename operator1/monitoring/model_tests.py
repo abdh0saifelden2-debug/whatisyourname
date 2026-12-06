@@ -239,9 +239,29 @@ def _test_granger_causality(cache: pd.DataFrame) -> str:
 
 
 def _test_transfer_entropy(cache: pd.DataFrame) -> str:
+    """Smoke-test transfer entropy.
+
+    ``compute_transfer_entropy`` requires an explicit ``variables`` list; it has
+    no default, so this previously raised TypeError and the model was reported
+    as failing when it was fine. The variables are selected the same way the
+    pipeline does it (numeric columns with enough observations).
+
+    The result is a DataFrame of pairwise transfer entropies, not an object with
+    an ``available`` flag, so the old ``getattr(result, "available", False)``
+    reported ``available=False`` even on success. Report the real shape instead.
+    """
     from operator1.models.causality import compute_transfer_entropy
-    result = compute_transfer_entropy(cache.copy())
-    return f"available={getattr(result, 'available', False)}"
+
+    variables = [
+        c for c in cache.columns
+        if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 30
+    ][:20]
+    if len(variables) < 2:
+        return f"skipped: only {len(variables)} numeric variable(s), need 2"
+
+    result = compute_transfer_entropy(cache.copy(), variables)
+    n_pairs = int(result.size) if hasattr(result, "size") else 0
+    return f"variables={len(variables)}, pairs={n_pairs}"
 
 
 def _test_cycle_decomposition(cache: pd.DataFrame) -> str:

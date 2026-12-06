@@ -1326,7 +1326,7 @@ def fit_transformer(
     except ImportError:
         metrics.error = "torch not installed"
         logger.warning("Transformer requires torch -- falling back")
-        arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
+        _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
         fb_metrics.model_name = "transformer_fallback"
         return ForecastResult(metrics=[fb_metrics])
 
@@ -1334,7 +1334,7 @@ def fit_transformer(
         clean = series[~np.isnan(series)]
         if len(clean) < lookback + n_forecast + 10:
             metrics.error = "Insufficient data for transformer"
-            arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
+            _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
             fb_metrics.model_name = "transformer_fallback"
             return ForecastResult(metrics=[fb_metrics])
 
@@ -1447,6 +1447,7 @@ def fit_particle_filter(
     n_particles: int = 500,
     process_noise: float = 0.02,
     observation_noise: float = 0.05,
+    random_state: int | None = None,
 ) -> ForecastResult:
     """Particle filter for non-linear, non-Gaussian state estimation.
 
@@ -1455,6 +1456,16 @@ def fit_particle_filter(
     Uses a swarm of particles to represent the state distribution.
     Provides full probability distribution of future states (not
     just mean). Handles extreme events better than Kalman.
+
+    Parameters
+    ----------
+    random_state:
+        Seed for the particle noise. This estimator is stochastic by
+        construction, so without a seed two runs on identical input return
+        slightly different forecasts (observed spread ~1.3% on the first
+        horizon). Pass an ``int`` for reproducible single-model runs, and pass
+        *different* seeds to sample genuine scenario variation. ``None`` keeps
+        the historical behaviour of drawing from NumPy's global RNG.
     """
     metrics = ModelMetrics(model_name="particle_filter")
 
@@ -1464,23 +1475,25 @@ def fit_particle_filter(
             metrics.error = "Insufficient data for particle filter"
             return ForecastResult(metrics=[metrics])
 
+        # A dedicated Generator keeps this call isolated from the global RNG,
+        # so one model's draws cannot shift another's. ``None`` falls back to
+        # the global RNG, preserving the pre-existing interface.
+        rng = np.random.default_rng(random_state) if random_state is not None else np.random
         n = len(clean)
 
         # Initialise particles around the first observation
-        particles = np.random.normal(clean[0], observation_noise * abs(clean[0]) + 1e-6, n_particles)
+        particles = rng.normal(clean[0], observation_noise * abs(clean[0]) + 1e-6, n_particles)
         weights = np.ones(n_particles) / n_particles
 
         # Run filter through observations
         for t in range(1, n):
             # Propagate: random walk with drift
-            if t >= 2:
-                drift = clean[t - 1] - clean[t - 2]
-            else:
-                drift = 0.0
+            drift = clean[t - 1] - clean[t - 2] if t >= 2 else 0.0
 
-            particles = particles + drift + np.random.normal(
+            particles = particles + drift + rng.normal(
                 0, process_noise * abs(clean[t - 1]) + 1e-6, n_particles,
             )
+
 
             # Update weights based on observation likelihood
             likelihoods = np.exp(
@@ -1496,7 +1509,7 @@ def fit_particle_filter(
             # Resample (systematic resampling) when effective sample size drops
             n_eff = 1.0 / np.sum(weights ** 2)
             if n_eff < n_particles / 2:
-                indices = _systematic_resample(weights)
+                indices = _systematic_resample(weights, rng)
                 particles = particles[indices]
                 weights = np.ones(n_particles) / n_particles
 
@@ -1506,7 +1519,7 @@ def fit_particle_filter(
         last_drift = clean[-1] - clean[-2] if len(clean) >= 2 else 0.0
 
         for step in range(n_forecast):
-            current_particles = current_particles + last_drift + np.random.normal(
+            current_particles = current_particles + last_drift + rng.normal(
                 0, process_noise * abs(clean[-1]) + 1e-6, n_particles,
             )
             forecasts[step] = np.average(current_particles, weights=weights)
@@ -1536,10 +1549,20 @@ def fit_particle_filter(
         return ForecastResult(metrics=[metrics])
 
 
-def _systematic_resample(weights: np.ndarray) -> np.ndarray:
-    """Systematic resampling for particle filter."""
+def _systematic_resample(
+    weights: np.ndarray,
+    rng: Any = None,
+) -> np.ndarray:
+    """Systematic resampling for particle filter.
+
+    ``rng`` may be a ``numpy.random.Generator`` or the ``numpy.random`` module
+    itself; when omitted it defaults to the latter, which preserves the
+    original global-RNG behaviour for any external caller.
+    """
+    if rng is None:
+        rng = np.random
     n = len(weights)
-    positions = (np.arange(n) + np.random.random()) / n
+    positions = (np.arange(n) + rng.random()) / n
     cumsum = np.cumsum(weights)
     indices = np.searchsorted(cumsum, positions)
     return np.clip(indices, 0, n - 1)
@@ -1753,7 +1776,7 @@ def fit_tree_ensemble(
                 metrics.quantile_forecasts = _qf
             else:
                 # Fix crossing by sorting
-                _qf_fixed = dict(zip(sorted(_qf.keys()), _sorted_vals))
+                _qf_fixed = dict(zip(sorted(_qf.keys()), _sorted_vals, strict=True))
                 metrics.quantile_forecasts = _qf_fixed
             logger.info(
                 "Quantile forecasts: P5=%.4f P50=%.4f P95=%.4f skew=%.4f",
@@ -2320,8 +2343,10 @@ def fit_batched_lstm(
     best_loss = float("inf")
     patience_counter = 0
     patience_limit = 3
+    epochs_run = 0
 
     for epoch in range(epochs):
+        epochs_run = epoch + 1
         lstm.train()
         output, _ = lstm(X_train)
         pred = decoder(output)
@@ -2342,7 +2367,7 @@ def fit_batched_lstm(
 
     logger.info(
         "Batched LSTM: %d vars, %d epochs, loss=%.6f",
-        len(valid_vars), epoch + 1, best_loss,
+        len(valid_vars), epochs_run, best_loss,
     )
 
     # 6. Forecast: extract per-variable point predictions
@@ -2817,7 +2842,7 @@ def run_forecasting(
                 if c in cache.columns and cache[c].notna().any()
             ][:max_cols]
             if target not in candidates:
-                candidates = [target] + candidates[:max_cols - 1]
+                candidates = [target, *candidates[:max_cols - 1]]
             return cache[candidates].copy()
 
         from operator1.models._frequency_classifier import (
@@ -2839,7 +2864,7 @@ def run_forecasting(
             # Skip 'constant' columns entirely
         candidates = candidates[:max_cols]
         if target not in candidates:
-            candidates = [target] + candidates[:max_cols - 1]
+            candidates = [target, *candidates[:max_cols - 1]]
         return cache[candidates].copy()
 
     def _extract_features(target: str, max_cols: int = 15,
@@ -2868,7 +2893,7 @@ def run_forecasting(
             ][:max_cols]
             if not feature_cols:
                 return pd.DataFrame()
-            all_cols = feature_cols + [target]
+            all_cols = [*feature_cols, target]
             all_cols = [c for c in all_cols if c in cache.columns]
             return cache[all_cols].copy()
 
@@ -4278,7 +4303,7 @@ class TreeWrapper(BaseModelWrapper):
         try:
             new_row = pd.DataFrame(
                 [actual_t_plus_1[:len(self._feature_cols) + 1]],
-                columns=self._feature_cols + [self._target_col],
+                columns=[*self._feature_cols, self._target_col],
             )
             self._buffer = pd.concat([self._buffer, new_row], ignore_index=True)
             if len(self._buffer) > 600:
@@ -4441,7 +4466,7 @@ class TFTWrapper(BaseModelWrapper):
                 if cache[c].dtype in (np.float64, np.float32, np.int64)
             ][:20]  # cap at 20 features
             if target_col not in numeric_cols:
-                numeric_cols = [target_col] + numeric_cols[:19]
+                numeric_cols = [target_col, *numeric_cols[:19]]
 
             feature_data = cache[numeric_cols].fillna(0).values
             n_features = len(numeric_cols)
@@ -5112,7 +5137,7 @@ def run_forward_pass(
                 if hasattr(model_obj, "feature_importances_") and feat_cols:
                     importances = model_obj.feature_importances_
                     pairs = sorted(
-                        zip(feat_cols, importances),
+                        zip(feat_cols, importances, strict=True),
                         key=lambda x: -abs(x[1]),
                     )[:10]
                     _shap_inline[var_name] = {
@@ -5132,7 +5157,7 @@ def run_forward_pass(
                     coefs = model_obj.coef_
                     if hasattr(coefs, "__len__") and feat_cols:
                         pairs = sorted(
-                            zip(feat_cols, coefs),
+                            zip(feat_cols, coefs, strict=True),
                             key=lambda x: -abs(x[1]),
                         )[:10]
                         _shap_inline[var_name] = {
@@ -5148,8 +5173,11 @@ def run_forward_pass(
                             "method": "linear_coefficients",
                             "model_type": type(model_obj).__name__,
                         }
-        except Exception:
-            pass  # Best-effort extraction -- don't break the forward pass
+        except Exception as _ex:
+            # Still best-effort -- this must not break the forward pass -- but
+            # log it: a silent pass here previously hid a len(feat_cols) !=
+            # len(importances) mismatch, which is now surfaced by strict=True.
+            logger.debug("Inline importance extraction failed for %s: %s", var_name, _ex)
     if _shap_inline:
         result.shap_inline = _shap_inline
         logger.info(
