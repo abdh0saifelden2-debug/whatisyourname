@@ -39,11 +39,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from operator1.logging_setup import setup_logging
+
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
-
-from operator1.logging_setup import setup_logging
 
 setup_logging()
 logger = logging.getLogger("backtest_runner")

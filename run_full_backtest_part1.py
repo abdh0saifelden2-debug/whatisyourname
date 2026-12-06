@@ -28,8 +28,9 @@ import time
 import warnings
 from pathlib import Path
 import pandas as pd
-warnings.filterwarnings("ignore")
 from operator1.logging_setup import setup_logging
+
+warnings.filterwarnings("ignore")
 
 setup_logging()
 logger = logging.getLogger("part1")

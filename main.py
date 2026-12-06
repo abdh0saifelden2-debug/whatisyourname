@@ -3829,6 +3829,7 @@ def _run_scoring(*, report_only: bool, as_of: str | None, output_dir: str = "cac
         Directory holding ``prediction_ledger.jsonl``. Defaults to ``cache``,
         matching the pipeline's own output directory.
     """
+    from operator1.logging_setup import setup_logging
     from operator1.monitoring import prediction_ledger as pl
     from operator1.monitoring import score_runs as sr
 
@@ -3836,8 +3837,6 @@ def _run_scoring(*, report_only: bool, as_of: str | None, output_dir: str = "cac
     # format is already installed. The scoring commands have always used the
     # compact format (no timestamp), so re-apply it here rather than letting the
     # format depend on which entry point happened to win.
-    from operator1.logging_setup import setup_logging
-
     setup_logging(style="compact", force=True)
 
     ledger_path = Path(output_dir) / pl.LEDGER_PATH.name

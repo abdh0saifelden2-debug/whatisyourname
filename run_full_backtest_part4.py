@@ -24,8 +24,9 @@ import warnings
 from pathlib import Path
 import numpy as np
 import pandas as pd
-warnings.filterwarnings("ignore")
 from operator1.logging_setup import setup_logging
+
+warnings.filterwarnings("ignore")
 setup_logging()
 logger = logging.getLogger("part4")
 from dotenv import load_dotenv; load_dotenv()

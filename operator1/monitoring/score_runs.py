@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from operator1.logging_setup import setup_logging
 from operator1.monitoring import prediction_ledger as pl
 
 logger = logging.getLogger(__name__)

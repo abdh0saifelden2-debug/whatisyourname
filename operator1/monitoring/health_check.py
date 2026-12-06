@@ -41,6 +41,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.logging_setup import setup_logging
+
 logger = logging.getLogger(__name__)
 
 _HEALTH_FILE = Path("cache/wrapper_health.json")
