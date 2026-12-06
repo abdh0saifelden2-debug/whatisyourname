@@ -132,16 +132,24 @@ _PUBLISH_ALLOW = (
 def _publish_artifacts(artifacts_dir: Path, target: Path = Path("cache")) -> list[str]:
     """Copy a finished kernel's outputs into the dashboard's cache directory.
 
-    The kernel writes to /kaggle/working/cache, which is pulled back to
-    ``cache/kaggle/<owner>_<kernel>/``. The Report tab reads ``cache/``, so
-    without this step a completed Kaggle run looks like it produced nothing.
+    The kernel runs ``main.py --output-dir /kaggle/working/cache``, so the
+    outputs land in a ``cache/`` subdirectory of the pulled-back artifact tree
+    (verified against a real run: ``<artifacts>/cache/company_profile.json``).
+    Both the artifact root and that ``cache/`` subdirectory are therefore
+    searched -- a root-only check silently publishes nothing, which is how this
+    looked like a working feature until a live run was inspected.
 
     Returns the names copied, for logging and the run record.
     """
+    # Newest wins; the kernel's own cache/ comes first because that is where
+    # main.py writes, with the artifact root as a fallback for older runs whose
+    # output layout differed.
+    search_dirs = [artifacts_dir / "cache", artifacts_dir]
+
     published: list[str] = []
     for name in _PUBLISH_ALLOW:
-        src = artifacts_dir / name
-        if not src.exists():
+        src = next((d / name for d in search_dirs if (d / name).exists()), None)
+        if src is None:
             continue
         dst = target / name
         if src.is_dir():
@@ -910,14 +918,18 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
         if kernel_finished:
             _flush_kernel_log(api, kernel_ref)
 
-            # Pull final artifacts
+            # Pull final artifacts.
             artifacts_dir = Path("cache") / "kaggle" / kernel_ref.replace("/", "_")
             artifacts_dir.mkdir(parents=True, exist_ok=True)
             try:
+                # No file_pattern: it is a REGEX, and "*" is not a valid one
+                # ("nothing to repeat"). Passing it made every pull raise
+                # ValueError, which the handler below swallowed -- so the
+                # artifacts never arrived and the failure was invisible. Omitting
+                # the argument downloads everything, which is what is wanted.
                 api.kernels_output(
                     kernel_ref,
                     path=str(artifacts_dir),
-                    file_pattern="*",
                     force=True,
                     quiet=True,
                 )

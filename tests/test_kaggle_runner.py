@@ -354,6 +354,52 @@ def test_publish_artifacts_returns_empty_when_nothing_matches(tmp_path):
     assert kr._publish_artifacts(artifacts, target=target) == []
 
 
+def test_publish_artifacts_finds_the_kernels_cache_subdirectory(tmp_path):
+    """The kernel writes to /kaggle/working/cache, so results sit one level down.
+
+    Found by inspecting a real run: the pulled artifact tree contains
+    ``cache/company_profile.json``, not ``company_profile.json``. A root-only
+    lookup published nothing and looked like a working feature.
+    """
+    artifacts = tmp_path / "artifacts"
+    nested = artifacts / "cache"
+    nested.mkdir(parents=True)
+    (nested / "company_profile.json").write_text("{}", encoding="utf-8")
+    # The kernel also leaves its own copies at the artifact root; those must not
+    # shadow the real results.
+    (artifacts / "operator1").mkdir()
+    (artifacts / "operator1" / "kernel_run.log").write_text("x", encoding="utf-8")
+
+    target = tmp_path / "out"
+    target.mkdir()
+
+    published = kr._publish_artifacts(artifacts, target=target)
+
+    assert published == ["company_profile.json"]
+    assert (target / "company_profile.json").exists()
+
+
+def test_publish_artifacts_still_accepts_root_level_output(tmp_path):
+    """Older/other layouts that put results at the artifact root still work."""
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "company_profile.json").write_text("{}", encoding="utf-8")
+    target = tmp_path / "out"
+    target.mkdir()
+
+    assert kr._publish_artifacts(artifacts, target=target) == ["company_profile.json"]
+
+
+def test_artifact_pull_does_not_pass_an_invalid_regex():
+    """`file_pattern` is a regex; '*' raises ValueError and nothing is pulled.
+
+    That failure was swallowed by the surrounding try/except, so the artifacts
+    silently never arrived. The call must omit the argument entirely.
+    """
+    source = Path(kr.__file__).read_text(encoding="utf-8")
+    assert 'file_pattern="*"' not in source
+
+
 def test_dataset_reuse_skips_upload_when_unchanged(tmp_path, monkeypatch):
     # When the dataset exists and the stored fingerprint matches the current
     # repo, push_job must NOT call dataset_create_version/_new.
