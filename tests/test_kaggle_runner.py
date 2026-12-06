@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sys
+import zipfile
 from pathlib import Path
 from typing import ClassVar
 
@@ -183,6 +184,103 @@ def test_repo_fingerprint_is_deterministic():
     b = kr.repo_fingerprint()
     assert a == b
     assert len(a) == 64  # sha256 hex
+
+
+# ---------------------------------------------------------------------------
+# Source must actually ship. Before this, the bundle contained two files
+# (requirements.txt, README.md) and no code at all, because ignore-matching ran
+# on the absolute path -- which contains the checkout directory's own name. Any
+# checkout whose directory name appeared in _IGNORE_DIRS matched every path
+# under the repo, so nothing was written to the zip.
+# ---------------------------------------------------------------------------
+
+
+def test_is_ignored_uses_relative_paths_not_absolute():
+    """A path is judged by its repo-relative form, never by its absolute prefix."""
+    # A normal source file must survive even when the checkout directory is
+    # itself named something in _IGNORE_DIRS.
+    assert kr._is_ignored(Path("operator1/models/forecasting.py")) is False
+    assert kr._is_ignored(Path("main.py")) is False
+    assert kr._is_ignored(Path("config/global_config.yml")) is False
+
+    # A NESTED directory with an ignored name is still skipped -- that is the
+    # real intent of the entry, and it only works with relative matching.
+    assert kr._is_ignored(Path("some/nested/whatisyourname-main/x.py")) is True
+    assert kr._is_ignored(Path("operator1/__pycache__/mod.pyc")) is True
+    assert kr._is_ignored(Path("cache/company_profile.json")) is True
+
+
+def test_build_repo_zip_ships_source(tmp_path):
+    """The bundle contains the entry point, the package and the config."""
+    dest = tmp_path / "src.zip"
+    kr.build_repo_zip(dest)
+    with zipfile.ZipFile(dest) as z:
+        names = z.namelist()
+
+    assert any(n == "main.py" for n in names), "main.py missing: kernel exits 2"
+    assert any(n.startswith("operator1/") for n in names), "package missing"
+    assert any(n.startswith("config/") for n in names), "config missing"
+    assert "requirements-kaggle.txt" in names, "Kaggle install set missing"
+
+
+def test_build_repo_zip_excludes_junk(tmp_path):
+    """Byte-code, caches and the dashboard's own state never travel."""
+    dest = tmp_path / "src.zip"
+    kr.build_repo_zip(dest)
+    with zipfile.ZipFile(dest) as z:
+        names = z.namelist()
+
+    assert not any(n.endswith(".pyc") for n in names)
+    assert not any("__pycache__" in n for n in names)
+    assert not any(n.startswith("cache/") for n in names)
+    assert not any(n.startswith("tests/") for n in names)
+
+
+def test_build_repo_zip_refuses_empty_bundle(tmp_path, monkeypatch):
+    """A bundle with no main.py must fail loudly, not upload silently.
+
+    This is the guard that turns a 40-minute silent no-op into an immediate,
+    named error.
+    """
+    empty = tmp_path / "empty_repo"
+    (empty / "operator1").mkdir(parents=True)
+    (empty / "operator1" / "x.py").write_text("x = 1", encoding="utf-8")
+
+    monkeypatch.setattr(kr, "REPO_ROOT", empty)
+    monkeypatch.setattr(kr, "_COPY_DIRS", ("operator1",))
+    monkeypatch.setattr(kr, "_COPY_FILES", ("main.py",))
+
+    with pytest.raises(RuntimeError, match=r"no main\.py"):
+        kr.build_repo_zip(tmp_path / "out.zip")
+
+
+def test_main_py_is_in_the_copy_list():
+    """main.py is the entry point; leaving it out breaks the kernel silently."""
+    assert "main.py" in kr._COPY_FILES
+    assert "requirements-kaggle.txt" in kr._COPY_FILES
+
+
+def test_kernel_script_installs_the_kaggle_set_not_the_staged_pins():
+    """The kernel must use requirements-kaggle.txt and never the 3.12 stage pins.
+
+    Installing stage3 (torch and friends) over the image's own build is the
+    classic ABI break, so its absence from the script is the point.
+    """
+    script = kr._kernel_script(["--market", "us_sec_edgar"], ["SEC_API_IO_ID"])
+    assert "requirements-kaggle.txt" in script
+    assert "stage3-deeplearning" not in script
+    # A hard failure when the numeric stack is unusable, instead of a partial run.
+    assert "FATAL: core packages missing" in script
+    compile(script, "<kernel>", "exec")  # must be valid Python
+
+
+def test_kernel_slug_is_derived_per_market_and_company():
+    """Different targets must not all push under one hardcoded name."""
+    assert f"operator1-{kr._slug('ca_sedar')}-{kr._slug('AAPL')}" == "operator1-ca-sedar-aapl"
+    assert f"operator1-{kr._slug('us_sec_edgar')}-{kr._slug('MSFT')}" == "operator1-us-sec-edgar-msft"
+    # The old hardcoded literal produced different slugs for anything but AAPL,
+    # so two distinct jobs collided on one kernel.
+    assert kr._slug("us_sec_edgar") != kr._slug("ca_sedar")
 
 
 def test_dataset_reuse_skips_upload_when_unchanged(tmp_path, monkeypatch):

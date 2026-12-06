@@ -66,7 +66,10 @@ _KAGGLE_STATUS_LABEL = {
 }
 
 _COPY_DIRS = ("operator1", "config", "requirements")
-_COPY_FILES = ("requirements.txt", "README.md")
+# main.py is the entry point: without it the kernel stages nothing and exits
+# with code 2 before secrets, install, or main.py. requirements-kaggle.txt is the
+# image-aware install set (see that file). Both must travel.
+_COPY_FILES = ("main.py", "requirements.txt", "requirements-kaggle.txt", "README.md")
 # The dashboard's own keys travel with the private dataset (see
 # _write_key_files) so a run never depends on Kaggle's secrets sidecar, which
 # is only reachable when a secret is attached to the exact kernel version that
@@ -78,6 +81,22 @@ _IGNORE_DIRS = {
     "tests", "plans", "notebooks",
 }
 _IGNORE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp"}
+
+
+def _is_ignored(rel: Path) -> bool:
+    """Should this repo-relative path be left out of the bundle?
+
+    Matching must be done on the path *relative to the repo root*, never on the
+    absolute path. An absolute path contains the checkout directory's own name;
+    when that name happens to appear in ``_IGNORE_DIRS`` every path under the
+    repo matches and the bundle ships nothing. Relative paths never contain the
+    root, so a *nested* directory with an ignored name is still skipped -- which
+    is the actual intent of the entry.
+    """
+    if any(part in _IGNORE_DIRS for part in rel.parts):
+        return True
+    return rel.suffix in _IGNORE_SUFFIXES
+
 
 
 def _slug(value: str, limit: int = 40) -> str:
@@ -100,16 +119,24 @@ def _emit_done(index: int, total: int, label: str) -> None:
 
 
 def repo_fingerprint() -> str:
-    """SHA-256 of the repo source tree (dirs in _COPY_DIRS, files in _COPY_FILES)."""
+    """SHA-256 of the repo source tree (dirs in _COPY_DIRS, files in _COPY_FILES).
+
+    Hashes each file's contents as well as its path, so editing a file changes
+    the fingerprint. Ignore-matching is done on the repo-relative path -- see
+    :func:`_is_ignored` for why the absolute path cannot be used.
+    """
     import hashlib
 
     digest = hashlib.sha256()
     for d in _COPY_DIRS:
         for p in sorted((REPO_ROOT / d).rglob("*")):
-            if p.is_file() and not any(part in _IGNORE_DIRS for part in p.parts):
-                rel = p.relative_to(REPO_ROOT)
-                digest.update(str(rel).encode())
-                digest.update(p.read_bytes())
+            if not p.is_file():
+                continue
+            rel = p.relative_to(REPO_ROOT)
+            if _is_ignored(rel):
+                continue
+            digest.update(str(rel).encode())
+            digest.update(p.read_bytes())
     for f in _COPY_FILES:
         p = REPO_ROOT / f
         if p.is_file():
@@ -316,51 +343,42 @@ def main() -> int:
     if rc != 0:
         return rc
 
-    print("Installing Operator 1 dependencies (staged, best effort)...", flush=True)
-    # Requirements are split into stages so a slow/limited connection does not
-    # time out on one monolithic install.  Each stage is retried once with a
-    # generous timeout; failures are reported but do not abort the run (the
-    # Kaggle image already ships most scientific packages).
-    stages = [
-        "requirements/stage1-core.txt",
-        "requirements/stage2-ml.txt",
-        "requirements/stage3-deeplearning.txt",
-        "requirements/stage4-wrappers.txt",
-    ]
-    installed_any = False
-    for stage in stages:
-        if not pathlib.Path(stage).exists():
-            continue
-        ok = False
-        for attempt in (1, 2):
-            proc = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-q",
-                 "--timeout", "300", "--retries", "3", "-r", stage],
-                check=False,
-            )
-            if proc.returncode == 0:
-                ok = True
-                break
-            print(f"  stage {stage} failed (attempt {attempt})", flush=True)
-        if ok:
-            installed_any = True
-        else:
-            print(f"  WARNING: could not install {stage}; continuing", flush=True)
-
-    if not installed_any and pathlib.Path("requirements.txt").exists():
-        # Fallback: the monolithic file, if staged files are absent.
+    # Install only what the image does not already provide. requirements-kaggle.txt
+    # is unpinned on purpose: the image (Python 3.13, Colab base) owns numpy,
+    # pandas, scipy, sklearn and torch, and reinstalling the laptop's 3.12 pins
+    # over them is the classic ABI break. See that file's header for the sources.
+    print("Installing Operator 1 extras (image already provides numpy/pandas/torch)", flush=True)
+    req_kaggle = pathlib.Path("requirements-kaggle.txt")
+    if req_kaggle.exists():
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "-q",
-             "--timeout", "300", "-r", "requirements.txt"],
+             "--timeout", "300", "--retries", "3", "--no-input", "-r", str(req_kaggle)],
             check=False,
         )
+    else:
+        # Fallback for an older bundle that predates requirements-kaggle.txt.
+        # The staged files carry laptop pins, so this may fight the image; it is
+        # a compatibility path, not the intended one.
+        for _stage in ("requirements/stage1-core.txt", "requirements/stage2-ml.txt",
+                       "requirements/stage4-wrappers.txt"):
+            if pathlib.Path(_stage).exists():
+                subprocess.run(
+                    [sys.executable, "-m", "pip", "install", "-q",
+                     "--timeout", "300", "--retries", "3", "-r", _stage],
+                    check=False,
+                )
 
-    # Kaggle's own reader is needed by the BR CVM dataset-mirror fallback; it
-    # is not always present and is not part of requirements.txt.
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "--timeout", "300", "kaggle"],
-        check=False,
-    )
+    # Verify the install instead of assuming it worked. A missing *optional* is
+    # fine and degrades one feature; a missing core package means the run cannot
+    # do anything, and failing loudly here turns a silent 40-minute no-op into an
+    # exit code the local poller can report.
+    import importlib.util as _ilu
+    _CORE = ["numpy", "pandas", "scipy", "sklearn"]
+    _missing = [m for m in _CORE if _ilu.find_spec(m) is None]
+    if _missing:
+        print("FATAL: core packages missing after install: " + ", ".join(_missing), flush=True)
+        return 4
+    print("Core imports OK: " + ", ".join(_CORE), flush=True)
 
     command = [
         sys.executable, "main.py",
@@ -415,18 +433,35 @@ def _write_dataset_metadata(folder: Path, username: str) -> None:
 
 
 def build_repo_zip(dest: Path) -> None:
-    """Create a zip of the repo source tree for the private dataset."""
+    """Create a zip of the repo source tree for the private dataset.
+
+    Raises ``RuntimeError`` if the result has no ``main.py``. A bundle without
+    the entry point cannot run, and the failure is otherwise silent: the kernel
+    finds no source, exits with code 2, and the only visible symptom is a run
+    that produces no artifacts.
+    """
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         for d in _COPY_DIRS:
             base = REPO_ROOT / d
             for p in base.rglob("*"):
-                if p.is_file() and not any(part in _IGNORE_DIRS for part in p.parts):
-                    arc = p.relative_to(REPO_ROOT)
+                if not p.is_file():
+                    continue
+                arc = p.relative_to(REPO_ROOT)
+                if not _is_ignored(arc):
                     z.write(p, arc)
         for f in _COPY_FILES:
             p = REPO_ROOT / f
             if p.is_file():
                 z.write(p, f)
+
+        members = z.namelist()
+        if not any(n == "main.py" or n.endswith("/main.py") for n in members):
+            raise RuntimeError(
+                "Refusing to upload a source dataset with no main.py. "
+                f"{len(members)} file(s) resolved from "
+                f"_COPY_DIRS={_COPY_DIRS} _COPY_FILES={_COPY_FILES}. "
+                "The kernel would stage nothing and exit 2."
+            )
 
 
 def _write_kernel_metadata(
@@ -790,8 +825,9 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
         # ── FALLBACK: Polling log file (2s) ──────────────────────
         if (sse_exhausted or sse_stream is None) and now - last_log_check >= LOG_INTERVAL:
             last_log_check = now
-            try:
-                # Fetch the entire log file from kernel output
+            # Fetch the entire log file from kernel output. It may not exist yet
+            # (the kernel has not written a line), which is expected and retried.
+            with contextlib.suppress(Exception):
                 api.kernels_output(
                     kernel_ref,
                     path=str(LOCAL_LOG_DIR),
@@ -799,8 +835,6 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
                     force=True,
                     quiet=True,
                 )
-            except Exception:
-                pass  # Log file may not exist yet; will retry
 
             # Read new lines from local copy
             if LOCAL_LOG_FILE.exists():
@@ -881,7 +915,16 @@ def push_job(job_path: Path) -> dict[str, Any]:
     api.authenticate()
 
     dataset_ref = f"{username}/{DATASET_SLUG}"
-    kernel_slug = "operator1-ca-sedar-aapl"
+    # A stable slug per (market, company) so a rerun updates the same kernel
+    # instead of minting a new one each time. Previously this was the literal
+    # "operator1-ca-sedar-aapl" for every job, so running any other market or
+    # company pushed under AAPL's name while the job's own `company` was
+    # ignored. For ca_sedar/AAPL the result is byte-identical to that literal.
+    # An explicit job["kernel_slug"] overrides it.
+    kernel_slug = (
+        str(job.get("kernel_slug") or "").strip()
+        or f"operator1-{_slug(market)}-{_slug(company)}"
+    )
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     workdir = Path(tempfile.mkdtemp(prefix="op1-kaggle-"))
