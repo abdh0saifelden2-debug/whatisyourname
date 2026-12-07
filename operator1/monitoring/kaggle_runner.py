@@ -137,6 +137,12 @@ _PUBLISH_ALLOW = (
     # Scored-prediction metrics. Without these the Accuracy page has nothing to
     # read from a Kaggle run, so the charts would be blank locally even after the
     # remote run scored outcomes.
+    # The append-only prediction ledger is the input that scoring reads. Without
+    # it a completed run's predictions cannot be scored at all, so the Accuracy
+    # page has no source data -- which is exactly what happened on the first
+    # end-to-end run: the ledger was written to /kaggle/working/cache and then
+    # dropped by this allowlist.
+    "prediction_ledger.jsonl",
     "prediction_metrics.json",
     "prediction_metrics.md",
     "prediction_metrics_history.jsonl",
