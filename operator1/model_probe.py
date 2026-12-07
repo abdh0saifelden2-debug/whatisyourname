@@ -516,7 +516,18 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     except Exception:
         have_torch = False
 
+    # Self-fingerprint: proves which copy of this file actually executed. A
+    # stale container or dataset mount produced a run whose traceback pointed at
+    # line numbers from the previous version, and nothing in the output made
+    # that visible.
+    import hashlib
+    _self = Path(__file__).read_bytes()
+    self_fingerprint = hashlib.sha256(_self).hexdigest()[:16]
+    print(f"model_probe self-fingerprint: {self_fingerprint} "
+          f"({len(_self.splitlines())} lines)", flush=True)
+
     report = {
+        "self_fingerprint": self_fingerprint,
         "platform": platform.platform(),
         "python": sys.version.split()[0],
         "torch_available": have_torch,
