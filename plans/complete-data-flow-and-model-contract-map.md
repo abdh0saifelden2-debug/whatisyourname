@@ -973,3 +973,191 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | S46 | forecasting.py / monte_carlo.py / ohlc_predictor.py / financial_health.py | 4 cascading backtest bugs: (1) MC drawdown NaN from burn-out contamination, (2) OHLC year-end $78.89 crash, (3) FH=28.97 for Apple, (4) survival non-monotonic 1d=0%/21d=99.8% | **FIXED (2026-05-09)** -- (1) `get_regime_distributions()` filters to return-scale values only (`|v|<1.0`), MC rejects burn-out distributions with `|mean|>1.0` or `std>1.0`. (2) Noise growth changed from linear `0.02*day` to `sqrt(day)/12`, survival_mult clamped to [1.0,1.5]. (3) Sector-aware FH baseline floors for technology/financial/comms sectors, gated by gross margin + positive FCF. (4) `SECTOR_SURVIVAL_OVERRIDES` dict + `get_sector_aware_thresholds()` propagate sector thresholds to MC (technology: current_ratio<0.7 instead of <1.0). |
 | S47 | stage5_forward.py / main.py | Sector-aware survival thresholds from `survival_mode.py` not propagated to MC simulation or FH scoring | **FIXED (2026-05-09)** -- MC `run_monte_carlo()` now receives sector via `get_sector_aware_thresholds()`. `compute_financial_health()` now accepts `sector` parameter for baseline floor adjustments. |
 | S48 | various | Deep scan fixes (2026-05-03 to 2026-05-06): forward pass KeyError 0, CopulaResult attribute mismatches, 4 broken models for pickle serialization, conformal residuals attribute name, 9 missing profile defaults, balance field gaps, dead code removal, NameError bugs, SEC EDGAR rate limiting | **FIXED** -- 30+ individual bug fixes across 15+ files from 4 deep scan passes. |
+
+---
+
+# External research: how comparable projects obtain and organise this data
+
+Researched 2026-12-07 from primary sources (library source, official docs), to
+answer "is there a pattern, feature, algorithm or whole arrangement worth
+copying". Four findings, ordered by how much they change what we do.
+
+## F1 (actionable, highest value): our as-of join ignores knowledge time
+
+The bitemporal pattern — every fact carries **event time** (the fiscal period)
+and **knowledge time** (when it became knowable) — is standard practice for
+point-in-time financial data. The invariant: *a query as-of K sees exactly the
+rows whose knowledge time ≤ K*. Restatements and late filings then become visible
+history rather than silent rewrites.
+
+**We already hold both timestamps and use only one.** Measured:
+
+- `us_edgar.get_income_statement` returns `filing_date` ("the SEC acceptance
+  date") alongside `report_date` — verified in the client's own docstring and
+  code.
+- `canonical_translator` preserves both columns and even sorts by
+  `filing_date` DESC to pick the latest filing per period.
+- But `cache_builder._asof_merge_statement` joins on **`report_date` only**:
+
+      pd.merge_asof(..., left_on="date", right_on="_report_date",
+                    direction="backward")
+
+So for each day t we attach the latest row whose *period* ended before t, not the
+latest row a person *could have read* before t. A 10-K covering FY2023 filed in
+February 2024 is attached from 2023-12-31, handing the model about two months of
+future knowledge. That is textbook look-ahead bias — the exact failure the
+bitemporal pattern exists to prevent — and it is in the feature-building path
+every downstream model consumes.
+
+Not yet quantified in days: the live client needs network, and the frozen AAPL
+fixtures are absent (`tests/fixtures/` holds only `expected_ranges.yml`, so golden
+data was never generated). Quantifying it is the first step of any fix, and needs
+either network or generated fixtures.
+
+The fix is small and localised: `_asof_merge_statement` should join on
+`filing_date` when present, falling back to `report_date` (with a warning)
+otherwise. That is precisely the "PIT tables, non-PIT joins" failure mode the
+research names — we built the PIT columns and then joined around them.
+
+## F2 (pattern worth adopting): EdgarTools' synonym groups
+
+`edgar/standardization/synonym_groups.py` (verified from source, we already ship
+`edgartools==5.19.1`) solves the same problem as our `canonical_translator.py`,
+with a cleaner shape:
+
+- `SynonymGroup(name, synonyms, description, namespace, category, basis)` — one
+  object per canonical concept, `_synonym_set` giving **O(1) membership**.
+- `identify_concept(tag) -> ConceptInfo` — reverse lookup from a raw XBRL tag to
+  its canonical name, plus which group and how it matched.
+- **Multi-group membership on purpose**: `DepreciationAndAmortization` resolves
+  in both income-statement and cash-flow contexts. Our flat dict cannot express
+  that.
+- **`basis: 'net' | 'gross'`** as first-class metadata. Their documented trap is
+  precisely our `InterestPaid` work: `interest_paid` is net of capitalised
+  interest, `interest_paid_gross` includes it, and *neither falls back to the
+  other*. They keep the two groups separate and tag the basis so a caller cannot
+  silently mix them.
+- Priorities are justified in comments with real filings (Duke, BHP, TD, Oracle),
+  including why an IFRS parent-attributable measure is ordered before the total.
+  That is the kind of evidence our own mapping comments mostly lack.
+- Scope stated explicitly: tag identity only, not calculated concepts, period
+  selection or aggregation.
+
+Worth copying: the `basis` field, multi-group membership, and the reverse index.
+Not worth copying: replacing our translator wholesale — ours also handles
+profile/ISIN/exchange/currency and non-US taxonomies.
+
+## F3 (architecture worth borrowing selectively): OpenBB's standardization
+
+OpenBB normalises 25+ providers behind one contract, which is the closest
+analogue to our 57 clients:
+
+- Two Pydantic models per dataset: `QueryParams` (inputs) and `Data` (one output
+  row). "Standard" fields are those declared in the shared base model;
+  provider-specific fields are added in the subclass — the boundary is
+  **structural, not documented**.
+- `__alias_dict__` maps source names to model names (direction differs between
+  Data and QueryParams).
+- Normalisation rules worth stealing verbatim: **percent as 0.01 not 1**;
+  **missing is `None`, never NaN/""/placeholder**; camelCase→snake_case accepted
+  without mapping.
+- Provider-specific parameters arrive via `**kwargs`, still validated.
+
+We already do parts of this (`_normalize_numeric`, the canonical field map). The
+transferable discipline is the explicit "standard vs provider-specific"
+distinction and the missing-value rule. Adopting Pydantic for 57 clients is a
+large change and should wait for a driver.
+
+## F4 (storage guidance): two-tier split, documented
+
+The PIT guidance is that fundamentals live happily in Postgres at this scale while
+**the tick layer stays in Parquet** — which is what we already do (Parquet cache,
+`cache/*.json`). Worth recording as a decision rather than an accident.
+
+Also relevant: corporate actions should be stored as knowledge-timed facts and
+adjustments applied *at query time*, because pre-adjusted storage is "a rolling
+rewrite of the past". We store adjusted series from the providers and do not
+maintain a corporate-actions table — a known simplification, not currently a
+bug, but it means split history cannot be reconstructed as-of.
+
+## Ranked recommendation
+
+1. **Fix F1** — join on knowledge time. It is a genuine correctness bug in the
+   feature path, the columns already exist, and the change is one function.
+2. **Adopt F2's `basis` and multi-group membership** in the canonical translator,
+   with the reverse index, so `InterestPaid`-class ambiguities are structurally
+   impossible rather than fixed one at a time.
+3. **Record F3/F4 as decisions** (standard-vs-provider boundary, None-not-NaN,
+   Parquet/Postgres split) without a rewrite.
+
+## F5 (to fix): report dates are strings, not calendar-validated dates
+
+Requirement stated by the user, recorded here so it is not lost among the
+smaller items: if report timing is a *standard*, then it should not be stored as
+free text. It should be a **collapsible list of every possible time** — a start
+date and an end date — and that list should be **live**, updating from a
+calendar, with the two lists never conflicting with one another.
+
+### What exists today
+
+Dates enter as strings and are only converted at the last moment:
+
+- `canonical_translator.translate_financials` runs `pd.to_datetime(...,
+  errors="coerce")` over `filing_date`, `report_date`, `period_start`. Anything
+  unparseable becomes `NaT` and is silently dropped later — no diagnosis of
+  *why* a date failed.
+- Two markets need bespoke parsers (`_normalize_roc_date` for Taiwan ROC years,
+  `_normalize_japanese_era_date` for Japanese eras), so "a date" already means
+  two different things depending on the market. Adding markets means adding
+  parsers; there is no general model.
+- Dates are plain columns on the statement frame. There is no object that knows
+  a period's start *and* end as one unit, so `report_date` (a period end) and
+  `period_start` are correlated only by convention and can drift apart.
+- Nothing validates a date against the market's actual trading calendar.
+
+### What already exists and should be built on
+
+`config/frequency_separator.yml` already holds a `fiscal_calendars` block for
+**21 markets**, each with:
+
+    exchange: XNYS
+    common_fy_ends: [12-31, 09-30, 06-30, 03-31]
+    default_freq: quarterly
+    freq_prior: {quarterly: 0.8, semiannual: 0.05, annual: 0.15}
+    typical_filing_lag_days: 40
+
+That is the calendar and the lag prior in one place. It is currently consumed
+only by `frequency_separator`, never by date parsing or the as-of join.
+
+### The design to implement
+
+1. **A period is a range, not a column pair.** Model `ReportingPeriod` with
+   `start` and `end` as a single value object, so a period cannot exist with
+   half its bounds missing or with `end < start`.
+2. **Both bounds are calendar-aware.** They resolve against the market's
+   `exchange` calendar: a `common_fy_end` of `12-31` on a weekend resolves to the
+   last trading day, not a fixed string.
+3. **Live, derived from config.** The list of possible periods is generated from
+   `fiscal_calendars` (frequency prior + FY ends) rather than hand-maintained, so
+   adding a market's calendar immediately yields its periods. Same spirit as
+   `freq_constants.steps_per_year`, which already replaced hardcoded 252.
+4. **The two lists must not conflict.** The *event-time* list (periods) and the
+   *knowledge-time* list (filings, each with `typical_filing_lag_days` as a
+   prior) are related but never merged: a period can exist with no filing yet,
+   and several filings can restate one period. Enforce the separation in the
+   type, not by convention — this is the same distinction F1 depends on, so
+   getting it structural here is what makes F1's fix safe.
+5. **Reject, do not coerce.** An unparseable or out-of-calendar date must raise
+   with the market and the raw value, rather than becoming `NaT` and vanishing.
+
+### Why it is worth doing rather than patching
+
+F1 (join on knowledge time) is only as sound as the dates it joins on. Today a
+bad date turns into `NaT` and the row is dropped without trace, and a period end
+is trusted as a literal string. Fixing the join while dates remain
+unvalidated strings would move the bug rather than remove it.
+
+### Status
+
+Not started. F1 depends on parts of this (a trustworthy knowledge-time value),
+so the two should be planned together.
