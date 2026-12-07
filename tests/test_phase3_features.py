@@ -710,3 +710,73 @@ class TestPhase3Integration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPointInTimeAlignment(unittest.TestCase):
+    """The as-of merge must align on knowledge time, not event time.
+
+    Regression guard for a recovered defect: the merge used report_date (fiscal
+    period end) as its key, so a statement covering FY2023 and filed in February
+    2024 was attached from 2023-12-31 -- roughly two months of future knowledge
+    leaking into every feature built from it.
+
+    The fix was implemented once, then lost when the local file diverged from the
+    shipped copy; it was recovered by diffing against the archived bundle. These
+    tests exist so it cannot be lost silently again.
+    """
+
+    def test_aligns_on_filing_date_not_report_date(self):
+        from operator1.steps.cache_builder import _asof_merge_statement
+
+        stmt = pd.DataFrame({
+            "report_date": pd.to_datetime(["2023-12-31"]),
+            "filing_date": pd.to_datetime(["2024-02-15"]),
+            "revenue": [100.0],
+        })
+        days = pd.bdate_range("2024-01-01", "2024-03-01")
+        merged = _asof_merge_statement(
+            days, stmt, "TEST", "income_statement", fields=("revenue",),
+        )
+        got = merged["revenue"].dropna()
+        self.assertGreater(len(got), 0, "no value attached at all")
+        first = got.index[0]
+        # The value must not exist before the filing was public.
+        self.assertGreaterEqual(
+            first, pd.Timestamp("2024-02-15"),
+            "revenue attached before its filing_date -- look-ahead",
+        )
+
+    def test_falls_back_to_report_date_and_warns(self):
+        """Without filing_date the merge still works, but is not PIT-safe."""
+        from operator1.steps.cache_builder import _asof_merge_statement
+
+        stmt = pd.DataFrame({
+            "report_date": pd.to_datetime(["2023-12-31"]),
+            "revenue": [100.0],
+        })
+        days = pd.bdate_range("2024-01-01", "2024-03-01")
+        with self.assertLogs("operator1.steps.cache_builder", level="WARNING") as cm:
+            merged = _asof_merge_statement(
+                days, stmt, "TEST", "income_statement", fields=("revenue",),
+            )
+        self.assertTrue(
+            any("NOT strict point-in-time" in m for m in cm.output),
+            "the report_date fallback must warn that it is not PIT-safe",
+        )
+        self.assertGreater(len(merged["revenue"].dropna()), 0)
+
+    def test_no_raw_date_columns_leak_into_the_daily_frame(self):
+        """The merge key is the public date; raw period dates must not survive."""
+        from operator1.steps.cache_builder import _asof_merge_statement
+
+        stmt = pd.DataFrame({
+            "report_date": pd.to_datetime(["2023-12-31"]),
+            "filing_date": pd.to_datetime(["2024-02-15"]),
+            "revenue": [100.0],
+        })
+        days = pd.bdate_range("2024-01-01", "2024-03-01")
+        merged = _asof_merge_statement(
+            days, stmt, "TEST", "income_statement", fields=("revenue",),
+        )
+        for col in ("report_date", "filing_date", "_public_date", "_merge_date"):
+            self.assertNotIn(col, merged.columns, f"{col} leaked into the daily frame")

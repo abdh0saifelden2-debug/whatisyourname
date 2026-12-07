@@ -224,17 +224,26 @@ def _validate_no_lookahead(
     stmt_df: pd.DataFrame,
     entity_id: str,
     stmt_name: str,
+    date_col: str = "report_date",
 ) -> None:
-    """Assert that no statement row is applied to a day earlier than its report_date.
+    """Assert no statement row is applied to a day earlier than its public date.
 
-    We check by merging: for any row in ``daily`` where a statement was
-    joined, the ``_report_date`` column must be ``<= date``.
+    ``_merge_date`` is the public availability date used as the merge key:
+    ``filing_date`` when the source provides it, else ``report_date``.
+
+    ``date_col`` names the column that date came from, and is carried so the
+    caller can tell the two cases apart. Note the honest limitation: because the
+    merge key *is* the public date, this check is structurally tautological and
+    cannot fire. It guards against a future change that decouples the two. The
+    real PIT guarantee comes from merging on ``filing_date`` at all -- when the
+    fallback to ``report_date`` is taken, that is a known look-ahead risk and is
+    warned about at merge time.
     """
-    if "_report_date" not in daily.columns:
+    if "_merge_date" not in daily.columns:
         return
     violations = daily.loc[
-        daily["_report_date"].notna()
-        & (daily["_report_date"] > daily.index)
+        daily["_merge_date"].notna()
+        & (daily["_merge_date"] > daily.index)
     ]
     if not violations.empty:
         bad = violations.iloc[0]
@@ -242,7 +251,7 @@ def _validate_no_lookahead(
             entity=entity_id,
             statement=stmt_name,
             day=str(bad.name.date()),
-            report_date=str(bad["_report_date"].date()),
+            report_date=str(bad["_merge_date"].date()),
         )
 
 
@@ -307,7 +316,32 @@ def _asof_merge_statement(
         return result
 
     df["report_date"] = pd.to_datetime(df["report_date"], errors="coerce")
-    df = df.dropna(subset=["report_date"]).sort_values("report_date")
+    df = df.dropna(subset=["report_date"])
+
+    # PIT alignment: prefer filing_date (when the data became publicly
+    # available) over report_date (fiscal period end). Merging on report_date is
+    # a look-ahead: a statement becomes visible on its filing date, not its
+    # period-end date. When filing_date is absent, fall back to report_date but
+    # warn loudly -- that run is NOT look-ahead-safe.
+    _date_col = "report_date"
+    if "filing_date" in df.columns:
+        _fd = pd.to_datetime(df["filing_date"], errors="coerce")
+        if _fd.notna().any():
+            df = df.assign(_public_date=_fd).dropna(subset=["_public_date"])
+            _date_col = "_public_date"
+        else:
+            logger.warning(
+                "filing_date present but all-null in %s for %s; "
+                "falling back to report_date (look-ahead risk)",
+                stmt_name, entity_id,
+            )
+    if _date_col != "_public_date":
+        logger.warning(
+            "No usable filing_date in %s for %s; aligning on report_date. "
+            "This is NOT strict point-in-time -- expect look-ahead bias.",
+            stmt_name, entity_id,
+        )
+    df = df.sort_values(_date_col)
 
     # Normalise column names to snake_case where possible
     rename_map = _build_column_rename_map(df.columns.tolist())
@@ -315,12 +349,18 @@ def _asof_merge_statement(
         df = df.rename(columns=rename_map)
 
     # Select fields
-    keep_cols = ["report_date"]
+    keep_cols = [_date_col]
     if fields:
         keep_cols += [f for f in fields if f in df.columns]
     else:
-        keep_cols += [c for c in df.columns if c != "report_date"]
-    df = df[keep_cols].drop_duplicates(subset=["report_date"], keep="last")
+        # Exclude every date column: the merge key already encodes the public
+        # date, and keeping a raw report_date/filing_date would leak the
+        # period-end back into the daily frame.
+        keep_cols += [
+            c for c in df.columns
+            if c not in ("report_date", "_public_date", "filing_date")
+        ]
+    df = df[keep_cols].drop_duplicates(subset=[_date_col], keep="last")
 
     # Build daily frame for merge_asof
     daily_frame = pd.DataFrame({"date": daily_index})
@@ -328,18 +368,19 @@ def _asof_merge_statement(
 
     merged = pd.merge_asof(
         daily_frame.sort_values("date"),
-        df.rename(columns={"report_date": "_report_date"}).sort_values("_report_date"),
+        df.rename(columns={_date_col: "_merge_date"}).sort_values("_merge_date"),
         left_on="date",
-        right_on="_report_date",
+        right_on="_merge_date",
         direction="backward",
     )
 
-    # Validate no look-ahead
+    # Validate no look-ahead against the ACTUAL public date used as the merge
+    # key (filing_date when available, else report_date).
     merged = merged.set_index("date")
-    _validate_no_lookahead(merged, df, entity_id, stmt_name)
+    _validate_no_lookahead(merged, df, entity_id, stmt_name, date_col=_date_col)
 
     # Drop the helper column
-    merged = merged.drop(columns=["_report_date"], errors="ignore")
+    merged = merged.drop(columns=["_merge_date"], errors="ignore")
 
     return merged
 

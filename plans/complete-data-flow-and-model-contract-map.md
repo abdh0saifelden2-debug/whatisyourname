@@ -1014,10 +1014,67 @@ fixtures are absent (`tests/fixtures/` holds only `expected_ranges.yml`, so gold
 data was never generated). Quantifying it is the first step of any fix, and needs
 either network or generated fixtures.
 
-The fix is small and localised: `_asof_merge_statement` should join on
-`filing_date` when present, falling back to `report_date` (with a warning)
-otherwise. That is precisely the "PIT tables, non-PIT joins" failure mode the
-research names — we built the PIT columns and then joined around them.
+**STATUS: FIXED (2026-12-07).** And the fix had already been written once —
+this is a *recovered* defect, not a new one.
+
+Diffing the local `cache_builder.py` against the copy shipped to Kaggle in the
+archived bundle (`cache/kaggle/AbduK5_operator1-ca-sedar-aapl/.../cache_builder.py`)
+showed the shipped file already contained the PIT alignment, in a later revision
+than local. It had been implemented, shipped, and then lost when the local tree
+diverged. Recovered from the archive and re-applied.
+
+What was recovered:
+
+- the merge key becomes `_public_date` = `filing_date` when usable, else
+  `report_date`;
+- the `report_date` fallback logs "This is NOT strict point-in-time -- expect
+  look-ahead bias", so an unsafe run announces itself;
+- `_validate_no_lookahead` takes `date_col` and checks `_merge_date`;
+- `keep_cols` excludes every raw date column, so `report_date`/`filing_date`
+  cannot leak into the daily frame behind the merge key.
+
+Verified: a statement covering FY2023 and filed 2024-02-15 now attaches from
+**2024-02-15** instead of 2024-01-01. The 45-day leak is gone. The fallback path
+still attaches from the period end and warns.
+
+Three tests pin it (`TestPointInTimeAlignment` in `tests/test_phase3_features.py`),
+including one asserting no raw date column survives into the daily frame.
+
+Also noted, and deliberately NOT changed:
+
+- The pre-existing `test_lookahead_raises` validated `report_date` — the wrong
+  invariant. It asserted that the merge was self-consistent, which `merge_asof`
+  guarantees by construction, so it could never fire. The new tests check the
+  public-date boundary instead.
+
+### Two further look-ahead mechanisms, found while verifying (F1b, F1c)
+
+Fixing the merge does **not** make the pipeline PIT-safe. Two more exist
+downstream, and they are separate fixes.
+
+**F1b — flow smoothing writes pre-filing days.**
+`frequency_interpolator._distribute_flow` spreads a period total evenly across
+that period's business days:
+
+    period_mask = (daily_index >= period_start) & (daily_index <= period_end)
+
+So a Q1 total reported in May is written onto every January–March day — all of
+which precede the May filing. This is *documented intent* ("Total assets don't
+jump on filing day -- they change gradually"), so it is a modelling choice rather
+than an oversight, but the choice as implemented assumes knowledge of a period
+before it was reported. It must be decided explicitly: either accept the smoothing
+and state that daily values inside an unreported period are estimates carrying
+future information, or gate the distribution to days at/after the filing.
+
+**F1c — `.bfill()` backfills from the future.**
+Ten call sites in `operator1/estimation/` (and one in `frequency_interpolator`)
+use `ffill().bfill()`. `bfill` by definition copies a later observation backwards,
+so an early gap is filled with a value that did not exist yet. Whether each site
+is material depends on whether the gap is genuinely before the first observation,
+but the pattern is a look-ahead by construction wherever it does so.
+
+Neither is fixed here: F1b needs a modelling decision (it changes published
+numbers) and F1c needs a per-site audit of whether the leading gap is real.
 
 ## F2 (pattern worth adopting): EdgarTools' synonym groups
 
