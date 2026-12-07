@@ -30,6 +30,7 @@ from operator1.model_probe import (
     SLOW,
     STATEFUL,
     is_seed_sensitive,
+    model_inputs,
     oracle,
     probe,
 )
@@ -68,10 +69,26 @@ def test_seed_sensitivity_matches_recorded_truth(name: str) -> None:
     If a model is listed as deterministic it must ignore the seed; if it is
     listed as sensitive it must respond to it. This keeps the table honest
     instead of letting it drift into folklore.
+
+    One qualification, learned from running this on both machines: for a model
+    that *fell back* the measurement describes the fallback, not the model. The
+    transformer is the concrete case -- seed-sensitive when torch is present
+    (torch.manual_seed), deterministic tree/linear when it is not. Asserting a
+    single global answer would make the test environment-dependent, so the
+    sensitivity claim is only checked when the real model actually ran.
     """
+    from operator1.model_probe import used_fallback
+
     a = oracle(probe(name, seed=1111))
     b = oracle(probe(name, seed=2222))
     differs = a != b
+
+    fell_back = bool(used_fallback(probe(name, seed=1111), expected_name=name))
+    if fell_back and is_seed_sensitive(name):
+        pytest.skip(
+            f"{name} fell back in this environment, so its seed sensitivity is "
+            f"the fallback's, not the model's"
+        )
 
     if is_seed_sensitive(name):
         assert differs, (
@@ -268,3 +285,48 @@ def test_fallback_detection_still_catches_the_torch_models_without_torch():
     # is only detectable by comparing against the expected name.
     reason = used_fallback(probe("fit_lstm"), expected_name="fit_lstm")
     assert reason and "gradient_boosting" in reason, reason
+
+
+# ---------------------------------------------------------------------------
+# The probe must feed each model the input its signature asks for.
+#
+# fit_lstm and fit_transformer take a plain series (np.ndarray), not a cache.
+# They were first registered as cache models, so the probe handed them a
+# DataFrame and float(np.std(frame)) raised
+# "cannot convert the series to <class 'float'>". The models therefore fell back
+# to tree/linear on Kaggle *with torch installed*, and the probe reported a SKIP
+# that looked like a model problem. It was a harness problem -- found only by
+# reading a traceback from the remote run.
+# ---------------------------------------------------------------------------
+
+
+def test_series_taking_models_are_not_registered_as_cache_models():
+    for name in ("fit_lstm", "fit_transformer", "fit_ets", "fit_kalman"):
+        assert name in _SERIES_MODELS, f"{name} should take a series"
+        assert name not in _CACHE_MODELS, f"{name} must not be fed a cache"
+
+
+def test_model_inputs_returns_an_array_for_series_models():
+    import numpy as np
+
+    for name in ("fit_lstm", "fit_transformer"):
+        data = model_inputs(name)
+        assert isinstance(data, np.ndarray), f"{name} got {type(data).__name__}, expected ndarray"
+
+
+def test_linear_fallback_accepts_a_pandas_series():
+    """The fallback must not fail on the input shape a caller actually passes.
+
+    _fit_linear_fallback called .reshape() on the input, which a Series lacks,
+    so the fallback failed as well as the model it was replacing.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from operator1.models.forecasting import _fit_linear_fallback
+
+    arr = 100 + np.cumsum(np.random.RandomState(0).randn(80) * 0.5)
+    for data in (arr, pd.Series(arr)):
+        forecasts, metrics = _fit_linear_fallback(data, 5, 21, 42)
+        assert metrics.error is None, f"{type(data).__name__}: {metrics.error}"
+        assert forecasts is not None

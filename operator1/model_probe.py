@@ -70,7 +70,17 @@ DEFAULT_SEED = 1234
 #   fit_particle_filter -- draws process noise every step (see random_state).
 # Everything else in the probeable set was verified deterministic: same inputs
 # gave bit-identical output regardless of the global seed.
-SEED_SENSITIVE: frozenset[str] = frozenset({"fit_particle_filter"})
+SEED_SENSITIVE: frozenset[str] = frozenset(
+    {
+        "fit_particle_filter",  # draws process noise at every step
+        # Both torch models seed torch.manual_seed(random_state), so the trained
+        # weights -- and therefore the forecast -- depend on the seed. Their
+        # tree/linear fallback is seed-sensitive too (random_state), so this
+        # holds whether or not torch is present.
+        "fit_lstm",
+        "fit_transformer",
+    }
+)
 
 
 @contextmanager
@@ -172,6 +182,13 @@ _SERIES_MODELS = frozenset(
         "fit_kalman",
         "fit_particle_filter",
         "fit_garch",
+        # Both take a plain series (np.ndarray), not a cache. Registering them
+        # as cache models fed them a DataFrame, and float(np.std(DataFrame))
+        # raised "cannot convert the series to <class 'float'>" -- so they fell
+        # back to tree/linear on Kaggle *with torch installed*, and the probe
+        # reported a skip for what was really a harness mistake.
+        "fit_lstm",
+        "fit_transformer",
     }
 )
 
@@ -181,8 +198,6 @@ _CACHE_MODELS = frozenset(
         # excluded from nothing: probe() will run them wherever their
         # dependencies exist, which in practice means Kaggle. See the CLI at the
         # end of this module for running the whole registry there.
-        "fit_lstm",
-        "fit_transformer",
         "run_monte_carlo",
         "run_copula_analysis",
         "run_cycle_decomposition",

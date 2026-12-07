@@ -1588,6 +1588,14 @@ def _fit_linear_fallback(
     """GradientBoosting or LinearRegression fallback for LSTM."""
     metrics = ModelMetrics(model_name="gradient_boosting")
 
+    # Accept a pandas Series as well as an ndarray. The public fit_* signatures
+    # are annotated ndarray, but a Series reaches here in practice, and the
+    # lag-window construction below calls .reshape() on the result -- which a
+    # Series does not have, so the fallback failed with
+    # "'Series' object has no attribute 'reshape'" and the caller lost both the
+    # model and its fallback.
+    series = np.asarray(series, dtype=float)
+
     clean = series[~np.isnan(series)]
     if len(clean) < lookback + 5:
         metrics.error = f"Insufficient data for linear fallback ({len(clean)})"
