@@ -42,6 +42,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -450,16 +451,16 @@ def used_fallback(result: Any) -> str:
     for m in metrics:
         name = str(getattr(m, "model_name", "") or "")
         err = str(getattr(m, "error", "") or "")
-        # Three independent signals, because the two torch models report
-        # differently: transformer names itself "..._fallback", lstm switches to
-        # "gradient_boosting", and both set fitted=False when they could not
-        # train. Any one of them means the real model did not run.
+        # Only the name and the error text. ModelMetrics.fitted defaults to
+        # False and is set to True by just three call sites, so using it here
+        # marks most healthy models (fit_ets, fit_kalman, ...) as fallbacks --
+        # a false positive that hides real results. A live Kaggle run showed
+        # this: eight models were wrongly reported as skipped.
         if (
             "fallback" in name.lower()
             or "fallback" in err.lower()
             or "not installed" in err.lower()
             or "requires torch" in err.lower()
-            or getattr(m, "fitted", None) is False
         ):
             return (err or name)[:120]
     return ""
@@ -547,7 +548,13 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     report["skipped_by_dependency"] = [
         r["model"] for r in report["results"] if r["status"] == "skipped"
     ]
-    with open(args.out, "w", encoding="utf-8") as fh:
+    # The output directory may not exist yet (on Kaggle the report path is
+    # /kaggle/working/cache/..., which nothing creates before the registry runs).
+    # Without this the whole run ends in FileNotFoundError *after* every model
+    # has already succeeded, which is the most wasteful possible failure.
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
     print(f"\nwrote {args.out}: {len(names)} models, {failures} failure(s), "
           f"torch={'yes' if have_torch else 'no'}", flush=True)

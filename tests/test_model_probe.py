@@ -235,3 +235,32 @@ def test_slow_models_are_still_registered():
     assert SLOW.issubset(set(PROBEABLE)), (
         f"SLOW names models outside the registry: {sorted(SLOW - set(PROBEABLE))}"
     )
+
+
+def test_fallback_detection_does_not_flag_healthy_models():
+    """A false fallback is as bad as a missed one: it hides real results.
+
+    The first version also treated ``fitted is False`` as a fallback, but
+    ModelMetrics.fitted defaults to False and only three call sites ever set it
+    True. A live Kaggle run therefore reported eight healthy models (fit_ets,
+    fit_kalman, fit_garch, fit_particle_filter, ...) as "skipped" purely because
+    their metrics had the default flag.
+    """
+    from operator1.model_probe import used_fallback
+
+    for name in ("fit_ets", "fit_kalman", "fit_garch", "fit_particle_filter", "fit_baseline"):
+        assert used_fallback(probe(name)) == "", f"{name} wrongly reported as a fallback"
+
+
+def test_fallback_detection_still_catches_the_torch_models_without_torch():
+    """Narrowing the detector must not lose the case it exists for."""
+    import importlib.util
+
+    from operator1.model_probe import used_fallback
+
+    if importlib.util.find_spec("torch") is not None:
+        pytest.skip("torch installed; the fallback path cannot be exercised here")
+
+    assert used_fallback(probe("fit_transformer")), "transformer fallback not detected"
+    # fit_lstm reports the failure through its metrics error string.
+    assert used_fallback(probe("fit_lstm")), "lstm fallback not detected"
