@@ -283,7 +283,14 @@ def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
                         random_state=kwargs.get("seed", DEFAULT_SEED))
     if name == "fit_transformer":
         from operator1.models.forecasting import fit_transformer
-        return fit_transformer(data, n_forecast=kwargs.get("n_forecast", 21))
+        # random_state must be forwarded. Without it the model keeps its default
+        # 42, so every probe of it is byte-identical and it looks deterministic
+        # even though it seeds torch.manual_seed -- which is exactly what the
+        # seed-sensitivity check first reported as an anomaly.
+        return fit_transformer(
+            data, n_forecast=kwargs.get("n_forecast", 21),
+            random_state=kwargs.get("seed", DEFAULT_SEED),
+        )
     if name == "run_monte_carlo":
         from operator1.models.monte_carlo import run_monte_carlo
         return run_monte_carlo(data, n_paths=kwargs.get("n_paths", 1500))
