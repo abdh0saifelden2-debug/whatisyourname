@@ -42,8 +42,31 @@ def _load() -> dict[str, Any]:
         logger.warning("Scoring weights config not found at %s", _CONFIG_PATH)
         return {}
 
+    # Reject duplicate top-level keys rather than silently collapsing them:
+    # yaml.safe_load keeps the last occurrence, so a duplicated block leaves the
+    # earlier one's keys as dead config with no visible symptom. Recovered work.
+    class _UniqueKeyLoader(yaml.SafeLoader):
+        """SafeLoader that refuses duplicate mapping keys."""
+
+    def _no_duplicates(loader: Any, node: Any, deep: bool = False) -> Any:
+        seen: set[Any] = set()
+        for key_node, _value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise ValueError(
+                    f"Duplicate YAML key '{key}' in {_CONFIG_PATH.name}. Merge the "
+                    "duplicate blocks -- the last occurrence silently overrides "
+                    "earlier ones, making their keys dead config."
+                )
+            seen.add(key)
+        return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+    _UniqueKeyLoader.add_constructor(
+        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates,
+    )
+
     with open(_CONFIG_PATH, encoding="utf-8") as fh:
-        data = yaml.safe_load(fh) or {}
+        data = yaml.load(fh, Loader=_UniqueKeyLoader) or {}
 
     logger.debug("Loaded scoring weights from %s (%d top-level keys)", _CONFIG_PATH, len(data))
     return data

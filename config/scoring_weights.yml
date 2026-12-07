@@ -265,14 +265,6 @@ uss_model_switching:
     tree_max_depth: 3
 
 # --- Gap 1: Options-derived signals ---
-options_signals:
-  put_call_ratio_weight: 0.20
-  risk_reversal_weight: 0.20
-  iv_skew_weight: 0.15
-  vix_term_structure_weight: 0.15
-  skew_index_weight: 0.15
-  variance_risk_premium_weight: 0.15
-
 # --- Gap 2: Geographic supply chain risk ---
 geographic_metrics:
   geo_hhi_threshold: 0.5
@@ -283,20 +275,7 @@ geographic_metrics:
   geo_concentration_weight: 0.3
 
 # --- Gap 3: Cross-asset sector rotation ---
-cross_asset_signals:
-  sector_rs_weight: 0.25
-  sector_dispersion_weight: 0.20
-  yield_curve_weight: 0.20
-  usd_momentum_weight: 0.15
-  cross_asset_stress_weight: 0.20
-
 # --- Gap 4: Event calendar ---
-event_calendar:
-  fomc_proximity_days: 5
-  earnings_proximity_days: 10
-  uncertainty_premium_max: 0.15
-  event_density_window_days: 30
-
 # --- Gap 5: DCF calibration (hedge fund engine) ---
 dcf_calibration:
   wacc_mean: 0.09
@@ -378,6 +357,13 @@ options_signals:
   near_term_dte_max: 60
   iv_window: 30
 
+  # Weights for the five options-derived signals.
+  put_call_ratio_weight: 0.20
+  risk_reversal_weight: 0.20
+  iv_skew_weight: 0.15
+  vix_term_structure_weight: 0.15
+  skew_index_weight: 0.15
+  variance_risk_premium_weight: 0.15
 # --- Cross-asset signals ---
 cross_asset_signals:
   momentum_window: 21
@@ -386,6 +372,11 @@ cross_asset_signals:
   stress_gold_weight: 0.25
   stress_usd_weight: 0.2
 
+  sector_rs_weight: 0.25
+  sector_dispersion_weight: 0.20
+  yield_curve_weight: 0.20
+  usd_momentum_weight: 0.15
+  cross_asset_stress_weight: 0.20
 # --- Event calendar ---
 event_calendar:
   uncertainty_decay_rate: 0.1
@@ -393,6 +384,10 @@ event_calendar:
   fomc_impact_days: 3
   earnings_impact_days: 5
 
+  fomc_proximity_days: 5
+  earnings_proximity_days: 10
+  uncertainty_premium_max: 0.15
+  event_density_window_days: 30
 # --- Jump-diffusion Monte Carlo ---
 jump_diffusion:
   min_lambda: 0.0                  # Floor for jump intensity (annualized)

@@ -21,31 +21,69 @@ logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _load_dotenv() -> None:
-    """Load variables from .env file if python-dotenv is available."""
-    env_path = _PROJECT_ROOT / ".env"
-    if not env_path.exists():
-        return
+def _kaggle_env_files() -> list[Path]:
+    """Every ``kaggle.env`` mounted under /kaggle/input, sorted for stability.
+
+    Recovered work. On Kaggle the dashboard ships its keys inside the private
+    dataset rather than relying on the secrets sidecar, which the API cannot
+    attach to a specific kernel version. Without this lookup a remote run found
+    no keys at all; the live run's "Loaded keys from dataset" line depended on
+    exactly this.
+    """
+    root = Path("/kaggle/input")
+    if not root.is_dir():
+        return []
+    try:
+        return sorted(p for p in root.rglob("kaggle.env") if p.is_file())
+    except OSError:
+        return []
+
+
+def _merge_env_file(env_path: Path) -> None:
+    """Load KEY=VALUE pairs from *env_path*, without overriding existing vars."""
     try:
         from dotenv import load_dotenv  # type: ignore[import-untyped]
         load_dotenv(env_path)
         logger.info("Loaded environment from %s", env_path)
+        return
     except ImportError:
-        # Manual fallback: parse simple KEY=VALUE lines
-        try:
-            with open(env_path, encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line or line.startswith("#") or "=" not in line:
-                        continue
-                    key, _, value = line.partition("=")
-                    key = key.strip()
-                    value = value.strip().strip('"').strip("'")
-                    if key and value:
-                        os.environ.setdefault(key, value)
-            logger.info("Loaded .env file manually (python-dotenv not installed)")
-        except Exception as exc:
-            logger.warning("Failed to parse .env file: %s", exc)
+        pass
+    except Exception as exc:
+        logger.warning("Failed to load %s: %s", env_path, exc)
+        return
+
+    # Manual fallback. Kept reachable: the previous shape nested this inside the
+    # ImportError branch, so the no-dotenv path led nowhere obvious.
+    try:
+        with open(env_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and value:
+                    os.environ.setdefault(key, value)
+        logger.info("Loaded %s manually (python-dotenv not installed)", env_path)
+    except Exception as exc:
+        logger.warning("Failed to parse %s manually: %s", env_path, exc)
+
+
+def _load_dotenv() -> None:
+    """Load keys from ``kaggle.env`` mounts, then the local ``.env``.
+
+    Kaggle first: a remote run must find its keys wherever the dashboard shipped
+    them. A local run is unaffected because ``/kaggle/input`` does not exist on a
+    laptop.
+    """
+    for candidate in _kaggle_env_files():
+        _merge_env_file(candidate)
+
+    env_path = _PROJECT_ROOT / ".env"
+    if not env_path.exists():
+        return
+    _merge_env_file(env_path)
 
 
 # All keys known to the pipeline.
