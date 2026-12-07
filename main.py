@@ -3785,7 +3785,16 @@ Non-interactive examples:
             if isinstance(premium, dict) and premium.get("pdf_path"):
                 logger.info("PDF saved: %s", premium["pdf_path"])
         except Exception as exc:
-            logger.error("Report generation failed: %s", exc)
+            # Log where it happened, not just what. The message alone
+            # ("'bool' object has no attribute 'get'") does not identify the
+            # line, and this path is predominantly exercised on Kaggle where the
+            # surrounding log is all you get back. exc_info puts the traceback in
+            # the run log, which is streamed to the dashboard.
+            logger.error(
+                "Report generation failed: %s: %s (see traceback below)",
+                type(exc).__name__, exc,
+            )
+            logger.error("Report generation traceback", exc_info=True)
 
         # Step 8-USS: Generate triage card when in company distress
         # Only for company_survival and extreme_survival (not modified_survival,
