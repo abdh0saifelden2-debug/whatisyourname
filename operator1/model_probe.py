@@ -50,8 +50,8 @@ import pandas as pd
 
 __all__ = [
     "DEFAULT_SEED",
+    "EXPECTED_MODEL_NAME",
     "SEED_SENSITIVE",
-    "SLOW",
     "STATEFUL",
     "is_seed_sensitive",
     "model_inputs",
@@ -222,6 +222,16 @@ _NO_INPUT_MODELS = frozenset(
 #       fresh bank each call, so the probe itself is deterministic; a caller
 #       reusing a long-lived bank should expect convergence, not noise.
 STATEFUL: frozenset[str] = frozenset({"compute_pid_adjustment"})
+
+# The model_name each estimator reports when it runs for real. A probe can only
+# tell "the real model ran" from "it silently degraded" by comparing against
+# this: fit_lstm returns model_name "gradient_boosting" with error=None after a
+# successful fallback, which is indistinguishable from a genuine
+# gradient_boosting run without knowing what to expect.
+EXPECTED_MODEL_NAME: dict[str, str] = {
+    "fit_lstm": "lstm",
+    "fit_transformer": "transformer",
+}
 
 # Models that take minutes rather than seconds. Not excluded from the registry --
 # they run fine on Kaggle -- but the CLI can skip them with --skip-slow.
@@ -428,7 +438,7 @@ def oracle(result: Any) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-def used_fallback(result: Any) -> str:
+def used_fallback(result: Any, expected_name: str | None = None) -> str:
     """Did this result come from a fallback rather than the real model?
 
     Both torch models silently degrade to a tree/linear estimator when torch is
@@ -448,21 +458,24 @@ def used_fallback(result: Any) -> str:
     if metrics is None and _is_metrics(result):
         metrics = result
     metrics = metrics if isinstance(metrics, (list, tuple)) else [metrics]
+    expected = EXPECTED_MODEL_NAME.get(expected_name or "")
     for m in metrics:
         name = str(getattr(m, "model_name", "") or "")
+        if expected and name and name != expected and "fallback" not in name.lower():
+            return f"expected model_name {expected!r}, got {name!r}"[:120]
         err = str(getattr(m, "error", "") or "")
-        # Only the name and the error text. ModelMetrics.fitted defaults to
-        # False and is set to True by just three call sites, so using it here
-        # marks most healthy models (fit_ets, fit_kalman, ...) as fallbacks --
-        # a false positive that hides real results. A live Kaggle run showed
-        # this: eight models were wrongly reported as skipped.
-        if (
-            "fallback" in name.lower()
-            or "fallback" in err.lower()
-            or "not installed" in err.lower()
-            or "requires torch" in err.lower()
-        ):
-            return (err or name)[:120]
+        # Two signals only, both from the metrics:
+        #   - a model_name that is not the expected one (or names itself a
+        #     fallback), which is how fit_lstm's switch to "gradient_boosting"
+        #     and fit_transformer's "transformer_fallback" show up
+        #   - an error that names a missing dependency
+        # Neither the log text nor ModelMetrics.fitted is used. fitted defaults
+        # to False and only three call sites set it True; a live Kaggle run
+        # showed that reading it marked eight healthy models as skipped.
+        if "fallback" in name.lower():
+            return name[:120]
+        if "requires torch" in err.lower() or "not installed" in err.lower():
+            return err[:120]
     return ""
 
 
@@ -520,7 +533,7 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
             first = oracle(probe(name, seed=DEFAULT_SEED))
             second = oracle(probe(name, seed=DEFAULT_SEED))
             other = oracle(probe(name, seed=DEFAULT_SEED + 1))
-            fallback = used_fallback(probe(name, seed=DEFAULT_SEED))
+            fallback = used_fallback(probe(name, seed=DEFAULT_SEED), expected_name=name)
             entry.update(
                 # "skipped" is deliberately distinct from "ok": a model that
                 # fell back (no torch) was never exercised, and counting it as a

@@ -249,7 +249,9 @@ def test_fallback_detection_does_not_flag_healthy_models():
     from operator1.model_probe import used_fallback
 
     for name in ("fit_ets", "fit_kalman", "fit_garch", "fit_particle_filter", "fit_baseline"):
-        assert used_fallback(probe(name)) == "", f"{name} wrongly reported as a fallback"
+        assert used_fallback(probe(name), expected_name=name) == "", (
+            f"{name} wrongly reported as a fallback"
+        )
 
 
 def test_fallback_detection_still_catches_the_torch_models_without_torch():
@@ -261,6 +263,8 @@ def test_fallback_detection_still_catches_the_torch_models_without_torch():
     if importlib.util.find_spec("torch") is not None:
         pytest.skip("torch installed; the fallback path cannot be exercised here")
 
-    assert used_fallback(probe("fit_transformer")), "transformer fallback not detected"
-    # fit_lstm reports the failure through its metrics error string.
-    assert used_fallback(probe("fit_lstm")), "lstm fallback not detected"
+    assert used_fallback(probe("fit_transformer"), expected_name="fit_transformer")
+    # fit_lstm degrades to model_name "gradient_boosting" with error=None, so it
+    # is only detectable by comparing against the expected name.
+    reason = used_fallback(probe("fit_lstm"), expected_name="fit_lstm")
+    assert reason and "gradient_boosting" in reason, reason
