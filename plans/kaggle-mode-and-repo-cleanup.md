@@ -766,3 +766,87 @@ the live run produced no markdown report at all.
 The user authorised use of the saved Kaggle credentials and quota for this work
 and will rotate them afterwards. No key value was printed at any point; the
 dataset carries them in `kaggle.env`, which stays inside the private dataset.
+
+---
+
+# PART 10 — v8: the models Kaggle exists for now actually run
+
+The stated purpose of this whole effort was the models the laptop cannot run.
+They run now, and getting there exposed that two of them had never run anywhere.
+
+## 10.1 The answer
+
+A probe kernel (`"mode": "probe"`) runs `python -m operator1.model_probe` on
+Kaggle after the same install-and-verify step, and writes
+`/kaggle/working/cache/model_probe_report.json`.
+
+Final measured result:
+
+```
+model_probe self-fingerprint: 48462ea448bda71c (604 lines)
+wrote .../model_probe_report.json: 26 models, 0 failure(s), torch=yes
+
+torch_available: True
+registry_size: 26
+ok: 26
+failures: 0
+skipped_by_dependency: []
+```
+
+| Model | Before | Now |
+|---|---|---|
+| `fit_lstm` | never ran (fell back, locally and on Kaggle) | **ok, 10.89s, reproducible** |
+| `fit_transformer` | never ran (fell back) | **ok, 5.53s, reproducible** |
+| `run_sensitivity_analysis` | too slow locally | ok |
+| `run_monte_carlo` | ok | ok (76.6s) |
+| 22 others | ok | ok |
+
+## 10.2 Why they had never run: it was our harness, not the models
+
+`fit_lstm` and `fit_transformer` take a plain `np.ndarray`. They were registered
+under `_CACHE_MODELS`, so the probe handed them a DataFrame, and
+`float(np.std(frame))` raised:
+
+```
+cannot convert the series to <class 'float'>
+@ forecasting.py, line 1192, in fit_lstm
+```
+
+With torch installed, that looked exactly like a model defect. It was a wrong
+input shape in the registry. They are now in `_SERIES_MODELS`.
+
+This is the single most useful thing the live pixels bought: the local machine
+could only ever report "no torch, fallback", which is indistinguishable from
+"broken". Only a machine with torch could reveal that the model was being fed
+the wrong thing.
+
+## 10.3 What each round of live runs found
+
+Not one of these was reachable from the laptop:
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | probe gated on `ANTHROPIC_API_KEY`, failed before running a model | secrets not required in probe mode |
+| 2 | report write `FileNotFoundError` after all 23 models succeeded | create the output parent dir |
+| 3 | `used_fallback` marked 8 healthy models as skipped (`fitted` defaults False) | judge from metrics only |
+| 4 | `used_fallback` missed `fit_lstm`, which records no error at all | compare against `EXPECTED_MODEL_NAME` |
+| 5 | fit_lstm/transformer fed a DataFrame | move to `_SERIES_MODELS` |
+| 6 | `_fit_linear_fallback` called `.reshape()` on a Series, so the fallback failed too | `np.asarray` first |
+| 7 | `SEED_SENSITIVE` omitted both torch models | added (found by the table-vs-reality test) |
+
+Findings 3 and 4 were opposite errors in the same function, found one run
+apart. That is the argument for the probe CLI rather than trusting a local
+paraphrase of remote behaviour.
+
+## 10.4 Still open
+
+- `fit_transformer` reports `seed_sensitive: False` while `fit_lstm` reports
+  True. Both seed `torch.manual_seed`. The transformer trained but did not vary
+  with the seed, which may be legitimate (deterministic architecture, or early
+  stopping swallowing the initialisation) or may indicate the seed is not
+  reaching the model. Not resolved; recorded rather than guessed.
+- The pipeline's own LSTM path is `fit_batched_lstm`, not `fit_lstm`. The
+  batched path logged "fewer than 2 valid variables, skipping" on a real run,
+  which is a data-sufficiency question, not a dependency one.
+- GPU is still never requested (`enable_gpu: False`, no `acc`), so all of this
+  ran on CPU.
