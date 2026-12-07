@@ -627,3 +627,54 @@ def test_probe_mode_ships_no_secrets_at_all():
     """A probe runs models on synthetic inputs and needs no credential."""
     source = Path(kr.__file__).read_text(encoding="utf-8")
     assert "shipped_keys = [] if probe_mode else _write_key_files" in source
+
+
+# ---------------------------------------------------------------------------
+# The uploaded code must not be able to start another Kaggle run.
+#
+# kaggle_runner.py is the orchestrator: it holds kernels_push and
+# dataset_create_*. It used to ship inside the source bundle, which put
+# "start a new Kaggle run" capability in the exact code Kaggle executes.
+# Nothing remote imports it (the kernel calls main.py or model_probe directly),
+# so excluding it costs nothing and removes the capability.
+# ---------------------------------------------------------------------------
+
+
+def test_kaggle_runner_is_never_shipped():
+    assert kr._is_ignored(Path("operator1/monitoring/kaggle_runner.py")) is True
+
+
+def test_shipped_bundle_contains_no_push_capable_code(tmp_path):
+    """Scanned by content, not by filename -- re-adding a similar file fails too."""
+    dest = tmp_path / "src.zip"
+    kr.build_repo_zip(dest)
+    with zipfile.ZipFile(dest) as z:
+        offenders = []
+        for name in z.namelist():
+            if not name.endswith(".py"):
+                continue
+            body = z.read(name).decode("utf-8", "replace")
+            if any(api in body for api in ("kernels_push", "dataset_create_new")):
+                offenders.append(name)
+        # main.py is present, so the bundle is otherwise valid.
+        assert "main.py" in z.namelist()
+    assert not offenders, f"push-capable code shipped: {offenders}"
+
+
+def test_build_repo_zip_refuses_push_capable_code(tmp_path, monkeypatch):
+    """The guard must fire, not just the ignore rule.
+
+    Simulated by pointing the ignore rule at nothing, so the orchestrator would
+    otherwise be included -- the guard is what has to catch it.
+    """
+    monkeypatch.setattr(kr, "_NEVER_SHIP", ())
+
+    with pytest.raises(RuntimeError, match="start a new Kaggle run"):
+        kr.build_repo_zip(tmp_path / "bad.zip")
+
+
+def test_br_cvm_still_receives_kaggle_credentials(tmp_path):
+    """Brazil downloads a Kaggle mirror dataset, so it genuinely needs them."""
+    kr._write_key_files(tmp_path, "br_cvm")
+    body = (tmp_path / "kaggle.env").read_text(encoding="utf-8")
+    assert "KAGGLE_USERNAME=" in body and "KAGGLE_KEY=" in body

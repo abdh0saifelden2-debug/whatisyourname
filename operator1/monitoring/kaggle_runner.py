@@ -82,6 +82,13 @@ _IGNORE_DIRS = {
 }
 _IGNORE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp"}
 
+# Files that must never leave the laptop. This module is the orchestrator: it
+# holds kernels_push / dataset_create_*, which is exactly the capability a remote
+# run must not have. Shipping it would put "start a new Kaggle run" code inside
+# the code Kaggle executes. Nothing on Kaggle imports it -- the kernel script
+# calls main.py or model_probe directly -- so excluding it costs nothing.
+_NEVER_SHIP = ("operator1/monitoring/kaggle_runner.py",)
+
 
 def _is_ignored(rel: Path) -> bool:
     """Should this repo-relative path be left out of the bundle?
@@ -93,6 +100,8 @@ def _is_ignored(rel: Path) -> bool:
     root, so a *nested* directory with an ignored name is still skipped -- which
     is the actual intent of the entry.
     """
+    if rel.as_posix() in _NEVER_SHIP:
+        return True
     if any(part in _IGNORE_DIRS for part in rel.parts):
         return True
     return rel.suffix in _IGNORE_SUFFIXES
@@ -570,6 +579,27 @@ def build_repo_zip(dest: Path) -> None:
                 f"{len(members)} file(s) resolved from "
                 f"_COPY_DIRS={_COPY_DIRS} _COPY_FILES={_COPY_FILES}. "
                 "The kernel would stage nothing and exit 2."
+            )
+
+        # Hard guard: the uploaded code must not be able to start another Kaggle
+        # run. Checked by scanning what was actually written, so re-adding a
+        # push-capable file (or a second orchestrator) fails here instead of
+        # silently shipping the capability to the remote box.
+        _PUSH_APIS = ("kernels_push", "dataset_create_new", "dataset_create_version")
+        offenders = []
+        for name in members:
+            if not name.endswith(".py"):
+                continue
+            body = z.read(name).decode("utf-8", "replace")
+            hits = [api for api in _PUSH_APIS if api in body]
+            if hits:
+                offenders.append(f"{name} ({', '.join(hits)})")
+        if offenders:
+            raise RuntimeError(
+                "Refusing to upload code that can start a new Kaggle run: "
+                + "; ".join(offenders)
+                + ". Add it to _NEVER_SHIP -- the remote run must not be able to "
+                "push kernels or create datasets."
             )
 
 
