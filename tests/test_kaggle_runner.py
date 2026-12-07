@@ -584,3 +584,46 @@ def test_probe_mode_requires_no_secrets():
 
     # And the pipeline path must still demand them.
     assert kr.required_secret_names("ca_sedar", ["--market", "ca_sedar"])
+
+
+# ---------------------------------------------------------------------------
+# Which secrets travel to Kaggle.
+#
+# The kernel already runs *as* the Kaggle account, so KAGGLE_USERNAME /
+# KAGGLE_KEY are only useful when a wrapper downloads a Kaggle-hosted dataset
+# from inside the run. Shipping them everywhere puts the account's own
+# credentials into a dataset for no benefit -- and a real push record showed
+# exactly that: 10 keys including both, for a model probe that needs none.
+# ---------------------------------------------------------------------------
+
+
+def _env_names(tmp_path, market: str) -> set[str]:
+    (tmp_path / "kaggle.env").unlink(missing_ok=True)
+    kr._write_key_files(tmp_path, market)
+    f = tmp_path / "kaggle.env"
+    if not f.exists():
+        return set()
+    return {
+        line.split("=", 1)[0].strip()
+        for line in f.read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.startswith("#")
+    }
+
+
+def test_kaggle_credentials_are_not_shipped_for_ordinary_markets(tmp_path):
+    for market in ("ca_sedar", "us_sec_edgar", ""):
+        names = _env_names(tmp_path, market)
+        assert "KAGGLE_USERNAME" not in names, f"{market} leaked the username"
+        assert "KAGGLE_KEY" not in names, f"{market} leaked the API key"
+
+
+def test_kaggle_credentials_are_shipped_only_where_a_kaggle_dataset_is_needed(tmp_path):
+    """br_cvm downloads a Kaggle mirror dataset, so it genuinely needs them."""
+    names = _env_names(tmp_path, "br_cvm")
+    assert "KAGGLE_USERNAME" in names and "KAGGLE_KEY" in names
+
+
+def test_probe_mode_ships_no_secrets_at_all():
+    """A probe runs models on synthetic inputs and needs no credential."""
+    source = Path(kr.__file__).read_text(encoding="utf-8")
+    assert "shipped_keys = [] if probe_mode else _write_key_files" in source

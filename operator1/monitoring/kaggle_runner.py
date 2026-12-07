@@ -202,19 +202,50 @@ def repo_fingerprint() -> str:
     return digest.hexdigest()
 
 
-def _write_key_files(dataset_dir: Path) -> list[str]:
-    """Write ``kaggle.env`` into *dataset_dir* with all keys from .env/secrets."""
+# Credentials that must not travel to Kaggle by default: the kernel already
+# runs *as* the Kaggle account, so KAGGLE_USERNAME/KAGGLE_KEY are only useful if
+# a wrapper downloads a Kaggle-hosted dataset from inside the run. The one place
+# that happens is br_cvm_wrapper (Brazil), which pulls a mirror dataset -- and
+# only that market is allowed to carry them. Shipping them everywhere would put
+# the account's own credentials into a dataset for no benefit.
+_SELF_CREDENTIALS = frozenset({"KAGGLE_USERNAME", "KAGGLE_KEY"})
+
+# Markets whose wrapper legitimately needs Kaggle credentials at run time.
+_MARKETS_NEEDING_SELF_CREDENTIALS = frozenset({"br_cvm"})
+
+
+def _write_key_files(dataset_dir: Path, market: str = "") -> list[str]:
+    """Write ``kaggle.env`` into *dataset_dir* with the keys the run needs.
+
+    KAGGLE_USERNAME / KAGGLE_KEY are withheld unless *market* actually uses a
+    Kaggle-hosted dataset (see ``_MARKETS_NEEDING_SELF_CREDENTIALS``).
+    """
     from operator1.secrets_loader import load_secrets
 
+    allow_self = market.strip().lower() in _MARKETS_NEEDING_SELF_CREDENTIALS
     keys = load_secrets()
     lines = []
     names = []
+    withheld = []
     for name, value in keys.items():
-        if value:
-            lines.append(f"{name}={value}")
-            names.append(name)
+        if not value:
+            continue
+        if name in _SELF_CREDENTIALS and not allow_self:
+            withheld.append(name)
+            continue
+        lines.append(f"{name}={value}")
+        names.append(name)
     if names:
         (dataset_dir / SECRETS_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if withheld:
+        # This module reports through stdout (see _poll_kernel), not a logger.
+        print(
+            "Not shipping "
+            + ", ".join(sorted(withheld))
+            + f" to Kaggle: the kernel already runs as that account and market "
+            f"{market or '(none)'!r} does not download a Kaggle dataset",
+            flush=True,
+        )
     return names
 
 
@@ -1036,7 +1067,9 @@ def push_job(job_path: Path) -> dict[str, Any]:
         _emit_stage(1, 4, "Packaging repository")
         build_repo_zip(dataset_dir / "operator1-src.zip")
         _write_dataset_metadata(dataset_dir, username)
-        shipped_keys = _write_key_files(dataset_dir)
+        # A probe exercises models on synthetic inputs; it touches no market and
+        # no API key. Shipping any secret there is pure exposure with no use.
+        shipped_keys = [] if probe_mode else _write_key_files(dataset_dir, market)
         fingerprint = repo_fingerprint()
         secret_names = (
             # A model probe exercises the models, not the data sources, so it
