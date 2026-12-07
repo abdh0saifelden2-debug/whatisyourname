@@ -568,3 +568,19 @@ def test_probe_mode_changes_the_kernel_fingerprint():
     a = kr.kernel_fingerprint(["--market", "ca_sedar"], ["X"])
     b = kr.kernel_fingerprint(["--market", "ca_sedar"], ["X"], probe_mode=True)
     assert a != b
+
+
+def test_probe_mode_requires_no_secrets():
+    """A model probe must not be gated on data-source API keys.
+
+    The first live probe failed with "MISSING SECRET: ANTHROPIC_API_KEY" before
+    running a single model. The secret gate protects the pipeline's data
+    fetches; probe mode touches none of them.
+    """
+    source = Path(kr.__file__).read_text(encoding="utf-8")
+    # The gate must be conditional on probe_mode.
+    assert "if probe_mode" in source
+    assert "else required_secret_names(market, main_args)" in source
+
+    # And the pipeline path must still demand them.
+    assert kr.required_secret_names("ca_sedar", ["--market", "ca_sedar"])

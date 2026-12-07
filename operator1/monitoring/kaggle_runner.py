@@ -1038,7 +1038,15 @@ def push_job(job_path: Path) -> dict[str, Any]:
         _write_dataset_metadata(dataset_dir, username)
         shipped_keys = _write_key_files(dataset_dir)
         fingerprint = repo_fingerprint()
-        secret_names = required_secret_names(market, main_args)
+        secret_names = (
+            # A model probe exercises the models, not the data sources, so it
+            # needs no API keys. Requiring them made the first probe attempt fail
+            # with "MISSING SECRET: ANTHROPIC_API_KEY" before running a single
+            # model -- the secret gate exists for the pipeline, not for this.
+            []
+            if probe_mode
+            else required_secret_names(market, main_args)
+        )
         kfp = kernel_fingerprint(main_args, secret_names, probe_mode=probe_mode)
 
         # Reuse the existing dataset when the packaged source is unchanged.
