@@ -60,6 +60,51 @@ _HORIZON_DAYS: dict[str, int] = {
 _MAX_SCORE_ATTEMPTS = 3
 
 
+# Coverage snapshots across successive scoring runs. Append-only JSONL so a
+# truncated tail costs at most one line, and so history is never rewritten.
+HISTORY_PATH = Path("cache") / "prediction_metrics_history.jsonl"
+
+
+def snapshot(
+    report: dict[str, Any],
+    path: Path | str | None = None,
+) -> Path:
+    """Append a compact summary of *report* to the metrics history.
+
+    The rest of this module describes the *current* calibration. Without a
+    history there is no way to tell a genuine fix from a coincidence: coverage
+    that moved from 0.71 to 0.88 after a change looks identical to noise unless
+    the earlier value was recorded. Only the fields needed to plot a trend are
+    kept -- the full report already exists in ``prediction_metrics.json``.
+
+    Returns the path written. Never raises on a write failure: measurement must
+    not be able to abort a scoring run.
+    """
+    target = Path(path) if path else HISTORY_PATH
+    entry = {
+        "generated_at": report.get("generated_at") or _utcnow(),
+        "n_scored": report.get("n_scored", 0),
+        "overall": {
+            k: v for k, v in (report.get("overall") or {}).items()
+            if k in ("mae", "coverage", "mean_width", "coverage_width_criterion", "hit_rate")
+        },
+        "by_horizon": {
+            h: {
+                k: v for k, v in (b or {}).items()
+                if k in ("n_scored", "coverage", "mean_width", "coverage_width_criterion")
+            }
+            for h, b in (report.get("by_horizon") or {}).items()
+        },
+    }
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, default=str) + "\n")
+    except OSError as exc:
+        logger.warning("could not append metrics history to %s: %s", target, exc)
+    return target
+
+
 def _progress(stage: str, done: int, total: int, detail: str = "") -> None:
     """Emit a machine-readable progress line (consumed by the dashboard)."""
     line = json.dumps(
@@ -448,6 +493,30 @@ def winkler_interval_score(
     return (total / usable, usable)
 
 
+def _ordered_horizons(mapping: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Horizon items in trading-day order; unknown labels last, alphabetical."""
+    known = ["1d", "5d", "21d", "63d", "252d"]
+    ordered = [(h, mapping[h]) for h in known if h in mapping]
+    ordered += sorted((k, v) for k, v in mapping.items() if k not in known)
+    return ordered
+
+
+def coverage_vs_nominal_gap(
+    coverage: float, nominal: float = 0.90,
+) -> float:
+    """Absolute distance between measured coverage and its nominal target.
+
+    ``coverage`` and mean width must be read together, so neither is a verdict
+    on its own; this is the single number for coverage alone, and it is what the
+    Accuracy page sorts on. Returns ``nan`` when coverage was never measured --
+    0 would read as "perfectly calibrated", which is the opposite of the truth.
+    """
+    lo, hi = _finite(coverage), _finite(nominal)
+    if lo is None or hi is None:
+        return float("nan")
+    return abs(lo - hi)
+
+
 def coverage_width_criterion(
     coverage: float, mean_width: float, target: float = 0.90, eta: float = 50.0,
     width_scale: float | None = None,
@@ -786,6 +855,26 @@ def render_report_markdown(report: dict[str, Any]) -> str:
         "",
     ]
     lines += _table("By horizon", report.get("by_horizon") or {}, "Horizon")
+
+    # State the coverage deviation numerically. "coverage 0.87" requires the
+    # reader to know the target is 0.90 and do the subtraction; the Accuracy page
+    # plots this, so the text should agree with the picture.
+    _bh = report.get("by_horizon") or {}
+    _gaps = [
+        (h, _fmt(b.get("coverage")), coverage_vs_nominal_gap(b.get("coverage")))
+        for h, b in _ordered_horizons(_bh)
+    ] if _bh else []
+    _gaps = [(h, cov, g) for h, cov, g in _gaps if not math.isnan(g)]
+    if _gaps:
+        lines += [
+            "### Coverage vs nominal (target 0.90)",
+            "",
+            "| horizon | measured | gap |",
+            "|---|---|---|",
+        ]
+        lines += [f"| {h} | {cov} | {g:.3f} |" for h, cov, g in _gaps]
+        lines.append("")
+
     lines += _table("By model", report.get("by_model_used") or {}, "Model")
     lines += _table(
         "By effective sample size (real filings behind the series)",

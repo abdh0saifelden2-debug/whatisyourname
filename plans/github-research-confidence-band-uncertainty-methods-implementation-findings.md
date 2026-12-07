@@ -314,3 +314,72 @@ conclusion is narrower than it first appeared: MAPIE is the right *reference and
 validator* for our intervals, not automatically the right *replacement*, because
 the exchangeability caveat (F1) means it must be used through its time-series
 path and checked against EnbPI's non-exchangeable formulation.
+
+---
+
+# Qlib report architecture: what was copied, and what was deliberately not
+
+Researched from `microsoft/qlib` source (not summaries) to answer "does Qlib
+display better than our NiceGUI dashboard, and what can we take from it".
+
+## The comparison, settled
+
+They are different *kinds* of thing, so "better" does not apply:
+
+| | Qlib | Operator 1 |
+|---|---|---|
+| Stack | matplotlib/plotly PNGs + notebook | NiceGUI (Vue/Quasar) + Plotly + ECharts |
+| Interaction | static images | live widgets, hover, zoom |
+| Purpose | model **evaluation** for quant researchers | an **operating console** for one company |
+
+NiceGUI is the right choice for the console. But Qlib is clearly ahead on one
+axis, and it is the axis that matters here: it treats *evaluation* graphs as
+first-class. Its report set is `score_ic_graph`, `model_performance_graph`
+(quintile groups + long-short + long-average, IC histogram, monthly IC, IC Q-Q
+plot, autocorrelation), `cumulative_return_graph`, `risk_analysis_graph`,
+`rank_label_graph`.
+
+Our gap was concrete and measurable: `summarise()` already computed
+`rank_ic_by_date`, `quantile_spreads`, `coverage`, `mean_width`, `cwc` -- and
+**nothing plotted any of it**. Four metrics rendered as markdown tables only.
+
+## Copied (with attribution in the module docstring)
+
+| Qlib | Ours | Note |
+|---|---|---|
+| `GRAPH_FUNCTIONS` registry | `CHART_FUNCTIONS` in `monitoring/evaluation_charts.py` | same shape; unknown name raises and lists valid names. Consistent with our existing `MODEL_TESTS`. |
+| `guess_plotly_rangebreaks` | `rangebreaks()` | ported; removes weekend/holiday gaps from financial time axes |
+| `score_ic_graph` | `rank_ic_series()` | rank IC over time |
+| `_group_return` | `quantile_spread()` | per-bucket realised return, with the `monotonic` flag surfaced in the title |
+| `show_notebook=False → return figures` | every chart is pure, returns `Figure` or `None` | no I/O, no render, testable |
+| "metrics are calculated by **summation** ... avoids plots being skewed exponentially" | adopted as the accumulation rule for bucket returns | a decision worth stating rather than inheriting |
+
+Added beyond Qlib, because our failure mode differs: `coverage_vs_nominal`,
+`coverage_width_scatter` (the calibration plane), `size_stratified_coverage_chart`,
+`cwc_series`, `winkler_series`, `hit_rate_series`. Qlib does not need these -- it
+does not publish intervals -- but they are the charts that make an interval bug
+visible, which is the point.
+
+## NOT copied, with reasons
+
+- **`cumulative_return` / `risk_analysis`.** Portfolio math: many stocks,
+  positions, costs, benchmark. Operator 1 analyses one company. Borrowing these
+  without a portfolio would produce confident-looking numbers with no referent.
+  Same conclusion as the earlier research note: Qlib is adjacent, not overlapping.
+- **`_plot_qq`.** Uses `sm.qqplot` → matplotlib → manual trace extraction, with a
+  documented `mpl_to_plotly` workaround upstream. If adopted, use plotly's native
+  statistics instead of porting that workaround.
+- **`pred_turnover`.** Only meaningful with a rebalancing portfolio.
+
+## The two-witness arrangement
+
+`formal/Interval.lean` proves the interval **algebra** (bounds, scaling,
+monotonicity, and that the old `abs_cap` provably erased widening).
+`evaluation_charts` measures the interval **calibration**.
+
+Neither substitutes for the other: the proof says the construction is correct for
+every input, the charts say whether the inputs were right. `abs_cap` is the case
+that shows both are needed -- Lean proves it was wrong, the calibration plane
+makes it visible, and `test_collapsed_widths_stack_vertically` pins that the
+chart can actually see it (one x-value, coverage pinned at nominal, which is
+precisely why coverage alone could not have caught it).

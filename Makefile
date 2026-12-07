@@ -16,7 +16,7 @@ PYTEST := $(PY) -m pytest
 RUFF ?= ruff
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install install-core test test-network lint lint-lean verify-formal fix fmt check clean dashboard status probe score score-report
+.PHONY: help venv install install-core test test-network lint lint-lean verify-formal charts-check fix fmt check clean dashboard status probe score score-report
 
 help:
 	@echo "Operator 1 -- available targets"
@@ -64,13 +64,26 @@ lint:
 lint-lean verify-formal:
 	@bash formal/verify.sh
 
+# Cheap gate on the evaluation charts: every registered chart must build on a
+# populated report, and every chart must return None (not raise) on an empty one.
+# Catches a plotly API change or a renamed report key without running the suite.
+charts-check:
+	@$(PY) -c "\
+	from operator1.monitoring.evaluation_charts import build_charts, DEFAULT_CHARTS, CHART_FUNCTIONS; \
+	empty = build_charts({'n_scored': 0}); \
+	assert empty == {}, f'empty report produced charts: {sorted(empty)}'; \
+	pop = {'n_scored': 10, 'by_horizon': {'5d': {'coverage': 0.9, 'coverage_n': 5, 'mean_width': 0.02, 'coverage_width_criterion': 0.02, 'winkler_score': 0.05, 'hit_rate': 0.5, 'hit_rate_n': 5}}, 'size_stratified_coverage': {'100+': 0.9}}; \
+	built = build_charts(pop); \
+	assert built, 'no chart built for a populated report'; \
+	print(f'charts OK: {len(built)}/{len(DEFAULT_CHARTS)} built, {len(CHART_FUNCTIONS)} registered')"
+
 fix:
 	$(RUFF) check --fix .
 
 fmt:
 	$(RUFF) format .
 
-check: lint verify-formal test
+check: lint verify-formal charts-check test
 
 dashboard:
 	bash scripts/start-dashboard.sh

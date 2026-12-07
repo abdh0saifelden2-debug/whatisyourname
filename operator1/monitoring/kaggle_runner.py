@@ -134,6 +134,12 @@ _PUBLISH_ALLOW = (
     "company_profile.json",
     "estimation_coverage.json",
     "data_quality_report.json",
+    # Scored-prediction metrics. Without these the Accuracy page has nothing to
+    # read from a Kaggle run, so the charts would be blank locally even after the
+    # remote run scored outcomes.
+    "prediction_metrics.json",
+    "prediction_metrics.md",
+    "prediction_metrics_history.jsonl",
     "report",
 )
 

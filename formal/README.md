@@ -75,3 +75,22 @@ Stated so the boundary is not mistaken for completeness:
 
 So: the *algebra* of the interval construction is now verified. Its
 *calibration* remains empirical.
+
+## Relationship to the evaluation charts
+
+This directory proves the interval **algebra**: that `lower <= point <= upper`,
+that width scales, that the cap never distorts an honest interval, and that the
+old `abs_cap` provably erased widening.
+
+`operator1/monitoring/evaluation_charts.py` measures the interval **calibration**:
+whether real outcomes land inside the published bands at the rate they claim.
+
+The two are complementary, and `abs_cap` is the case that shows why both are
+needed. Lean proves the old rule was wrong for every input; the calibration
+plane makes it visible in one glance (a vertical stack of horizons at one width,
+with coverage pinned at nominal -- which is exactly why coverage alone could not
+have caught it). `tests/test_evaluation_charts.py::
+test_collapsed_widths_stack_vertically` pins that the chart can see it.
+
+Neither substitutes for the other. A proof cannot tell you the inputs were
+sensible; a chart cannot tell you a property holds for every input.

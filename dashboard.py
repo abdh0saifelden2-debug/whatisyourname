@@ -442,6 +442,7 @@ def create_main_layout():
         tab_home = ui.tab("Home", icon="home")
         tab_analyze = ui.tab("New Analysis", icon="search")
         tab_report = ui.tab("Report", icon="description")
+        tab_accuracy = ui.tab("Accuracy", icon="insights")
         tab_weights = ui.tab("Scoring Weights", icon="tune")
         tab_health = ui.tab("Health", icon="monitor_heart")
         tab_models = ui.tab("Model Tests", icon="science")
@@ -454,6 +455,8 @@ def create_main_layout():
             render_analyze()
         with ui.tab_panel(tab_report).classes("p-6"):
             render_report()
+        with ui.tab_panel(tab_accuracy).classes("p-6"):
+            render_accuracy()
         with ui.tab_panel(tab_weights).classes("p-6"):
             render_scoring_weights()
         with ui.tab_panel(tab_health).classes("p-6"):
@@ -1445,6 +1448,174 @@ def _update_markets(region: str, market_select):
         market_select.value = state.market_id if state.market_id in options else first_id
         state.market_id = market_select.value
     market_select.update()
+
+
+# ---------------------------------------------------------------------------
+# Page: Accuracy -- is the forecast any good?
+#
+# Deliberately separate from the Report tab. Report answers "what does this
+# company look like" (price, survival, health, sentiment). This answers "is the
+# prediction any good" (coverage vs nominal, width, IC). They have different
+# data sources: Report reads the company profile, Accuracy reads the scored
+# prediction ledger written by `make score`.
+# ---------------------------------------------------------------------------
+
+
+def _load_metrics() -> dict:
+    """Read the scored-prediction report, or ``{}`` when it does not exist.
+
+    Cached on the file's mtime so the charts are not rebuilt on every page
+    visit -- plotly figure construction is not free and this page is a viewer.
+    """
+    path = Path("cache") / "prediction_metrics.json"
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return {}
+    cached = getattr(_load_metrics, "_cache", None)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("could not read %s: %s", path, exc)
+        return {}
+    _load_metrics._cache = (stamp, data)  # type: ignore[attr-defined]
+    return data
+
+
+def _load_metric_history() -> list[dict]:
+    """Coverage snapshots across successive scoring runs, oldest first."""
+    path = Path("cache") / "prediction_metrics_history.jsonl"
+    if not path.exists():
+        return []
+    out: list[dict] = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue  # a truncated final line must not lose the history
+            if isinstance(entry, dict):
+                out.append(entry)
+    except OSError as exc:
+        logger.warning("could not read %s: %s", path, exc)
+    return out
+
+
+def _accuracy_no_data_panel(report: dict) -> None:
+    """Explain why there is nothing to show, and how to fix it.
+
+    The metrics file exists from the first run but reports n_scored: 0 until
+    predictions have matured past their target date -- so this is the ordinary
+    first-visit state, not an error. Saying so is the difference between "the
+    app is broken" and "come back in five days".
+    """
+    n = report.get("n_scored", 0) if report else 0
+    with ui.card().classes("p-4 max-w-3xl"):
+        ui.label("No scored predictions yet").classes("text-lg font-bold")
+        if not report:
+            ui.label(
+                "No metrics file found. Scoring has not been run in this workspace."
+            ).classes("text-sm text-gray-400")
+        else:
+            ui.label(
+                f"Scoring has run, but {n} predictions have realised outcomes so far."
+            ).classes("text-sm text-gray-400")
+        ui.label(
+            "A prediction can only be scored once its target date has passed, so a "
+            "fresh run reports zero until then."
+        ).classes("text-sm text-gray-400 mt-2")
+        ui.label("To score what is due now:").classes("text-sm mt-3")
+        ui.code("make score\nmake score-report       # metrics only, no fetch")
+        ui.label(
+            "Charts appear here once at least one prediction has been scored."
+        ).classes("text-sm text-gray-400 mt-2")
+
+
+def _accuracy_charts_panel(report: dict) -> None:
+    """Render the evaluation charts, skipping any without data."""
+    from operator1.monitoring.evaluation_charts import (
+        CHART_FUNCTIONS,
+        DEFAULT_CHARTS,
+        build_charts,
+        coverage_history,
+    )
+
+    built = build_charts(report, DEFAULT_CHARTS)
+
+    history_fig = None
+    try:
+        history_fig = coverage_history(_load_metric_history())
+    except Exception as exc:
+        logger.warning("coverage history chart failed: %s", exc)
+
+    if not built and history_fig is None:
+        _accuracy_no_data_panel(report)
+        return
+
+    overall = report.get("overall") or {}
+    with ui.row().classes("gap-6 flex-wrap"):
+        for label, key in (
+            ("scored", "n_scored"),
+            ("MAE", "mae"),
+            ("coverage", "coverage"),
+            ("mean width", "mean_width"),
+            ("hit rate", "hit_rate"),
+        ):
+            val = report.get(key) if key == "n_scored" else overall.get(key)
+            with ui.card().classes("p-3 min-w-32"):
+                ui.label(label).classes("text-xs text-gray-400")
+                try:
+                    shown = f"{int(val)}" if key == "n_scored" else f"{float(val):.4g}"
+                except (TypeError, ValueError):
+                    shown = "n/a"
+                ui.label(shown).classes("text-lg font-bold")
+
+    # Cross-sectional metrics need several companies on the same target date.
+    # Say so rather than leaving two blank panels, which reads as a bug.
+    cs = report.get("cross_sectional") or {}
+    cs_usable = any(
+        isinstance(b, dict) and b.get("n_cross_sections")
+        for b in cs.values()
+    ) if isinstance(cs, dict) else False
+    if not cs_usable:
+        ui.label(
+            "Cross-sectional IC is not shown: it needs at least 5 companies scored "
+            "against the same target date, and this workspace has fewer."
+        ).classes("text-sm text-gray-400 mt-2")
+
+    if history_fig is not None:
+        ui.label("Coverage over successive scoring runs").classes("text-lg font-bold mt-4")
+        ui.plotly(history_fig).classes("w-full h-80")
+
+    for name in DEFAULT_CHARTS:
+        fig = built.get(name)
+        if fig is None:
+            continue
+        desc = CHART_FUNCTIONS[name][1]
+        ui.label(desc).classes("text-lg font-bold mt-4")
+        ui.plotly(fig).classes("w-full h-80")
+
+
+def render_accuracy():
+    """Accuracy page: measures whether the published intervals are honest."""
+    ui.label("Prediction Accuracy").classes("text-2xl font-bold")
+    ui.label(
+        "Measurement only -- no gates. Coverage and width must be read together: "
+        "wide intervals always cover."
+    ).classes("text-sm text-gray-400 mb-4")
+
+    report = _load_metrics()
+    try:
+        _accuracy_charts_panel(report)
+    except Exception as exc:
+        # The page is a viewer; a chart failure must never take the app down.
+        logger.error("accuracy page failed: %s", exc, exc_info=True)
+        ui.label(f"Could not render accuracy charts: {exc}").classes("text-red-400")
 
 
 # ---------------------------------------------------------------------------

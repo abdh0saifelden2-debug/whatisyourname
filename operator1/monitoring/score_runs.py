@@ -319,6 +319,12 @@ def write_report(path: Path | str | None = None) -> dict:
         json.dumps(report, indent=2, default=str), encoding="utf-8"
     )
     metrics_md.write_text(pl.render_report_markdown(report), encoding="utf-8")
+
+    # Append to the history so coverage can be tracked across scoring runs. A
+    # single number cannot distinguish a real fix from noise; the trend can.
+    # Written beside the ledger for the same reason as the files above.
+    pl.snapshot(report, target_dir / "prediction_metrics_history.jsonl")
+
     logger.info("Metrics written: %s and %s", metrics_json, metrics_md)
     return report
 
