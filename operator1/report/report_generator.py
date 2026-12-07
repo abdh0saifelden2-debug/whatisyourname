@@ -5207,12 +5207,23 @@ def generate_charts(
         if series and len(series) >= 5:
             fig, ax = plt.subplots(figsize=(16, 7))
             dates = list(range(len(series)))
+            # Candlesticks need all four prices on every bar. The old check only
+            # counted `opens`, so a series missing highs/lows/closes still tried
+            # to draw and the following loop would KeyError or plot a degenerate
+            # bar. Require all four to be complete, which is what the per-column
+            # list comprehensions were evidently trying to express.
             opens = [c["open"] for c in series if c.get("open")]
             highs = [c["high"] for c in series if c.get("high")]
             lows = [c["low"] for c in series if c.get("low")]
             closes = [c["close"] for c in series if c.get("close")]
 
-            if len(opens) == len(series):
+            complete = (
+                len(opens) == len(series)
+                and len(highs) == len(series)
+                and len(lows) == len(series)
+                and len(closes) == len(series)
+            )
+            if complete:
                 # Draw candlesticks manually
                 for i, candle in enumerate(series):
                     o, h, l, c_ = candle["open"], candle["high"], candle["low"], candle["close"]

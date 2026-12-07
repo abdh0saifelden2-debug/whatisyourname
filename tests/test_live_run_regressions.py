@@ -121,3 +121,29 @@ def test_all_optional_profile_sections_expose_available():
 
     from operator1.models.pid_controller import PIDBankResult
     assert "available" in PIDBankResult().to_dict()
+
+
+def test_candlestick_completeness_requires_all_four_prices():
+    """A bar missing high/low/close must not be drawn as a candle.
+
+    The chart code built `opens`, `highs`, `lows`, `closes` and then only tested
+    `len(opens) == len(series)`. A series whose bars were missing 'high' still
+    passed that test, and the drawing loop immediately does candle["high"], so
+    the chart raised KeyError instead of falling through to the fallback path.
+    Found via ruff's F841 for the unused list and traced to the guard it should
+    have been used in.
+    """
+    import ast
+    from pathlib import Path
+
+    import operator1.report.report_generator as rg
+
+    src = Path(rg.__file__).read_text(encoding="utf-8")
+    fn = next(
+        n for n in ast.walk(ast.parse(src))
+        if isinstance(n, ast.FunctionDef) and n.name == "generate_charts"
+    )
+    body = ast.get_source_segment(src, fn) or ""
+    # The guard must consult all four lists, not just opens.
+    for name in ("highs", "lows", "closes"):
+        assert f"len({name}) == len(series)" in body, f"{name} not required"
