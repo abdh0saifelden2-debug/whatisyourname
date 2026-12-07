@@ -909,7 +909,7 @@ def _emit_alert(
 ) -> None:
     """Emit an alert for a status change."""
     icons = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}
-    old_icon = icons.get(old_status, "?")
+    # Only the new status is shown; old_status is already in the message text.
     new_icon = icons.get(new_status, "?")
 
     msg = f"[{new_icon}] {market_id}: {old_status} -> {new_status}"

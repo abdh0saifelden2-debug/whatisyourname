@@ -1183,7 +1183,8 @@ def render_analyze():
 
     provider_options = {p["id"]: p["name"] for p in providers if p["active"]}
     if provider_options:
-        provider_select = ui.select(
+        # NiceGUI renders the widget on construction; the handle is not read back.
+        ui.select(
             options=provider_options,
             value=state.llm_provider or list(provider_options.keys())[0],
             on_change=lambda e: setattr(state, "llm_provider", e.value),
@@ -1198,7 +1199,7 @@ def render_analyze():
     regions = get_regions()
 
     with ui.row().classes("gap-4"):
-        region_select = ui.select(
+        ui.select(
             options=regions,
             value=state.region or (regions[0] if regions else ""),
             label="Region",
@@ -1214,7 +1215,7 @@ def render_analyze():
 
     # Company
     ui.label("Company").classes("text-lg font-bold mt-4")
-    company_input = ui.input(
+    ui.input(
         label="Company name or ticker",
         value=state.company,
         on_change=lambda e: setattr(state, "company", e.value),
@@ -2518,7 +2519,6 @@ def render_model_tests():
         # Count stats
         ok = sum(1 for r in results if r.status == "ok")
         fail = sum(1 for r in results if r.status == "fail")
-        skip = sum(1 for r in results if r.status == "skip")
         total_ms = sum(r.latency_ms for r in results)
 
         # Update summary cards
@@ -2808,7 +2808,6 @@ def render_candlestick_chart(container=None):
     ECharts provides the same GPU-accelerated rendering in NiceGUI.
     """
     cache_dir = Path("cache")
-    profile_path = cache_dir / "company_profile.json"
 
     # Try to load OHLCV data from cache
     ohlcv_data = None

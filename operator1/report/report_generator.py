@@ -942,8 +942,9 @@ def _build_ethical_filters_section(profile: dict[str, Any]) -> str:
 
 def _build_risk_assessment(profile: dict[str, Any]) -> str:
     """Build risk assessment section."""
+    # No profile["survival"] read here: every survival figure below comes from the
+    # Monte Carlo block (`mc`). The assignment was dead.
     mc = profile.get("monte_carlo", {})
-    survival = profile.get("survival", {})
 
     lines = []
 
@@ -3157,7 +3158,6 @@ def _build_geopolitical_risk_section(profile: dict[str, Any]) -> str:
         lines.append("")
         return "\n".join(lines)
 
-    country = conflict.get("country_iso2", "")
     intensity = conflict.get("conflict_intensity_score", 0)
     conflict_type = conflict.get("conflict_type", "none")
     country_flag = conflict.get("country_conflict_flag", False)
@@ -3168,13 +3168,10 @@ def _build_geopolitical_risk_section(profile: dict[str, Any]) -> str:
     # Status badge
     if intensity > 0.7:
         badge = "CRITICAL -- Active Conflict Zone"
-        badge_color = "red"
     elif intensity > 0.4:
         badge = "ELEVATED -- Significant Geopolitical Risk"
-        badge_color = "orange"
     elif intensity > 0.1:
         badge = "MODERATE -- Some Geopolitical Concerns"
-        badge_color = "yellow"
     else:
         badge = "LOW -- Stable Geopolitical Environment"
 
@@ -3337,14 +3334,9 @@ def _build_six_swiss_exchange_section(profile: dict[str, Any]) -> str:
     company = identity.get("name", "Unknown")
     div_years = profile.get("identity", {}).get("dividend_history_years", 0)
 
-    # Get proxy data from the profile (seeded by compute_six_proxies)
-    # These flow through the standard pipeline via cache columns
-    fh = profile.get("financial_health", {})
-    vanity = profile.get("vanity", {})
-
-    # Extract SIX-specific proxy values from current_state tier data
-    tier5 = cs.get("tier5_growth", {})
-    div_yield = tier5.get("fcf_yield")  # FCF yield as proxy
+    # SIX-specific proxies reach this section through the cache columns and the
+    # `cs` dict, not through profile["financial_health"] / tier5 (both were dead
+    # reads; `div_yield` was assigned from tier5 and never used).
 
     lines.append(
         f"**{company}** is listed on the SIX Swiss Exchange, Switzerland's primary "
@@ -3789,7 +3781,6 @@ def _build_investment_thesis_scorecard(profile: dict[str, Any]) -> str:
     fh = profile.get("financial_health", {})
     current = profile.get("current_state", {})
     catalysts = profile.get("product_catalysts", {})
-    sentiment = profile.get("sentiment", {})
     pos = profile.get("position_signal", {})
     uss = profile.get("unified_survival_system", {})
 
@@ -5074,7 +5065,7 @@ def generate_charts(
                             cache["close"].max() * 1.02,
                             where=mask, alpha=0.15, color=color, label=label,
                         )
-                leg = ax.legend(
+                ax.legend(
                     loc="upper left", fontsize=9, facecolor=_CHART_BG,
                     edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
                 )
@@ -5115,7 +5106,7 @@ def generate_charts(
             ax.set_yticks(range(len(flag_cols)))
             ax.set_yticklabels([nice_labels.get(c, c) for c in flag_cols], fontsize=10)
             _apply_brand_style(fig, ax, f"{company} -- Survival Mode Timeline")
-            leg = ax.legend(
+            ax.legend(
                 loc="upper right", fontsize=9, facecolor=_CHART_BG,
                 edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
             )
@@ -5186,7 +5177,8 @@ def generate_charts(
             _apply_brand_style(fig, ax, f"{company} -- Market Sentiment & News Flow")
             ax.set_ylabel("Sentiment (-1 Bearish to +1 Bullish)", color=_CHART_FG)
             ax.set_ylim(-1.1, 1.1)
-            leg = ax.legend(
+            # ax.legend() renders the legend; its return value is unused.
+            ax.legend(
                 loc="upper left", fontsize=9, facecolor=_CHART_BG,
                 edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
             )
