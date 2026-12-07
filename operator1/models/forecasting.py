@@ -1287,8 +1287,16 @@ def fit_lstm(
         return np.array(forecasts_list), metrics
 
     except Exception as exc:
-        metrics.error = f"LSTM fitting failed: {exc}"
-        logger.warning(metrics.error + " -- falling back to tree/linear")
+        # Keep the traceback. The bare message ("cannot convert the series to
+        # <class 'float'>") does not say which line raised, and this path is
+        # only reachable where torch is installed -- i.e. not on the laptop --
+        # so the traceback is the only way to locate it from a Kaggle run.
+        import traceback as _tb
+        _where = _tb.format_exc().splitlines()
+        _site = next((ln.strip() for ln in reversed(_where) if "forecasting.py" in ln), "?")
+        metrics.error = f"LSTM fitting failed: {exc} @ {_site}"
+        logger.warning("%s -- falling back to tree/linear", metrics.error)
+        logger.debug("LSTM traceback:\n%s", "\n".join(_where))
         return _fit_linear_fallback(series, n_forecast, lookback, random_state)
 
 
@@ -1428,7 +1436,10 @@ def fit_transformer(
         )
 
     except Exception as exc:
-        metrics.error = f"Transformer fitting failed: {exc}"
+        import traceback as _tb2
+        _w2 = _tb2.format_exc().splitlines()
+        _s2 = next((ln.strip() for ln in reversed(_w2) if "forecasting.py" in ln), "?")
+        metrics.error = f"Transformer fitting failed: {exc} @ {_s2}"
         logger.warning(metrics.error + " -- falling back to linear")
         _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
         fb_metrics.model_name = "transformer_fallback"
