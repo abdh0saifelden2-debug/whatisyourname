@@ -29,6 +29,9 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TextIO
 
 # The three formats in use before this module existed, preserved verbatim so
@@ -137,6 +140,71 @@ def setup_logging(
     root._op1_configured = True  # type: ignore[attr-defined]
 
     return root
+
+
+@contextmanager
+def timed(name: str, *, logger: logging.Logger | None = None,
+          level: int = logging.INFO, show_start: bool = False) -> Iterator[None]:
+    """Log how long a block took, as ``"<name> done in 1.234s"``.
+
+    Adapted from Qlib's ``TimeInspector.logt``. We had no per-model timing at
+    all: the stage runner logs elapsed time per sub-stage, but nothing measured
+    an individual model fit, which is why the Kaggle model probe had to hardcode
+    its own per-model seconds.
+
+    Measured on exit whether the block succeeded or raised, so a failing model
+    still reports its cost -- the failure path is exactly when timing matters.
+
+    Example
+    -------
+    >>> with timed("fit_ets", logger=logger):
+    ...     result = fit_ets(series)
+    09:14:02 | INFO    | operator1.models.forecasting | fit_ets done in 0.412s
+    """
+    log = logger or logging.getLogger(__name__)
+    if show_start:
+        log.log(level, "%s begin", name)
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        log.log(level, "%s done in %.3fs", name, time.perf_counter() - started)
+
+
+@contextmanager
+def log_level(level: int | str, *, logger: logging.Logger | None = None) -> Iterator[None]:
+    """Temporarily override the log level for the block, restoring it after.
+
+    Adapted from Qlib's ``set_global_logger_level_cm``. Without this, changing
+    verbosity for one section means editing ``global_config.yml`` and restarting
+    -- which is why debugging a single noisy model meant a full run.
+
+    Applies to the logger's own level and to the console handler
+    :func:`setup_logging` installed, so it takes effect even when the root
+    logger would otherwise filter the record first. Restores both on exit,
+    including on exception.
+    """
+    root = logging.getLogger()
+    target = logger or root
+    handlers = [h for h in root.handlers if getattr(h, "_op1_console", False)] or list(root.handlers)
+
+    if isinstance(level, str):
+        resolved = logging.getLevelName(level.strip().upper())
+        resolved = resolved if isinstance(resolved, int) else logging.INFO
+    else:
+        resolved = level
+
+    previous_own = target.level
+    previous_handlers = [(h, h.level) for h in handlers]
+    try:
+        target.setLevel(resolved)
+        for h in handlers:
+            h.setLevel(resolved)
+        yield
+    finally:
+        target.setLevel(previous_own)
+        for h, prev in previous_handlers:
+            h.setLevel(prev)
 
 
 def install_traceback_hook() -> None:

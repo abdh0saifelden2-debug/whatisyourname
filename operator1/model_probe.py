@@ -581,6 +581,22 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
             entry.update(status="fail", error=f"{type(exc).__name__}: {exc}"[:200])
             failures += 1
         entry["seconds"] = round(time.time() - started, 2)
+        # Also record it structurally, so a probe run on Kaggle leaves a
+        # queryable table rather than only console lines. Best-effort: the
+        # probe must not fail because a write did.
+        try:
+            from operator1.model_run_log import record_run
+
+            record_run(
+                model=name,
+                ok=entry.get("status") == "ok",
+                seconds=entry["seconds"],
+                error=str(entry.get("error") or entry.get("fallback_reason") or ""),
+                metrics={"reproducible": float(bool(entry.get("reproducible")))},
+                run_id="model_probe",
+            )
+        except Exception as _rl_exc:  # never break the probe on a log write
+            print(f"  (model run log unavailable: {_rl_exc})", flush=True)
         report["results"].append(entry)
         marker = {"ok": "ok  ", "fail": "FAIL", "skipped": "SKIP"}[entry["status"]]
         print(
