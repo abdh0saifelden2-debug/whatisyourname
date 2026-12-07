@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 
 import plotly.graph_objects as go
 import pytest
@@ -48,8 +47,33 @@ def _horizon(coverage: float, width: float, n: int = 40) -> dict:
 
 @pytest.fixture
 def empty_report() -> dict:
-    """Exactly the shape the workspace currently holds."""
-    return json.loads(Path("cache/prediction_metrics.json").read_text(encoding="utf-8"))
+    """The shape ``summarise([])`` produces -- what a fresh workspace holds.
+
+    Deliberately synthetic rather than read from cache/prediction_metrics.json:
+    that file changes as soon as anything is scored, and a test that reads it
+    would silently stop exercising the empty case the moment real data exists.
+    (It did exactly that once the first predictions were scored.)
+    """
+    return {
+        "generated_at": "2026-01-01T00:00:00+00:00",
+        "n_scored": 0,
+        "note": "Measurement only -- no gates. Small samples report nan, never 0.",
+        "overall": {
+            "n_scored": 0,
+            "mae": float("nan"),
+            "coverage": float("nan"),
+            "coverage_n": 0,
+            "mean_width": float("nan"),
+            "winkler_score": float("nan"),
+            "coverage_width_criterion": float("nan"),
+            "hit_rate": float("nan"),
+        },
+        "by_horizon": {},
+        "by_model_used": {},
+        "by_n_real_obs": {},
+        "size_stratified_coverage": {},
+        "cross_sectional": {},
+    }
 
 
 @pytest.fixture
@@ -110,11 +134,8 @@ def cross_sectional_report() -> dict:
 
 
 def test_empty_report_builds_no_charts(empty_report):
-    """The workspace's own metrics file yields zero charts and no exception."""
-    assert empty_report.get("n_scored") == 0, (
-        "this test assumes the workspace has no scored predictions yet; if that "
-        "changed, the empty case needs a synthetic fixture instead"
-    )
+    """A report with no scored predictions yields zero charts and no exception."""
+    assert empty_report["n_scored"] == 0
     assert ec.build_charts(empty_report) == {}
 
 
@@ -357,3 +378,91 @@ def test_markdown_includes_gap_when_coverage_exists():
     md = pl.render_report_markdown(report)
     assert "Coverage vs nominal (target 0.90)" in md
     assert "0.030" in md, "the gap should be stated numerically"
+
+
+# ---------------------------------------------------------------------------
+# Scoring must compare each variable against its OWN realised series.
+#
+# Pre-existing bug: score_due attached the share Close to every variable in the
+# group, so market_cap (5.696e8) and volume (8.114e4) were both "realised" at
+# 35.69 -- AAPL's close. Coverage came out at 0.035 and described the comparison
+# rather than the forecasts. These tests pin the dispatch that fixes it.
+# ---------------------------------------------------------------------------
+
+
+def _ohlcv():
+    import pandas as pd
+
+    idx = pd.bdate_range("2025-01-01", periods=5)
+    return pd.DataFrame(
+        {
+            "open": [10, 11, 12, 13, 14],
+            "high": [11, 12, 13, 14, 15],
+            "low": [9, 10, 11, 12, 13],
+            "close": [10.5, 11.5, 12.5, 13.5, 14.5],
+            "volume": [100, 200, 300, 400, 500],
+        },
+        index=idx,
+    )
+
+
+@pytest.mark.parametrize("variable", ["close", "open", "high", "low"])
+def test_price_variables_map_to_their_own_ohlcv_column(variable):
+    from operator1.monitoring.score_runs import _realised_series
+
+    series = _realised_series(_ohlcv(), variable)
+    assert series is not None
+    # Each must be the column of the same name, not always Close.
+    assert list(series)[:2] == list(_ohlcv()[variable])[:2]
+
+
+def test_return_is_derived_from_close():
+    from operator1.monitoring.score_runs import _realised_series
+
+    series = _realised_series(_ohlcv(), "return_1d")
+    assert series is not None
+    assert len(series) == 4  # pct_change drops the first observation
+
+
+@pytest.mark.parametrize("variable", ["market_cap", "volume", "current_ratio",
+                                     "gross_margin", "beta_252d"])
+def test_non_price_variables_are_not_scored_against_price(variable):
+    """The bug in one assertion: these must be unscoreable, not 'realised' at Close."""
+    from operator1.monitoring.score_runs import _realised_series
+
+    assert _realised_series(_ohlcv(), variable) is None
+
+
+def test_unscoreable_variables_get_an_explicit_reason_not_a_silent_skip():
+    """Accounting: a variable that cannot be scored must say why.
+
+    Every record must end up either scored or carrying score_skipped_reason --
+    never dropped, and never counted as pending forever.
+    """
+    from operator1.monitoring.prediction_ledger import read_ledger
+
+    rows = read_ledger()
+    if not rows:
+        pytest.skip("no ledger in this workspace")
+    unaccounted = [
+        r for r in rows
+        if r.get("realised") is None and not r.get("score_skipped_reason")
+    ]
+    assert not unaccounted, f"{len(unaccounted)} record(s) neither scored nor explained"
+
+
+def test_ohlcv_fetch_returns_none_without_yfinance(monkeypatch):
+    """A missing dependency must be a clean None, not a crash."""
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "yfinance":
+            raise ImportError("simulated")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    from operator1.monitoring.score_runs import _fetch_ohlcv
+
+    assert _fetch_ohlcv("AAPL", "2025-01-01", "2025-01-10") is None

@@ -525,16 +525,25 @@ def test_score_due_then_report_produces_metrics(tmp_path: Path) -> None:
         ledger,
     )
 
-    # Stub the price fetch: one close above the band, on the target date.
+    # Stub the OHLCV fetch: one close above the band, on the target date.
+    #
+    # The seam is _fetch_ohlcv, not _fetch_closes: scoring now resolves each
+    # variable against its own realised series, and only price-denominated
+    # variables are scoreable at all. Stubbing the wrong function silently let
+    # this test reach the network.
     import pandas as pd
     idx = pd.to_datetime(["2023-12-29", "2024-01-02"])
-    series = pd.Series([99.0, 103.0], index=idx)
-    original = sr._fetch_closes
-    sr._fetch_closes = lambda ticker, start, end: series
+    frame = pd.DataFrame(
+        {"close": [99.0, 103.0], "open": [98.0, 102.0],
+         "high": [100.0, 104.0], "low": [97.0, 101.0]},
+        index=idx,
+    )
+    original = sr._fetch_ohlcv
+    sr._fetch_ohlcv = lambda ticker, start, end: frame
     try:
         counts = sr.score_due(ledger, as_of="2024-01-05")
     finally:
-        sr._fetch_closes = original
+        sr._fetch_ohlcv = original
 
     assert counts["scored"] == 1
 

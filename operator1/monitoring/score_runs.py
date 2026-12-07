@@ -92,51 +92,86 @@ def _ticker_for(company: str, market_id: str) -> str:
     return f"{name}{suffix}" if suffix else name
 
 
-def _fetch_closes(ticker: str, start: str, end: str) -> pd.Series | None:
-    """Daily closes in [start, end]; None when unavailable."""
+# Price-denominated variables, mapped to the OHLCV column that realises them.
+# Everything NOT in this map is a fundamental, a ratio or a model score: it has
+# its own unit and cannot be checked against a share price. Scoring those against
+# Close was the bug -- market_cap (5.696e8) was compared to 35.69 and volume
+# (8.114e4) to 35.69, which produced a coverage of 0.035 that described the
+# measurement rather than the models.
+_PRICE_VARIABLES: dict[str, str] = {
+    "close": "close",
+    "open": "open",
+    "high": "high",
+    "low": "low",
+    "adjusted_close": "adj close",
+}
+
+# Variables whose realised value is derivable from the OHLCV frame alone.
+_DERIVED_FROM_PRICE: dict[str, str] = {
+    # realised as the close-to-close return over the horizon
+    "return_1d": "return",
+}
+
+
+def _fetch_ohlcv(ticker: str, start: str, end: str) -> pd.DataFrame | None:
+    """Daily OHLCV in [start, end] with lower-case columns; None if unavailable.
+
+    One download serves every price-denominated variable in the group, which is
+    why this returns the whole frame rather than a single series.
+    """
     try:
         import yfinance as yf
     except ImportError:
         logger.warning("yfinance not installed; cannot score")
         return None
-
     try:
         df = yf.download(
-            ticker,
-            start=start,
-            end=end,
-            progress=False,
-            auto_adjust=False,
+            ticker, start=start, end=end, progress=False, auto_adjust=False,
         )
     except Exception as exc:
         logger.warning("Fetch failed for %s: %s", ticker, exc)
         return None
-
     if df is None or getattr(df, "empty", True):
         return None
-
-    # yfinance returns a MultiIndex column frame when more than one ticker is
-    # requested; flatten so the caller always gets a simple Series.
     if isinstance(df.columns, pd.MultiIndex):
-        if "Close" not in df.columns.get_level_values(0):
-            return None
-        series = df["Close"]
-        if isinstance(series, pd.DataFrame):
-            series = series.iloc[:, 0]
-    elif "Close" in df.columns:
-        series = df["Close"]
-    else:
-        return None
-
-    series = series.dropna()
-    if series.empty:
-        return None
-    idx = pd.to_datetime(series.index)
-    # Compare naively: the ledger stores plain dates, not timestamps.
+        df.columns = [str(c[0]) for c in df.columns]
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    idx = pd.to_datetime(df.index)
     if getattr(idx, "tz", None) is not None:
         idx = idx.tz_localize(None)
-    series.index = idx
-    return series
+    df.index = idx
+    return df.dropna(how="all")
+
+
+def _fetch_closes(ticker: str, start: str, end: str) -> pd.Series | None:
+    """Daily closes in [start, end]; None when unavailable.
+
+    Thin wrapper over :func:`_fetch_ohlcv` for callers that only need closes.
+    """
+    ohlcv = _fetch_ohlcv(ticker, start, end)
+    if ohlcv is None or "close" not in ohlcv.columns:
+        return None
+    return ohlcv["close"].dropna()
+
+
+def _realised_series(
+    ohlcv: pd.DataFrame | None, variable: str,
+) -> pd.Series | None:
+    """The series whose value at the target date realises *variable*.
+
+    Returns ``None`` when the variable is not price-denominated, which the
+    caller must treat as "cannot be scored", never as "scored as zero".
+    """
+    if ohlcv is None or ohlcv.empty:
+        return None
+    var = str(variable or "").strip().lower()
+    col = _PRICE_VARIABLES.get(var)
+    if col is not None and col in ohlcv.columns:
+        return ohlcv[col].dropna()
+    if _DERIVED_FROM_PRICE.get(var) == "return" and "close" in ohlcv.columns:
+        close = ohlcv["close"].dropna()
+        return close.pct_change().dropna()
+    return None
 
 
 def _match_close(series: pd.Series | None, target: str) -> tuple[float | None, str | None]:
@@ -188,7 +223,7 @@ def score_due(
     variable and horizon for that company, then rewrites the ledger once.
     """
     records = pl.read_ledger(path)
-    counts = {"due": 0, "scored": 0, "pending": 0, "gave_up": 0}
+    counts = {"due": 0, "scored": 0, "pending": 0, "gave_up": 0, "unscoreable": 0}
     if not records:
         logger.info("Ledger empty — nothing to score")
         return counts
@@ -241,12 +276,34 @@ def score_due(
         end = (pd.Timestamp(latest) + pd.Timedelta(days=7)).strftime("%Y-%m-%d")
 
         ticker = _ticker_for(company, market_id)
-        closes = _fetch_closes(ticker, earliest, end)
+        ohlcv = _fetch_ohlcv(ticker, earliest, end)
+        closes = ohlcv["close"].dropna() if (
+            ohlcv is not None and "close" in ohlcv.columns
+        ) else None
         now = datetime.now(UTC).isoformat()
 
         for rec in recs:
             target = rec.get("target_date")
-            realised, matched = _match_close(closes, target)
+
+            # Score each variable against ITS OWN realised series. Previously
+            # every record in the group was compared with the share Close, so
+            # market_cap (5.696e8) was "realised" at 35.69 and volume (8.114e4)
+            # at 35.69. That produced a coverage of 0.035 which measured the
+            # comparison, not the forecast.
+            series = _realised_series(ohlcv, rec.get("variable", ""))
+            if series is None:
+                # Not price-denominated and no fundamental series is reachable
+                # from here, so it cannot be scored. Record why, and do NOT
+                # count it as pending -- retrying will never succeed.
+                rec["score_skipped_reason"] = (
+                    f"no realised series available for {rec.get('variable')!r}: "
+                    "only price-denominated variables can be scored from OHLCV"
+                )
+                rec["last_attempt"] = now
+                counts["unscoreable"] = counts.get("unscoreable", 0) + 1
+                continue
+
+            realised, matched = _match_close(series, target)
 
             as_of_ts = rec.get("as_of")
             prior = closes[closes.index <= pd.Timestamp(as_of_ts)] if (
