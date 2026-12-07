@@ -11,6 +11,7 @@ credentials are needed.  The contract:
 
 from __future__ import annotations
 
+import ast
 import json
 import sys
 import zipfile
@@ -510,3 +511,60 @@ def test_sse_streaming_fallback_to_polling(monkeypatch):
     assert events.count("run_done") == 1
     # Should have fallen back to polling (SSE stream called but failed)
     assert api.sse_stream_calls >= 1
+
+
+# ---------------------------------------------------------------------------
+# Probe mode: run the model registry on Kaggle, where torch and the CPU exist.
+#
+# fit_lstm and fit_transformer need torch, which the laptop does not have, and
+# Sobol/GA are too slow for it. Those models are the reason Kaggle is in this
+# project at all, so the kernel must be able to run the registry rather than
+# only the pipeline.
+# ---------------------------------------------------------------------------
+
+
+def _selected_command(script: str) -> tuple[str, str]:
+    """Which command will this generated kernel actually run?
+
+    Both branches are present in the template, so the presence of a string
+    proves nothing. The placeholder is substituted into the condition, so
+    reading ``if True:`` vs ``if False:`` is what distinguishes the two modes.
+
+    Returns ``(mode, selected_body)``.
+    """
+    tree = ast.parse(script)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Constant):
+            # The True / False branch is body / orelse respectively. Reading
+            # body for both branches silently returns the probe command twice.
+            branch = node.body if node.test.value else node.orelse
+            body = ast.get_source_segment(script, branch[0]) if branch else None
+            if body and "command" in body:
+                mode = "probe" if node.test.value else "pipeline"
+                return mode, body
+    raise AssertionError("no mode-selecting if-block found in the kernel")
+
+
+def test_kernel_script_probe_mode_runs_the_registry():
+    script = kr._kernel_script([], [], probe_mode=True)
+    mode, body = _selected_command(script)
+    assert mode == "probe"
+    assert "operator1.model_probe" in body
+    assert "main.py" not in body
+    compile(script, "<probe>", "exec")
+
+
+def test_kernel_script_default_mode_still_runs_the_pipeline():
+    script = kr._kernel_script(["--market", "ca_sedar"], [])
+    mode, body = _selected_command(script)
+    assert mode == "pipeline"
+    assert "main.py" in body
+    assert "model_probe" not in body
+    compile(script, "<pipeline>", "exec")
+
+
+def test_probe_mode_changes_the_kernel_fingerprint():
+    """Switching modes must force a re-push, not reuse the pipeline kernel."""
+    a = kr.kernel_fingerprint(["--market", "ca_sedar"], ["X"])
+    b = kr.kernel_fingerprint(["--market", "ca_sedar"], ["X"], probe_mode=True)
+    assert a != b
