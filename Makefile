@@ -16,7 +16,7 @@ PYTEST := $(PY) -m pytest
 RUFF ?= ruff
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install install-core test test-network lint fix fmt check clean dashboard status probe score score-report
+.PHONY: help venv install install-core test test-network lint lint-lean verify-formal fix fmt check clean dashboard status probe score score-report
 
 help:
 	@echo "Operator 1 -- available targets"
@@ -59,13 +59,18 @@ test-network:
 lint:
 	$(RUFF) check .
 
+# Formal proofs of the interval invariants. Skips cleanly (exit 0) when Lean is
+# not installed, so it cannot break a machine without the toolchain.
+lint-lean verify-formal:
+	@bash formal/verify.sh
+
 fix:
 	$(RUFF) check --fix .
 
 fmt:
 	$(RUFF) format .
 
-check: lint test
+check: lint verify-formal test
 
 dashboard:
 	bash scripts/start-dashboard.sh
