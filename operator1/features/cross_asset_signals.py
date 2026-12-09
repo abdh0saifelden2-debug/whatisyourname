@@ -77,6 +77,7 @@ _BENCHMARK = "SPY"
 # Result container
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class CrossAssetResult:
     """Container for cross-asset signal results."""
@@ -121,6 +122,7 @@ def _safe(val: float | None) -> float | None:
 # Data fetching
 # ---------------------------------------------------------------------------
 
+
 def _fetch_etf_data(years: int = 2) -> pd.DataFrame:
     """Batch-fetch all sector ETFs + cross-asset tickers via yfinance.
 
@@ -132,7 +134,7 @@ def _fetch_etf_data(years: int = 2) -> pd.DataFrame:
     except ImportError:
         return pd.DataFrame()
 
-    all_tickers = [_BENCHMARK] + _ALL_SECTOR_ETFS + _CROSS_ASSET_TICKERS
+    all_tickers = [_BENCHMARK, *_ALL_SECTOR_ETFS, *_CROSS_ASSET_TICKERS]
     try:
         data = yf.download(
             all_tickers,
@@ -166,6 +168,7 @@ def _resolve_sector_etf(sector: str) -> str:
 # ---------------------------------------------------------------------------
 # Signal computations
 # ---------------------------------------------------------------------------
+
 
 def _compute_sector_relative_strength(
     close_df: pd.DataFrame,
@@ -336,6 +339,7 @@ def _compute_cross_asset_stress(
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def compute_cross_asset_signals(
     cache: pd.DataFrame,

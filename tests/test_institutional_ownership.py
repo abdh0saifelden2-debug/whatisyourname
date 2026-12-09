@@ -61,7 +61,9 @@ class TestInstitutionalFlow:
         result = compute_institutional_flow(cache)
 
         # Should return cache unchanged (no inst_* columns to work with)
-        assert "inst_flow_momentum" not in result.columns or result["inst_flow_momentum"].isna().all()
+        assert (
+            "inst_flow_momentum" not in result.columns or result["inst_flow_momentum"].isna().all()
+        )
 
     def test_crowding_risk(self):
         from operator1.features.institutional_flow import compute_institutional_flow
@@ -106,10 +108,22 @@ class TestInstitutionalFlow:
         cache = self._make_cache(with_inst=True)
         # Simulate insider transactions
         insiders = [
-            {"insider_name": "CEO", "position": "CEO", "date": "2023-06-01",
-             "transaction": "Purchase", "shares": 10000, "value": 1000000},
-            {"insider_name": "CFO", "position": "CFO", "date": "2023-07-15",
-             "transaction": "Sale", "shares": 5000, "value": 500000},
+            {
+                "insider_name": "CEO",
+                "position": "CEO",
+                "date": "2023-06-01",
+                "transaction": "Purchase",
+                "shares": 10000,
+                "value": 1000000,
+            },
+            {
+                "insider_name": "CFO",
+                "position": "CFO",
+                "date": "2023-07-15",
+                "transaction": "Sale",
+                "shares": 5000,
+                "value": 500000,
+            },
         ]
         result = compute_institutional_flow(cache, insider_transactions=insiders)
 
@@ -130,8 +144,11 @@ class TestInstitutionalFlow:
         cache = self._make_cache(with_inst=True)
         result = compute_institutional_flow(cache)
 
-        for label_col in ("inst_flow_momentum_label", "inst_crowding_risk_label",
-                          "inst_smart_money_label"):
+        for label_col in (
+            "inst_flow_momentum_label",
+            "inst_crowding_risk_label",
+            "inst_smart_money_label",
+        ):
             if label_col in result.columns:
                 values = result[label_col].unique()
                 assert len(values) > 0
@@ -148,7 +165,12 @@ class TestOwnershipContagion:
     def _make_holders(self, names_pcts):
         """Build a holder list from (name, pct) pairs."""
         return [
-            {"name": name, "shares": int(pct * 100000), "percentage": pct, "holder_type": "institutional"}
+            {
+                "name": name,
+                "shares": int(pct * 100000),
+                "percentage": pct,
+                "holder_type": "institutional",
+            }
             for name, pct in names_pcts
         ]
 
@@ -164,9 +186,7 @@ class TestOwnershipContagion:
         from operator1.models.ownership_contagion import compute_ownership_contagion
 
         target = self._make_holders([("Vanguard", 10.0), ("BlackRock", 8.0)])
-        competitors = {
-            "COMP1": self._make_holders([("Fidelity", 12.0), ("State Street", 7.0)])
-        }
+        competitors = {"COMP1": self._make_holders([("Fidelity", 12.0), ("State Street", 7.0)])}
         cache = self._make_cache()
 
         result = compute_ownership_contagion(target, competitors, cache)
@@ -184,15 +204,15 @@ class TestOwnershipContagion:
         result = compute_ownership_contagion(target, competitors, cache)
         assert result.mhhi_delta > 0
         assert result.n_shared_institutions == 2
-        assert "Vanguard" in result.shared_institutions or "vanguard" in [s.lower() for s in result.shared_institutions]
+        assert "Vanguard" in result.shared_institutions or "vanguard" in [
+            s.lower() for s in result.shared_institutions
+        ]
 
     def test_mhhi_delta_partial_overlap(self):
         from operator1.models.ownership_contagion import compute_ownership_contagion
 
         target = self._make_holders([("Vanguard", 10.0), ("BlackRock", 8.0), ("Fidelity", 5.0)])
-        competitors = {
-            "COMP1": self._make_holders([("Vanguard", 7.0), ("State Street", 6.0)])
-        }
+        competitors = {"COMP1": self._make_holders([("Vanguard", 7.0), ("State Street", 6.0)])}
         cache = self._make_cache()
 
         result = compute_ownership_contagion(target, competitors, cache)
@@ -209,16 +229,23 @@ class TestOwnershipContagion:
         cache["inst_top5_concentration"] = 0.9
 
         result = compute_ownership_contagion(target, {}, cache)
-        assert result.crowding_score > 0.2, f"High concentration should produce elevated crowding, got {result.crowding_score}"
+        assert result.crowding_score > 0.2, (
+            f"High concentration should produce elevated crowding, got {result.crowding_score}"
+        )
 
     def test_crowding_score_low(self):
         from operator1.models.ownership_contagion import compute_ownership_contagion
 
         # Low HHI + low ownership -> low crowding
-        target = self._make_holders([
-            ("Fund A", 2.0), ("Fund B", 2.0), ("Fund C", 2.0),
-            ("Fund D", 2.0), ("Fund E", 2.0),
-        ])
+        target = self._make_holders(
+            [
+                ("Fund A", 2.0),
+                ("Fund B", 2.0),
+                ("Fund C", 2.0),
+                ("Fund D", 2.0),
+                ("Fund E", 2.0),
+            ]
+        )
         cache = self._make_cache()
         cache["inst_ownership_pct"] = 10.0
         cache["inst_top5_concentration"] = 0.2

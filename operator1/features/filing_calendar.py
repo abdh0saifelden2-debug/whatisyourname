@@ -25,17 +25,32 @@ logger = logging.getLogger(__name__)
 # Markets with semiannual have ~180-day cycles.
 _MARKET_FILING_FREQUENCY: dict[str, dict[str, Any]] = {
     # Quarterly reporters
-    "us_sec_edgar": {"frequency": "quarterly", "days": 90, "deadline_days": 40, "expected_per_year": 4},
+    "us_sec_edgar": {
+        "frequency": "quarterly",
+        "days": 90,
+        "deadline_days": 40,
+        "expected_per_year": 4,
+    },
     "ca_sedar": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
     "br_cvm": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
     "kr_dart": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
     "in_bse": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
     "cn_sse": {"frequency": "quarterly", "days": 90, "deadline_days": 30, "expected_per_year": 4},
-    "hk_hkex": {"frequency": "semiannual", "days": 180, "deadline_days": 60, "expected_per_year": 2},
+    "hk_hkex": {
+        "frequency": "semiannual",
+        "days": 180,
+        "deadline_days": 60,
+        "expected_per_year": 2,
+    },
     "sg_sgx": {"frequency": "semiannual", "days": 180, "deadline_days": 60, "expected_per_year": 2},
     "mx_bmv": {"frequency": "quarterly", "days": 90, "deadline_days": 40, "expected_per_year": 4},
     # Semiannual reporters (typical for European / ESEF markets)
-    "uk_companies_house": {"frequency": "annual", "days": 365, "deadline_days": 270, "expected_per_year": 1},
+    "uk_companies_house": {
+        "frequency": "annual",
+        "days": 365,
+        "deadline_days": 270,
+        "expected_per_year": 1,
+    },
     "eu_esef": {"frequency": "annual", "days": 365, "deadline_days": 120, "expected_per_year": 1},
     "fr_esef": {"frequency": "annual", "days": 365, "deadline_days": 120, "expected_per_year": 1},
     "de_esef": {"frequency": "annual", "days": 365, "deadline_days": 120, "expected_per_year": 1},
@@ -45,13 +60,23 @@ _MARKET_FILING_FREQUENCY: dict[str, dict[str, Any]] = {
     "se_esef": {"frequency": "annual", "days": 365, "deadline_days": 120, "expected_per_year": 1},
     "ch_six": {"frequency": "annual", "days": 365, "deadline_days": 120, "expected_per_year": 1},
     # Mixed (quarterly interim + annual)
-    "jp_jquants": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
+    "jp_jquants": {
+        "frequency": "quarterly",
+        "days": 90,
+        "deadline_days": 45,
+        "expected_per_year": 4,
+    },
     "tw_mops": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
     "cl_cmf": {"frequency": "quarterly", "days": 90, "deadline_days": 60, "expected_per_year": 4},
     # Annual only
     "au_asx": {"frequency": "semiannual", "days": 180, "deadline_days": 75, "expected_per_year": 2},
     "za_jse": {"frequency": "semiannual", "days": 180, "deadline_days": 90, "expected_per_year": 2},
-    "sa_tadawul": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
+    "sa_tadawul": {
+        "frequency": "quarterly",
+        "days": 90,
+        "deadline_days": 45,
+        "expected_per_year": 4,
+    },
     "ae_dfm": {"frequency": "quarterly", "days": 90, "deadline_days": 45, "expected_per_year": 4},
 }
 
@@ -166,12 +191,14 @@ def analyze_filing_calendar(
         for i in range(len(filing_dates) - 1):
             gap_days = (filing_dates[i + 1] - filing_dates[i]).days
             if gap_days > expected_gap * 1.5:  # 50% tolerance
-                result.gaps.append({
-                    "from": str(filing_dates[i].date()),
-                    "to": str(filing_dates[i + 1].date()),
-                    "gap_days": str(gap_days),
-                    "expected_days": str(expected_gap),
-                })
+                result.gaps.append(
+                    {
+                        "from": str(filing_dates[i].date()),
+                        "to": str(filing_dates[i + 1].date()),
+                        "gap_days": str(gap_days),
+                        "expected_days": str(expected_gap),
+                    }
+                )
 
     return result
 
@@ -274,7 +301,8 @@ def inject_filing_freshness(
     gap_pct = gap_flag.mean() * 100
     logger.info(
         "Filing freshness: %.0f%% of days are fresh (>0.5), %.0f%% have gap flags",
-        fresh_pct, gap_pct,
+        fresh_pct,
+        gap_pct,
     )
 
     return cache

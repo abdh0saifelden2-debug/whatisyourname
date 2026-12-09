@@ -27,6 +27,7 @@ from operator1.features.conflict_risk import (
 # Static list tests
 # ---------------------------------------------------------------------------
 
+
 class TestStaticLists:
     """Test the hardcoded conflict/sanctions/fragile state lists."""
 
@@ -56,6 +57,7 @@ class TestStaticLists:
 # ---------------------------------------------------------------------------
 # UCDP event analysis tests
 # ---------------------------------------------------------------------------
+
 
 class TestUCDPAnalysis:
     """Test UCDP event analysis logic."""
@@ -134,21 +136,30 @@ class TestUCDPAnalysis:
 # Intensity score tests
 # ---------------------------------------------------------------------------
 
+
 class TestIntensityScore:
     """Test the conflict intensity scoring function."""
 
     def test_peaceful_country(self):
         score = _compute_intensity_score(
-            events_30d=0, events_90d=0, fatalities_30d=0,
-            is_active_war=False, is_sanctioned=False, is_fragile=False,
+            events_30d=0,
+            events_90d=0,
+            fatalities_30d=0,
+            is_active_war=False,
+            is_sanctioned=False,
+            is_fragile=False,
             news_mentions=0,
         )
         assert score == 0.0
 
     def test_active_war_country(self):
         score = _compute_intensity_score(
-            events_30d=100, events_90d=300, fatalities_30d=500,
-            is_active_war=True, is_sanctioned=True, is_fragile=True,
+            events_30d=100,
+            events_90d=300,
+            fatalities_30d=500,
+            is_active_war=True,
+            is_sanctioned=True,
+            is_fragile=True,
             news_mentions=50,
         )
         assert score > 0.7
@@ -156,16 +167,24 @@ class TestIntensityScore:
 
     def test_sanctioned_only(self):
         score = _compute_intensity_score(
-            events_30d=0, events_90d=0, fatalities_30d=0,
-            is_active_war=False, is_sanctioned=True, is_fragile=False,
+            events_30d=0,
+            events_90d=0,
+            fatalities_30d=0,
+            is_active_war=False,
+            is_sanctioned=True,
+            is_fragile=False,
             news_mentions=5,
         )
         assert 0.0 < score < 0.3  # sanctions alone = moderate score
 
     def test_fragile_with_events(self):
         score = _compute_intensity_score(
-            events_30d=15, events_90d=40, fatalities_30d=20,
-            is_active_war=False, is_sanctioned=False, is_fragile=True,
+            events_30d=15,
+            events_90d=40,
+            fatalities_30d=20,
+            is_active_war=False,
+            is_sanctioned=False,
+            is_fragile=True,
             news_mentions=10,
         )
         assert 0.2 < score < 0.7
@@ -174,8 +193,12 @@ class TestIntensityScore:
         """Verify score is always in [0, 1]."""
         # Extreme values
         score = _compute_intensity_score(
-            events_30d=10000, events_90d=50000, fatalities_30d=100000,
-            is_active_war=True, is_sanctioned=True, is_fragile=True,
+            events_30d=10000,
+            events_90d=50000,
+            fatalities_30d=100000,
+            is_active_war=True,
+            is_sanctioned=True,
+            is_fragile=True,
             news_mentions=1000,
         )
         assert 0.0 <= score <= 1.0
@@ -184,6 +207,7 @@ class TestIntensityScore:
 # ---------------------------------------------------------------------------
 # Main assessment function tests
 # ---------------------------------------------------------------------------
+
 
 class TestAssessConflictRisk:
     """Test the main assess_conflict_risk() function."""
@@ -233,7 +257,9 @@ class TestAssessConflictRisk:
 
     def test_company_flag_in_peaceful_country(self):
         """Test that company flag is not set in peaceful country."""
-        result = assess_conflict_risk("US", company_name="Apple Inc", skip_ucdp=True, skip_gdelt=True)
+        result = assess_conflict_risk(
+            "US", company_name="Apple Inc", skip_ucdp=True, skip_gdelt=True
+        )
 
         assert not result.company_conflict_flag
 
@@ -288,6 +314,7 @@ class TestAssessConflictRisk:
 # ---------------------------------------------------------------------------
 # Cache injection tests
 # ---------------------------------------------------------------------------
+
 
 class TestCacheInjection:
     """Test injection of conflict risk columns into the daily cache."""
@@ -361,6 +388,7 @@ class TestCacheInjection:
 # ---------------------------------------------------------------------------
 # Linked entity conflict propagation tests
 # ---------------------------------------------------------------------------
+
 
 class TestLinkedEntityConflict:
     """Test conflict risk propagation from linked entities."""
@@ -452,6 +480,6 @@ class TestLinkedEntityConflict:
         result = assess_linked_entity_conflict(linked, target)
 
         assert result["supply_chain_risk_score"] == 1.0  # SY is active war
-        assert result["revenue_exposure_score"] == 0.0    # US customer is fine
+        assert result["revenue_exposure_score"] == 0.0  # US customer is fine
         assert result["competitive_advantage_score"] == 1.0  # UA competitor impaired
         assert len(result["linked_entities_in_conflict"]) == 2

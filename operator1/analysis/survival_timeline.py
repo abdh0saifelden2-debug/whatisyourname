@@ -195,11 +195,13 @@ def _extract_switch_list(
         loc = modes.index.get_loc(dt)
         from_mode = str(modes.iloc[loc - 1]) if loc > 0 else "unknown"
         to_mode = str(modes.iloc[loc])
-        switches.append({
-            "date": str(dt.date()) if hasattr(dt, "date") else str(dt),
-            "from_mode": from_mode,
-            "to_mode": to_mode,
-        })
+        switches.append(
+            {
+                "date": str(dt.date()) if hasattr(dt, "date") else str(dt),
+                "from_mode": from_mode,
+                "to_mode": to_mode,
+            }
+        )
     return switches
 
 
@@ -259,7 +261,7 @@ def _compute_stability_score(
 
     for i in range(len(mode_codes)):
         start = max(0, i - window + 1)
-        window_slice = mode_codes.iloc[start:i + 1]
+        window_slice = mode_codes.iloc[start : i + 1]
         current_code = mode_codes.iloc[i]
         n_same = (window_slice == current_code).sum()
         stability.iloc[i] = n_same / len(window_slice)
@@ -364,6 +366,7 @@ def _compute_semi_markov_exit(
                 # Expected remaining = integral of S(t)/S(d) from d to infinity
                 # For Weibull: approximate as scale * Gamma(1 + 1/shape) - d (residual life)
                 from math import gamma as gamma_fn
+
                 mean_total = scale * gamma_fn(1.0 + 1.0 / max(shape, 0.1))
                 expected_remaining.iloc[i] = max(mean_total - d, 0.0)
         except Exception:
@@ -377,7 +380,9 @@ def _compute_semi_markov_exit(
         logger.info(
             "Semi-Markov duration: %d modes fitted, mean exit prob=%.3f, "
             "mean expected remaining=%.0f days",
-            len(weibull_params), exit_prob.mean(), expected_remaining.mean(),
+            len(weibull_params),
+            exit_prob.mean(),
+            expected_remaining.mean(),
         )
 
     return expected_remaining, exit_prob
@@ -438,10 +443,9 @@ def compute_survival_timeline(
         if "fuzzy_protection_degree" in daily_cache.columns:
             fuzzy_prot = daily_cache["fuzzy_protection_degree"].fillna(0)
             # OR with binary flag: if either is protective, consider protected
-            protected_flags = (
-                protected_flags.fillna(0).astype(bool)
-                | (fuzzy_prot >= 0.5)
-            ).astype(int)
+            protected_flags = (protected_flags.fillna(0).astype(bool) | (fuzzy_prot >= 0.5)).astype(
+                int
+            )
 
         # 1. Classify modes
         modes = _classify_series(company_flags, country_flags, protected_flags)
@@ -476,7 +480,9 @@ def compute_survival_timeline(
         # Computes duration-aware exit probability and expected remaining days
         try:
             exp_remaining, exit_prob = _compute_semi_markov_exit(
-                modes, days_counter, switch_flags,
+                modes,
+                days_counter,
+                switch_flags,
             )
             daily_cache["expected_remaining_days_in_mode"] = exp_remaining
             daily_cache["mode_exit_probability_21d"] = exit_prob
@@ -493,8 +499,7 @@ def compute_survival_timeline(
         # Mode distribution
         mode_counts = modes.value_counts(normalize=True)
         result.mode_distribution = {
-            mode: float(mode_counts.get(mode, 0.0))
-            for mode in SURVIVAL_MODES
+            mode: float(mode_counts.get(mode, 0.0)) for mode in SURVIVAL_MODES
         }
 
         # Mean stability
@@ -648,7 +653,8 @@ def _map_combined_state(
                 "Unmapped (survival_mode=%r, market_regime=%r) -- "
                 "falling back to 'unknown' regime row. Consider extending "
                 "_COMBINED_STATE_MAP if this regime label is expected.",
-                survival_mode, market_regime,
+                survival_mode,
+                market_regime,
             )
         return _COMBINED_STATE_MAP[fallback_key]
     # Last resort: both survival_mode and regime are unknown.
@@ -657,7 +663,8 @@ def _map_combined_state(
         logger.warning(
             "Completely unmapped (survival_mode=%r, market_regime=%r) -- "
             "returning ('unknown', 0.5)",
-            survival_mode, market_regime,
+            survival_mode,
+            market_regime,
         )
     return ("unknown", 0.5)
 
@@ -725,7 +732,7 @@ def compute_enriched_survival_timeline(
 
         combined_states = []
         intensities = []
-        for sm, mr in zip(survival_modes, market_regimes):
+        for sm, mr in zip(survival_modes, market_regimes, strict=False):
             state, intensity = _map_combined_state(str(sm), str(mr))
             combined_states.append(state)
             intensities.append(intensity)
@@ -747,24 +754,18 @@ def compute_enriched_survival_timeline(
         # Step 5: Compute regime transition probability estimate.
         # Simple empirical estimate: fraction of regime switches in a trailing window.
         _TRANSITION_WINDOW = 42  # ~2 months
-        switch_flags = (
-            timeline["regime_state"] != timeline["regime_state"].shift(1)
-        ).astype(int)
+        switch_flags = (timeline["regime_state"] != timeline["regime_state"].shift(1)).astype(int)
         switch_flags.iloc[0] = 0
         timeline["regime_switch"] = switch_flags
-        timeline["regime_transition_prob"] = (
-            switch_flags
-            .rolling(window=_TRANSITION_WINDOW, min_periods=1)
-            .mean()
-        )
+        timeline["regime_transition_prob"] = switch_flags.rolling(
+            window=_TRANSITION_WINDOW, min_periods=1
+        ).mean()
 
         result.timeline = timeline
 
         # Summary statistics.
         state_counts = pd.Series(combined_states).value_counts(normalize=True)
-        result.combined_state_distribution = {
-            str(k): float(v) for k, v in state_counts.items()
-        }
+        result.combined_state_distribution = {str(k): float(v) for k, v in state_counts.items()}
         result.mean_intensity = float(np.nanmean(intensities))
         result.fitted = True
 
@@ -780,8 +781,7 @@ def compute_enriched_survival_timeline(
             float(_conf.min()),
             float(_conf.mean()),
             float(_conf.max()),
-            {k: f"{v:.1%}" for k, v in result.combined_state_distribution.items()
-             if v > 0.01},
+            {k: f"{v:.1%}" for k, v in result.combined_state_distribution.items() if v > 0.01},
         )
 
     except Exception as exc:

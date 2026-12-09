@@ -21,11 +21,11 @@ logger = logging.getLogger(__name__)
 # a separate e-Stat key. Use FRED as primary path with e-Stat HTTP
 # fallback, since fredapi is already a project dependency.
 _FRED_JP_SERIES: dict[str, str] = {
-    "gdp_growth": "JPNRGDPEXP",       # Japan Real GDP growth
+    "gdp_growth": "JPNRGDPEXP",  # Japan Real GDP growth
     "inflation_rate_yoy": "FPCPITOTLZGJPN",  # Japan CPI inflation (World Bank via FRED)
-    "unemployment_rate": "LRUNTTTTJPM156S",    # Japan unemployment rate (OECD via FRED)
-    "interest_rate": "IRSTCI01JPM156N",        # Japan short-term interest rate
-    "exchange_rate": "DEXJPUS",                 # JPY/USD exchange rate
+    "unemployment_rate": "LRUNTTTTJPM156S",  # Japan unemployment rate (OECD via FRED)
+    "interest_rate": "IRSTCI01JPM156N",  # Japan short-term interest rate
+    "exchange_rate": "DEXJPUS",  # JPY/USD exchange rate
 }
 
 
@@ -49,6 +49,7 @@ def fetch_macro_estat(
     if fred_key:
         try:
             from fredapi import Fred
+
             fred = Fred(api_key=fred_key)
             start = date.today() - timedelta(days=365 * years)
 
@@ -63,7 +64,9 @@ def fetch_macro_estat(
                     logger.debug("FRED-JP failed for %s: %s", series_id, exc)
 
             if results:
-                logger.info("Japan macro via FRED: %d/%d indicators", len(results), len(_FRED_JP_SERIES))
+                logger.info(
+                    "Japan macro via FRED: %d/%d indicators", len(results), len(_FRED_JP_SERIES)
+                )
                 return results
         except ImportError:
             logger.debug("fredapi not installed for JP macro")

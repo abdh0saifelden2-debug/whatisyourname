@@ -7,6 +7,7 @@ Usage:
 
 Each run processes 50 pages then exits. Re-run to continue.
 """
+
 import logging
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ logger = logging.getLogger("ocr_batch")
 # Handle --reset flag
 if "--reset" in sys.argv:
     import shutil
+
     cache_dir = Path("cache/ocr_pages")
     if cache_dir.exists():
         shutil.rmtree(cache_dir)
@@ -50,9 +52,17 @@ if n_cached:
 
 # UK/IFRS + Unilever segment keywords
 keywords = [
-    "segment", "revenue", "operating profit", "turnover",
-    "beauty", "personal care", "home care", "nutrition",
-    "ice cream", "foods", "refreshment",
+    "segment",
+    "revenue",
+    "operating profit",
+    "turnover",
+    "beauty",
+    "personal care",
+    "home care",
+    "nutrition",
+    "ice cream",
+    "foods",
+    "refreshment",
     "beauty & wellbeing",
 ]
 

@@ -50,8 +50,8 @@ class LinkedEntity:
     market_cap: float | None = None
     market_id: str = ""  # PIT wrapper that resolved this entity (for cross-region data fetch)
     # Temporal context (from Gemini discovery)
-    relationship_start: str = "unknown"   # "YYYY", "ongoing", "unknown"
-    relationship_end: str = "current"     # "current", "YYYY", "unknown"
+    relationship_start: str = "unknown"  # "YYYY", "ongoing", "unknown"
+    relationship_end: str = "current"  # "current", "YYYY", "unknown"
     relationship_stability: str = "stable"  # "stable", "volatile", "new"
 
 
@@ -67,6 +67,7 @@ class DiscoveryResult:
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
+
 
 def _score_match(
     query: str,
@@ -111,6 +112,7 @@ def _score_match(
 # Checkpointing
 # ---------------------------------------------------------------------------
 
+
 def _load_progress() -> dict[str, Any]:
     """Load discovery progress from disk."""
     if os.path.exists(_PROGRESS_PATH):
@@ -132,6 +134,7 @@ def _save_progress(progress: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 # Resolution
 # ---------------------------------------------------------------------------
+
 
 def _resolve_entity(
     query: str,
@@ -183,7 +186,9 @@ def _resolve_entity(
     if best_score < MATCH_SCORE_THRESHOLD:
         logger.debug(
             "Best match for '%s' scored %d (< %d) -- dropped",
-            query, best_score, MATCH_SCORE_THRESHOLD,
+            query,
+            best_score,
+            MATCH_SCORE_THRESHOLD,
         )
         return None
 
@@ -203,6 +208,7 @@ def _resolve_entity(
 # Fallback: sector peers
 # ---------------------------------------------------------------------------
 
+
 def _load_static_competitors(
     target_ticker: str,
     target_sector: str,
@@ -215,13 +221,14 @@ def _load_static_competitors(
     """
     try:
         from operator1.config_loader import load_config
+
         registry = load_config("whale_competitors")
     except (FileNotFoundError, Exception):
         return []
 
     # Normalize sector/industry for matching
     sector_lower = (target_sector or "").lower().replace(" ", "_").replace("&", "and")
-    industry_lower = (target_industry or "").lower().replace(" ", "_").replace("&", "and")
+    (target_industry or "").lower().replace(" ", "_").replace("&", "and")
     ticker_upper = (target_ticker or "").upper()
 
     candidates: list[LinkedEntity] = []
@@ -230,12 +237,8 @@ def _load_static_competitors(
         if not isinstance(industries, dict):
             continue
         # Match by sector name (fuzzy)
-        sector_match = any(
-            kw in sector_lower
-            for kw in sector_key.lower().split("_")
-        ) or any(
-            kw in sector_key.lower()
-            for kw in sector_lower.split("_") if len(kw) > 3
+        sector_match = any(kw in sector_lower for kw in sector_key.lower().split("_")) or any(
+            kw in sector_key.lower() for kw in sector_lower.split("_") if len(kw) > 3
         )
 
         if not sector_match:
@@ -251,21 +254,24 @@ def _load_static_competitors(
                 # Skip the target itself
                 if comp_ticker == ticker_upper:
                     continue
-                candidates.append(LinkedEntity(
-                    isin="",
-                    ticker=comp_ticker,
-                    name=comp.get("name", comp_ticker),
-                    country="",
-                    sector=sector_key,
-                    relationship_group="competitors",
-                    match_score=85,  # high confidence (static registry)
-                    market_cap=None,
-                ))
+                candidates.append(
+                    LinkedEntity(
+                        isin="",
+                        ticker=comp_ticker,
+                        name=comp.get("name", comp_ticker),
+                        country="",
+                        sector=sector_key,
+                        relationship_group="competitors",
+                        match_score=85,  # high confidence (static registry)
+                        market_cap=None,
+                    )
+                )
 
     if candidates:
         logger.info(
             "Static competitor registry: %d competitors loaded for sector '%s'",
-            len(candidates), target_sector,
+            len(candidates),
+            target_sector,
         )
     return candidates[:10]  # cap at 10
 
@@ -294,16 +300,18 @@ def _fallback_sector_peers(
                 continue
             try:
                 profile = pit_client.get_profile(isin)
-                peers.append(LinkedEntity(
-                    isin=isin,
-                    ticker=profile.get("ticker", ""),
-                    name=profile.get("name", ""),
-                    country=profile.get("country", ""),
-                    sector=profile.get("sector", ""),
-                    relationship_group="competitors",
-                    match_score=100,  # direct peer, full confidence
-                    market_cap=profile.get("market_cap"),
-                ))
+                peers.append(
+                    LinkedEntity(
+                        isin=isin,
+                        ticker=profile.get("ticker", ""),
+                        name=profile.get("name", ""),
+                        country=profile.get("country", ""),
+                        sector=profile.get("sector", ""),
+                        relationship_group="competitors",
+                        match_score=100,  # direct peer, full confidence
+                        market_cap=profile.get("market_cap"),
+                    )
+                )
             except (PITClientError, Exception):
                 continue
             if len(peers) >= count:
@@ -315,7 +323,9 @@ def _fallback_sector_peers(
     if len(peers) < count and target_sector:
         logger.info(
             "Peer list yielded %d/%d -- trying sector listing for '%s'",
-            len(peers), count, target_sector,
+            len(peers),
+            count,
+            target_sector,
         )
         try:
             if hasattr(pit_client, "search_company"):
@@ -325,25 +335,25 @@ def _fallback_sector_peers(
             else:
                 candidates = []
 
-            existing_ids = {p.isin for p in peers} | {
-                p.ticker for p in peers
-            } | {target_isin}
+            existing_ids = {p.isin for p in peers} | {p.ticker for p in peers} | {target_isin}
 
             for c in candidates:
                 c_isin = c.get("isin", "")
                 c_ticker = c.get("ticker", "")
                 if c_isin in existing_ids or c_ticker in existing_ids:
                     continue
-                peers.append(LinkedEntity(
-                    isin=c_isin,
-                    ticker=c_ticker,
-                    name=c.get("name", ""),
-                    country=c.get("country", ""),
-                    sector=c.get("sector", target_sector),
-                    relationship_group="competitors",
-                    match_score=70,  # sector match, lower confidence
-                    market_cap=c.get("market_cap"),
-                ))
+                peers.append(
+                    LinkedEntity(
+                        isin=c_isin,
+                        ticker=c_ticker,
+                        name=c.get("name", ""),
+                        country=c.get("country", ""),
+                        sector=c.get("sector", target_sector),
+                        relationship_group="competitors",
+                        match_score=70,  # sector match, lower confidence
+                        market_cap=c.get("market_cap"),
+                    )
+                )
                 existing_ids.add(c_isin or c_ticker)
                 if len(peers) >= count:
                     break
@@ -357,6 +367,7 @@ def _fallback_sector_peers(
 # ---------------------------------------------------------------------------
 # Main discovery function
 # ---------------------------------------------------------------------------
+
 
 def _resolve_entity_cross_region(
     query: str,
@@ -399,20 +410,15 @@ def _resolve_entity_cross_region(
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
         primary_market = getattr(primary_client, "market_id", "")
-        other_clients = [
-            c for c in all_clients
-            if getattr(c, "market_id", "") != primary_market
-        ]
+        other_clients = [c for c in all_clients if getattr(c, "market_id", "") != primary_market]
 
         if other_clients:
+
             def _try_resolve(client):
                 return _resolve_entity(query, group, client, target_country, target_sector)
 
             with ThreadPoolExecutor(max_workers=8) as pool:
-                futures = {
-                    pool.submit(_try_resolve, c): c
-                    for c in other_clients
-                }
+                futures = {pool.submit(_try_resolve, c): c for c in other_clients}
                 for future in as_completed(futures):
                     try:
                         result = future.result(timeout=10)
@@ -455,6 +461,7 @@ def _resolve_entity_direct(
 
     # Validate market_id against the registry
     from operator1.clients.pit_registry import MARKETS
+
     if market_id not in MARKETS:
         logger.debug("LLM returned unknown market_id '%s' for '%s'", market_id, name)
         return None, 0
@@ -462,6 +469,7 @@ def _resolve_entity_direct(
     api_calls = 0
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         # Search by ticker first (more precise), then by name
@@ -473,7 +481,10 @@ def _resolve_entity_direct(
             entity.market_id = market_id
             logger.info(
                 "  Direct-routed: '%s' -> %s via %s (%d API call(s))",
-                name, entity.ticker or entity.isin, market_id, api_calls,
+                name,
+                entity.ticker or entity.isin,
+                market_id,
+                api_calls,
             )
             return entity, api_calls
 
@@ -499,79 +510,170 @@ def _resolve_entity_direct(
 # This eliminates the 25-client brute-force search for common entities.
 _COMPANY_MARKET_MAP: dict[str, str] = {
     # South Korea (kr_dart)
-    "samsung": "kr_dart", "hyundai": "kr_dart", "lg ": "kr_dart",
-    "sk hynix": "kr_dart", "kia": "kr_dart", "posco": "kr_dart",
-    "naver": "kr_dart", "kakao": "kr_dart", "celltrion": "kr_dart",
+    "samsung": "kr_dart",
+    "hyundai": "kr_dart",
+    "lg ": "kr_dart",
+    "sk hynix": "kr_dart",
+    "kia": "kr_dart",
+    "posco": "kr_dart",
+    "naver": "kr_dart",
+    "kakao": "kr_dart",
+    "celltrion": "kr_dart",
     # Japan (jp_jquants)
-    "toyota": "jp_jquants", "sony": "jp_jquants", "honda": "jp_jquants",
-    "nintendo": "jp_jquants", "softbank": "jp_jquants", "keyence": "jp_jquants",
-    "mitsubishi": "jp_jquants", "hitachi": "jp_jquants", "panasonic": "jp_jquants",
-    "denso": "jp_jquants", "murata": "jp_jquants", "fanuc": "jp_jquants",
+    "toyota": "jp_jquants",
+    "sony": "jp_jquants",
+    "honda": "jp_jquants",
+    "nintendo": "jp_jquants",
+    "softbank": "jp_jquants",
+    "keyence": "jp_jquants",
+    "mitsubishi": "jp_jquants",
+    "hitachi": "jp_jquants",
+    "panasonic": "jp_jquants",
+    "denso": "jp_jquants",
+    "murata": "jp_jquants",
+    "fanuc": "jp_jquants",
     # Taiwan (tw_mops)
-    "tsmc": "tw_mops", "taiwan semiconductor": "tw_mops", "foxconn": "tw_mops",
-    "hon hai": "tw_mops", "mediatek": "tw_mops", "delta electronics": "tw_mops",
-    "asus": "tw_mops", "acer": "tw_mops", "realtek": "tw_mops",
+    "tsmc": "tw_mops",
+    "taiwan semiconductor": "tw_mops",
+    "foxconn": "tw_mops",
+    "hon hai": "tw_mops",
+    "mediatek": "tw_mops",
+    "delta electronics": "tw_mops",
+    "asus": "tw_mops",
+    "acer": "tw_mops",
+    "realtek": "tw_mops",
     # China (cn_sse)
-    "tencent": "cn_sse", "alibaba": "cn_sse", "baidu": "cn_sse",
-    "jd.com": "cn_sse", "bytedance": "cn_sse", "huawei": "cn_sse",
-    "xiaomi": "cn_sse", "byd": "cn_sse", "nio": "cn_sse",
-    "moutai": "cn_sse", "catl": "cn_sse", "lenovo": "cn_sse",
+    "tencent": "cn_sse",
+    "alibaba": "cn_sse",
+    "baidu": "cn_sse",
+    "jd.com": "cn_sse",
+    "bytedance": "cn_sse",
+    "huawei": "cn_sse",
+    "xiaomi": "cn_sse",
+    "byd": "cn_sse",
+    "nio": "cn_sse",
+    "moutai": "cn_sse",
+    "catl": "cn_sse",
+    "lenovo": "cn_sse",
     # UK (uk_companies_house)
-    "unilever": "uk_companies_house", "bp": "uk_companies_house",
-    "hsbc": "uk_companies_house", "shell": "uk_companies_house",
-    "astrazeneca": "uk_companies_house", "gsk": "uk_companies_house",
-    "barclays": "uk_companies_house", "rolls-royce": "uk_companies_house",
-    "rio tinto": "uk_companies_house", "vodafone": "uk_companies_house",
+    "unilever": "uk_companies_house",
+    "bp": "uk_companies_house",
+    "hsbc": "uk_companies_house",
+    "shell": "uk_companies_house",
+    "astrazeneca": "uk_companies_house",
+    "gsk": "uk_companies_house",
+    "barclays": "uk_companies_house",
+    "rolls-royce": "uk_companies_house",
+    "rio tinto": "uk_companies_house",
+    "vodafone": "uk_companies_house",
     # Germany (de_esef)
-    "sap": "de_esef", "siemens": "de_esef", "bmw": "de_esef",
-    "volkswagen": "de_esef", "mercedes": "de_esef", "daimler": "de_esef",
-    "basf": "de_esef", "bayer": "de_esef", "adidas": "de_esef",
-    "deutsche bank": "de_esef", "deutsche post": "de_esef", "infineon": "de_esef",
+    "sap": "de_esef",
+    "siemens": "de_esef",
+    "bmw": "de_esef",
+    "volkswagen": "de_esef",
+    "mercedes": "de_esef",
+    "daimler": "de_esef",
+    "basf": "de_esef",
+    "bayer": "de_esef",
+    "adidas": "de_esef",
+    "deutsche bank": "de_esef",
+    "deutsche post": "de_esef",
+    "infineon": "de_esef",
     # France (fr_esef)
-    "lvmh": "fr_esef", "totalenergies": "fr_esef", "sanofi": "fr_esef",
-    "bnp paribas": "fr_esef", "airbus": "fr_esef", "schneider": "fr_esef",
-    "danone": "fr_esef", "safran": "fr_esef", "thales": "fr_esef",
+    "lvmh": "fr_esef",
+    "totalenergies": "fr_esef",
+    "sanofi": "fr_esef",
+    "bnp paribas": "fr_esef",
+    "airbus": "fr_esef",
+    "schneider": "fr_esef",
+    "danone": "fr_esef",
+    "safran": "fr_esef",
+    "thales": "fr_esef",
     # Brazil (br_cvm)
-    "petrobras": "br_cvm", "vale": "br_cvm", "itau": "br_cvm",
-    "bradesco": "br_cvm", "ambev": "br_cvm", "weg": "br_cvm",
+    "petrobras": "br_cvm",
+    "vale": "br_cvm",
+    "itau": "br_cvm",
+    "bradesco": "br_cvm",
+    "ambev": "br_cvm",
+    "weg": "br_cvm",
     # India (in_bse)
-    "reliance": "in_bse", "tata": "in_bse", "infosys": "in_bse",
-    "wipro": "in_bse", "hdfc": "in_bse", "icici": "in_bse",
+    "reliance": "in_bse",
+    "tata": "in_bse",
+    "infosys": "in_bse",
+    "wipro": "in_bse",
+    "hdfc": "in_bse",
+    "icici": "in_bse",
     # Switzerland (ch_six)
-    "nestle": "ch_six", "novartis": "ch_six", "roche": "ch_six",
-    "abb": "ch_six", "zurich insurance": "ch_six", "ubs": "ch_six",
+    "nestle": "ch_six",
+    "novartis": "ch_six",
+    "roche": "ch_six",
+    "abb": "ch_six",
+    "zurich insurance": "ch_six",
+    "ubs": "ch_six",
     # Netherlands (nl_esef)
-    "asml": "nl_esef", "philips": "nl_esef", "heineken": "nl_esef",
+    "asml": "nl_esef",
+    "philips": "nl_esef",
+    "heineken": "nl_esef",
     # Sweden (se_esef)
-    "ericsson": "se_esef", "volvo": "se_esef", "spotify": "se_esef",
+    "ericsson": "se_esef",
+    "volvo": "se_esef",
+    "spotify": "se_esef",
 }
 
 # Map country codes/names to default market_id
 _COUNTRY_MARKET_MAP: dict[str, str] = {
-    "us": "us_sec_edgar", "united states": "us_sec_edgar", "usa": "us_sec_edgar",
-    "kr": "kr_dart", "south korea": "kr_dart", "korea": "kr_dart",
-    "jp": "jp_jquants", "japan": "jp_jquants",
-    "tw": "tw_mops", "taiwan": "tw_mops",
-    "cn": "cn_sse", "china": "cn_sse",
-    "gb": "uk_companies_house", "uk": "uk_companies_house", "united kingdom": "uk_companies_house",
-    "de": "de_esef", "germany": "de_esef",
-    "fr": "fr_esef", "france": "fr_esef",
-    "br": "br_cvm", "brazil": "br_cvm",
-    "in": "in_bse", "india": "in_bse",
-    "ch": "ch_six", "switzerland": "ch_six",
-    "au": "au_asx", "australia": "au_asx",
-    "ca": "ca_sedar", "canada": "ca_sedar",
-    "hk": "hk_hkex", "hong kong": "hk_hkex",
-    "sg": "sg_sgx", "singapore": "sg_sgx",
-    "sa": "sa_tadawul", "saudi": "sa_tadawul", "saudi arabia": "sa_tadawul",
-    "za": "za_jse", "south africa": "za_jse",
-    "mx": "mx_bmv", "mexico": "mx_bmv",
-    "ae": "ae_dfm", "uae": "ae_dfm",
-    "nl": "nl_esef", "netherlands": "nl_esef",
-    "es": "es_esef", "spain": "es_esef",
-    "it": "it_esef", "italy": "it_esef",
-    "se": "se_esef", "sweden": "se_esef",
-    "cl": "cl_cmf", "chile": "cl_cmf",
+    "us": "us_sec_edgar",
+    "united states": "us_sec_edgar",
+    "usa": "us_sec_edgar",
+    "kr": "kr_dart",
+    "south korea": "kr_dart",
+    "korea": "kr_dart",
+    "jp": "jp_jquants",
+    "japan": "jp_jquants",
+    "tw": "tw_mops",
+    "taiwan": "tw_mops",
+    "cn": "cn_sse",
+    "china": "cn_sse",
+    "gb": "uk_companies_house",
+    "uk": "uk_companies_house",
+    "united kingdom": "uk_companies_house",
+    "de": "de_esef",
+    "germany": "de_esef",
+    "fr": "fr_esef",
+    "france": "fr_esef",
+    "br": "br_cvm",
+    "brazil": "br_cvm",
+    "in": "in_bse",
+    "india": "in_bse",
+    "ch": "ch_six",
+    "switzerland": "ch_six",
+    "au": "au_asx",
+    "australia": "au_asx",
+    "ca": "ca_sedar",
+    "canada": "ca_sedar",
+    "hk": "hk_hkex",
+    "hong kong": "hk_hkex",
+    "sg": "sg_sgx",
+    "singapore": "sg_sgx",
+    "sa": "sa_tadawul",
+    "saudi": "sa_tadawul",
+    "saudi arabia": "sa_tadawul",
+    "za": "za_jse",
+    "south africa": "za_jse",
+    "mx": "mx_bmv",
+    "mexico": "mx_bmv",
+    "ae": "ae_dfm",
+    "uae": "ae_dfm",
+    "nl": "nl_esef",
+    "netherlands": "nl_esef",
+    "es": "es_esef",
+    "spain": "es_esef",
+    "it": "it_esef",
+    "italy": "it_esef",
+    "se": "se_esef",
+    "sweden": "se_esef",
+    "cl": "cl_cmf",
+    "chile": "cl_cmf",
 }
 
 
@@ -682,9 +784,7 @@ def discover_linked_entities(
 
     # Restore previously resolved entities
     for group, entities_raw in progress.get("resolved", {}).items():
-        result.linked[group] = [
-            LinkedEntity(**e) for e in entities_raw
-        ]
+        result.linked[group] = [LinkedEntity(**e) for e in entities_raw]
 
     # ------------------------------------------------------------------
     # P10: Static competitor fallback for well-known companies.
@@ -739,6 +839,7 @@ def discover_linked_entities(
         _available_markets = ""
         try:
             from operator1.clients.pit_registry import get_market_summary_for_llm
+
             _available_markets = get_market_summary_for_llm()
         except Exception:
             pass
@@ -750,7 +851,8 @@ def discover_linked_entities(
         # exists on the client and can be re-enabled when a paid key makes it
         # viable -- that is why this is a deliberate choice, not dead code.
         proposals = llm_client.propose_linked_entities(
-            target_profile, sector_hints=sector_hints,
+            target_profile,
+            sector_hints=sector_hints,
             available_markets=_available_markets,
         )
 
@@ -770,7 +872,8 @@ def discover_linked_entities(
         proposals["competitors"] = _STATIC_COMPETITORS[_target_ticker]
         logger.info(
             "Static competitor fallback for %s: %s",
-            _target_ticker, proposals["competitors"],
+            _target_ticker,
+            proposals["competitors"],
         )
 
     # ------------------------------------------------------------------
@@ -797,7 +900,8 @@ def discover_linked_entities(
             if time.time() - _discovery_start > _discovery_timeout:
                 logger.warning(
                     "Entity discovery wall-clock timeout (%.0fs > %ds) -- stopping",
-                    time.time() - _discovery_start, _discovery_timeout,
+                    time.time() - _discovery_start,
+                    _discovery_timeout,
                 )
                 _discovery_timed_out = True
                 break
@@ -829,7 +933,8 @@ def discover_linked_entities(
                 if _entity_market_id:
                     logger.debug(
                         "  Inferred market_id=%s for '%s'",
-                        _entity_market_id, name,
+                        _entity_market_id,
+                        name,
                     )
 
             entity = None
@@ -840,14 +945,21 @@ def discover_linked_entities(
             if _entity_market_id:
                 entity, calls_used = _resolve_entity_direct(
                     {"name": name, "market_id": _entity_market_id, "ticker": _entity_ticker},
-                    group, secrets, target_country, target_sector,
+                    group,
+                    secrets,
+                    target_country,
+                    target_sector,
                 )
 
             # Path B: Fallback to cross-region search (original behavior)
             if entity is None:
                 entity = _resolve_entity_cross_region(
-                    name, group, pit_client, all_clients,
-                    target_country, target_sector,
+                    name,
+                    group,
+                    pit_client,
+                    all_clients,
+                    target_country,
+                    target_sector,
                 )
                 calls_used = max(calls_used, 1)  # at least 1 for the fallback
 
@@ -862,24 +974,33 @@ def discover_linked_entities(
                         resolved.append(entity)
                         logger.info(
                             "  [%s] Resolved: %s (%s) score=%d",
-                            group, entity.name, entity.isin, entity.match_score,
+                            group,
+                            entity.name,
+                            entity.isin,
+                            entity.match_score,
                         )
             else:
-                result.dropped_low_score.append({
-                    "query": name,
-                    "group": group,
-                    "reason": "below_threshold",
-                })
+                result.dropped_low_score.append(
+                    {
+                        "query": name,
+                        "group": group,
+                        "reason": "below_threshold",
+                    }
+                )
 
         result.linked[group] = resolved
 
         # Checkpoint after each group
         progress["resolved"][group] = [
             {
-                "isin": e.isin, "ticker": e.ticker, "name": e.name,
-                "country": e.country, "sector": e.sector,
+                "isin": e.isin,
+                "ticker": e.ticker,
+                "name": e.name,
+                "country": e.country,
+                "sector": e.sector,
                 "relationship_group": e.relationship_group,
-                "match_score": e.match_score, "market_cap": e.market_cap,
+                "match_score": e.match_score,
+                "market_cap": e.market_cap,
                 "market_id": e.market_id,
             }
             for e in resolved
@@ -904,15 +1025,21 @@ def discover_linked_entities(
         if not peers:
             # Fall back to SIC code sector peer search
             peers = _fallback_sector_peers(
-                target_isin, pit_client, target_sector=target_sector,
+                target_isin,
+                pit_client,
+                target_sector=target_sector,
             )
         result.linked["competitors"] = peers
         progress["resolved"]["competitors"] = [
             {
-                "isin": e.isin, "ticker": e.ticker, "name": e.name,
-                "country": e.country, "sector": e.sector,
+                "isin": e.isin,
+                "ticker": e.ticker,
+                "name": e.name,
+                "country": e.country,
+                "sector": e.sector,
                 "relationship_group": e.relationship_group,
-                "match_score": e.match_score, "market_cap": e.market_cap,
+                "match_score": e.match_score,
+                "market_cap": e.market_cap,
                 "market_id": e.market_id,
             }
             for e in peers
@@ -937,9 +1064,10 @@ def discover_linked_entities(
                 _peers = pit_client.get_peers(_cik)
                 if _peers:
                     from operator1.steps.entity_discovery import LinkedEntity
+
                     _competitor_entities = []
-                    for _p in _peers[:5]:
-                        _competitor_entities.append(LinkedEntity(
+                    _competitor_entities.extend(
+                        LinkedEntity(
                             isin="",
                             ticker=str(_p),
                             name=str(_p),
@@ -947,7 +1075,9 @@ def discover_linked_entities(
                             sector=target_profile.get("sector", ""),
                             relationship_group="competitors",
                             match_score=70,
-                        ))
+                        )
+                        for _p in _peers[:5]
+                    )
                     if _competitor_entities:
                         result.linked["competitors"] = _competitor_entities
                         total = len(_competitor_entities)

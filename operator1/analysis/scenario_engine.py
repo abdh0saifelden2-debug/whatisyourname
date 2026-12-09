@@ -22,11 +22,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import get_periods_per_year as _gppy
+
 logger = logging.getLogger(__name__)
 
 # Number of simulation paths per scenario
 _DEFAULT_N_PATHS = 5_000
-from operator1.freq_constants import get_periods_per_year as _gppy
 
 _DEFAULT_HORIZON_DAYS = _gppy()
 
@@ -247,12 +248,6 @@ def run_scenario_engine(
         if not ocf.empty:
             monthly_burn = float(ocf.iloc[-1]) / 12.0  # Annualized -> monthly
 
-    last_close = 1.0
-    if "close" in cache.columns:
-        cs = cache["close"].dropna()
-        if not cs.empty:
-            last_close = float(cs.iloc[-1])
-
     last_revenue = None
     if "revenue" in cache.columns:
         rv = cache["revenue"].dropna()
@@ -273,7 +268,9 @@ def run_scenario_engine(
     # MC distribution: 25th-75th percentile of returns, shifted down 10%.
     # ---------------------------------------------------------------
     orderly_paths = _simulate_paths(
-        returns, n_paths, horizon_days,
+        returns,
+        n_paths,
+        horizon_days,
         shift=-0.001,  # ~0.1% daily drag
         percentile_range=(0.25, 0.75),
         rng=rng,
@@ -292,14 +289,12 @@ def run_scenario_engine(
         survival_prob_252d=_survival_probability(orderly_paths, up_to_day=min(252, horizon_days)),
         terminal_equity_value=(
             float(last_equity * 0.85 * float(np.median(orderly_paths[:, -1])))
-            if last_equity is not None else None
+            if last_equity is not None
+            else None
         ),
-        terminal_revenue=(
-            float(last_revenue * 0.85) if last_revenue is not None else None
-        ),
+        terminal_revenue=(float(last_revenue * 0.85) if last_revenue is not None else None),
         terminal_cash=(
-            float(last_cash + orderly_burn * (horizon_days / 21.0))
-            if last_cash > 0 else None
+            float(last_cash + orderly_burn * (horizon_days / 21.0)) if last_cash > 0 else None
         ),
         median_return=float(np.median(orderly_paths[:, -1]) - 1.0),
         p5_return=float(np.percentile(orderly_paths[:, -1], 5) - 1.0),
@@ -314,7 +309,9 @@ def run_scenario_engine(
     # MC distribution: full historical distribution (as-is).
     # ---------------------------------------------------------------
     muddle_paths = _simulate_paths(
-        returns, n_paths, horizon_days,
+        returns,
+        n_paths,
+        horizon_days,
         shift=0.0,
         percentile_range=(0.0, 1.0),
         rng=rng,
@@ -331,12 +328,12 @@ def run_scenario_engine(
         survival_prob_252d=_survival_probability(muddle_paths, up_to_day=min(252, horizon_days)),
         terminal_equity_value=(
             float(last_equity * float(np.median(muddle_paths[:, -1])))
-            if last_equity is not None else None
+            if last_equity is not None
+            else None
         ),
         terminal_revenue=last_revenue,
         terminal_cash=(
-            float(last_cash + monthly_burn * (horizon_days / 21.0))
-            if last_cash > 0 else None
+            float(last_cash + monthly_burn * (horizon_days / 21.0)) if last_cash > 0 else None
         ),
         median_return=float(np.median(muddle_paths[:, -1]) - 1.0),
         p5_return=float(np.percentile(muddle_paths[:, -1], 5) - 1.0),
@@ -352,7 +349,9 @@ def run_scenario_engine(
     # MC distribution: 1st-10th percentile of returns (tail).
     # ---------------------------------------------------------------
     catastrophic_paths = _simulate_paths(
-        returns, n_paths, horizon_days,
+        returns,
+        n_paths,
+        horizon_days,
         shift=-0.003,  # ~0.3% daily drag (severe)
         percentile_range=(0.0, 0.10),
         rng=rng,
@@ -366,18 +365,22 @@ def run_scenario_engine(
             "revenue drops 40%, key customers leave."
         ),
         cash_runway_days=min(_compute_cash_runway(last_cash, catastrophic_burn), 9999),
-        survival_prob_90d=_survival_probability(catastrophic_paths, up_to_day=min(90, horizon_days)),
-        survival_prob_252d=_survival_probability(catastrophic_paths, up_to_day=min(252, horizon_days)),
+        survival_prob_90d=_survival_probability(
+            catastrophic_paths, up_to_day=min(90, horizon_days)
+        ),
+        survival_prob_252d=_survival_probability(
+            catastrophic_paths, up_to_day=min(252, horizon_days)
+        ),
         terminal_equity_value=(
             float(last_equity * 0.60 * float(np.median(catastrophic_paths[:, -1])))
-            if last_equity is not None else None
+            if last_equity is not None
+            else None
         ),
-        terminal_revenue=(
-            float(last_revenue * 0.60) if last_revenue is not None else None
-        ),
+        terminal_revenue=(float(last_revenue * 0.60) if last_revenue is not None else None),
         terminal_cash=(
             float(max(0, last_cash + catastrophic_burn * (horizon_days / 21.0)))
-            if last_cash > 0 else None
+            if last_cash > 0
+            else None
         ),
         median_return=float(np.median(catastrophic_paths[:, -1]) - 1.0),
         p5_return=float(np.percentile(catastrophic_paths[:, -1], 5) - 1.0),
@@ -392,6 +395,7 @@ def run_scenario_engine(
 # ---------------------------------------------------------------------------
 # Reverse Stress Testing (Basel III requirement)
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class ReverseStressResult:
@@ -439,13 +443,16 @@ def compute_reverse_stress_test(
         return result
 
     # Extract latest values
-    _get_latest = lambda col, default: (
-        float(cache[col].dropna().iloc[-1]) if col in cache.columns and cache[col].notna().any() else default
-    )
+    def _get_latest(col, default):
+        return (
+            float(cache[col].dropna().iloc[-1])
+            if col in cache.columns and cache[col].notna().any()
+            else default
+        )
 
     latest_revenue = _get_latest("revenue", 0)
     latest_margin = _get_latest("operating_margin", 0)
-    latest_ocf = _get_latest("operating_cash_flow", 0)
+    _get_latest("operating_cash_flow", 0)
     latest_capex = abs(_get_latest("capex", 0))
     latest_mcap = _get_latest("market_cap", 1)
     latest_cr = _get_latest("current_ratio", 2.0)
@@ -459,9 +466,14 @@ def compute_reverse_stress_test(
     if thresholds is None:
         try:
             from operator1.analysis.threshold_registry import get_registry
+
             thresholds = get_registry().survival_dict
         except Exception:
-            thresholds = {"fcf_yield_lt": 0.0, "debt_to_equity_abs_gt": 3.0, "current_ratio_lt": 1.0}
+            thresholds = {
+                "fcf_yield_lt": 0.0,
+                "debt_to_equity_abs_gt": 3.0,
+                "current_ratio_lt": 1.0,
+            }
 
     fcf_threshold = thresholds.get("fcf_yield_lt", 0.0)
     dte_threshold = thresholds.get("debt_to_equity_abs_gt", 3.0)
@@ -522,8 +534,10 @@ def compute_reverse_stress_test(
 
             logger.info(
                 "Reverse stress: revenue=%.1f%%, margin=%.1fpp, rates=+%.0fbps -> triggers %s",
-                result.revenue_shock_pct, result.margin_shock_pp,
-                result.rate_shock_bps, result.triggered_variable,
+                result.revenue_shock_pct,
+                result.margin_shock_pp,
+                result.rate_shock_bps,
+                result.triggered_variable,
             )
         else:
             result.error = f"Optimizer did not converge: {opt.message}"

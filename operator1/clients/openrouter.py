@@ -145,7 +145,8 @@ class OpenRouterClient(LLMClient):
 
         logger.info(
             "OpenRouter client initialized: model=%s, max_output=%d",
-            self._model, self._max_output_tokens,
+            self._model,
+            self._max_output_tokens,
         )
 
     @property
@@ -172,10 +173,11 @@ class OpenRouterClient(LLMClient):
         temperature: float = 0.7,
         system_prompt: str = "",
         # OpenRouter-specific parameters for reliability and routing
-        transforms: list[str] | None = None,      # e.g. ["middle-out"] for long context
-        route: str | None = None,                 # "fallback" for auto-failover
-        provider: dict | None = None,             # {"require_parameters": true, "order": ["Together", "Fireworks"]}
-        models: list[str] | None = None,          # Fallback model chain
+        transforms: list[str] | None = None,  # e.g. ["middle-out"] for long context
+        route: str | None = None,  # "fallback" for auto-failover
+        provider: dict
+        | None = None,  # {"require_parameters": true, "order": ["Together", "Fireworks"]}
+        models: list[str] | None = None,  # Fallback model chain
     ) -> dict[str, Any]:
         """Build OpenRouter API request arguments.
 
@@ -235,7 +237,10 @@ class OpenRouterClient(LLMClient):
             cost = data.get("metadata", {}).get("cost", 0) or usage.get("cost", 0)
             logger.info(
                 "OpenRouter usage: prompt=%d, completion=%d, total=%d, cost=$%.6f",
-                prompt_tokens, completion_tokens, total_tokens, cost,
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+                cost,
             )
 
         choices = data.get("choices", [])

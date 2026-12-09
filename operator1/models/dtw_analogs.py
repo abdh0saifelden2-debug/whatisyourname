@@ -225,7 +225,9 @@ def find_historical_analogs(
         if not hasattr(find_historical_analogs, "_warned_lengths"):
             find_historical_analogs._warned_lengths = set()
         if _cache_len not in find_historical_analogs._warned_lengths:
-            logger.warning("Insufficient data for DTW analogs (%d < %d)", _cache_len, MIN_HISTORY_FOR_DTW)
+            logger.warning(
+                "Insufficient data for DTW analogs (%d < %d)", _cache_len, MIN_HISTORY_FOR_DTW
+            )
             find_historical_analogs._warned_lengths.add(_cache_len)
         return result
 
@@ -236,9 +238,16 @@ def find_historical_analogs(
         # then a list[tuple] made the two collide for any type checker and
         # invited a future bug where a string reaches the tuple unpack.
         _default_variables = [
-            "close", "return_1d", "volatility_21d", "volume",
-            "debt_to_equity_abs", "current_ratio", "cash_ratio",
-            "free_cash_flow_ttm_asof", "gross_margin", "operating_margin",
+            "close",
+            "return_1d",
+            "volatility_21d",
+            "volume",
+            "debt_to_equity_abs",
+            "current_ratio",
+            "cash_ratio",
+            "free_cash_flow_ttm_asof",
+            "gross_margin",
+            "operating_margin",
         ]
         variables = [v for v in _default_variables if v in cache.columns]
 
@@ -288,7 +297,7 @@ def find_historical_analogs(
                     end = start + query_window
                     candidate = peer_norm[start:end]
                     # Use the subset of features common to both
-                    query_subset = query[:, :len(peer_vars)]
+                    query_subset = query[:, : len(peer_vars)]
                     dist = _dtw_distance(query_subset, candidate)
                     # Apply peer weight penalty (higher distance = less similar)
                     dist = dist / max(peer_weight, 0.01)
@@ -299,7 +308,8 @@ def find_historical_analogs(
         if linked_caches:
             logger.info(
                 "Cross-company DTW: searched %d peer histories, total candidates=%d",
-                len(linked_caches), len(candidates),
+                len(linked_caches),
+                len(candidates),
             )
 
     # Sort by distance (ascending)
@@ -336,7 +346,8 @@ def find_historical_analogs(
                 candidates.sort(key=lambda x: x[0])
                 logger.debug(
                     "DTW catalyst reweighting: catalyst_score=%.2f, %d candidates reweighted",
-                    catalyst_score, len(candidates),
+                    catalyst_score,
+                    len(candidates),
                 )
         except Exception as exc:
             logger.debug("DTW catalyst reweighting failed: %s", exc)
@@ -344,10 +355,12 @@ def find_historical_analogs(
     # Detect method used
     try:
         from dtaidistance import dtw  # type: ignore[import-untyped]
+
         result.method = "dtw_dtaidistance"
     except ImportError:
         try:
             from tslearn.metrics import dtw  # type: ignore[import-untyped]  # noqa: F401
+
             result.method = "dtw_tslearn"
         except ImportError:
             result.method = "euclidean_fallback"
@@ -388,7 +401,9 @@ def find_historical_analogs(
                 returns_list.append(analog.outcome_return)
 
         if has_regime and outcome_end - 1 < n_rows:
-            analog.outcome_regime_at_end = str(cache["regime_label"].iloc[min(outcome_end - 1, n_rows - 1)])
+            analog.outcome_regime_at_end = str(
+                cache["regime_label"].iloc[min(outcome_end - 1, n_rows - 1)]
+            )
 
         # Build narrative
         ret_pct = analog.outcome_return * 100
@@ -409,9 +424,7 @@ def find_historical_analogs(
         result.empirical_return_median = float(np.median(arr))
         result.empirical_return_p5 = float(np.percentile(arr, 5))
         result.empirical_return_p95 = float(np.percentile(arr, 95))
-        result.empirical_drawdown_worst = float(
-            min(a.outcome_max_drawdown for a in result.analogs)
-        )
+        result.empirical_drawdown_worst = float(min(a.outcome_max_drawdown for a in result.analogs))
 
     result.available = len(result.analogs) > 0
 

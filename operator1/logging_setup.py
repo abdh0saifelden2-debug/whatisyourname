@@ -3,7 +3,7 @@
 Before this module the pipeline configured logging in 13 places across 9 files,
 in three different formats. Because every entry point called
 ``logging.basicConfig`` itself, the log format depended on *which script you
-launched* -- ``run_full_backtest_part4.py`` and ``health_check.py`` produced
+launched* -- the backtest runners and ``health_check.py`` produced
 differently-shaped lines from the same pipeline.
 
 Everything now goes through :func:`setup_logging`, which reads the level from
@@ -27,12 +27,14 @@ that want uncaught exceptions formatted and captured.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from typing import TextIO
+from typing import Any, TextIO
 
 # The three formats in use before this module existed, preserved verbatim so
 # callers keep their current output rather than being silently restyled.
@@ -125,7 +127,8 @@ def setup_logging(
 
     spec = STYLES.get(style, STYLES[DEFAULT_STYLE])
     formatter = logging.Formatter(
-        str(spec["format"]), datefmt=spec["datefmt"] or None  # type: ignore[arg-type]
+        str(spec["format"]),
+        datefmt=spec["datefmt"] or None,  # type: ignore[arg-type]
     )
 
     handler = logging.StreamHandler(stream if stream is not None else sys.stdout)
@@ -143,8 +146,13 @@ def setup_logging(
 
 
 @contextmanager
-def timed(name: str, *, logger: logging.Logger | None = None,
-          level: int = logging.INFO, show_start: bool = False) -> Iterator[None]:
+def timed(
+    name: str,
+    *,
+    logger: logging.Logger | None = None,
+    level: int = logging.INFO,
+    show_start: bool = False,
+) -> Iterator[None]:
     """Log how long a block took, as ``"<name> done in 1.234s"``.
 
     Adapted from Qlib's ``TimeInspector.logt``. We had no per-model timing at
@@ -186,7 +194,9 @@ def log_level(level: int | str, *, logger: logging.Logger | None = None) -> Iter
     """
     root = logging.getLogger()
     target = logger or root
-    handlers = [h for h in root.handlers if getattr(h, "_op1_console", False)] or list(root.handlers)
+    handlers = [h for h in root.handlers if getattr(h, "_op1_console", False)] or list(
+        root.handlers
+    )
 
     if isinstance(level, str):
         resolved = logging.getLevelName(level.strip().upper())
@@ -205,6 +215,70 @@ def log_level(level: int | str, *, logger: logging.Logger | None = None) -> Iter
         target.setLevel(previous_own)
         for h, prev in previous_handlers:
             h.setLevel(prev)
+
+
+class _PatternFilter(logging.Filter):
+    """Drop records whose message matches any of the compiled patterns.
+
+    Adapted from Qlib's ``LogFilter``. A filter is the right mechanism rather
+    than a level change: these messages are useful elsewhere, just not in the
+    block that is being debugged.
+    """
+
+    def __init__(self, patterns: list[re.Pattern[str]]) -> None:
+        super().__init__()
+        self._patterns = patterns
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        return not any(pattern.search(message) for pattern in self._patterns)
+
+
+@contextmanager
+def suppress(
+    pattern: str | Sequence[str],
+    *,
+    logger: logging.Logger | None = None,
+) -> Iterator[None]:
+    """Temporarily drop log records whose message matches *pattern*.
+
+    Adapted from Qlib's ``LogFilter``. The point is per-section quiet without
+    editing call sites: to debug one noisy model you currently have to raise the
+    global level and lose everything else, or comment out ``logger.info`` lines
+    and remember to restore them.
+
+        with suppress(r"^HMM fit:"):
+            run_regime_detection(cache)
+
+    Patterns are :mod:`re` patterns matched with ``search``, so an unanchored
+    pattern matches anywhere in the message. Restores the previous filter list on
+    exit, including on exception.
+    """
+    raw = [pattern] if isinstance(pattern, str) else list(pattern)
+    compiled = [re.compile(p) for p in raw]
+
+    target = logger or logging.getLogger()
+    # Apply to console handlers when we have them, matching `log_level`, so a
+    # record filtered at the root still cannot slip through another handler.
+    root = logging.getLogger()
+    handlers = [h for h in root.handlers if getattr(h, "_op1_console", False)] or list(
+        root.handlers
+    )
+    targets = [target, *handlers]
+
+    installed: list[tuple[logging.Filter, Any]] = []
+    try:
+        for sink in targets:
+            flt = _PatternFilter(compiled)
+            sink.addFilter(flt)
+            installed.append((flt, sink))
+        yield
+    finally:
+        for flt, sink in installed:
+            # A handler may have been torn down while the block ran; removing a
+            # filter from a dead handler must not mask the block's own outcome.
+            with contextlib.suppress(Exception):
+                sink.removeFilter(flt)
 
 
 def install_traceback_hook() -> None:

@@ -17,6 +17,7 @@ import pandas as pd
 # canonical_translator tests
 # ---------------------------------------------------------------------------
 
+
 class TestCanonicalTranslator:
     """Tests for operator1.clients.canonical_translator."""
 
@@ -27,6 +28,7 @@ class TestCanonicalTranslator:
             translate_financials,
             translate_profile,
         )
+
         assert callable(translate_financials)
         assert callable(translate_profile)
         assert callable(pivot_to_canonical_wide)
@@ -38,16 +40,18 @@ class TestCanonicalTranslator:
         """IFRS concepts should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "ifrs-full:Revenue",
-                "ifrs-full:Assets",
-                "ifrs-full:CashFlowsFromUsedInOperatingActivities",
-            ],
-            "value": [1000000, 5000000, 200000],
-            "filing_date": ["2024-03-15", "2024-03-15", "2024-03-15"],
-            "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "ifrs-full:Revenue",
+                    "ifrs-full:Assets",
+                    "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+                ],
+                "value": [1000000, 5000000, 200000],
+                "filing_date": ["2024-03-15", "2024-03-15", "2024-03-15"],
+                "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "eu_esef")
         assert "canonical_name" in result.columns
@@ -60,16 +64,18 @@ class TestCanonicalTranslator:
         """Japan GAAP (JPPFS) concepts should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "jppfs_cor:NetSales",
-                "jppfs_cor:TotalAssets",
-                "jppfs_cor:ProfitLoss",
-            ],
-            "value": [100000, 500000, 20000],
-            "filing_date": ["2024-06-20", "2024-06-20", "2024-06-20"],
-            "report_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "jppfs_cor:NetSales",
+                    "jppfs_cor:TotalAssets",
+                    "jppfs_cor:ProfitLoss",
+                ],
+                "value": [100000, 500000, 20000],
+                "filing_date": ["2024-06-20", "2024-06-20", "2024-06-20"],
+                "report_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
+            }
+        )
 
         result = translate_financials(df, "jp_jquants")
         canonical_names = result["canonical_name"].tolist()
@@ -81,12 +87,14 @@ class TestCanonicalTranslator:
         """Taiwan (TIFRS) Chinese field names should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": ["營業收入合計", "資產總計", "本期淨利（淨損）"],
-            "value": [50000, 200000, 10000],
-            "filing_date": ["2024-04-01", "2024-04-01", "2024-04-01"],
-            "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": ["營業收入合計", "資產總計", "本期淨利（淨損）"],
+                "value": [50000, 200000, 10000],
+                "filing_date": ["2024-04-01", "2024-04-01", "2024-04-01"],
+                "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "tw_mops")
         canonical_names = result["canonical_name"].tolist()
@@ -98,13 +106,15 @@ class TestCanonicalTranslator:
         """CVM account codes should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": ["Receita", "Ativo Total", "Lucro"],
-            "value": [300000, 900000, 50000],
-            "account_code": ["3.01", "1", "3.11"],
-            "filing_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
-            "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": ["Receita", "Ativo Total", "Lucro"],
+                "value": [300000, 900000, 50000],
+                "account_code": ["3.01", "1", "3.11"],
+                "filing_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
+                "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "br_cvm")
         canonical_names = result["canonical_name"].tolist()
@@ -116,16 +126,18 @@ class TestCanonicalTranslator:
         """CMF/Chile Spanish concept names should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "Ingresos de actividades ordinarias",
-                "Total de activos",
-                "Ganancia (pérdida)",
-            ],
-            "value": [100000, 400000, 15000],
-            "filing_date": ["2024-04-15", "2024-04-15", "2024-04-15"],
-            "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "Ingresos de actividades ordinarias",
+                    "Total de activos",
+                    "Ganancia (pérdida)",
+                ],
+                "value": [100000, 400000, 15000],
+                "filing_date": ["2024-04-15", "2024-04-15", "2024-04-15"],
+                "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "cl_cmf")
         canonical_names = result["canonical_name"].tolist()
@@ -137,12 +149,14 @@ class TestCanonicalTranslator:
         """US GAAP concepts should map for completeness."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": ["us-gaap:Revenues", "us-gaap:Assets"],
-            "value": [1000, 5000],
-            "filing_date": ["2024-02-15", "2024-02-15"],
-            "report_date": ["2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": ["us-gaap:Revenues", "us-gaap:Assets"],
+                "value": [1000, 5000],
+                "filing_date": ["2024-02-15", "2024-02-15"],
+                "report_date": ["2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "us_sec_edgar")
         canonical_names = result["canonical_name"].tolist()
@@ -257,16 +271,18 @@ class TestCanonicalTranslator:
         """Long-format canonical data should pivot to wide format."""
         from operator1.clients.canonical_translator import pivot_to_canonical_wide
 
-        df = pd.DataFrame({
-            "canonical_name": ["revenue", "net_income", "revenue", "net_income"],
-            "value": [1000, 100, 1200, 150],
-            "report_date": pd.to_datetime(
-                ["2022-12-31", "2022-12-31", "2023-12-31", "2023-12-31"]
-            ),
-            "filing_date": pd.to_datetime(
-                ["2023-02-15", "2023-02-15", "2024-02-15", "2024-02-15"]
-            ),
-        })
+        df = pd.DataFrame(
+            {
+                "canonical_name": ["revenue", "net_income", "revenue", "net_income"],
+                "value": [1000, 100, 1200, 150],
+                "report_date": pd.to_datetime(
+                    ["2022-12-31", "2022-12-31", "2023-12-31", "2023-12-31"]
+                ),
+                "filing_date": pd.to_datetime(
+                    ["2023-02-15", "2023-02-15", "2024-02-15", "2024-02-15"]
+                ),
+            }
+        )
 
         wide = pivot_to_canonical_wide(df)
         assert not wide.empty
@@ -310,12 +326,14 @@ class TestCanonicalTranslator:
         """Translated DataFrame should have market_id and currency columns."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": ["ifrs-full:Revenue"],
-            "value": [1000],
-            "filing_date": ["2024-01-15"],
-            "report_date": ["2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": ["ifrs-full:Revenue"],
+                "value": [1000],
+                "filing_date": ["2024-01-15"],
+                "report_date": ["2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "de_esef", "income")
         assert "market_id" in result.columns
@@ -330,6 +348,7 @@ class TestCanonicalTranslator:
 # supplement.py tests
 # ---------------------------------------------------------------------------
 
+
 class TestSupplement:
     """Tests for operator1.clients.supplement."""
 
@@ -338,6 +357,7 @@ class TestSupplement:
             enrich_profile,
             openfigi_enrich,
         )
+
         assert callable(enrich_profile)
         assert callable(openfigi_enrich)
 
@@ -420,8 +440,15 @@ class TestSupplement:
         """All partial-coverage markets should have enrichers registered."""
         from operator1.clients.supplement import _MARKET_ENRICHERS
 
-        partial_markets = ["eu_esef", "fr_esef", "de_esef", "jp_jquants",
-                          "tw_mops", "br_cvm", "cl_cmf"]
+        partial_markets = [
+            "eu_esef",
+            "fr_esef",
+            "de_esef",
+            "jp_jquants",
+            "tw_mops",
+            "br_cvm",
+            "cl_cmf",
+        ]
         for market_id in partial_markets:
             assert market_id in _MARKET_ENRICHERS, (
                 f"Missing enricher for partial market: {market_id}"
@@ -432,6 +459,7 @@ class TestSupplement:
 # Integration: translator + financial data shapes
 # ---------------------------------------------------------------------------
 
+
 class TestTranslatorIntegration:
     """Integration tests verifying translated data has correct shape."""
 
@@ -440,18 +468,20 @@ class TestTranslatorIntegration:
         from operator1.clients.canonical_translator import translate_financials
 
         # Simulate ESEF client output
-        df = pd.DataFrame({
-            "concept": [
-                "ifrs-full:Revenue",
-                "ifrs-full:GrossProfit",
-                "ifrs-full:ProfitLoss",
-            ],
-            "value": [5000000, 2000000, 800000],
-            "filing_date": ["2024-04-15", "2024-04-15", "2024-04-15"],
-            "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
-            "entity": ["Test GmbH", "Test GmbH", "Test GmbH"],
-            "source": ["xbrl_facts", "xbrl_facts", "xbrl_facts"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "ifrs-full:Revenue",
+                    "ifrs-full:GrossProfit",
+                    "ifrs-full:ProfitLoss",
+                ],
+                "value": [5000000, 2000000, 800000],
+                "filing_date": ["2024-04-15", "2024-04-15", "2024-04-15"],
+                "report_date": ["2023-12-31", "2023-12-31", "2023-12-31"],
+                "entity": ["Test GmbH", "Test GmbH", "Test GmbH"],
+                "source": ["xbrl_facts", "xbrl_facts", "xbrl_facts"],
+            }
+        )
 
         result = translate_financials(df, "de_esef", "income")
         assert "canonical_name" in result.columns
@@ -465,16 +495,18 @@ class TestTranslatorIntegration:
         """EDINET translated data should handle both JPPFS and IFRS concepts."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "jppfs_cor:NetSales",
-                "ifrs-full:Revenue",
-                "jppfs_cor:OperatingIncome",
-            ],
-            "value": [100000, 200000, 30000],
-            "filing_date": ["2024-06-20", "2024-06-20", "2024-06-20"],
-            "report_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "jppfs_cor:NetSales",
+                    "ifrs-full:Revenue",
+                    "jppfs_cor:OperatingIncome",
+                ],
+                "value": [100000, 200000, 30000],
+                "filing_date": ["2024-06-20", "2024-06-20", "2024-06-20"],
+                "report_date": ["2024-03-31", "2024-03-31", "2024-03-31"],
+            }
+        )
 
         result = translate_financials(df, "jp_jquants", "income")
         canonical_names = set(result["canonical_name"].tolist())
@@ -485,13 +517,15 @@ class TestTranslatorIntegration:
         """CVM data should use account_code for mapping when concept fails."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": ["Unknown Brazilian Field", "Another Field"],
-            "value": [50000, 100000],
-            "account_code": ["3.01", "1"],
-            "filing_date": ["2024-03-31", "2024-03-31"],
-            "report_date": ["2023-12-31", "2023-12-31"],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": ["Unknown Brazilian Field", "Another Field"],
+                "value": [50000, 100000],
+                "account_code": ["3.01", "1"],
+                "filing_date": ["2024-03-31", "2024-03-31"],
+                "report_date": ["2023-12-31", "2023-12-31"],
+            }
+        )
 
         result = translate_financials(df, "br_cvm")
         canonical_names = result["canonical_name"].tolist()
@@ -506,21 +540,29 @@ class TestTranslatorIntegration:
         )
 
         # Simulate multi-period IFRS data
-        df = pd.DataFrame({
-            "concept": [
-                "ifrs-full:Revenue", "ifrs-full:Assets",
-                "ifrs-full:Revenue", "ifrs-full:Assets",
-            ],
-            "value": [1000, 5000, 1200, 6000],
-            "filing_date": [
-                "2023-03-15", "2023-03-15",
-                "2024-03-15", "2024-03-15",
-            ],
-            "report_date": [
-                "2022-12-31", "2022-12-31",
-                "2023-12-31", "2023-12-31",
-            ],
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "ifrs-full:Revenue",
+                    "ifrs-full:Assets",
+                    "ifrs-full:Revenue",
+                    "ifrs-full:Assets",
+                ],
+                "value": [1000, 5000, 1200, 6000],
+                "filing_date": [
+                    "2023-03-15",
+                    "2023-03-15",
+                    "2024-03-15",
+                    "2024-03-15",
+                ],
+                "report_date": [
+                    "2022-12-31",
+                    "2022-12-31",
+                    "2023-12-31",
+                    "2023-12-31",
+                ],
+            }
+        )
 
         translated = translate_financials(df, "eu_esef", "income")
         wide = pivot_to_canonical_wide(translated)
@@ -536,18 +578,20 @@ class TestTranslatorIntegration:
         """SEC EDGAR bare concept names (no namespace) should map correctly."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "Revenues",
-                "Assets",
-                "NetIncomeLoss",
-                "NetCashProvidedByUsedInOperatingActivities",
-                "EarningsPerShareBasic",
-            ],
-            "value": [50000000, 200000000, 8000000, 12000000, 2.50],
-            "filing_date": ["2024-02-15"] * 5,
-            "report_date": ["2023-12-31"] * 5,
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "Revenues",
+                    "Assets",
+                    "NetIncomeLoss",
+                    "NetCashProvidedByUsedInOperatingActivities",
+                    "EarningsPerShareBasic",
+                ],
+                "value": [50000000, 200000000, 8000000, 12000000, 2.50],
+                "filing_date": ["2024-02-15"] * 5,
+                "report_date": ["2023-12-31"] * 5,
+            }
+        )
 
         result = translate_financials(df, "us_sec_edgar", "income")
         canonical_names = set(result["canonical_name"].tolist())
@@ -562,17 +606,19 @@ class TestTranslatorIntegration:
         """UK GAAP + IFRS concepts from Companies House should map."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "uk-gaap:Turnover",
-                "uk-gaap:ProfitLossForPeriod",
-                "ifrs-full:Assets",
-                "uk-gaap:CashBankInHand",
-            ],
-            "value": [10000000, 500000, 30000000, 2000000],
-            "filing_date": ["2024-01-20"] * 4,
-            "report_date": ["2023-12-31"] * 4,
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "uk-gaap:Turnover",
+                    "uk-gaap:ProfitLossForPeriod",
+                    "ifrs-full:Assets",
+                    "uk-gaap:CashBankInHand",
+                ],
+                "value": [10000000, 500000, 30000000, 2000000],
+                "filing_date": ["2024-01-20"] * 4,
+                "report_date": ["2023-12-31"] * 4,
+            }
+        )
 
         result = translate_financials(df, "uk_companies_house", "income")
         canonical_names = set(result["canonical_name"].tolist())
@@ -586,18 +632,20 @@ class TestTranslatorIntegration:
         """DART Korean account names should map to canonical names."""
         from operator1.clients.canonical_translator import translate_financials
 
-        df = pd.DataFrame({
-            "concept": [
-                "매출액",
-                "영업이익",
-                "당기순이익",
-                "자산총계",
-                "영업활동현금흐름",
-            ],
-            "value": [80000000, 15000000, 10000000, 300000000, 20000000],
-            "filing_date": ["2024-03-15"] * 5,
-            "report_date": ["2023-12-31"] * 5,
-        })
+        df = pd.DataFrame(
+            {
+                "concept": [
+                    "매출액",
+                    "영업이익",
+                    "당기순이익",
+                    "자산총계",
+                    "영업활동현금흐름",
+                ],
+                "value": [80000000, 15000000, 10000000, 300000000, 20000000],
+                "filing_date": ["2024-03-15"] * 5,
+                "report_date": ["2023-12-31"] * 5,
+            }
+        )
 
         result = translate_financials(df, "kr_dart", "IS")
         canonical_names = set(result["canonical_name"].tolist())
@@ -613,10 +661,16 @@ class TestTranslatorIntegration:
         from operator1.clients.canonical_translator import get_concept_map
 
         all_markets = [
-            "us_sec_edgar", "uk_companies_house",
-            "eu_esef", "fr_esef", "de_esef",
-            "jp_jquants", "kr_dart", "tw_mops",
-            "br_cvm", "cl_cmf",
+            "us_sec_edgar",
+            "uk_companies_house",
+            "eu_esef",
+            "fr_esef",
+            "de_esef",
+            "jp_jquants",
+            "kr_dart",
+            "tw_mops",
+            "br_cvm",
+            "cl_cmf",
         ]
         for market_id in all_markets:
             cmap = get_concept_map(market_id)
@@ -641,12 +695,14 @@ class TestTranslatorIntegration:
         }
 
         for market_id, expected_currency in expected.items():
-            df = pd.DataFrame({
-                "concept": ["test_concept"],
-                "value": [100],
-                "filing_date": ["2024-01-01"],
-                "report_date": ["2023-12-31"],
-            })
+            df = pd.DataFrame(
+                {
+                    "concept": ["test_concept"],
+                    "value": [100],
+                    "filing_date": ["2024-01-01"],
+                    "report_date": ["2023-12-31"],
+                }
+            )
             # Force a canonical_name so it doesn't get filtered
             result = translate_financials(df, market_id)
             assert result["currency"].iloc[0] == expected_currency if not result.empty else True

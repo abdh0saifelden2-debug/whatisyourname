@@ -15,11 +15,13 @@ class TestOHLCVYfinance:
             fetch_ohlcv_yfinance,
             get_yfinance_suffix,
         )
+
         assert callable(fetch_ohlcv_yfinance)
         assert callable(get_yfinance_suffix)
 
     def test_suffix_mapping(self):
         from operator1.clients.ohlcv_yfinance import get_yfinance_suffix
+
         assert get_yfinance_suffix("us_sec_edgar") == ""
         assert get_yfinance_suffix("uk_companies_house") == ".L"
         assert get_yfinance_suffix("jp_jquants") == ".T"
@@ -44,21 +46,24 @@ class TestOHLCVYfinance:
 
     def test_unknown_market_returns_empty_suffix(self):
         from operator1.clients.ohlcv_yfinance import get_yfinance_suffix
+
         assert get_yfinance_suffix("unknown_market") == ""
 
     def test_fetch_with_mock_yfinance(self):
         """Mock yfinance.download to return a proper DataFrame."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
 
-        mock_df = pd.DataFrame({
-            "Date": pd.date_range("2023-01-01", periods=5),
-            "Open": [100.0, 101, 102, 103, 104],
-            "High": [105.0, 106, 107, 108, 109],
-            "Low": [95.0, 96, 97, 98, 99],
-            "Close": [102.0, 103, 104, 105, 106],
-            "Volume": [1000, 2000, 3000, 4000, 5000],
-            "Adj Close": [102.0, 103, 104, 105, 106],
-        })
+        mock_df = pd.DataFrame(
+            {
+                "Date": pd.date_range("2023-01-01", periods=5),
+                "Open": [100.0, 101, 102, 103, 104],
+                "High": [105.0, 106, 107, 108, 109],
+                "Low": [95.0, 96, 97, 98, 99],
+                "Close": [102.0, 103, 104, 105, 106],
+                "Volume": [1000, 2000, 3000, 4000, 5000],
+                "Adj Close": [102.0, 103, 104, 105, 106],
+            }
+        )
         mock_df = mock_df.set_index("Date")
 
         with patch("yfinance.download", return_value=mock_df):

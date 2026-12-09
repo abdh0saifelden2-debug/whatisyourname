@@ -61,8 +61,17 @@ _FREQ_TO_LEVEL = {"A": 4, "Q": 3, "M": 2, "W": 1, "D": 0}
 
 # Horizon ownership: which frequency naturally owns each horizon
 _HORIZON_OWNER = {
-    "1d": "D", "5d": "W", "1w": "W", "21d": "M", "1m": "M",
-    "3m": "Q", "63d": "Q", "6m": "Q", "252d": "A", "1y": "A", "2y": "A",
+    "1d": "D",
+    "5d": "W",
+    "1w": "W",
+    "21d": "M",
+    "1m": "M",
+    "3m": "Q",
+    "63d": "Q",
+    "6m": "Q",
+    "252d": "A",
+    "1y": "A",
+    "2y": "A",
 }
 
 # Survival fusion: slower frequencies get more weight (fundamental reliability)
@@ -70,15 +79,15 @@ _SURVIVAL_FREQ_WEIGHTS = {"A": 1.5, "S": 1.4, "Q": 1.3, "M": 1.0, "W": 0.8, "D":
 
 # Default horizon-to-frequency contribution weights (overridable via config)
 _DEFAULT_HORIZON_WEIGHTS: dict[str, dict[str, float]] = {
-    "1d":  {"D": 1.0},
-    "5d":  {"D": 0.7, "W": 0.3},
-    "1w":  {"D": 0.4, "W": 0.6},
+    "1d": {"D": 1.0},
+    "5d": {"D": 0.7, "W": 0.3},
+    "1w": {"D": 0.4, "W": 0.6},
     "21d": {"D": 0.3, "W": 0.4, "M": 0.3},
-    "1m":  {"W": 0.3, "M": 0.7},
-    "3m":  {"W": 0.15, "M": 0.35, "Q": 0.50},
-    "6m":  {"M": 0.25, "Q": 0.50, "A": 0.25},
-    "1y":  {"M": 0.15, "Q": 0.35, "A": 0.50},
-    "2y":  {"Q": 0.30, "A": 0.70},
+    "1m": {"W": 0.3, "M": 0.7},
+    "3m": {"W": 0.15, "M": 0.35, "Q": 0.50},
+    "6m": {"M": 0.25, "Q": 0.50, "A": 0.25},
+    "1y": {"M": 0.15, "Q": 0.35, "A": 0.50},
+    "2y": {"Q": 0.30, "A": 0.70},
 }
 
 # M2FMoE GatingUnit sigmoid bias (learned value from the paper)
@@ -101,9 +110,11 @@ def _get_horizon_weights() -> dict[str, dict[str, float]]:
 # Result containers (backward-compatible public interface)
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class RegimeConsensus:
     """Multi-frequency regime consensus."""
+
     consensus_regime: str = "unknown"
     agreement_ratio: float = 0.0
     frequency_regimes: dict[str, str] = field(default_factory=dict)
@@ -115,6 +126,7 @@ class RegimeConsensus:
 @dataclass
 class FusedSurvival:
     """Multi-frequency survival probability fusion."""
+
     fused_probability: float = 1.0
     harmonic_mean: float = 1.0
     per_frequency: dict[str, float] = field(default_factory=dict)
@@ -128,6 +140,7 @@ class FusedSurvival:
 @dataclass
 class FusedPrediction:
     """Fused prediction for a single variable at a single horizon."""
+
     variable: str = ""
     horizon: str = ""
     point_forecast: float | None = None
@@ -142,6 +155,7 @@ class FusedPrediction:
 @dataclass
 class DisagreementSignal:
     """Cross-frequency disagreement analysis."""
+
     shape: str = "unknown"
     score: float = 0.0
     direction: float = 0.0
@@ -152,6 +166,7 @@ class DisagreementSignal:
 @dataclass
 class BreakConfirmation:
     """A structural break confirmed across frequencies."""
+
     date: Any = None
     source_freq: str = ""
     n_confirming: int = 0
@@ -162,6 +177,7 @@ class BreakConfirmation:
 @dataclass
 class FrequencyFusionResult:
     """Complete fusion result across all frequencies."""
+
     regime_consensus: RegimeConsensus = field(default_factory=RegimeConsensus)
     survival: FusedSurvival = field(default_factory=FusedSurvival)
     predictions: list[FusedPrediction] = field(default_factory=list)
@@ -172,9 +188,9 @@ class FrequencyFusionResult:
     disagreement: DisagreementSignal = field(default_factory=DisagreementSignal)
     confirmed_breaks: list[BreakConfirmation] = field(default_factory=list)
     # Layer 5 enhancement: cross-frequency momentum (Moskowitz et al. 2012)
-    cross_freq_momentum_score: float = 0.0     # -1 (all down) to +1 (all up)
+    cross_freq_momentum_score: float = 0.0  # -1 (all down) to +1 (all up)
     cross_freq_direction_agreement: float = 0.0  # 0 (disagree) to 1 (all agree)
-    potential_reversal_flag: bool = False        # long-term vs short-term disagree
+    potential_reversal_flag: bool = False  # long-term vs short-term disagree
     regime_vote_weights: dict[str, float] = field(default_factory=dict)  # per-freq voting weight
     excluded_frequencies: list[str] = field(default_factory=list)
     degraded_frequencies: list[str] = field(default_factory=list)
@@ -203,9 +219,7 @@ class FrequencyFusionResult:
             "survival": {
                 "fused_probability": round(self.survival.fused_probability, 4),
                 "harmonic_mean": round(self.survival.harmonic_mean, 4),
-                "per_frequency": {
-                    k: round(v, 4) for k, v in self.survival.per_frequency.items()
-                },
+                "per_frequency": {k: round(v, 4) for k, v in self.survival.per_frequency.items()},
                 "weakest_frequency": self.survival.weakest_frequency,
                 "interpretation": self.survival.interpretation,
                 "copula_tail_dependence": round(self.survival.copula_tail_dependence, 4),
@@ -214,7 +228,9 @@ class FrequencyFusionResult:
                 {
                     "variable": p.variable,
                     "horizon": p.horizon,
-                    "point_forecast": round(p.point_forecast, 6) if p.point_forecast is not None else None,
+                    "point_forecast": round(p.point_forecast, 6)
+                    if p.point_forecast is not None
+                    else None,
                     "confidence": round(p.confidence, 3),
                     "contributing_frequencies": {
                         k: round(v, 3) for k, v in p.contributing_frequencies.items()
@@ -233,9 +249,7 @@ class FrequencyFusionResult:
             "confirmed_breaks": len(self.confirmed_breaks),
             "excluded_frequencies": self.excluded_frequencies,
             "degraded_frequencies": self.degraded_frequencies,
-            "meta_learner_weights": {
-                k: round(v, 4) for k, v in self.meta_learner_weights.items()
-            },
+            "meta_learner_weights": {k: round(v, 4) for k, v in self.meta_learner_weights.items()},
             "cointegrated": self.cointegrated,
             "methods_applied": self.methods_applied,
         }
@@ -245,6 +259,7 @@ class FrequencyFusionResult:
 # METHOD 11: AIC Frequency Selection (Layer D -- runs first)
 # Adapted from Merlion ModelSelector pattern
 # ===================================================================
+
 
 def _m11_aic_frequency_selection(
     results: dict[str, Any],
@@ -283,8 +298,12 @@ def _m11_aic_frequency_selection(
         n_periods = getattr(results.get(freq), "n_periods", 100)
         if loo_var < full_var * 0.8 and n_periods < 8:
             excluded.append(freq)
-            logger.info("M11: Excluding %s (n=%d, reduces variance by %.1f%%)",
-                        freq, n_periods, (1 - loo_var / max(full_var, 1e-8)) * 100)
+            logger.info(
+                "M11: Excluding %s (n=%d, reduces variance by %.1f%%)",
+                freq,
+                n_periods,
+                (1 - loo_var / max(full_var, 1e-8)) * 100,
+            )
 
     filtered = {f: r for f, r in results.items() if f not in excluded}
     return filtered, excluded
@@ -293,6 +312,7 @@ def _m11_aic_frequency_selection(
 # ===================================================================
 # METHOD 1: Structural Break Alignment (Layer A)
 # ===================================================================
+
 
 def _m1_break_alignment(results: dict[str, Any]) -> list[BreakConfirmation]:
     """Align structural breaks across frequencies.
@@ -340,10 +360,15 @@ def _m1_break_alignment(results: dict[str, Any]) -> list[BreakConfirmation]:
                         pass
 
             conf = "high" if n_confirming >= 2 else "medium" if n_confirming == 1 else "low"
-            confirmed.append(BreakConfirmation(
-                date=bd, source_freq=freq, n_confirming=n_confirming,
-                confidence=conf, is_structural=n_confirming >= 2,
-            ))
+            confirmed.append(
+                BreakConfirmation(
+                    date=bd,
+                    source_freq=freq,
+                    n_confirming=n_confirming,
+                    confidence=conf,
+                    is_structural=n_confirming >= 2,
+                )
+            )
             seen_dates.add(bd)
 
     n_structural = sum(1 for b in confirmed if b.is_structural)
@@ -356,6 +381,7 @@ def _m1_break_alignment(results: dict[str, Any]) -> list[BreakConfirmation]:
 # METHOD 2: Orthogonal Wavelet Decomposition (Layer A)
 # Adapted from WPMixer wavelet_patch_mixer.py
 # ===================================================================
+
 
 def _m2_orthogonal_decomposition(
     freq_forecasts: dict[str, dict[str, float]],
@@ -397,6 +423,7 @@ def _m2_orthogonal_decomposition(
 # ===================================================================
 # METHOD 3: Granger Cascade Direction (Layer A)
 # ===================================================================
+
 
 def _m3_granger_cascade(results: dict[str, Any]) -> dict[str, str]:
     """Test Granger causality direction between adjacent frequencies.
@@ -450,6 +477,7 @@ def _m3_granger_cascade(results: dict[str, Any]) -> dict[str, str]:
 # Adapted from M2FMoE FreqMoE
 # ===================================================================
 
+
 def _m4_spectral_gating(
     freq_forecasts: dict[str, dict[str, float]],
     freq_errors: dict[str, float],
@@ -473,8 +501,7 @@ def _m4_spectral_gating(
     if total > 0:
         weights = {f: w / total for f, w in weights.items()}
 
-    logger.info("M4: Spectral gating weights: %s",
-                {f: f"{w:.3f}" for f, w in weights.items()})
+    logger.info("M4: Spectral gating weights: %s", {f: f"{w:.3f}" for f, w in weights.items()})
     return weights
 
 
@@ -482,6 +509,7 @@ def _m4_spectral_gating(
 # METHOD 5: MinT Hierarchical Reconciliation (Layer B)
 # Adapted from Nixtla/hierarchicalforecast
 # ===================================================================
+
 
 def _m5_mint_reconciliation(
     freq_forecasts: dict[str, dict[str, float]],
@@ -512,9 +540,9 @@ def _m5_mint_reconciliation(
 
         # WLS weights: inverse of per-frequency error variance
         weights = {}
-        for freq, val in values.items():
+        for freq in values:
             err = freq_errors.get(freq, 1.0)
-            weights[freq] = 1.0 / max(err ** 2, 1e-10)
+            weights[freq] = 1.0 / max(err**2, 1e-10)
 
         # P4: Disagreement penalty -- when frequencies diverge significantly,
         # reduce the contribution of outlier frequencies. This prevents the
@@ -553,6 +581,7 @@ def _m5_mint_reconciliation(
 # Adapted from M2FMoE ResolutionLinearAccumulateFusion + Orbit KTR
 # ===================================================================
 
+
 def _m6_resolution_gating(
     results: dict[str, Any],
     current_regime: str = "normal",
@@ -575,11 +604,11 @@ def _m6_resolution_gating(
     else:
         # Regime-based default weights
         regime_defaults = {
-            "bull":     {"A": 0.10, "Q": 0.35, "M": 0.25, "W": 0.20, "D": 0.10},
-            "bear":     {"A": 0.05, "Q": 0.15, "M": 0.20, "W": 0.25, "D": 0.35},
+            "bull": {"A": 0.10, "Q": 0.35, "M": 0.25, "W": 0.20, "D": 0.10},
+            "bear": {"A": 0.05, "Q": 0.15, "M": 0.20, "W": 0.25, "D": 0.35},
             "high_vol": {"A": 0.05, "Q": 0.10, "M": 0.15, "W": 0.30, "D": 0.40},
-            "low_vol":  {"A": 0.15, "Q": 0.30, "M": 0.25, "W": 0.20, "D": 0.10},
-            "normal":   {"A": 0.10, "Q": 0.25, "M": 0.25, "W": 0.25, "D": 0.15},
+            "low_vol": {"A": 0.15, "Q": 0.30, "M": 0.25, "W": 0.20, "D": 0.10},
+            "normal": {"A": 0.10, "Q": 0.25, "M": 0.25, "W": 0.25, "D": 0.15},
         }
         regime_key = current_regime.lower().replace(" ", "_")
         weights = regime_defaults.get(regime_key, regime_defaults["normal"])
@@ -589,14 +618,18 @@ def _m6_resolution_gating(
     total = sum(weights.get(f, 0.1) for f in results)
     gating = {f: weights.get(f, 0.1) / max(total, 1e-8) for f in results}
 
-    logger.info("M6: Resolution gating (regime=%s): %s",
-                current_regime, {f: f"{w:.3f}" for f, w in gating.items()})
+    logger.info(
+        "M6: Resolution gating (regime=%s): %s",
+        current_regime,
+        {f: f"{w:.3f}" for f, w in gating.items()},
+    )
     return gating
 
 
 # ===================================================================
 # METHOD 7: Copula Joint Uncertainty (Layer B)
 # ===================================================================
+
 
 def _m7_copula_joint_uncertainty(
     survival_probs: dict[str, float],
@@ -612,11 +645,11 @@ def _m7_copula_joint_uncertainty(
 
     try:
         from copulae import GaussianCopula
+
         # Fit Gaussian copula on the survival probability pairs
-        data = np.column_stack([
-            np.random.normal(v, max(0.05, abs(1 - v) * 0.3), 100)
-            for v in vals
-        ])
+        data = np.column_stack(
+            [np.random.normal(v, max(0.05, abs(1 - v) * 0.3), 100) for v in vals]
+        )
         data = np.clip(data, 0.001, 0.999)
 
         cop = GaussianCopula(dim=len(vals))
@@ -632,8 +665,7 @@ def _m7_copula_joint_uncertainty(
         corr = float(np.mean(np.corrcoef(data.T)[np.triu_indices(len(vals), 1)]))
         tail_dep = max(0.0, corr * 0.5)  # rough approximation
 
-        logger.info("M7: Copula tail_dep=%.3f, joint_p5=%.3f, joint_p95=%.3f",
-                    tail_dep, p5, p95)
+        logger.info("M7: Copula tail_dep=%.3f, joint_p5=%.3f, joint_p95=%.3f", tail_dep, p5, p95)
         return tail_dep, p5, p95
     except Exception as exc:
         logger.debug("M7: Copula fitting failed: %s", exc)
@@ -644,6 +676,7 @@ def _m7_copula_joint_uncertainty(
 # METHOD 8: Disagreement Signal Curve (Layer B)
 # Adapted from M2FMoE ExpertAlignmentLoss
 # ===================================================================
+
 
 def _m8_disagreement_signal(results: dict[str, Any]) -> DisagreementSignal:
     """Classify the shape of cross-frequency signal disagreement.
@@ -696,19 +729,26 @@ def _m8_disagreement_signal(results: dict[str, Any]) -> DisagreementSignal:
     if len(vals) >= 3:
         norm_sq = float(np.dot(vals, vals))
         if norm_sq > 1e-8:
-            cosine_div = 1.0 - float(np.mean([
-                np.dot(vals, np.roll(vals, k)) / norm_sq
-                for k in range(1, len(vals))
-            ]))
+            cosine_div = 1.0 - float(
+                np.mean([np.dot(vals, np.roll(vals, k)) / norm_sq for k in range(1, len(vals))])
+            )
 
     conf_adj = max(0.3, 1.0 - 0.5 * score)
 
-    logger.info("M8: Disagreement shape=%s, score=%.3f, direction=%.3f, conf_adj=%.3f",
-                shape, score, direction, conf_adj)
+    logger.info(
+        "M8: Disagreement shape=%s, score=%.3f, direction=%.3f, conf_adj=%.3f",
+        shape,
+        score,
+        direction,
+        conf_adj,
+    )
 
     return DisagreementSignal(
-        shape=shape, score=score, direction=direction,
-        cosine_diversity=cosine_div, confidence_adjustment=conf_adj,
+        shape=shape,
+        score=score,
+        direction=direction,
+        cosine_diversity=cosine_div,
+        confidence_adjustment=conf_adj,
     )
 
 
@@ -716,6 +756,7 @@ def _m8_disagreement_signal(results: dict[str, Any]) -> DisagreementSignal:
 # METHOD 13: Meta-Learner Stacking (Layer B)
 # Adapted from Darts EnsembleModel
 # ===================================================================
+
 
 def _m13_meta_learner(
     freq_forecasts: dict[str, dict[str, float]],
@@ -755,6 +796,7 @@ def _m13_meta_learner(
 # METHOD 9: Frequency Anomaly Injection (Layer C)
 # Adapted from M2FMoE GatingUnit
 # ===================================================================
+
 
 def _m9_anomaly_injection(
     fused_predictions: list[FusedPrediction],
@@ -813,6 +855,7 @@ def _m9_anomaly_injection(
 # METHOD 10: Temporal Horizon Ownership (Layer C)
 # ===================================================================
 
+
 def _m10_horizon_ownership(
     freq_forecasts: dict[str, dict[str, float]],
     residuals: dict[str, dict[str, float]],
@@ -851,7 +894,7 @@ def _m10_horizon_ownership(
             adjustment = 0.0
             contributing = {owner: 1.0}
 
-            for freq, val in freq_values.items():
+            for freq in freq_values:
                 if freq == owner:
                     continue
                 # Residual adjustment from non-owner frequencies
@@ -868,14 +911,17 @@ def _m10_horizon_ownership(
 
             confidence = min(1.0, len(freq_values) / 3.0)
 
-            fused.append(FusedPrediction(
-                variable=var, horizon=horizon,
-                point_forecast=base + adjustment,
-                contributing_frequencies=contributing,
-                confidence=confidence,
-                owner_freq=owner,
-                adjustment_from_others=adjustment,
-            ))
+            fused.append(
+                FusedPrediction(
+                    variable=var,
+                    horizon=horizon,
+                    point_forecast=base + adjustment,
+                    contributing_frequencies=contributing,
+                    confidence=confidence,
+                    owner_freq=owner,
+                    adjustment_from_others=adjustment,
+                )
+            )
 
     logger.info("M10: %d predictions with horizon ownership", len(fused))
     return fused
@@ -884,6 +930,7 @@ def _m10_horizon_ownership(
 # ===================================================================
 # METHOD 12: Cointegration Long-Run Anchor (Layer C)
 # ===================================================================
+
 
 def _m12_cointegration_anchor(results: dict[str, Any]) -> tuple[bool, float]:
     """Test if frequency forecasts share a long-run equilibrium.
@@ -939,6 +986,7 @@ def _m12_cointegration_anchor(results: dict[str, Any]) -> tuple[bool, float]:
 # REGIME CONSENSUS (enhanced from v1)
 # ===================================================================
 
+
 def _compute_cross_frequency_momentum(
     results: dict[str, Any],
 ) -> tuple[float, float, bool]:
@@ -972,7 +1020,9 @@ def _compute_cross_frequency_momentum(
 
     # Direction agreement: fraction with same sign as majority
     majority_sign = 1 if score > 0 else (-1 if score < 0 else 0)
-    n_agree = sum(1 for s in signs.values() if s == majority_sign) if majority_sign != 0 else len(signs)
+    n_agree = (
+        sum(1 for s in signs.values() if s == majority_sign) if majority_sign != 0 else len(signs)
+    )
     agreement = n_agree / max(len(signs), 1)
 
     # Potential reversal: long-term and short-term disagree
@@ -1023,7 +1073,9 @@ def compute_regime_consensus(
             if "bear" in daily_regime.lower() and "bull" in slower_consensus.lower():
                 interpretation = "Short-term correction in a longer-term uptrend."
             elif "bull" in daily_regime.lower() and "bear" in slower_consensus.lower():
-                interpretation = "Bear market rally -- longer-term frequencies indicate structural bear."
+                interpretation = (
+                    "Bear market rally -- longer-term frequencies indicate structural bear."
+                )
             else:
                 interpretation = f"Mixed: daily={daily_regime}, longer-term={slower_consensus}."
 
@@ -1031,7 +1083,9 @@ def compute_regime_consensus(
             if cascade_directions:
                 leads = [d for d in cascade_directions.values() if d == "market_lead"]
                 if leads:
-                    interpretation += " Market leading fundamentals (possible information asymmetry)."
+                    interpretation += (
+                        " Market leading fundamentals (possible information asymmetry)."
+                    )
         else:
             interpretation = f"Weak consensus ({agreement:.0%})."
 
@@ -1048,6 +1102,7 @@ def compute_regime_consensus(
 # ===================================================================
 # SURVIVAL FUSION (enhanced from v1)
 # ===================================================================
+
 
 def fuse_survival_probabilities(
     frequency_results: dict[str, Any],
@@ -1116,6 +1171,7 @@ def fuse_survival_probabilities(
 # MAIN FUSION FUNCTION
 # ===================================================================
 
+
 def fuse_multi_frequency_results(
     multi_result: Any,
 ) -> FrequencyFusionResult:
@@ -1163,8 +1219,7 @@ def fuse_multi_frequency_results(
     for freq, result in results.items():
         if hasattr(result, "forecast_summary"):
             freq_forecasts[freq] = {
-                k: float(v) for k, v in result.forecast_summary.items()
-                if v is not None
+                k: float(v) for k, v in result.forecast_summary.items() if v is not None
             }
         mae = getattr(result, "walk_forward_mae", None)
         if mae is not None and mae > 0:
@@ -1334,11 +1389,16 @@ def fuse_multi_frequency_results(
     if _degraded_freqs:
         logger.warning(
             "MF fusion: %d/%d frequencies are DEGRADED (resampled daily, no raw filings): %s",
-            len(_degraded_freqs), len(results), _degraded_freqs,
+            len(_degraded_freqs),
+            len(results),
+            _degraded_freqs,
         )
 
-    logger.info("Fusion complete: %d methods applied, %d predictions",
-                len(methods_applied), len(predictions))
+    logger.info(
+        "Fusion complete: %d methods applied, %d predictions",
+        len(methods_applied),
+        len(predictions),
+    )
 
     return FrequencyFusionResult(
         regime_consensus=regime_consensus,

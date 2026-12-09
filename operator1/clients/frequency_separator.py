@@ -51,6 +51,7 @@ def _load_freq_config() -> dict[str, Any]:
         return _config_cache
     try:
         from operator1.config_loader import load_config
+
         _config_cache = load_config("frequency_separator")
     except Exception:
         _config_cache = {}
@@ -105,8 +106,12 @@ def separate_by_period_type(
                 pt_str = "annual"
             elif pt_str in ("h", "half", "semi", "semiannual", "semi-annual"):
                 pt_str = "semiannual"
-            mask = stmt_df["period_type"].astype(str).str.lower().str.strip().isin(
-                _period_type_aliases(pt_str)
+            mask = (
+                stmt_df["period_type"]
+                .astype(str)
+                .str.lower()
+                .str.strip()
+                .isin(_period_type_aliases(pt_str))
             )
             sub = stmt_df[mask].copy()
             if not sub.empty:
@@ -135,14 +140,12 @@ def separate_by_period_type(
     gap_list = list(gaps)
     labels = _bayesian_classify_gaps(gap_list, market_id)
     # First row gets same label as the first gap
-    all_labels = [labels[0]] + labels
+    all_labels = [labels[0], *labels]
 
     stmt_df["_inferred_freq"] = all_labels
     groups = {}
     for freq_label in stmt_df["_inferred_freq"].unique():
-        sub = stmt_df[stmt_df["_inferred_freq"] == freq_label].drop(
-            columns=["_inferred_freq"]
-        )
+        sub = stmt_df[stmt_df["_inferred_freq"] == freq_label].drop(columns=["_inferred_freq"])
         if not sub.empty:
             groups[freq_label] = sub
 
@@ -218,7 +221,10 @@ def backfill_from_lower_frequency(
         if var_type == "flow" and _has_tempdisagg:
             # Primary: Chow-Lin temporal disaggregation
             scaled = _disaggregate_flow_chow_lin(
-                low_freq_df, result, col, date_col,
+                low_freq_df,
+                result,
+                col,
+                date_col,
             )
             if scaled is not None:
                 result = _merge_column_vectorized(result, scaled, col, date_col)
@@ -228,7 +234,10 @@ def backfill_from_lower_frequency(
         if not filled and var_type == "flow" and revenue_ratio is not None:
             # Fallback: revenue-ratio scaling
             scaled = _scale_flow_by_revenue_ratio(
-                low_values, revenue_ratio, col, date_col,
+                low_values,
+                revenue_ratio,
+                col,
+                date_col,
             )
             if scaled is not None:
                 result = _merge_column_vectorized(result, scaled, col, date_col)
@@ -238,7 +247,10 @@ def backfill_from_lower_frequency(
         if not filled and var_type == "stock" and _has_tempdisagg:
             # Denton-Cholette benchmarking for stock variables
             benchmarked = _benchmark_stock_denton(
-                low_freq_df, result, col, date_col,
+                low_freq_df,
+                result,
+                col,
+                date_col,
             )
             if benchmarked is not None:
                 result = _merge_column_vectorized(result, benchmarked, col, date_col)
@@ -294,7 +306,9 @@ def build_highest_frequency_statement(
     # Backfill from each lower frequency
     for freq in sorted_freqs[1:]:
         result = backfill_from_lower_frequency(
-            result, freq_groups[freq], date_col,
+            result,
+            freq_groups[freq],
+            date_col,
         )
 
     # Post-disaggregation reconciliation
@@ -333,7 +347,8 @@ def _deduplicate_amendments(
     # Check for material restatements before dedup
     config = _load_freq_config()
     restatement_threshold = config.get("reconciliation", {}).get(
-        "restatement_threshold", 0.10,
+        "restatement_threshold",
+        0.10,
     )
     dupes = df[df.duplicated(subset=[date_col], keep=False)]
     if len(dupes) > 0:
@@ -346,22 +361,21 @@ def _deduplicate_amendments(
             for col in numeric_cols:
                 orig_val = original.get(col)
                 amend_val = amended.get(col)
-                if (
-                    pd.notna(orig_val)
-                    and pd.notna(amend_val)
-                    and abs(orig_val) > 1e-6
-                ):
+                if pd.notna(orig_val) and pd.notna(amend_val) and abs(orig_val) > 1e-6:
                     pct_change = abs(amend_val - orig_val) / abs(orig_val)
                     if pct_change > restatement_threshold:
                         logger.warning(
                             "Material restatement: %s changed %.1f%% on %s",
-                            col, pct_change * 100, report_date,
+                            col,
+                            pct_change * 100,
+                            report_date,
                         )
 
     # Keep latest filing per report_date
     before = len(df)
     df = df.sort_values("filing_date").drop_duplicates(
-        subset=[date_col], keep="last",
+        subset=[date_col],
+        keep="last",
     )
     removed = before - len(df)
     if removed > 0:
@@ -399,9 +413,13 @@ def _bayesian_classify_gaps(
 
     # Load market-specific priors or defaults
     cal = config.get("fiscal_calendars", {}).get(market_id, {})
-    priors = cal.get("freq_prior", config.get(
-        "default_freq_prior", {"quarterly": 0.50, "semiannual": 0.20, "annual": 0.30},
-    ))
+    priors = cal.get(
+        "freq_prior",
+        config.get(
+            "default_freq_prior",
+            {"quarterly": 0.50, "semiannual": 0.20, "annual": 0.30},
+        ),
+    )
 
     # Load Gaussian parameters for each frequency class
     bp = config.get("bayesian_detection", {})
@@ -425,9 +443,7 @@ def _bayesian_classify_gaps(
         posteriors = {}
         for freq, (mu, sigma) in freq_params.items():
             # Gaussian likelihood
-            likelihood = np.exp(-0.5 * ((gap - mu) / sigma) ** 2) / (
-                sigma * np.sqrt(2 * np.pi)
-            )
+            likelihood = np.exp(-0.5 * ((gap - mu) / sigma) ** 2) / (sigma * np.sqrt(2 * np.pi))
             posteriors[freq] = likelihood * priors.get(freq, 0.33)
 
         total = sum(posteriors.values())
@@ -456,6 +472,7 @@ def _check_tempdisagg() -> bool:
         return _tempdisagg_available
     try:
         import tempdisagg  # noqa: F401
+
         _tempdisagg_available = True
     except ImportError:
         _tempdisagg_available = False
@@ -505,9 +522,13 @@ def _disaggregate_flow_chow_lin(
         hf = hf.sort_values(date_col).reset_index(drop=True)
         hf["_grain"] = range(len(hf))
 
-        td_df = hf[["_grain", "_year", "revenue"]].rename(columns={
-            "_grain": "Grain", "_year": "Index", "revenue": "X",
-        })
+        td_df = hf[["_grain", "_year", "revenue"]].rename(
+            columns={
+                "_grain": "Grain",
+                "_year": "Index",
+                "revenue": "X",
+            }
+        )
 
         # Merge annual target values by year
         lf_yearly = lf.groupby("_year")[col].last().reset_index()
@@ -555,13 +576,17 @@ def _disaggregate_flow_chow_lin(
 
         # Map predictions back to dates
         result_rows = []
-        pred_values = predicted.values.flatten() if hasattr(predicted, "values") else list(predicted)
+        pred_values = (
+            predicted.values.flatten() if hasattr(predicted, "values") else list(predicted)
+        )
         for i, val in enumerate(pred_values):
             if i < len(hf) and not np.isnan(val):
-                result_rows.append({
-                    date_col: hf.iloc[i][date_col],
-                    col: float(val),
-                })
+                result_rows.append(
+                    {
+                        date_col: hf.iloc[i][date_col],
+                        col: float(val),
+                    }
+                )
 
         if not result_rows:
             return None
@@ -613,9 +638,13 @@ def _benchmark_stock_denton(
         # Use a constant indicator (uniform)
         hf["_X"] = 1.0
 
-        td_df = hf[["_grain", "_year", "_X"]].rename(columns={
-            "_grain": "Grain", "_year": "Index", "_X": "X",
-        })
+        td_df = hf[["_grain", "_year", "_X"]].rename(
+            columns={
+                "_grain": "Grain",
+                "_year": "Index",
+                "_X": "X",
+            }
+        )
 
         lf_yearly = lf.groupby("_year")[col].last().reset_index()
         lf_yearly.columns = ["Index", "y"]
@@ -643,13 +672,17 @@ def _benchmark_stock_denton(
             return None
 
         result_rows = []
-        pred_values = predicted.values.flatten() if hasattr(predicted, "values") else list(predicted)
+        pred_values = (
+            predicted.values.flatten() if hasattr(predicted, "values") else list(predicted)
+        )
         for i, val in enumerate(pred_values):
             if i < len(hf) and not np.isnan(val):
-                result_rows.append({
-                    date_col: hf.iloc[i][date_col],
-                    col: float(val),
-                })
+                result_rows.append(
+                    {
+                        date_col: hf.iloc[i][date_col],
+                        col: float(val),
+                    }
+                )
 
         return pd.DataFrame(result_rows) if result_rows else None
 
@@ -723,7 +756,11 @@ def _reconcile_disaggregated(
                 n_adjusted += 1
                 logger.debug(
                     "Reconciled %s FY%d: sum=%.0f vs annual=%.0f (%.1f%% off, adjusted)",
-                    col, year, q_sum, annual_val, discrepancy * 100,
+                    col,
+                    year,
+                    q_sum,
+                    annual_val,
+                    discrepancy * 100,
                 )
 
     if "_fy" in result.columns:
@@ -882,6 +919,7 @@ def _merge_column_vectorized(
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
 
 def _period_type_aliases(normalized: str) -> set[str]:
     """Return all string variants that map to a normalized period type."""

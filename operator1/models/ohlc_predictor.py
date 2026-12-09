@@ -162,6 +162,7 @@ def predict_ohlc_series(
                 # Current phase position: how far through the cycle are we?
                 # phase is in radians; advance by 2*pi/period per day
                 import math as _math
+
                 # Negative cosine: +1 at trough (buy), -1 at peak (sell)
                 # Normalize amplitude by price (EMD amplitude is in price
                 # units, not percentage units).  Cap to prevent the cycle
@@ -171,15 +172,17 @@ def predict_ohlc_series(
                 _cycle_adjustment = max(-0.005, min(0.005, _cycle_adjustment))
                 mu += _cycle_adjustment
                 logger.debug(
-                    "Cycle phase adjustment: period=%dd, phase=%.2f rad, "
-                    "adjustment=%.6f",
-                    period, phase, _cycle_adjustment,
+                    "Cycle phase adjustment: period=%dd, phase=%.2f rad, adjustment=%.6f",
+                    period,
+                    phase,
+                    _cycle_adjustment,
                 )
     vol_col = "volatility_21d"
     if vol_col in cache.columns and cache[vol_col].notna().any():
         sigma = float(cache[vol_col].dropna().iloc[-1])
         # Convert annualised vol to daily
         from operator1.freq_constants import get_vol_annualization as _gva
+
         sigma_daily = sigma / _gva() if sigma > 0.05 else sigma
     else:
         sigma_daily = float(returns.tail(21).std())
@@ -280,6 +283,7 @@ def predict_ohlc_series(
 
     # --- Fallback: random walk series (when no MC terminal values) ---
     from datetime import timedelta
+
     last_date = cache.index[-1] if hasattr(cache.index[-1], "date") else pd.Timestamp.now()
 
     def _generate_series(n_days: int, horizon_key: str) -> list[OHLCCandle]:
@@ -374,16 +378,26 @@ def predict_ohlc_series(
         )
         logger.info(
             "Next-day OHLC: O=%.2f H=%.2f L=%.2f C=%.2f (from %d sims)",
-            _median_open, _robust_high, _robust_low, _median_close, _N_NEXT_DAY_SIMS,
+            _median_open,
+            _robust_high,
+            _robust_low,
+            _median_close,
+            _N_NEXT_DAY_SIMS,
         )
 
         # Next week (5 trading days) -- MC-derived if available, else random walk
         _mc_week = _mc_derived_candle("5d", 5, last_close)
         if _mc_week is not None:
             _d = last_date + timedelta(days=5)
-            _mc_week = OHLCCandle(date=str(_d.date()) if hasattr(_d, "date") else str(_d),
-                                  open=_mc_week.open, high=_mc_week.high, low=_mc_week.low,
-                                  close=_mc_week.close, volume=_mc_week.volume, confidence=_mc_week.confidence)
+            _mc_week = OHLCCandle(
+                date=str(_d.date()) if hasattr(_d, "date") else str(_d),
+                open=_mc_week.open,
+                high=_mc_week.high,
+                low=_mc_week.low,
+                close=_mc_week.close,
+                volume=_mc_week.volume,
+                confidence=_mc_week.confidence,
+            )
             result.next_week = [_mc_week]
             logger.debug("OHLC week: MC-derived close=%.2f", _mc_week.close)
         else:
@@ -393,9 +407,15 @@ def predict_ohlc_series(
         _mc_month = _mc_derived_candle("21d", 21, last_close)
         if _mc_month is not None:
             _d = last_date + timedelta(days=30)
-            _mc_month = OHLCCandle(date=str(_d.date()) if hasattr(_d, "date") else str(_d),
-                                   open=_mc_month.open, high=_mc_month.high, low=_mc_month.low,
-                                   close=_mc_month.close, volume=_mc_month.volume, confidence=_mc_month.confidence)
+            _mc_month = OHLCCandle(
+                date=str(_d.date()) if hasattr(_d, "date") else str(_d),
+                open=_mc_month.open,
+                high=_mc_month.high,
+                low=_mc_month.low,
+                close=_mc_month.close,
+                volume=_mc_month.volume,
+                confidence=_mc_month.confidence,
+            )
             result.next_month = [_mc_month]
             logger.debug("OHLC month: MC-derived close=%.2f", _mc_month.close)
         else:
@@ -405,13 +425,22 @@ def predict_ohlc_series(
         _mc_year = _mc_derived_candle("252d", 252, last_close)
         if _mc_year is not None:
             _d = last_date + timedelta(days=365)
-            _mc_year = OHLCCandle(date=str(_d.date()) if hasattr(_d, "date") else str(_d),
-                                  open=_mc_year.open, high=_mc_year.high, low=_mc_year.low,
-                                  close=_mc_year.close, volume=_mc_year.volume, confidence=_mc_year.confidence)
+            _mc_year = OHLCCandle(
+                date=str(_d.date()) if hasattr(_d, "date") else str(_d),
+                open=_mc_year.open,
+                high=_mc_year.high,
+                low=_mc_year.low,
+                close=_mc_year.close,
+                volume=_mc_year.volume,
+                confidence=_mc_year.confidence,
+            )
             result.next_year = [_mc_year]
-            logger.info("OHLC year: MC-derived close=%.2f (vs current %.2f, %.1f%%)",
-                        _mc_year.close, last_close,
-                        (_mc_year.close - last_close) / last_close * 100)
+            logger.info(
+                "OHLC year: MC-derived close=%.2f (vs current %.2f, %.1f%%)",
+                _mc_year.close,
+                last_close,
+                (_mc_year.close - last_close) / last_close * 100,
+            )
         else:
             result.next_year = _generate_series(252, "252d")
 
@@ -430,6 +459,7 @@ def predict_ohlc_series(
 
 def format_ohlc_for_profile(result: OHLCPredictionResult) -> dict[str, Any]:
     """Convert OHLCPredictionResult to a profile-ready dict."""
+
     def _candle_dict(c: OHLCCandle) -> dict[str, Any]:
         return {
             "date": c.date,
@@ -455,7 +485,9 @@ def format_ohlc_for_profile(result: OHLCPredictionResult) -> dict[str, Any]:
             "series": [_candle_dict(c) for c in result.next_week],
             "predicted_return": round(
                 (result.next_week[-1].close / result.next_week[0].open - 1) * 100, 2
-            ) if result.next_week[0].open and result.next_week[-1].close else None,
+            )
+            if result.next_week[0].open and result.next_week[-1].close
+            else None,
         }
 
     if result.next_month:
@@ -464,7 +496,9 @@ def format_ohlc_for_profile(result: OHLCPredictionResult) -> dict[str, Any]:
             "series": [_candle_dict(c) for c in result.next_month],
             "predicted_return": round(
                 (result.next_month[-1].close / result.next_month[0].open - 1) * 100, 2
-            ) if result.next_month[0].open and result.next_month[-1].close else None,
+            )
+            if result.next_month[0].open and result.next_month[-1].close
+            else None,
         }
 
     if result.next_year:
@@ -472,25 +506,29 @@ def format_ohlc_for_profile(result: OHLCPredictionResult) -> dict[str, Any]:
         monthly_agg: list[dict[str, Any]] = []
         chunk_size = 21  # ~1 month
         for i in range(0, len(result.next_year), chunk_size):
-            chunk = result.next_year[i:i + chunk_size]
+            chunk = result.next_year[i : i + chunk_size]
             if not chunk:
                 continue
-            monthly_agg.append({
-                "period_start": chunk[0].date,
-                "period_end": chunk[-1].date,
-                "open": chunk[0].open,
-                "high": max(c.high for c in chunk if c.high is not None),
-                "low": min(c.low for c in chunk if c.low is not None),
-                "close": chunk[-1].close,
-                "avg_confidence": round(sum(c.confidence for c in chunk) / len(chunk), 4),
-            })
+            monthly_agg.append(
+                {
+                    "period_start": chunk[0].date,
+                    "period_end": chunk[-1].date,
+                    "open": chunk[0].open,
+                    "high": max(c.high for c in chunk if c.high is not None),
+                    "low": min(c.low for c in chunk if c.low is not None),
+                    "close": chunk[-1].close,
+                    "avg_confidence": round(sum(c.confidence for c in chunk) / len(chunk), 4),
+                }
+            )
 
         profile["next_year"] = {
             "n_candles": len(result.next_year),
             "monthly_aggregates": monthly_agg,
             "predicted_return": round(
                 (result.next_year[-1].close / result.next_year[0].open - 1) * 100, 2
-            ) if result.next_year[0].open and result.next_year[-1].close else None,
+            )
+            if result.next_year[0].open and result.next_year[-1].close
+            else None,
         }
 
     return profile

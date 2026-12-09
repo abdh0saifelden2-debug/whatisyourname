@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class SobolResult:
     """Result from Sobol sensitivity analysis."""
+
     # First-order Sobol indices: {variable: S1}
     first_order: dict[str, float] = field(default_factory=dict)
     # Total-order Sobol indices: {variable: ST}
@@ -50,6 +51,7 @@ def _load_tier_map() -> dict[str, int]:
     """Load variable -> tier mapping from config."""
     try:
         from operator1.config_loader import load_config
+
         cfg = load_config("survival_hierarchy")
         tier_map: dict[str, int] = {}
         for tier_key, tier_data in cfg.get("tiers", {}).items():
@@ -84,10 +86,7 @@ def _try_sobol(
     problem = {
         "num_vars": n_vars,
         "names": variable_names,
-        "bounds": [
-            [float(X[:, i].min()), float(X[:, i].max())]
-            for i in range(n_vars)
-        ],
+        "bounds": [[float(X[:, i].min()), float(X[:, i].max())] for i in range(n_vars)],
     }
 
     # Sanitise bounds (SALib requires lb < ub)
@@ -98,7 +97,9 @@ def _try_sobol(
     try:
         # Train a surrogate model
         model = GradientBoostingRegressor(
-            n_estimators=50, max_depth=4, random_state=42,
+            n_estimators=50,
+            max_depth=4,
+            random_state=42,
         )
         model.fit(X, y)
 
@@ -119,14 +120,8 @@ def _try_sobol(
         # Analyse
         Si = sobol_analyze.analyze(problem, Y, calc_second_order=False)
 
-        first_order = {
-            name: max(0.0, float(Si["S1"][i]))
-            for i, name in enumerate(variable_names)
-        }
-        total_order = {
-            name: max(0.0, float(Si["ST"][i]))
-            for i, name in enumerate(variable_names)
-        }
+        first_order = {name: max(0.0, float(Si["S1"][i])) for i, name in enumerate(variable_names)}
+        total_order = {name: max(0.0, float(Si["ST"][i])) for i, name in enumerate(variable_names)}
 
         return first_order, total_order
 
@@ -173,10 +168,7 @@ def _try_morris(
     problem = {
         "num_vars": n_vars,
         "names": variable_names,
-        "bounds": [
-            [float(X[:, i].min()), float(X[:, i].max())]
-            for i in range(n_vars)
-        ],
+        "bounds": [[float(X[:, i].min()), float(X[:, i].max())] for i in range(n_vars)],
     }
 
     # Sanitise bounds
@@ -187,13 +179,17 @@ def _try_morris(
     try:
         # Train a surrogate model (same as Sobol path)
         model = GradientBoostingRegressor(
-            n_estimators=50, max_depth=4, random_state=42,
+            n_estimators=50,
+            max_depth=4,
+            random_state=42,
         )
         model.fit(X, y)
 
         # Generate Morris samples
         X_morris = morris_sample.sample(
-            problem, N=n_trajectories, num_levels=4,
+            problem,
+            N=n_trajectories,
+            num_levels=4,
         )
 
         # Clip to training bounds
@@ -224,14 +220,15 @@ def _try_morris(
             return None
 
         first_order = {
-            name: max(0.0, float(mu_star[i]) / total_mu)
-            for i, name in enumerate(variable_names)
+            name: max(0.0, float(mu_star[i]) / total_mu) for i, name in enumerate(variable_names)
         }
 
         if sigma is not None:
             total_sigma = float(np.sum(np.abs(sigma)))
             total_order = {
-                name: max(0.0, float(sigma[i]) / total_sigma) if total_sigma > 0 else first_order[name]
+                name: max(0.0, float(sigma[i]) / total_sigma)
+                if total_sigma > 0
+                else first_order[name]
                 for i, name in enumerate(variable_names)
             }
         else:
@@ -239,7 +236,9 @@ def _try_morris(
 
         logger.info(
             "Morris screening: %d trajectories, %d variables, %d surrogate samples",
-            n_trajectories, n_vars, len(X_morris),
+            n_trajectories,
+            n_vars,
+            len(X_morris),
         )
 
         return first_order, total_order
@@ -260,7 +259,9 @@ def _permutation_importance(
     from sklearn.metrics import mean_squared_error
 
     model = GradientBoostingRegressor(
-        n_estimators=50, max_depth=4, random_state=42,
+        n_estimators=50,
+        max_depth=4,
+        random_state=42,
     )
     model.fit(X, y)
 
@@ -328,11 +329,12 @@ def _run_sensitivity_impl(
 
     if target_variable not in cache.columns:
         return SobolResult(
-            available=False, error=f"Target variable '{target_variable}' not in cache",
+            available=False,
+            error=f"Target variable '{target_variable}' not in cache",
         )
 
     # Prepare clean data
-    cols = feature_variables + [target_variable]
+    cols = [*feature_variables, target_variable]
     df = cache[cols].dropna()
     if len(df) < 50:
         return SobolResult(available=False, error="Insufficient data for sensitivity analysis")
@@ -378,7 +380,9 @@ def _run_sensitivity_impl(
 
     logger.info(
         "Sensitivity analysis (%s): %d variables, tier importance: %s",
-        method, len(feature_variables), tier_importance,
+        method,
+        len(feature_variables),
+        tier_importance,
     )
 
     return SobolResult(
@@ -425,10 +429,7 @@ def adjust_hierarchy_from_sobol(
     if total_sobol <= 0:
         return dict(current_weights)
 
-    sobol_pct = {
-        k: (v / total_sobol) * 100.0
-        for k, v in sobol_result.tier_importance.items()
-    }
+    sobol_pct = {k: (v / total_sobol) * 100.0 for k, v in sobol_result.tier_importance.items()}
 
     adjusted = dict(current_weights)
     any_adjusted = False

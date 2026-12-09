@@ -23,6 +23,7 @@ from operator1.clients.fuzzy_pdf_parser import (
 )
 
 from operator1.logging_setup import setup_logging
+
 setup_logging()
 logger = logging.getLogger("test_ocr")
 
@@ -49,11 +50,22 @@ else:
 
 # UK/IFRS + Unilever-specific segment keywords
 keywords = [
-    "segment", "revenue", "operating profit", "turnover",
-    "beauty", "personal care", "home care", "nutrition",
-    "ice cream", "foods", "refreshment",
-    "beauty & wellbeing", "personal care", "home care",
-    "nutrition", "ice cream",
+    "segment",
+    "revenue",
+    "operating profit",
+    "turnover",
+    "beauty",
+    "personal care",
+    "home care",
+    "nutrition",
+    "ice cream",
+    "foods",
+    "refreshment",
+    "beauty & wellbeing",
+    "personal care",
+    "home care",
+    "nutrition",
+    "ice cream",
 ]
 
 logger.info("Running batched OCR (50 pages/batch)...")
@@ -76,11 +88,13 @@ if cache_file.exists():
     n_pages = cache_data.get("n_pages", 0)
     logger.info(
         "Cache state: %d/%d pages OCR'd (last_page=%d)",
-        n_cached, n_pages, last_page,
+        n_cached,
+        n_pages,
+        last_page,
     )
 
     # Show which pages had text
-    pages_with_text = sorted(int(k) for k in cache_data.get("page_texts", {}).keys())
+    pages_with_text = sorted(int(k) for k in cache_data.get("page_texts", {}))
     logger.info("Pages with OCR text: %d pages", len(pages_with_text))
     if pages_with_text:
         logger.info("  Range: %d-%d", min(pages_with_text), max(pages_with_text))

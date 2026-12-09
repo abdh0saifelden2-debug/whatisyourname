@@ -32,6 +32,7 @@ from pathlib import Path
 # Terminal helpers
 # ---------------------------------------------------------------------------
 
+
 def _clear():
     os.system("cls" if os.name == "nt" else "clear")
 
@@ -129,6 +130,7 @@ def _yes_no(msg: str, default: bool = True) -> bool:
 # Checks
 # ---------------------------------------------------------------------------
 
+
 def check_python_version() -> bool:
     v = sys.version_info
     if v.major >= 3 and v.minor >= 12:
@@ -214,6 +216,7 @@ def _mask_key(key: str) -> str:
 # LLM key setup (always prompt first)
 # ---------------------------------------------------------------------------
 
+
 def _select_llm_model(provider: str) -> str:
     """Show available models for the chosen provider and let the user pick.
 
@@ -221,6 +224,7 @@ def _select_llm_model(provider: str) -> str:
     """
     try:
         from operator1.clients.llm_factory import get_available_models
+
         models = get_available_models(provider)
     except Exception:
         return ""
@@ -240,7 +244,9 @@ def _select_llm_model(provider: str) -> str:
         out_str = f"{out // 1_000}K" if out >= 1_000 else str(out)
         default_marker = " (default)" if idx == 1 else ""
         print(f"    {_bold(str(idx))}. {m['name']}")
-        print(f"       {_dim(f'{tier} | {ctx_str} context | {out_str} output')}{_green(default_marker)}")
+        print(
+            f"       {_dim(f'{tier} | {ctx_str} context | {out_str} output')}{_green(default_marker)}"
+        )
     print()
 
     choice = _prompt(f"Choose model (1-{len(models)})", "1")
@@ -297,15 +303,21 @@ def setup_llm_keys() -> dict[str, str]:
     if has_gemini:
         n_gemini = len([k for k in keys["GEMINI_API_KEY"].split(",") if k.strip()])
         key_info = f" ({n_gemini} keys for rotation)" if n_gemini > 1 else ""
-        _ok(f"GEMINI_API_KEY: {_mask_key(keys['GEMINI_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)")
+        _ok(
+            f"GEMINI_API_KEY: {_mask_key(keys['GEMINI_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)"
+        )
     if has_claude:
         n_claude = len([k for k in keys["ANTHROPIC_API_KEY"].split(",") if k.strip()])
         key_info = f" ({n_claude} keys for rotation)" if n_claude > 1 else ""
-        _ok(f"ANTHROPIC_API_KEY: {_mask_key(keys['ANTHROPIC_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)")
+        _ok(
+            f"ANTHROPIC_API_KEY: {_mask_key(keys['ANTHROPIC_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)"
+        )
     if has_openrouter:
         n_or = len([k for k in keys["OPENROUTER_API_KEY"].split(",") if k.strip()])
         key_info = f" ({n_or} keys for rotation)" if n_or > 1 else ""
-        _ok(f"OPENROUTER_API_KEY: {_mask_key(keys['OPENROUTER_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)")
+        _ok(
+            f"OPENROUTER_API_KEY: {_mask_key(keys['OPENROUTER_API_KEY'].split(',')[0].strip())}{key_info} (loaded from .env)"
+        )
 
     n_providers = sum([has_gemini, has_claude, has_openrouter])
     if n_providers >= 2:
@@ -324,7 +336,9 @@ def setup_llm_keys() -> dict[str, str]:
         print()
         print(f"    {_bold('1')}. Google Gemini    -- https://aistudio.google.com/apikey")
         print(f"    {_bold('2')}. Anthropic Claude  -- https://console.anthropic.com/")
-        print(f"    {_bold('3')}. OpenRouter (200+ models, free tier available) -- https://openrouter.ai/")
+        print(
+            f"    {_bold('3')}. OpenRouter (200+ models, free tier available) -- https://openrouter.ai/"
+        )
         print(f"    {_bold('4')}. Multiple providers (recommended for key rotation)")
         print(f"    {_bold('5')}. Skip (limited functionality, template reports only)")
         print()
@@ -370,7 +384,7 @@ def setup_llm_keys() -> dict[str, str]:
     if len(available_providers) > 1:
         print()
         print(_bold("  Which LLM provider to use for this session?"))
-        for i, (pid, pname) in enumerate(available_providers, 1):
+        for i, (_pid, pname) in enumerate(available_providers, 1):
             print(f"    {_bold(str(i))}. {pname}")
         print()
         prov = _prompt(f"Choose (1-{len(available_providers)})", "1")
@@ -418,6 +432,7 @@ def _save_key_to_env(env_path: Path, key_name: str, value: str) -> None:
 # Data source mode selection
 # ---------------------------------------------------------------------------
 
+
 def choose_data_source_mode() -> str:
     """Let the user choose between wrappers-only or API + wrappers.
 
@@ -451,7 +466,11 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
     required_keys = [
         ("EDGAR_IDENTITY", "US SEC EDGAR email identity", "e.g. your.name@example.com"),
         ("JQUANTS_API_KEY", "Japan J-Quants API key", "https://jpx-jquants.com/login"),
-        ("COMPANIES_HOUSE_API_KEY", "UK Companies House", "https://developer.company-information.service.gov.uk/"),
+        (
+            "COMPANIES_HOUSE_API_KEY",
+            "UK Companies House",
+            "https://developer.company-information.service.gov.uk/",
+        ),
         ("DART_API_KEY", "South Korea DART", "https://opendart.fss.or.kr/"),
     ]
 
@@ -488,7 +507,7 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
     print(_bold("  Optional API keys:"))
     print()
 
-    for key_name, desc, url in optional_keys:
+    for key_name, desc, _url in optional_keys:
         if key_name in keys:
             _ok(f"{key_name}: {_mask_key(keys[key_name])} ({desc})")
         else:
@@ -496,7 +515,7 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
 
     print()
     if _yes_no("Enter any optional API keys now?", default=False):
-        for key_name, desc, url in optional_keys:
+        for key_name, desc, _url in optional_keys:
             if key_name not in keys:
                 value = _prompt(f"{desc} key (or press Enter to skip)")
                 if value:
@@ -512,6 +531,7 @@ def setup_market_api_keys(keys: dict[str, str]) -> dict[str, str]:
 # LLM-driven market routing
 # ---------------------------------------------------------------------------
 
+
 def _try_company_lookup(
     company: str,
     market_id: str,
@@ -524,6 +544,7 @@ def _try_company_lookup(
     """
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         secrets = {k: v for k, v in keys.items() if not k.startswith("_")}
         client = create_pit_client(market_id, secrets)
         if client is None:
@@ -581,6 +602,7 @@ def _llm_resolve_company(
 
     try:
         from operator1.clients.llm_factory import create_llm_client
+
         client = create_llm_client(keys, provider=llm_provider)
         if client is None:
             return None
@@ -593,12 +615,10 @@ def _llm_resolve_company(
     return None
 
 
-
-
-
 # ---------------------------------------------------------------------------
 # Pipeline options
 # ---------------------------------------------------------------------------
+
 
 def _check_user_input_pii(company: str, country: str, keys: dict[str, str]) -> None:
     """Use LLM + regex to check if user input contains personal data."""
@@ -626,6 +646,7 @@ def estimate_runtime(skip_linked: bool, skip_models: bool) -> str:
 # Main interactive flow
 # ---------------------------------------------------------------------------
 
+
 def main() -> int:
     _clear()
     _banner()
@@ -640,9 +661,10 @@ def main() -> int:
 
     _separator()
 
-    if not check_internet():
-        if not _yes_no("Continue without internet? (pipeline will likely fail)"):
-            return 1
+    if not check_internet() and not _yes_no(
+        "Continue without internet? (pipeline will likely fail)"
+    ):
+        return 1
 
     # ------------------------------------------------------------------
     # Step 2: Dependencies
@@ -719,10 +741,7 @@ def main() -> int:
     region_choice = _prompt(f"Select region (1-{len(regions)})", "1")
     try:
         region_idx = int(region_choice) - 1
-        if 0 <= region_idx < len(regions):
-            selected_region = regions[region_idx]
-        else:
-            selected_region = regions[0]
+        selected_region = regions[region_idx] if 0 <= region_idx < len(regions) else regions[0]
     except ValueError:
         selected_region = regions[0]
 
@@ -735,7 +754,9 @@ def main() -> int:
         print(_bold(f"  Markets in {selected_region}:"))
         print()
         for i, m in enumerate(region_markets, 1):
-            key_note = _dim(" (API key required)") if m.requires_api_key else _dim(" (no key needed)")
+            key_note = (
+                _dim(" (API key required)") if m.requires_api_key else _dim(" (no key needed)")
+            )
             print(f"    {_bold(str(i))}. {m.country} -- {m.exchange}")
             print(f"       Data source: {m.pit_api_name}{key_note}")
         print()
@@ -791,7 +812,9 @@ def main() -> int:
     # ------------------------------------------------------------------
     _step(7, "Company Validation")
 
-    _info(f"Validating '{company}' in {selected_market.country} ({selected_market.pit_api_name})...")
+    _info(
+        f"Validating '{company}' in {selected_market.country} ({selected_market.pit_api_name})..."
+    )
 
     # Try to verify the company exists via the wrapper first
     company_validated = False
@@ -810,7 +833,11 @@ def main() -> int:
 
         # Ask LLM to resolve the company
         llm_suggestion = _llm_resolve_company(
-            final_company, market_id, selected_market, llm_provider, keys,
+            final_company,
+            market_id,
+            selected_market,
+            llm_provider,
+            keys,
         )
         if llm_suggestion and llm_suggestion.lower() != final_company.lower():
             _info(f"LLM suggests: '{llm_suggestion}'")
@@ -822,9 +849,12 @@ def main() -> int:
     if company_validated:
         company = final_company
     else:
-        _warn(f"Could not validate '{company}'. Proceeding anyway -- the pipeline will attempt to fetch data.")
+        _warn(
+            f"Could not validate '{company}'. Proceeding anyway -- the pipeline will attempt to fetch data."
+        )
 
     from operator1.clients.pit_registry import get_macro_api_for_market, get_market
+
     market = get_market(market_id)
     macro = get_macro_api_for_market(market_id)
 
@@ -841,21 +871,16 @@ def main() -> int:
     # ------------------------------------------------------------------
     _step(8, "Pipeline Options")
 
-    skip_linked = not _yes_no(
-        "Discover linked entities? (competitors, suppliers)", default=True
-    )
-    skip_models = not _yes_no(
-        "Run temporal models? (forecasting, burn-out)", default=True
-    )
-    skip_report = not _yes_no(
-        "Generate reports? (Basic + Pro + Premium)", default=True
-    )
+    skip_linked = not _yes_no("Discover linked entities? (competitors, suppliers)", default=True)
+    skip_models = not _yes_no("Run temporal models? (forecasting, burn-out)", default=True)
+    skip_report = not _yes_no("Generate reports? (Basic + Pro + Premium)", default=True)
     gen_pdf = _yes_no("Generate PDF report? (requires pandoc)", default=False)
 
     # Advanced options (collapsed by default)
     years = 2.0
     end_date = ""
-    pit_mode = "report_date"
+    # There is no PIT mode to choose: main.py's merge is always point-in-time,
+    # so this launcher no longer offers a switch that could only make it worse.
     output_dir = "cache"
     verbose = False
 
@@ -866,9 +891,6 @@ def main() -> int:
         except ValueError:
             years = 2.0
         end_date = _prompt("End date for backtesting (YYYY-MM-DD, empty=today)", "")
-        pit_mode = _prompt("PIT alignment mode (report_date or filing_date)", "report_date")
-        if pit_mode not in ("report_date", "filing_date"):
-            pit_mode = "report_date"
         output_dir = _prompt("Output directory", "cache")
         verbose = _yes_no("Verbose debug logging?", default=False)
 
@@ -882,7 +904,9 @@ def main() -> int:
     print(f"  Market:           {_bold(market.country)} ({market.pit_api_name})")
     print(f"  Company:          {_bold(company)}")
     print(f"  Country:          {country}")
-    print(f"  Data mode:        {'Enhanced (API keys)' if data_mode == 'api_and_wrappers' else 'Standard'}")
+    print(
+        f"  Data mode:        {'Enhanced (API keys)' if data_mode == 'api_and_wrappers' else 'Standard'}"
+    )
     if macro:
         print(f"  Macro source:     {macro.api_name}")
     print(f"  Linked entities:  {'Yes' if not skip_linked else 'Skip'}")
@@ -892,7 +916,6 @@ def main() -> int:
     print(f"  Lookback:         {years} years")
     if end_date:
         print(f"  End date:         {end_date} (backtest mode)")
-    print(f"  PIT mode:         {pit_mode}")
     print(f"  Output dir:       {output_dir}")
     llm_model = keys.get("_llm_model", "")
     _provider_labels = {"gemini": "Gemini", "claude": "Claude", "openrouter": "OpenRouter"}
@@ -917,12 +940,16 @@ def main() -> int:
     start_time = time.time()
 
     cmd = [
-        sys.executable, "main.py",
-        "--market", market_id,
-        "--company", company,
-        "--years", str(years),
-        "--pit-mode", pit_mode,
-        "--output-dir", output_dir,
+        sys.executable,
+        "main.py",
+        "--market",
+        market_id,
+        "--company",
+        company,
+        "--years",
+        str(years),
+        "--output-dir",
+        output_dir,
     ]
     if skip_linked:
         cmd.append("--skip-linked")

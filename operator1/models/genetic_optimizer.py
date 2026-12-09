@@ -22,7 +22,17 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 # Model names that participate in ensemble
-MODEL_NAMES = ["kalman", "garch", "var", "lstm", "tree", "baseline", "transformer", "batched_lstm", "global_lightgbm"]
+MODEL_NAMES = [
+    "kalman",
+    "garch",
+    "var",
+    "lstm",
+    "tree",
+    "baseline",
+    "transformer",
+    "batched_lstm",
+    "global_lightgbm",
+]
 N_MODELS = len(MODEL_NAMES)
 
 
@@ -140,11 +150,13 @@ def _try_optuna_optimization(
     """
     try:
         import optuna
+
         optuna.logging.set_verbosity(optuna.logging.WARNING)
     except ImportError:
         return None
 
     try:
+
         def objective(trial):
             weights = [trial.suggest_float(name, 0.001, 1.0) for name in active_models]
             total = sum(weights)
@@ -153,7 +165,7 @@ def _try_optuna_optimization(
             weights = [w / total for w in weights]
 
             ensemble = np.zeros_like(actuals)
-            for w, name in zip(weights, active_models):
+            for w, name in zip(weights, active_models, strict=False):
                 if name in model_predictions:
                     pred = model_predictions[name]
                     n = min(len(pred), len(ensemble))
@@ -175,10 +187,14 @@ def _try_optuna_optimization(
         total = sum(weights)
         if total <= 0:
             return None
-        result = {name: round(w / total, 6) for name, w in zip(active_models, weights)}
+        result = {
+            name: round(w / total, 6) for name, w in zip(active_models, weights, strict=False)
+        }
         logger.info(
             "Optuna TPE: best_rmse=%.6f in %d trials, weights=%s",
-            study.best_value, len(study.trials), result,
+            study.best_value,
+            len(study.trials),
+            result,
         )
         return result
     except Exception as exc:
@@ -290,7 +306,9 @@ def run_genetic_optimization(
     # Try Optuna TPE first (faster convergence for continuous weights)
     if len(model_predictions) >= 2:
         optuna_weights = _try_optuna_optimization(
-            model_predictions, actuals, list(model_predictions.keys()),
+            model_predictions,
+            actuals,
+            list(model_predictions.keys()),
         )
         if optuna_weights is not None:
             result.best_weights = optuna_weights
@@ -317,9 +335,7 @@ def run_genetic_optimization(
     population: list[np.ndarray] = []
     if _informed_weights:
         # Build a weight vector aligned to active_models
-        seed_vec = np.array([
-            _informed_weights.get(m, 1.0 / n_active) for m in active_models
-        ])
+        seed_vec = np.array([_informed_weights.get(m, 1.0 / n_active) for m in active_models])
         seed_vec = seed_vec / seed_vec.sum()
         # Seed ~half the population with perturbed versions of informed weights
         n_seeded = population_size // 2
@@ -340,13 +356,12 @@ def run_genetic_optimization(
     for _gen in range(n_generations):
         # Evaluate fitness
         fitness_scores = [
-            _evaluate_fitness(ind, model_predictions, actuals, active_models)
-            for ind in population
+            _evaluate_fitness(ind, model_predictions, actuals, active_models) for ind in population
         ]
 
         # Sort by fitness (descending)
         ranked = sorted(
-            zip(fitness_scores, population),
+            zip(fitness_scores, population, strict=False),
             key=lambda x: x[0],
             reverse=True,
         )
@@ -370,8 +385,7 @@ def run_genetic_optimization(
         new_population: list[np.ndarray] = []
 
         # Elitism
-        for i in range(n_elite):
-            new_population.append(ranked[i][1].copy())
+        new_population.extend(ranked[i][1].copy() for i in range(n_elite))
 
         # Tournament selection + crossover
         while len(new_population) < population_size:
@@ -430,9 +444,9 @@ def run_genetic_optimization(
     # based on tier-model affinity heuristic from spec)
     _tier_affinity = {
         "tier1": {"kalman": 1.5, "var": 1.2},  # Kalman dominates for liquidity
-        "tier2": {"kalman": 1.3, "var": 1.3},   # Solvency: Kalman + VAR
-        "tier3": {"garch": 2.0, "lstm": 1.2},   # Volatility: GARCH dominates
-        "tier4": {"tree": 1.3, "lstm": 1.2},    # Profitability: tree + LSTM
+        "tier2": {"kalman": 1.3, "var": 1.3},  # Solvency: Kalman + VAR
+        "tier3": {"garch": 2.0, "lstm": 1.2},  # Volatility: GARCH dominates
+        "tier4": {"tree": 1.3, "lstm": 1.2},  # Profitability: tree + LSTM
         "tier5": {"lstm": 1.5, "transformer": 1.5, "tree": 1.2},  # Growth: deep learning
     }
 
@@ -470,9 +484,13 @@ def run_genetic_optimization(
             for name, preds in model_predictions.items():
                 regime_p = cache.loc[regime_mask].iloc[-validation_window:]
                 if len(regime_p) == len(regime_actuals):
-                    regime_preds[name] = preds[-len(regime_actuals):] if len(preds) >= len(regime_actuals) else preds
+                    regime_preds[name] = (
+                        preds[-len(regime_actuals) :]
+                        if len(preds) >= len(regime_actuals)
+                        else preds
+                    )
                 else:
-                    regime_preds[name] = preds[-len(regime_actuals):]
+                    regime_preds[name] = preds[-len(regime_actuals) :]
 
             # Quick GA for this regime (fewer generations)
             r_population = [_random_weights(n_active, rng) for _ in range(20)]
@@ -487,7 +505,9 @@ def run_genetic_optimization(
                     _evaluate_fitness(ind, regime_preds, regime_actuals, active_models)
                     for ind in r_population
                 ]
-                r_ranked = sorted(zip(r_scores, r_population), key=lambda x: x[0], reverse=True)
+                r_ranked = sorted(
+                    zip(r_scores, r_population, strict=False), key=lambda x: x[0], reverse=True
+                )
                 if r_ranked[0][0] > r_best_fitness:
                     r_best_fitness = r_ranked[0][0]
                     r_best_w = r_ranked[0][1].copy()
@@ -512,15 +532,17 @@ def run_genetic_optimization(
         if regime_weights:
             result.regime_weights = regime_weights  # type: ignore[attr-defined]
             logger.info(
-                "Per-regime GA weights computed for %d regimes", len(regime_weights),
+                "Per-regime GA weights computed for %d regimes",
+                len(regime_weights),
             )
 
     result.fitted = True
     logger.info(
-        "GA optimization complete: %d generations, best_fitness=%.6f, "
-        "converged=%s, weights=%s",
-        result.n_generations, result.best_fitness,
-        result.converged, result.best_weights,
+        "GA optimization complete: %d generations, best_fitness=%.6f, converged=%s, weights=%s",
+        result.n_generations,
+        result.best_fitness,
+        result.converged,
+        result.best_weights,
     )
 
     return result

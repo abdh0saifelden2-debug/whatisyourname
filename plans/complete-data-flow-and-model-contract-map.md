@@ -32,14 +32,47 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Output** | Wide-format DataFrame: one row per `report_date`, columns = canonical field names (revenue, total_assets, etc.) | Same -- pivot + merge filing_date from latest filing per report_date | OK |
 | **Operation** | Pivot long to wide using `report_date` as row key, `canonical_name` as column key, `value` as cell value | Same | OK |
 
-### A2. Cache Builder -- inline in `main.py` Step 4
+### A2. Cache Builder -- `operator1/steps/pit_merge.py` (one implementation)
 
 | | Expected | Actual | Status |
 |---|----------|--------|--------|
 | **Input** | `quotes_df` (OHLCV), wide `income_df`, `balance_df`, `cashflow_df` | Same | OK |
-| **Output** | Daily cache DataFrame with DatetimeIndex (OHLCV spine) + forward-filled financial statement columns | Same -- uses index union + ffill for as-of join | OK |
-| **Operation** | 1. Set OHLCV as the daily spine. 2. For each statement: sort by date, dedup by date, union indices with cache, ffill, reindex to daily. 3. First-statement-wins for duplicate column names. | Same | OK |
-| **Note** | The as-of join correctly uses `report_date` (not `filing_date`) as the merge key. PIT constraint is satisfied: report_date <= filing_date always. | Verified in data_reconciliation.py | OK |
+| **Output** | Daily cache DataFrame with DatetimeIndex (OHLCV spine) + statement columns held from each public date | Same -- `merge_statements()` joins onto a `base` frame | OK |
+| **Operation** | 1. Set OHLCV as the daily spine. 2. Per statement: resolve the public date, dedup, select numeric columns, hold each value from its public date, then join. 3. First-statement-wins for duplicate column names. | Same -- `merge_statements()` / `merge_statement()` | OK |
+| **Merge key** | `filing_date` when present, else `report_date` (warned loudly). There is no mode switch. | Implements this. |
+| **Callers** | `main.py` (target + linked entities), `backtest_runner.py` (target + linked entities), `cache_builder._asof_merge_statement` | All six delegate here |
+
+**History (2026-12):** this step used to be an inline block in `main.py`, *and* a
+separate function in `steps/cache_builder.py`, *and* a third copy in
+`backtest_runner.py`, *and* a fourth in the linked-entity fetch, *and* a fifth in
+`backtest_runner`'s linked-entity fetch, *and* a sixth in the frequency
+resampler. They disagreed. Measured on one synthetic filing, the `cache_builder`
+merge and the live inline merge differed on **51 of 140 rows, by up to 96.9**,
+and the live one attached values from the period end -- up to a quarter before
+the filing existed.
+
+The previous version of this table claimed the `report_date` key was correct
+because "report_date <= filing_date always". That reasoning is backwards: the
+inequality is what makes `report_date` the *leaky* key. A statement is knowable
+on its `filing_date`; keying on the earlier date is look-ahead by definition.
+
+**One policy, no knobs.** Earlier revisions exposed `--pit-mode`, `interpolate`
+and `strict_pit`; every combination produced a different answer from the same
+input, which is how the copies drifted. All three are gone. The merge is always
+point-in-time, and interpolation is not reachable from it.
+
+**Interpolation is look-ahead by construction.** `_distribute_flow()` spreads a
+period total across that period's days, so it fills days before the filing.
+Measured: 89 of 89 pre-filing days carried a value, and a later filing changed
+an earlier day's value (513.19 vs 500.00 on 2023-04-03). The daily merge no
+longer interpolates. The same leak existed in
+`frequency_resampler.build_cache_from_raw_filings()` (41 pre-filing rows
+measured) and is clamped there with the shared `clamp_pre_public()`.
+
+**Entry-point defaults.** `main.py` and `run.py` both defaulted to
+`report_date`, and `run.py` unconditionally forwarded `--pit-mode`, so the
+interactive runner silently overrode the safe default on every run. Both now
+have no mode to select.
 
 ### A3. Data Reconciliation -- `reconcile_financial_data()`
 
@@ -750,6 +783,49 @@ Three modules that replace fixed constants across the pipeline with data-derived
 
 ---
 
+## Phase I-extra: Run Provenance and Artifact Trust (NEW -- 2026-12-09)
+
+Adopted from Qlib's `MLflowRecorder.start_run()` and `RestrictedUnpickler`.
+Full rationale in `plans/qlib-institutional-rigor-adoption-plan.md`.
+
+### I-P1. Run provenance -- `operator1/monitoring/provenance.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Input** | nothing (reads `git`, `sys.argv`, `os.environ`, `platform`) | Same | OK |
+| **Output** | one JSONL line: commit, branch, dirty flag, changed-file list, diff **sha256** + byte count, redacted argv, allowlisted env subset, package versions | Same -- `cache/<run>/run_provenance.jsonl` | OK |
+| **Operation** | Called once from `main.py`, unconditionally, before the `--skip-models` branch. Every field captured inside its own guard; `capture()` never raises. | Same | OK |
+| **Why** | On 2026-12-07 the PIT fix had been implemented, shipped and lost; it was recovered only by diffing the Kaggle bundle. Nothing recorded what code produced a run. | Record now exists | OK |
+| **Secret rule** | `env_subset` is an **allowlist** (a denylist fails when `FOO_KEY_V2` appears). `argv` redacts the value after any `(?i)(key|token|secret|password|credential)` flag and any bare 32+ char credential-shaped token. | Verified: both probes absent from the written file | OK |
+
+### I-P2. Restricted unpickling -- `operator1/safe_pickle.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Input** | a `.pkl` under the run directory | Same | OK |
+| **Output** | the object, or `RestrictedUnpicklingError` naming the refused global | Same | OK |
+| **Allowlist** | measured, not guessed: shipped `*_result.pkl` reference 2 globals; a `state_*.pkl` with a real `ResampledCache` references 11 | Module prefixes: `operator1`, `pandas`, `numpy`, `builtins`, `collections`, `datetime`, `pathlib`, `enum`, `decimal`, `uuid`, `scipy`, `sklearn`, `statsmodels`, `torch` (as strings, so absent libraries do not break import) | OK |
+| **Escape hatch** | `OP1_UNSAFE_PICKLE=1` or `load_trusted()`, each warning | Same | OK |
+| **Callers** | `pipeline_state.py`: `_load_state`, `load_mf_result`, `load_mf_context` | Converted | OK |
+| **Deliberately not converted** | `run_full_backtest_part{1..4}.py`, `run_lean_backtest.py` | Standalone dev scripts; load only their own files; already `try/except`-guarded | Decision recorded |
+
+### I-P3. Named segments -- `Segments` in `walk_forward.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Shape** | Qlib's `{"train": ..., "valid": ...}` idea | `Segments(train_start, min_history, valid)` frozen dataclass | OK |
+| **Guarantee** | a training window may never include a day after the one being predicted | `train_slice()` stops at `at` inclusive; enforced at the retrain site | OK |
+| **Compatibility** | omitting it reproduces previous behaviour exactly | default `None`; a test asserts identical day/prediction counts | OK |
+
+### I-P4. Log filtering -- `suppress()` in `logging_setup.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Shape** | Qlib's `LogFilter` | `@contextmanager` installing a regex filter on the target logger + console handlers | OK |
+| **Restores** | filters removed on exit, including on exception | `finally` with `contextlib.suppress` | OK |
+
+---
+
 ## Phase H: Report Generation
 
 ### H1. Report Generator -- `generate_all_reports()`
@@ -1040,6 +1116,29 @@ still attaches from the period end and warns.
 Three tests pin it (`TestPointInTimeAlignment` in `tests/test_phase3_features.py`),
 including one asserting no raw date column survives into the daily frame.
 
+**Follow-up (2026-12): the recovered fix is now the only implementation.**
+Recovering it fixed *one* of six copies of the merge. The full consolidation,
+the removal of every mode switch, and the end-to-end proof are in section A2
+above. The short version:
+
+- `operator1/steps/pit_merge.py` is the single merge; six call sites delegate
+  (`main.py` target + linked entities, `backtest_runner.py` target + linked
+  entities, `cache_builder._asof_merge_statement`, and the frequency resampler).
+- `--pit-mode`, `interpolate` and `strict_pit` are gone. There is one policy.
+- `run.py` used to hardcode `report_date` and always forward it, silently
+  overriding the safe default on every interactive run. It no longer has a mode.
+- Verified again end-to-end: FY2023 filed 2024-02-15 attaches from **2024-02-15**
+  with `pit_safe=True` and **0** pre-filing values.
+
+### Entry-point audit (found while consolidating)
+
+The default is not the only place a leak can enter. `run.py` resolved a
+`pit_mode` and placed `--pit-mode <value>` in the argv it built for `main.py`,
+unconditionally. Because it defaulted that value to `report_date`, the
+interactive launcher overrode `main.py`'s own (safe) default on every run -- the
+leak came back through the front door while `main.py` looked correct. Both
+defaults are now removed rather than aligned, so there is nothing to override.
+
 Also noted, and deliberately NOT changed:
 
 - The pre-existing `test_lookahead_raises` validated `report_date` — the wrong
@@ -1049,10 +1148,11 @@ Also noted, and deliberately NOT changed:
 
 ### Two further look-ahead mechanisms, found while verifying (F1b, F1c)
 
-Fixing the merge does **not** make the pipeline PIT-safe. Two more exist
-downstream, and they are separate fixes.
+Fixing the merge alone did **not** make the pipeline PIT-safe. Two more existed
+downstream. **Both are now fixed** (2026-12); the diagnosis is kept because it
+explains why the merge must not interpolate.
 
-**F1b — flow smoothing writes pre-filing days.**
+**F1b — flow smoothing writes pre-filing days.** *(FIXED 2026-12)*
 `frequency_interpolator._distribute_flow` spreads a period total evenly across
 that period's business days:
 
@@ -1062,19 +1162,51 @@ So a Q1 total reported in May is written onto every January–March day — all 
 which precede the May filing. This is *documented intent* ("Total assets don't
 jump on filing day -- they change gradually"), so it is a modelling choice rather
 than an oversight, but the choice as implemented assumes knowledge of a period
-before it was reported. It must be decided explicitly: either accept the smoothing
-and state that daily values inside an unreported period are estimates carrying
-future information, or gate the distribution to days at/after the filing.
+before it was reported.
 
-**F1c — `.bfill()` backfills from the future.**
-Ten call sites in `operator1/estimation/` (and one in `frequency_interpolator`)
-use `ffill().bfill()`. `bfill` by definition copies a later observation backwards,
-so an early gap is filled with a value that did not exist yet. Whether each site
-is material depends on whether the gap is genuinely before the first observation,
-but the pattern is a look-ahead by construction wherever it does so.
+**Decision: gate it, do not accept it.** Measured on a two-filing fixture, the
+interpolator produced values on **89 of 89** days before the first filing, and a
+later filing changed an earlier day's value (513.19 knowing the June filing vs
+500.00 knowing only the March one). A figure that moves when new data arrives is
+not a point-in-time figure, so the daily merge no longer interpolates at all --
+`merge_statement()` holds each value from its public date. The W/M resampler,
+which legitimately needs a smooth series, still interpolates but clamps the
+result with `clamp_pre_public()` (41 pre-filing rows measured and removed).
 
-Neither is fixed here: F1b needs a modelling decision (it changes published
-numbers) and F1c needs a per-site audit of whether the leading gap is real.
+**F1c — `.bfill()` backfills from the future.** *(FIXED 2026-12)*
+
+Ten call sites in `operator1/estimation/` (and two in `frequency_interpolator`)
+used `ffill().bfill()`. `bfill` copies a later observation backwards, so an early
+gap gets a value that did not exist yet.
+
+**Measured, not assumed.** The three layouts behave differently:
+
+| layout | `ffill().bfill()` | `ffill_bfill_within()` |
+|---|---|---|
+| leading gap | fills rows before the first real value — **leak** | leaves them NaN |
+| mid-frame gap | fills from the next value | same |
+| trailing gap | unaffected (ffill covers it) | same |
+
+On the real archived cache (`cache/kaggle/.../M_cache.parquet`, 24 monthly rows
+x 342 columns) **27 columns have a leading gap**, and some are severe:
+`benchmark_return_1d` and `sector_leader_SMH` are first valid on the *last*
+row, `momentum_12_1` a year in, `sma_200`/`macd_signal` a month in. So the leak
+was real wherever those columns reached a `bfill`.
+
+`operator1/estimation/fill_safe.py` now provides `ffill_bfill_within()` and
+`ffill_bfill_frame()`, which forward-fill, then backward-fill *only at or after*
+each column's first real observation. Every case except the leaking one returns
+byte-identical output, so this is not a behaviour change for correct data.
+All ten estimation sites were converted; a guard test fails if a new
+`.ffill().bfill()` appears in `operator1/estimation/`.
+
+`frequency_interpolator`'s two sites are exempt: they are no longer reachable
+from the daily merge, and the W/M resampler clamps their output with
+`clamp_pre_public()` (verified end-to-end: 0 pre-filing rows).
+
+Neither is outstanding: F1b was resolved by removing interpolation from the
+daily merge, and F1c by auditing all ten sites against a measured criterion
+(leading gap) and replacing the fill with one that cannot reach backwards.
 
 ## F2 (pattern worth adopting): EdgarTools' synonym groups
 

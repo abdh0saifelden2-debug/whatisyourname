@@ -20,8 +20,15 @@ def log_path(tmp_path):
 
 
 def test_record_and_read_roundtrip(log_path):
-    mrl.record_run(model="fit_ets", variable="close", frequency="D",
-                   ok=True, seconds=0.4, n_obs=160, path=log_path)
+    mrl.record_run(
+        model="fit_ets",
+        variable="close",
+        frequency="D",
+        ok=True,
+        seconds=0.4,
+        n_obs=160,
+        path=log_path,
+    )
     runs = mrl.read_runs(log_path)
     assert len(runs) == 1
     r = runs[0]

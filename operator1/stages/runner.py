@@ -29,6 +29,7 @@ logger = logging.getLogger("operator1.stages.runner")
 # Registry: all sub-stages in execution order
 # ---------------------------------------------------------------------------
 
+
 def _build_registry() -> list[tuple[str, Callable[[PipelineState], None]]]:
     """Build the full ordered registry of sub-stages.
 
@@ -63,7 +64,9 @@ def _build_registry() -> list[tuple[str, Callable[[PipelineState], None]]]:
 
 
 # Map sub-stage IDs to the previous sub-stage for state loading
-def _build_dep_map(registry: list[tuple[str, Callable[[PipelineState], None]]]) -> dict[str, str | None]:
+def _build_dep_map(
+    registry: list[tuple[str, Callable[[PipelineState], None]]],
+) -> dict[str, str | None]:
     """Build dependency map: sub_stage -> previous sub_stage."""
     deps: dict[str, str | None] = {}
     prev = None
@@ -139,7 +142,7 @@ def _filter_substages(
     else:
         end_idx = len(registry) - 1
 
-    return registry[start_idx:end_idx + 1]
+    return registry[start_idx : end_idx + 1]
 
 
 # ---------------------------------------------------------------------------
@@ -153,12 +156,12 @@ def _filter_substages(
 # Critical sub-stages that MUST succeed -- pipeline aborts if they fail.
 # Non-critical sub-stages log a warning and continue if they fail.
 _CRITICAL_SUBSTAGES: set[str] = {
-    "3.1",   # regime detection (regime_label needed by everything)
-    "4.1",   # forecasting (predictions needed for aggregation)
-    "5.1",   # forward pass (model states, PID, calibrator)
-    "5.4",   # Monte Carlo (survival probability is core output)
-    "6.5",   # prediction aggregation (final ensemble)
-    "7.5.1", # hedge fund base (scorecard + position signal core output)
+    "3.1",  # regime detection (regime_label needed by everything)
+    "4.1",  # forecasting (predictions needed for aggregation)
+    "5.1",  # forward pass (model states, PID, calibrator)
+    "5.4",  # Monte Carlo (survival probability is core output)
+    "6.5",  # prediction aggregation (final ensemble)
+    "7.5.1",  # hedge fund base (scorecard + position signal core output)
 }
 
 # Per-sub-stage advisory budget in seconds.  These are NOT kill timeouts.
@@ -169,23 +172,23 @@ _CRITICAL_SUBSTAGES: set[str] = {
 # its context manager joins the thread before raising, so the pipeline
 # blocks for exactly as long as it would have without the timeout.
 _SUBSTAGE_BUDGETS: dict[str, int] = {
-    "4.1": 300,   # forecasting: 5 min (LSTM + tree cascade)
-    "5.4": 300,   # Monte Carlo: 5 min (10K paths)
-    "6.1": 180,   # transformer: 3 min
-    "6.9": 120,   # genetic optimizer: 2 min
-    "7.4.1": 180, # MF annual: 3 min
-    "7.4.2": 180, # MF quarterly: 3 min
-    "7.4.3": 120, # MF monthly: 2 min
-    "7.5.1": 180, # HF base metrics + scorecard: 3 min
-    "7.5.2": 120, # HF advanced methods: 2 min
-    "7.5.3": 180, # HF multi-freq variants: 3 min
+    "4.1": 300,  # forecasting: 5 min (LSTM + tree cascade)
+    "5.4": 300,  # Monte Carlo: 5 min (10K paths)
+    "6.1": 180,  # transformer: 3 min
+    "6.9": 120,  # genetic optimizer: 2 min
+    "7.4.1": 180,  # MF annual: 3 min
+    "7.4.2": 180,  # MF quarterly: 3 min
+    "7.4.3": 120,  # MF monthly: 2 min
+    "7.5.1": 180,  # HF base metrics + scorecard: 3 min
+    "7.5.2": 120,  # HF advanced methods: 2 min
+    "7.5.3": 180,  # HF multi-freq variants: 3 min
     "7.5.4": 60,  # HF fusion: 1 min
 }
 _DEFAULT_BUDGET: int = 0  # 0 = no advisory warning
 
 # Required state fields per sub-stage. Validated before dispatch.
 _SUBSTAGE_REQUIREMENTS: dict[str, list[str]] = {
-    "2.0": ["cache"],      # resample prep needs cache + raw DFs
+    "2.0": ["cache"],  # resample prep needs cache + raw DFs
     "2.1": ["income_df"],  # needs at least one raw statement DF
     "3.1": ["cache"],
     "4.1": ["cache", "extra_vars"],
@@ -210,8 +213,7 @@ def _start_budget_watchdog(sub_id: str, budget_s: float) -> threading.Event:
         if stop.wait(budget_s):
             return
         logger.warning(
-            "Sub-stage %s still running after %.0fs "
-            "(advisory budget exceeded; not interrupted)",
+            "Sub-stage %s still running after %.0fs (advisory budget exceeded; not interrupted)",
             sub_id,
             budget_s,
         )
@@ -274,9 +276,7 @@ def run_stages(
 
     total = len(substages)
     skipped: list[str] = []
-    _prev_columns: list[str] | None = (
-        list(state.cache.columns) if state.cache is not None else None
-    )
+    _prev_columns: list[str] | None = list(state.cache.columns) if state.cache is not None else None
 
     for i, (sub_id, func) in enumerate(substages, 1):
         logger.info("=" * 60)
@@ -306,7 +306,9 @@ def run_stages(
             if sub_id not in _CRITICAL_SUBSTAGES:
                 logger.warning(
                     "Non-critical sub-stage %s failed after %.1fs (continuing): %s",
-                    sub_id, elapsed, exc,
+                    sub_id,
+                    elapsed,
+                    exc,
                 )
                 skipped.append(sub_id)
                 if save_checkpoints:
@@ -315,6 +317,7 @@ def run_stages(
             # Critical failure: abort pipeline
             logger.error("CRITICAL sub-stage %s FAILED after %.1fs: %s", sub_id, elapsed, exc)
             import traceback
+
             traceback.print_exc()
             if save_checkpoints:
                 state.save(f"{sub_id}_failed")
@@ -332,9 +335,7 @@ def run_stages(
         if save_snapshots:
             try:
                 state.save_snapshot(sub_id, prev_columns=_prev_columns)
-                _prev_columns = (
-                    list(state.cache.columns) if state.cache is not None else None
-                )
+                _prev_columns = list(state.cache.columns) if state.cache is not None else None
             except Exception as snap_exc:
                 logger.warning("Snapshot save failed for %s (continuing): %s", sub_id, snap_exc)
 
@@ -351,6 +352,7 @@ def get_available_stages() -> list[str]:
 # CLI entry point
 # ---------------------------------------------------------------------------
 
+
 def main() -> int:
     """Run stages from the command line."""
     import argparse
@@ -359,23 +361,31 @@ def main() -> int:
         description="Run pipeline sub-stages with checkpoint save/resume",
     )
     parser.add_argument(
-        "--stage", type=str, default="all",
+        "--stage",
+        type=str,
+        default="all",
         help="Stage spec: 'all', '3', '4.1', '3-6', etc.",
     )
     parser.add_argument(
-        "--run-dir", type=str, required=True,
+        "--run-dir",
+        type=str,
+        required=True,
         help="Directory containing pipeline state checkpoints",
     )
     parser.add_argument(
-        "--no-save", action="store_true",
+        "--no-save",
+        action="store_true",
         help="Disable checkpoint saving (run in-memory only)",
     )
     parser.add_argument(
-        "--no-snapshots", action="store_true",
+        "--no-snapshots",
+        action="store_true",
         help="Disable per-sub-stage snapshot copies for inspection",
     )
     parser.add_argument(
-        "--list", action="store_true", dest="list_stages",
+        "--list",
+        action="store_true",
+        dest="list_stages",
         help="List all available sub-stages and exit",
     )
     args = parser.parse_args()
@@ -417,7 +427,8 @@ def main() -> int:
 
     try:
         run_stages(
-            state, args.stage,
+            state,
+            args.stage,
             save_checkpoints=not args.no_save,
             save_snapshots=not args.no_snapshots,
         )
@@ -429,4 +440,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     import sys
+
     sys.exit(main())

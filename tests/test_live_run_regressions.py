@@ -35,7 +35,7 @@ def test_multi_frequency_runner_formats_dict_survival_safely():
     import operator1.steps.multi_frequency_runner as mfr
 
     source = Path(mfr.__file__).read_text(encoding="utf-8")
-    assert 'survival=%.4f' not in source, (
+    assert "survival=%.4f" not in source, (
         "a dict survival_probability is being formatted with %f again"
     )
     # And it must handle the dict explicitly.
@@ -120,6 +120,7 @@ def test_all_optional_profile_sections_expose_available():
     assert "pid_controller" in src  # the section that regressed
 
     from operator1.models.pid_controller import PIDBankResult
+
     assert "available" in PIDBankResult().to_dict()
 
 
@@ -140,7 +141,8 @@ def test_candlestick_completeness_requires_all_four_prices():
 
     src = Path(rg.__file__).read_text(encoding="utf-8")
     fn = next(
-        n for n in ast.walk(ast.parse(src))
+        n
+        for n in ast.walk(ast.parse(src))
         if isinstance(n, ast.FunctionDef) and n.name == "generate_charts"
     )
     body = ast.get_source_segment(src, fn) or ""

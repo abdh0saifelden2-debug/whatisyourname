@@ -11,6 +11,7 @@ import pandas as pd
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_daily_index(days: int = 30) -> pd.DatetimeIndex:
     return pd.bdate_range(start="2024-01-02", periods=days, name="date")
 
@@ -61,8 +62,11 @@ def _make_feature_df(days: int = 30, **overrides) -> pd.DataFrame:
 
     # Add is_missing flags
     for col in list(df.columns):
-        if not col.startswith("is_missing_") and not col.startswith("invalid_math_") \
-                and not col.startswith("hierarchy_tier"):
+        if (
+            not col.startswith("is_missing_")
+            and not col.startswith("invalid_math_")
+            and not col.startswith("hierarchy_tier")
+        ):
             df[f"is_missing_{col}"] = df[col].isna().astype(int)
 
     return df
@@ -71,6 +75,7 @@ def _make_feature_df(days: int = 30, **overrides) -> pd.DataFrame:
 # ===========================================================================
 # Pass 1: Deterministic identity fill tests
 # ===========================================================================
+
 
 class TestPass1IdentityFill(unittest.TestCase):
     """Test deterministic accounting identity fill."""
@@ -193,6 +198,7 @@ class TestPass1IdentityFill(unittest.TestCase):
 # Pass 2: Rolling imputer tests
 # ===========================================================================
 
+
 class TestPass2RollingImputer(unittest.TestCase):
     """Test the regime-weighted rolling imputer."""
 
@@ -275,6 +281,7 @@ class TestPass2RollingImputer(unittest.TestCase):
 # Estimation output columns
 # ===========================================================================
 
+
 class TestEstimationColumns(unittest.TestCase):
     """Test that output columns are correctly structured."""
 
@@ -342,6 +349,7 @@ class TestEstimationColumns(unittest.TestCase):
 # Coverage tracking
 # ===========================================================================
 
+
 class TestEstimationCoverage(unittest.TestCase):
     """Test coverage statistics."""
 
@@ -393,6 +401,7 @@ class TestEstimationCoverage(unittest.TestCase):
 # Tier membership
 # ===========================================================================
 
+
 class TestTierMembership(unittest.TestCase):
     """Test tier membership lookup from config."""
 
@@ -424,6 +433,7 @@ class TestTierMembership(unittest.TestCase):
 # ===========================================================================
 # Integration: full estimation pipeline
 # ===========================================================================
+
 
 class TestEstimationIntegration(unittest.TestCase):
     """End-to-end estimation pipeline test."""
@@ -475,7 +485,8 @@ class TestEstimationIntegration(unittest.TestCase):
         final = result["total_equity_final"]
         for i in range(20):
             self.assertAlmostEqual(
-                final.iloc[i], original_values.iloc[i],
+                final.iloc[i],
+                original_values.iloc[i],
                 msg=f"Original value modified at position {i}",
             )
 

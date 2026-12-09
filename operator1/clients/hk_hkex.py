@@ -17,6 +17,7 @@ OHLCV: handled separately via ohlcv_provider.py (yfinance .HK)
 
 Coverage: ~2,500+ listed companies on HKEX, ~$4.5T market cap.
 """
+
 from __future__ import annotations
 
 import json
@@ -167,12 +168,14 @@ def _fetch_hkex_akshare(
         if not report_date:
             continue
 
-        records.append({
-            "canonical_name": canonical,
-            "value": float(value),
-            "report_date": report_date,
-            "filing_date": "",  # EastMoney doesn't provide filing dates
-        })
+        records.append(
+            {
+                "canonical_name": canonical,
+                "value": float(value),
+                "report_date": report_date,
+                "filing_date": "",  # EastMoney doesn't provide filing dates
+            }
+        )
 
     if not records:
         return pd.DataFrame()
@@ -187,7 +190,9 @@ def _fetch_hkex_akshare(
 
     logger.info(
         "HKEX akshare for %s/%s: %d records across %d periods",
-        code, statement_type, len(result),
+        code,
+        statement_type,
+        len(result),
         result["report_date"].nunique(),
     )
     return result
@@ -218,7 +223,10 @@ class HKHkexClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -241,6 +249,7 @@ class HKHkexClient:
 
     def list_companies(self, query: str = "") -> list[dict[str, Any]]:
         from operator1.clients.yfinance_backed import yf_search
+
         return yf_search(query, self.market_id, "HK", "HKEX", yf_suffix=".HK")
 
     def search_company(self, name: str) -> list[dict[str, Any]]:
@@ -266,36 +275,54 @@ class HKHkexClient:
         # Try akshare company profile first
         try:
             import akshare as ak
+
             code = identifier.split(".")[0].strip().zfill(5)
             cp = ak.stock_hk_company_profile_em(symbol=code)
             if cp is not None and not cp.empty:
                 row = cp.iloc[0]
-                profile.update({
-                    "name": str(row.get("英文名称", row.get("公司名称", identifier))),
-                    "name_cn": str(row.get("公司名称", "")),
-                    "registration": str(row.get("注册地", "")),
-                    "industry": str(row.get("所属行业", "")),
-                    "chairman": str(row.get("董事长", "")),
-                    "employees": str(row.get("员工人数", "")),
-                    "website": str(row.get("公司网址", "")),
-                    "email": str(row.get("E-MAIL", "")),
-                    "fiscal_year_end": str(row.get("年结日", "")),
-                    "auditor": str(row.get("核数师", "")),
-                })
-                logger.info("HKEX profile for %s from akshare: %s", identifier, profile.get("name", "?"))
+                profile.update(
+                    {
+                        "name": str(row.get("英文名称", row.get("公司名称", identifier))),
+                        "name_cn": str(row.get("公司名称", "")),
+                        "registration": str(row.get("注册地", "")),
+                        "industry": str(row.get("所属行业", "")),
+                        "chairman": str(row.get("董事长", "")),
+                        "employees": str(row.get("员工人数", "")),
+                        "website": str(row.get("公司网址", "")),
+                        "email": str(row.get("E-MAIL", "")),
+                        "fiscal_year_end": str(row.get("年结日", "")),
+                        "auditor": str(row.get("核数师", "")),
+                    }
+                )
+                logger.info(
+                    "HKEX profile for %s from akshare: %s", identifier, profile.get("name", "?")
+                )
         except Exception as exc:
             logger.debug("akshare profile failed for %s: %s", identifier, exc)
 
         # Enrich with yfinance for sector/industry/market_cap
         try:
             from operator1.clients.yfinance_backed import yf_get_profile
+
             yf_profile = yf_get_profile(
-                identifier, self.market_id,
-                "Hong Kong", "HK", "HKEX", "HKD",
+                identifier,
+                self.market_id,
+                "Hong Kong",
+                "HK",
+                "HKEX",
+                "HKD",
                 yf_suffix=".HK",
             )
-            for key in ("sector", "industry", "market_cap", "shares_outstanding",
-                        "pe_ratio", "eps", "isin", "description"):
+            for key in (
+                "sector",
+                "industry",
+                "market_cap",
+                "shares_outstanding",
+                "pe_ratio",
+                "eps",
+                "isin",
+                "description",
+            ):
                 if key not in profile or not profile[key]:
                     val = yf_profile.get(key)
                     if val:
@@ -333,8 +360,12 @@ class HKHkexClient:
         try:
             df = _fetch_hkex_akshare(identifier, statement_type)
             if df is not None and not df.empty:
-                logger.info("HKEX %s %s: %d rows from akshare (fast path)",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "HKEX %s %s: %d rows from akshare (fast path)",
+                    identifier,
+                    statement_type,
+                    len(df),
+                )
                 return df
         except Exception as exc:
             logger.debug("HKEX akshare extraction failed for %s: %s", identifier, exc)
@@ -342,6 +373,7 @@ class HKHkexClient:
         # Fallback: HKEX filing discovery + LLM/fuzzy extraction
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -349,8 +381,9 @@ class HKHkexClient:
                 llm_client=None,
             )
             if df is not None and not df.empty:
-                logger.info("HKEX %s %s: %d rows from filing discovery",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "HKEX %s %s: %d rows from filing discovery", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("HKEX filing discovery failed for %s: %s", identifier, exc)
@@ -461,33 +494,36 @@ class HKHkexClient:
 
                     long_text = rec.get("LONG_TEXT", "")
 
-                    holders.append({
-                        "name": title[:80],
-                        "shares": 0,
-                        "value": 0.0,
-                        "percentage": 0.0,
-                        "holder_type": "disclosure",
-                        "date_reported": release_date,
-                        "source": "hkex_disclosure",
-                        "document_url": file_link,
-                        "filing_category": long_text,
-                    })
+                    holders.append(
+                        {
+                            "name": title[:80],
+                            "shares": 0,
+                            "value": 0.0,
+                            "percentage": 0.0,
+                            "holder_type": "disclosure",
+                            "date_reported": release_date,
+                            "source": "hkex_disclosure",
+                            "document_url": file_link,
+                            "filing_category": long_text,
+                        }
+                    )
 
                 if holders:
                     logger.info(
                         "HKEX disclosure filings for %s: %d from date-windowed search",
-                        identifier, len(holders),
+                        identifier,
+                        len(holders),
                     )
         except Exception as exc:
             logger.debug("HKEX disclosure search failed for %s: %s", identifier, exc)
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -498,7 +534,9 @@ class HKHkexClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -523,12 +561,16 @@ class HKHkexClient:
             report_dates = [h.get("date_reported", "") for h in holders if h.get("date_reported")]
             report_date = max(report_dates) if report_dates else date.today().isoformat()
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(report_date),
-                "inst_ownership_pct": 0.0,  # DI filings don't provide aggregate %
-                "inst_top5_concentration": 0.0,
-                "inst_holder_count": len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(report_date),
+                        "inst_ownership_pct": 0.0,  # DI filings don't provide aggregate %
+                        "inst_top5_concentration": 0.0,
+                        "inst_holder_count": len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("HKEX holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -592,21 +634,24 @@ class HKHkexClient:
                 if file_link and file_link.startswith("/"):
                     file_link = "https://www1.hkexnews.hk" + file_link
 
-                transactions.append({
-                    "insider_name": title[:60],
-                    "position": "",
-                    "date": release_date,
-                    "transaction": "Disclosure",
-                    "shares": 0,
-                    "value": 0.0,
-                    "source": "hkex_news",
-                    "document_url": file_link,
-                })
+                transactions.append(
+                    {
+                        "insider_name": title[:60],
+                        "position": "",
+                        "date": release_date,
+                        "transaction": "Disclosure",
+                        "shares": 0,
+                        "value": 0.0,
+                        "source": "hkex_news",
+                        "document_url": file_link,
+                    }
+                )
 
             if transactions:
                 logger.info(
                     "HKEX insider transactions for %s: %d from date-windowed search",
-                    identifier, len(transactions),
+                    identifier,
+                    len(transactions),
                 )
         except Exception as exc:
             logger.debug("HKEX insider transaction discovery failed for %s: %s", identifier, exc)
@@ -620,11 +665,14 @@ class HKHkexClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "hk_hkex")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "HKHkexClient segment extraction failed for %s: %s", identifier, exc,
+                "HKHkexClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

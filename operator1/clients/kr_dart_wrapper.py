@@ -49,6 +49,7 @@ def _dart_throttle() -> None:
 
 class KRDartError(Exception):
     """Raised on Korea DART wrapper failures."""
+
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -95,6 +96,7 @@ class KRDartClient:
         if self._api_key:
             try:
                 import dart_fss
+
                 dart_fss.set_api_key(self._api_key)
                 self._dart_fss_available = True
                 logger.info("dart-fss initialized with API key")
@@ -149,7 +151,8 @@ class KRDartClient:
 
         q = query.lower()
         return [
-            c for c in self._corp_list_cache
+            c
+            for c in self._corp_list_cache
             if q in c.get("name", "").lower()
             or q in c.get("ticker", "").lower()
             or q in c.get("corp_code", "").lower()
@@ -160,6 +163,7 @@ class KRDartClient:
         if self._dart_fss_available:
             try:
                 import dart_fss
+
                 _dart_throttle()
                 corp_list = dart_fss.get_corp_list()
                 results = corp_list.find_by_corp_name(name, exactly=False)
@@ -185,20 +189,23 @@ class KRDartClient:
         if self._dart_fss_available:
             try:
                 import dart_fss
+
                 _dart_throttle()
                 corp_list = dart_fss.get_corp_list()
                 companies = []
                 for corp in corp_list.corps:
                     stock_code = getattr(corp, "stock_code", "") or ""
                     if stock_code:  # Only listed companies
-                        companies.append({
-                            "ticker": stock_code,
-                            "name": getattr(corp, "corp_name", ""),
-                            "corp_code": getattr(corp, "corp_code", ""),
-                            "cik": getattr(corp, "corp_code", ""),
-                            "exchange": "KRX",
-                            "market_id": self.market_id,
-                        })
+                        companies.append(
+                            {
+                                "ticker": stock_code,
+                                "name": getattr(corp, "corp_name", ""),
+                                "corp_code": getattr(corp, "corp_code", ""),
+                                "cik": getattr(corp, "corp_code", ""),
+                                "exchange": "KRX",
+                                "market_id": self.market_id,
+                            }
+                        )
                 if companies:
                     return companies
             except Exception as exc:
@@ -260,12 +267,15 @@ class KRDartClient:
         if self._dart_fss_available:
             try:
                 import dart_fss
+
                 _dart_throttle()
                 corp_list = dart_fss.get_corp_list()
                 # Try stock code first, then name
                 corp = None
                 if identifier.isdigit():
-                    results = [c for c in corp_list.corps if getattr(c, "stock_code", "") == identifier]
+                    results = [
+                        c for c in corp_list.corps if getattr(c, "stock_code", "") == identifier
+                    ]
                     corp = results[0] if results else None
 
                 if corp is None:
@@ -291,6 +301,7 @@ class KRDartClient:
         if not raw_profile:
             # Fallback: use DART company.json endpoint
             from operator1.http_utils import cached_get
+
             try:
                 corp_code = self._resolve_corp_code(identifier)
                 _dart_throttle()
@@ -318,6 +329,7 @@ class KRDartClient:
             raise KRDartError("get_profile", f"Company not found: {identifier}")
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -353,18 +365,34 @@ class KRDartClient:
         # If still sparse (< 10 canonical fields), try LLM filing extraction
         # to parse the actual DART PDF filing for additional fields like
         # current_assets, current_liabilities, interest_expense.
-        _KEY_FIELDS = {"current_assets", "current_liabilities", "interest_expense",
-                       "cash_and_equivalents", "short_term_debt", "long_term_debt"}
+        _KEY_FIELDS = {
+            "current_assets",
+            "current_liabilities",
+            "interest_expense",
+            "cash_and_equivalents",
+            "short_term_debt",
+            "long_term_debt",
+        }
         if not df.empty:
-            _has = set(df.get("canonical_name", pd.Series()).unique()) if "canonical_name" in df.columns else set(df.columns)
+            _has = (
+                set(df.get("canonical_name", pd.Series()).unique())
+                if "canonical_name" in df.columns
+                else set(df.columns)
+            )
             _missing_key = _KEY_FIELDS - _has
             if _missing_key:
-                logger.info("DART %s sparse data: missing %s. Trying LLM filing extraction...", identifier, _missing_key)
+                logger.info(
+                    "DART %s sparse data: missing %s. Trying LLM filing extraction...",
+                    identifier,
+                    _missing_key,
+                )
                 try:
                     llm_df = self._try_llm_filing_extraction(identifier, statement_type)
                     if llm_df is not None and not llm_df.empty:
                         df = pd.concat([df, llm_df], ignore_index=True).drop_duplicates(
-                            subset=["canonical_name", "report_date"] if "canonical_name" in df.columns else None,
+                            subset=["canonical_name", "report_date"]
+                            if "canonical_name" in df.columns
+                            else None,
                             keep="first",
                         )
                         logger.info("LLM extraction added %d rows for %s", len(llm_df), identifier)
@@ -424,13 +452,15 @@ class KRDartClient:
                         if pd.isna(value):
                             continue
                         try:
-                            rows.append({
-                                "concept": canonical,
-                                "value": float(str(value).replace(",", "")),
-                                "filing_date": "",  # Will be filled from filings
-                                "report_date": str(col),
-                                "period_type": "annual",
-                            })
+                            rows.append(
+                                {
+                                    "concept": canonical,
+                                    "value": float(str(value).replace(",", "")),
+                                    "filing_date": "",  # Will be filled from filings
+                                    "report_date": str(col),
+                                    "period_type": "annual",
+                                }
+                            )
                         except (ValueError, TypeError):
                             continue
 
@@ -443,6 +473,7 @@ class KRDartClient:
                     df[col] = pd.to_datetime(df[col], errors="coerce")
 
             from operator1.clients.canonical_translator import translate_financials
+
             return translate_financials(df, self.market_id, statement_type)
 
         except Exception as exc:
@@ -519,15 +550,19 @@ class KRDartClient:
 
                         is_annual = reprt_code == "11011"
                         filing_dt = item.get("rcept_dt", "") or ""
-                        rows.append({
-                            "concept": canonical,
-                            "value": value,
-                            "filing_date": filing_dt,
-                            "report_date": f"{year}-12-31" if is_annual else f"{year}-{['03','06','09','12'][int(reprt_code[-1])-1]}-30",
-                            "period_type": "annual" if is_annual else "quarterly",
-                            "form": "Annual" if is_annual else "Quarterly",
-                            "sj_div": sj_div,
-                        })
+                        rows.append(
+                            {
+                                "concept": canonical,
+                                "value": value,
+                                "filing_date": filing_dt,
+                                "report_date": f"{year}-12-31"
+                                if is_annual
+                                else f"{year}-{['03', '06', '09', '12'][int(reprt_code[-1]) - 1]}-30",
+                                "period_type": "annual" if is_annual else "quarterly",
+                                "form": "Annual" if is_annual else "Quarterly",
+                                "sj_div": sj_div,
+                            }
+                        )
                 except Exception:
                     continue
 
@@ -551,13 +586,19 @@ class KRDartClient:
             )
             _after = len(df)
             if _before != _after:
-                logger.info("DART bulk dedup: %d -> %d rows (removed %d duplicates)",
-                            _before, _after, _before - _after)
+                logger.info(
+                    "DART bulk dedup: %d -> %d rows (removed %d duplicates)",
+                    _before,
+                    _after,
+                    _before - _after,
+                )
 
         self._financial_cache[identifier] = df
         logger.info(
             "DART bulk fetch for %s: %d rows from %d API calls (cached for all statement types)",
-            identifier, len(df), api_calls,
+            identifier,
+            len(df),
+            api_calls,
         )
 
         # Cache filings to disk
@@ -565,7 +606,9 @@ class KRDartClient:
         return df
 
     def _fetch_via_direct_api_financials(
-        self, identifier: str, statement_type: str,
+        self,
+        identifier: str,
+        statement_type: str,
     ) -> pd.DataFrame:
         """Fetch financials via DART API with cross-statement caching.
 
@@ -581,6 +624,7 @@ class KRDartClient:
             return pd.DataFrame()
 
         from operator1.clients.canonical_translator import translate_financials
+
         return translate_financials(all_df, self.market_id, statement_type)
 
     def _map_dart_concept(self, concept: str, statement_type: str) -> str | None:
@@ -592,6 +636,7 @@ class KRDartClient:
         import re
 
         from operator1.clients.canonical_translator import _DART_MAP, _IFRS_MAP
+
         combined = {**_DART_MAP, **_IFRS_MAP}
 
         # Exact match first
@@ -600,11 +645,11 @@ class KRDartClient:
 
         # Normalized match: strip whitespace and parenthetical content
         # Handles variations like "유동자산" vs "유 동 자 산" or "자본총계(지배)"
-        normalized = re.sub(r'\s+', '', concept)
-        normalized = re.sub(r'\(.*?\)', '', normalized)
+        normalized = re.sub(r"\s+", "", concept)
+        normalized = re.sub(r"\(.*?\)", "", normalized)
         for key, canonical in combined.items():
-            key_norm = re.sub(r'\s+', '', key)
-            key_norm = re.sub(r'\(.*?\)', '', key_norm)
+            key_norm = re.sub(r"\s+", "", key)
+            key_norm = re.sub(r"\(.*?\)", "", key_norm)
             if normalized == key_norm:
                 return canonical
 
@@ -687,21 +732,26 @@ class KRDartClient:
             corp_code, corp_name, market_type, industry = matches[0]
             logger.info(
                 "DART web search resolved %s -> corp_code=%s (%s, %s)",
-                identifier, corp_code, corp_name, industry,
+                identifier,
+                corp_code,
+                corp_name,
+                industry,
             )
 
             # Cache the result for future lookups
             if self._corp_list_cache is None:
                 self._corp_list_cache = []
-            self._corp_list_cache.append({
-                "ticker": identifier if identifier.isdigit() else "",
-                "name": corp_name,
-                "corp_code": corp_code,
-                "cik": corp_code,
-                "exchange": "KOSPI" if market_type == "P" else "KOSDAQ",
-                "industry": industry,
-                "market_id": self.market_id,
-            })
+            self._corp_list_cache.append(
+                {
+                    "ticker": identifier if identifier.isdigit() else "",
+                    "name": corp_name,
+                    "corp_code": corp_code,
+                    "cik": corp_code,
+                    "exchange": "KOSPI" if market_type == "P" else "KOSDAQ",
+                    "industry": industry,
+                    "market_id": self.market_id,
+                }
+            )
 
             return corp_code
 
@@ -759,7 +809,11 @@ class KRDartClient:
             today = date.today()
             for months_back in [1, 3, 6, 12]:
                 start = today - timedelta(days=30 * months_back)
-                end = today if months_back == 1 else today - timedelta(days=30 * (months_back - 1) - 1)
+                end = (
+                    today
+                    if months_back == 1
+                    else today - timedelta(days=30 * (months_back - 1) - 1)
+                )
 
                 for page in range(1, 11):  # Max 10 pages per window
                     _dart_throttle()
@@ -797,7 +851,9 @@ class KRDartClient:
                 if identifier in mapping:
                     logger.info(
                         "DART filing search resolved %s -> %s (%d mappings built)",
-                        identifier, mapping[identifier], len(mapping),
+                        identifier,
+                        mapping[identifier],
+                        len(mapping),
                     )
                     break
 
@@ -814,14 +870,16 @@ class KRDartClient:
                         if c2 == code and not k2.isdigit():
                             corp_name = k2
                             break
-                    listed.append({
-                        "ticker": key,
-                        "name": corp_name,
-                        "corp_code": code,
-                        "cik": code,
-                        "exchange": "KRX",
-                        "market_id": self.market_id,
-                    })
+                    listed.append(
+                        {
+                            "ticker": key,
+                            "name": corp_name,
+                            "corp_code": code,
+                            "cik": code,
+                            "exchange": "KRX",
+                            "market_id": self.market_id,
+                        }
+                    )
             if listed:
                 self._corp_list_cache = listed
                 logger.info("DART filing search: %d listed companies mapped", len(listed))
@@ -830,7 +888,8 @@ class KRDartClient:
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
                 cache_path.write_text(
-                    _json.dumps(mapping, ensure_ascii=False), encoding="utf-8",
+                    _json.dumps(mapping, ensure_ascii=False),
+                    encoding="utf-8",
                 )
             except Exception:
                 pass
@@ -847,7 +906,9 @@ class KRDartClient:
 
         # --- Slow fallback: corpCode.xml bulk ZIP ---
         # Only used if filing search didn't find the company.
-        logger.info("DART filing search didn't find %s; trying corpCode.xml bulk download...", identifier)
+        logger.info(
+            "DART filing search didn't find %s; trying corpCode.xml bulk download...", identifier
+        )
         return self._resolve_via_corp_code_xml_zip(identifier)
 
     def _resolve_via_corp_code_xml_zip(self, identifier: str) -> str:
@@ -913,12 +974,17 @@ class KRDartClient:
                 for k, v in r.items():
                     if isinstance(v, pd.Timestamp):
                         r[k] = v.isoformat()
-            self._write_cache(identifier, f"filings/{period_str}.json",
-                            {"period_end": period_str, "rows": records})
+            self._write_cache(
+                identifier,
+                f"filings/{period_str}.json",
+                {"period_end": period_str, "rows": records},
+            )
 
     # -- LLM filing extraction (for sparse DART data) -------------------------
 
-    def _try_llm_filing_extraction(self, identifier: str, statement_type: str) -> pd.DataFrame | None:
+    def _try_llm_filing_extraction(
+        self, identifier: str, statement_type: str
+    ) -> pd.DataFrame | None:
         """Use LLM to extract missing financial fields from DART filing PDFs.
 
         Korean K-IFRS taxonomy keywords the LLM should search for:
@@ -977,6 +1043,7 @@ class KRDartClient:
 
         try:
             import dart_fss
+
             dart_fss.set_api_key(self._api_key)
 
             for year_offset in range(years + 1):
@@ -985,7 +1052,9 @@ class KRDartClient:
                     try:
                         _dart_throttle()
                         data = dart_fss.api.info.hyslr_sttus(
-                            corp_code, bsns_year=bsns_year, reprt_code=reprt_code,
+                            corp_code,
+                            bsns_year=bsns_year,
+                            reprt_code=reprt_code,
                             api_key=self._api_key,
                         )
                         items = data.get("list", []) if isinstance(data, dict) else []
@@ -999,7 +1068,11 @@ class KRDartClient:
                         for item in items:
                             pct = 0.0
                             with contextlib.suppress(ValueError, TypeError):
-                                pct = float(str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(",", ""))
+                                pct = float(
+                                    str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(
+                                        ",", ""
+                                    )
+                                )
                             if pct > 0:
                                 total_pct += pct
                                 holder_count += 1
@@ -1015,12 +1088,14 @@ class KRDartClient:
                                 hhi = sum((p / total_top5) ** 2 for p in top5)
 
                         report_date = f"{bsns_year}{month_day}"
-                        rows.append({
-                            "date_reported": pd.Timestamp(report_date),
-                            "inst_ownership_pct": round(total_pct, 2),
-                            "inst_top5_concentration": round(hhi, 4),
-                            "inst_holder_count": holder_count,
-                        })
+                        rows.append(
+                            {
+                                "date_reported": pd.Timestamp(report_date),
+                                "inst_ownership_pct": round(total_pct, 2),
+                                "inst_top5_concentration": round(hhi, 4),
+                                "inst_holder_count": holder_count,
+                            }
+                        )
                     except Exception:
                         continue
         except ImportError:
@@ -1029,8 +1104,10 @@ class KRDartClient:
         if not rows:
             return pd.DataFrame()
 
-        df = pd.DataFrame(rows).sort_values("date_reported").drop_duplicates(
-            subset=["date_reported"], keep="last"
+        df = (
+            pd.DataFrame(rows)
+            .sort_values("date_reported")
+            .drop_duplicates(subset=["date_reported"], keep="last")
         )
         logger.info("KR holder history for %s: %d quarterly snapshots", identifier, len(df))
         return df
@@ -1045,7 +1122,9 @@ class KRDartClient:
         """Return peer companies. Basic implementation using company list."""
         all_companies = self.list_companies()
         target_ticker = identifier
-        peers = [c["ticker"] for c in all_companies if c.get("ticker") and c["ticker"] != target_ticker]
+        peers = [
+            c["ticker"] for c in all_companies if c.get("ticker") and c["ticker"] != target_ticker
+        ]
         return peers[:10]
 
     def get_executives(self, identifier: str) -> list[dict[str, Any]]:
@@ -1058,6 +1137,7 @@ class KRDartClient:
             return []
 
         from operator1.http_utils import cached_get
+
         try:
             data = cached_get(
                 f"{_DART_BASE}/exctvSttus.json",
@@ -1101,6 +1181,7 @@ class KRDartClient:
         # Try majorstock endpoint (simplest)
         try:
             import dart_fss
+
             dart_fss.set_api_key(self._api_key)
             data = dart_fss.api.shareholder.majorstock(corp_code, api_key=self._api_key)
             items = data.get("list", []) if isinstance(data, dict) else []
@@ -1113,13 +1194,15 @@ class KRDartClient:
                 with contextlib.suppress(ValueError, TypeError):
                     pct = float(str(item.get("bsis_posesn_stock_qota_rt", "0")).replace(",", ""))
                 if name:
-                    holders.append({
-                        "name": name,
-                        "shares": shares,
-                        "percentage": round(pct, 2),
-                        "holder_type": "major",
-                        "date_reported": item.get("rcept_dt", ""),
-                    })
+                    holders.append(
+                        {
+                            "name": name,
+                            "shares": shares,
+                            "percentage": round(pct, 2),
+                            "holder_type": "major",
+                            "date_reported": item.get("rcept_dt", ""),
+                        }
+                    )
             if holders:
                 logger.info("KR holders for %s: %d from DART majorstock", identifier, len(holders))
                 return holders
@@ -1129,12 +1212,15 @@ class KRDartClient:
         # Fallback: hyslr_sttus (shareholder status by report period)
         try:
             import dart_fss
+
             for year_offset in range(3):
                 bsns_year = str(date.today().year - year_offset)
                 for reprt_code in ("11011", "11012", "11013", "11014"):
                     try:
                         data = dart_fss.api.info.hyslr_sttus(
-                            corp_code, bsns_year=bsns_year, reprt_code=reprt_code,
+                            corp_code,
+                            bsns_year=bsns_year,
+                            reprt_code=reprt_code,
                             api_key=self._api_key,
                         )
                         items = data.get("list", []) if isinstance(data, dict) else []
@@ -1146,32 +1232,44 @@ class KRDartClient:
                             seen_names.add(name)
                             shares = 0
                             with contextlib.suppress(ValueError, TypeError):
-                                shares = int(str(item.get("trmend_posesn_stock_co", "0")).replace(",", ""))
+                                shares = int(
+                                    str(item.get("trmend_posesn_stock_co", "0")).replace(",", "")
+                                )
                             pct = 0.0
                             with contextlib.suppress(ValueError, TypeError):
-                                pct = float(str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(",", ""))
-                            holders.append({
-                                "name": name,
-                                "shares": shares,
-                                "percentage": round(pct, 2),
-                                "holder_type": item.get("relate", "major"),
-                                "date_reported": bsns_year,
-                            })
+                                pct = float(
+                                    str(item.get("trmend_posesn_stock_qota_rt", "0")).replace(
+                                        ",", ""
+                                    )
+                                )
+                            holders.append(
+                                {
+                                    "name": name,
+                                    "shares": shares,
+                                    "percentage": round(pct, 2),
+                                    "holder_type": item.get("relate", "major"),
+                                    "date_reported": bsns_year,
+                                }
+                            )
                         if holders:
-                            logger.info("KR holders for %s: %d from DART hyslr_sttus", identifier, len(holders))
+                            logger.info(
+                                "KR holders for %s: %d from DART hyslr_sttus",
+                                identifier,
+                                len(holders),
+                            )
                             return holders
                     except Exception:
                         continue
         except ImportError:
             pass
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -1182,7 +1280,9 @@ class KRDartClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -1250,22 +1350,25 @@ class KRDartClient:
                     if len(rcept_dt) == 8:
                         tx_date = f"{rcept_dt[:4]}-{rcept_dt[4:6]}-{rcept_dt[6:8]}"
 
-                    transactions.append({
-                        "insider_name": flr_nm or "Unknown",
-                        "position": "",
-                        "transaction_type": tx_type,
-                        "date": tx_date,
-                        "shares": 0,
-                        "value": 0.0,
-                        "description": report_nm[:200],
-                        "source": "dart_disclosure",
-                        "rcept_no": item.get("rcept_no", ""),
-                    })
+                    transactions.append(
+                        {
+                            "insider_name": flr_nm or "Unknown",
+                            "position": "",
+                            "transaction_type": tx_type,
+                            "date": tx_date,
+                            "shares": 0,
+                            "value": 0.0,
+                            "description": report_nm[:200],
+                            "source": "dart_disclosure",
+                            "rcept_no": item.get("rcept_no", ""),
+                        }
+                    )
 
                 if transactions:
                     logger.info(
                         "KR insider filings for %s: %d from DART list (pblntf_ty=I)",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
         except Exception as exc:
             logger.debug("DART insider filings failed for %s: %s", identifier, exc)
@@ -1313,16 +1416,20 @@ class KRDartClient:
                             except (ValueError, TypeError):
                                 continue
 
-                            transactions.append({
-                                "insider_name": item.get("corp_name", ""),
-                                "position": "treasury",
-                                "transaction_type": tx_type_ts,
-                                "date": f"{bsns_year}-12-31",
-                                "shares": shares,
-                                "value": 0.0,
-                                "description": f"{stock_knd} {item.get('acqs_mth1', '')} {item.get('acqs_mth3', '')}".strip()[:200],
-                                "source": "dart_treasury",
-                            })
+                            transactions.append(
+                                {
+                                    "insider_name": item.get("corp_name", ""),
+                                    "position": "treasury",
+                                    "transaction_type": tx_type_ts,
+                                    "date": f"{bsns_year}-12-31",
+                                    "shares": shares,
+                                    "value": 0.0,
+                                    "description": f"{stock_knd} {item.get('acqs_mth1', '')} {item.get('acqs_mth3', '')}".strip()[
+                                        :200
+                                    ],
+                                    "source": "dart_treasury",
+                                }
+                            )
                         if data2.get("list"):
                             break  # got data for this year, move to next
                     except Exception:
@@ -1333,7 +1440,8 @@ class KRDartClient:
         if transactions:
             logger.info(
                 "KR insider transactions for %s: %d total (disclosures + treasury)",
-                identifier, len(transactions),
+                identifier,
+                len(transactions),
             )
 
         return transactions
@@ -1418,10 +1526,13 @@ class KRDartClient:
             for dim in seg.findall(".//xbrldi:explicitMember", nsmap):
                 dim_name = dim.get("dimension", "")
                 member = dim.text or ""
-                if "SegmentConsolidationItemsAxis" in dim_name:
-                    # Only keep OperatingSegments members (not reconciling items)
-                    if "OperatingSegments" in member and "Member" in member:
-                        segment_contexts[ctx_id] = member
+                # Only keep OperatingSegments members (not reconciling items)
+                if (
+                    "SegmentConsolidationItemsAxis" in dim_name
+                    and "OperatingSegments" in member
+                    and "Member" in member
+                ):
+                    segment_contexts[ctx_id] = member
 
         if not segment_contexts:
             return empty
@@ -1496,6 +1607,7 @@ class KRDartClient:
     def _find_annual_rcept_no(self, corp_code: str) -> str:
         """Find the most recent annual report receipt number."""
         import datetime
+
         now = datetime.date.today()
         # Search last 2 years for annual reports
         for year_offset in range(3):
@@ -1531,6 +1643,7 @@ class KRDartClient:
     def _parse_xbrl_labels(zf) -> dict[str, str]:
         """Parse English labels from XBRL label linkbase ZIP entry."""
         import xml.etree.ElementTree as ET
+
         label_map: dict[str, str] = {}
         en_files = [n for n in zf.namelist() if "lab-en" in n]
         if not en_files:
@@ -1538,7 +1651,10 @@ class KRDartClient:
         try:
             content = zf.read(en_files[0]).decode("utf-8", errors="replace")
             tree = ET.fromstring(content)
-            ns = {"link": "http://www.xbrl.org/2003/linkbase", "xlink": "http://www.w3.org/1999/xlink"}
+            ns = {
+                "link": "http://www.xbrl.org/2003/linkbase",
+                "xlink": "http://www.w3.org/1999/xlink",
+            }
             for label in tree.findall(".//link:label", ns):
                 text = (label.text or "").strip()
                 label_id = label.get("{http://www.w3.org/1999/xlink}label", "")
@@ -1557,13 +1673,16 @@ class KRDartClient:
         Tries English label map first, then falls back to parsing the URI.
         """
         import re
+
         # Try label map: match on member name fragment
         # Member format: entity00126380:DsDivisionMemberOfOperatingSegments...
         member_local = member.split(":")[-1] if ":" in member else member
         for label_id, label_text in label_map.items():
             # Check if the member name fragment appears in the label ID
             # E.g. "DsDivision" in the label ID for "DS Division [member]"
-            short_prefix = member_local.split("Member")[0] if "Member" in member_local else member_local
+            short_prefix = (
+                member_local.split("Member")[0] if "Member" in member_local else member_local
+            )
             if short_prefix.lower() in label_id.lower():
                 return label_text
 

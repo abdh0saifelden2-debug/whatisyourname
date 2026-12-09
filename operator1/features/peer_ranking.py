@@ -118,7 +118,7 @@ def _compute_daily_percentile(
         return pd.Series(np.nan, index=target_series.index)
 
     # Build a matrix: target + all peers, columns are entities
-    all_series = [target_series] + peer_series_list
+    all_series = [target_series, *peer_series_list]
     matrix = pd.concat(all_series, axis=1)
 
     # For each row, compute where target ranks
@@ -238,9 +238,11 @@ def compute_peer_ranking(
         if var not in cache.columns:
             continue
         peer_vals = []
-        for peer_cache in linked_caches.values():
-            if var in peer_cache.columns:
-                peer_vals.append(peer_cache[var].reindex(cache.index))
+        peer_vals.extend(
+            peer_cache[var].reindex(cache.index)
+            for peer_cache in linked_caches.values()
+            if var in peer_cache.columns
+        )
         if peer_vals:
             peer_matrix = pd.concat(peer_vals, axis=1)
             peer_mean = peer_matrix.mean(axis=1)

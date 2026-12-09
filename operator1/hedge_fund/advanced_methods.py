@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 # Result container for all advanced methods
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class AdvancedMethodsResult:
     """Combined result from all 15 advanced HF methods."""
@@ -49,16 +50,16 @@ class AdvancedMethodsResult:
     available: bool = False
 
     # P1 methods
-    piotroski_f_score: int = 0          # 0-9
-    piotroski_n_available: int = 0      # how many of 9 signals had data (0-9)
-    piotroski_label: str = "unknown"    # strong/moderate/weak
+    piotroski_f_score: int = 0  # 0-9
+    piotroski_n_available: int = 0  # how many of 9 signals had data (0-9)
+    piotroski_label: str = "unknown"  # strong/moderate/weak
     balance_sheet_velocity: dict = field(default_factory=dict)
     earnings_persistence: dict = field(default_factory=dict)
     forensic_cashflow: dict = field(default_factory=dict)
     ou_mean_reversion: dict = field(default_factory=dict)
     accruals_rank: float | None = None  # 0-100 percentile
     altman_z_double_prime: float | None = None
-    altman_z_dp_zone: str = ""          # safe/grey/distress
+    altman_z_dp_zone: str = ""  # safe/grey/distress
 
     # P2 methods
     garch_vol_term_structure: dict = field(default_factory=dict)
@@ -75,23 +76,24 @@ class AdvancedMethodsResult:
 
     # Phase 3: Credit analysis
     merton_term_structure: dict = field(default_factory=dict)  # multi-horizon PD
-    credit_migration: dict = field(default_factory=dict)       # 4x4 transition matrix
+    credit_migration: dict = field(default_factory=dict)  # 4x4 transition matrix
 
     # Phase 5: Competitive positioning
-    moat: dict = field(default_factory=dict)                   # moat quantification
+    moat: dict = field(default_factory=dict)  # moat quantification
 
     # Phase 7: Macro sensitivity
-    factor_exposure: dict = field(default_factory=dict)        # multi-factor betas
-    equity_duration: dict = field(default_factory=dict)        # interest rate sensitivity
+    factor_exposure: dict = field(default_factory=dict)  # multi-factor betas
+    equity_duration: dict = field(default_factory=dict)  # interest rate sensitivity
 
     # Phase 8: Governance
-    governance: dict = field(default_factory=dict)             # governance quality score
-    capital_allocation: dict = field(default_factory=dict)     # capital allocation quality
+    governance: dict = field(default_factory=dict)  # governance quality score
+    capital_allocation: dict = field(default_factory=dict)  # capital allocation quality
 
 
 # ---------------------------------------------------------------------------
 # P1: Piotroski F-Score (9 binary signals)
 # ---------------------------------------------------------------------------
+
 
 def compute_piotroski_f_score(
     income_df: pd.DataFrame,
@@ -193,21 +195,23 @@ def compute_piotroski_f_score(
             if shares >= shares_prev:
                 score += 1
         # Signal 8: Rising gross margin
-        if gm is not None and gm_prev is not None and rev is not None and rev_prev is not None:
-            if rev > 0 and rev_prev > 0:
-                n_available += 1
-                gm_pct = gm / rev
-                gm_pct_prev = gm_prev / rev_prev
-                if gm_pct > gm_pct_prev:
-                    score += 1
+        if (
+            gm is not None and gm_prev is not None and rev is not None and rev_prev is not None
+        ) and (rev > 0 and rev_prev > 0):
+            n_available += 1
+            gm_pct = gm / rev
+            gm_pct_prev = gm_prev / rev_prev
+            if gm_pct > gm_pct_prev:
+                score += 1
         # Signal 9: Rising asset turnover
-        if rev is not None and ta is not None and rev_prev is not None and ta_prev is not None:
-            if ta > 0 and ta_prev > 0:
-                n_available += 1
-                at_curr = rev / ta
-                at_prev = rev_prev / ta_prev
-                if at_curr > at_prev:
-                    score += 1
+        if (
+            rev is not None and ta is not None and rev_prev is not None and ta_prev is not None
+        ) and (ta > 0 and ta_prev > 0):
+            n_available += 1
+            at_curr = rev / ta
+            at_prev = rev_prev / ta_prev
+            if at_curr > at_prev:
+                score += 1
 
     except Exception as exc:
         logger.debug("Piotroski F-Score failed: %s", exc)
@@ -229,6 +233,7 @@ def compute_piotroski_f_score(
 # ---------------------------------------------------------------------------
 # P1: Balance Sheet Velocity
 # ---------------------------------------------------------------------------
+
 
 def compute_balance_sheet_velocity(
     income_df: pd.DataFrame,
@@ -266,8 +271,10 @@ def compute_balance_sheet_velocity(
                         "latest_qoq_pct": round(latest_change * 100, 1),
                         "acceleration": round(accel * 100, 1),
                         "flag": (
-                            "accelerating" if accel > 0.02
-                            else "decelerating" if accel < -0.02
+                            "accelerating"
+                            if accel > 0.02
+                            else "decelerating"
+                            if accel < -0.02
                             else "stable"
                         ),
                     }
@@ -278,9 +285,8 @@ def compute_balance_sheet_velocity(
             if name in ("receivables", "inventory", "goodwill", "total_debt"):
                 if data["flag"] == "accelerating" and data["latest_qoq_pct"] > 5:
                     risk_items += 1
-            elif name == "cash":
-                if data["flag"] == "decelerating" or data["latest_qoq_pct"] < -5:
-                    risk_items += 1
+            elif name == "cash" and (data["flag"] == "decelerating" or data["latest_qoq_pct"] < -5):
+                risk_items += 1
 
         result["velocity_risk_score"] = min(100, risk_items * 25)
         result["available"] = len(result["items"]) >= 2
@@ -293,6 +299,7 @@ def compute_balance_sheet_velocity(
 # ---------------------------------------------------------------------------
 # P1: Earnings Persistence Transitions
 # ---------------------------------------------------------------------------
+
 
 def compute_earnings_persistence(income_df: pd.DataFrame, n_periods: int = 12) -> dict:
     """Build a 3x3 Markov transition matrix from quarterly EPS surprises."""
@@ -321,9 +328,11 @@ def compute_earnings_persistence(income_df: pd.DataFrame, n_periods: int = 12) -
                 states.append("inline")
 
         # Build transition matrix
-        transitions = {"beat": {"beat": 0, "miss": 0, "inline": 0},
-                       "miss": {"beat": 0, "miss": 0, "inline": 0},
-                       "inline": {"beat": 0, "miss": 0, "inline": 0}}
+        transitions = {
+            "beat": {"beat": 0, "miss": 0, "inline": 0},
+            "miss": {"beat": 0, "miss": 0, "inline": 0},
+            "inline": {"beat": 0, "miss": 0, "inline": 0},
+        }
         for i in range(len(states) - 1):
             transitions[states[i]][states[i + 1]] += 1
 
@@ -352,6 +361,7 @@ def compute_earnings_persistence(income_df: pd.DataFrame, n_periods: int = 12) -
 # P1: Forensic Cash Flow Analysis (Mulford & Comiskey)
 # ---------------------------------------------------------------------------
 
+
 def compute_forensic_cashflow(
     income_df: pd.DataFrame,
     balance_df: pd.DataFrame,
@@ -378,7 +388,13 @@ def compute_forensic_cashflow(
                 if len(pay_days) >= 4:
                     slope = compute_rolling_slope(pay_days, len(pay_days))
                     if slope is not None and slope > 1.0:
-                        flags.append({"type": "supplier_financing", "detail": f"Payables days rising (slope={slope:.1f}d/Q)", "severity": "high"})
+                        flags.append(
+                            {
+                                "type": "supplier_financing",
+                                "detail": f"Payables days rising (slope={slope:.1f}d/Q)",
+                                "severity": "high",
+                            }
+                        )
 
         # 2. Receivables factoring: sudden drop in receivables without revenue decline
         if len(receivables) >= 4 and len(revenue) >= 4:
@@ -388,7 +404,13 @@ def compute_forensic_cashflow(
                 latest_rec = float(rec_change.iloc[-1])
                 latest_rev = float(rev_change.iloc[-1])
                 if latest_rec < -0.15 and latest_rev > -0.05:
-                    flags.append({"type": "receivables_factoring", "detail": f"Receivables down {latest_rec:.0%} while revenue {latest_rev:+.0%}", "severity": "medium"})
+                    flags.append(
+                        {
+                            "type": "receivables_factoring",
+                            "detail": f"Receivables down {latest_rec:.0%} while revenue {latest_rev:+.0%}",
+                            "severity": "medium",
+                        }
+                    )
 
         # 3. CapEx reclassification: declining capex/revenue ratio while assets grow
         if len(capex) >= 4 and len(revenue) >= 4:
@@ -400,14 +422,28 @@ def compute_forensic_cashflow(
                 if len(capex_ratio) >= 4:
                     slope = compute_rolling_slope(capex_ratio, len(capex_ratio))
                     if slope is not None and slope < -0.005:
-                        flags.append({"type": "capex_reclassification", "detail": "CapEx/Revenue declining (possible move to investing CF)", "severity": "medium"})
+                        flags.append(
+                            {
+                                "type": "capex_reclassification",
+                                "detail": "CapEx/Revenue declining (possible move to investing CF)",
+                                "severity": "medium",
+                            }
+                        )
 
         # 4. Working capital smoothing: OCF volatility much lower than expected
         if len(ocf) >= 6 and len(revenue) >= 6:
             ocf_cv = float(ocf.std() / ocf.abs().mean()) if ocf.abs().mean() > 1e-6 else 0
-            rev_cv = float(revenue.std() / revenue.abs().mean()) if revenue.abs().mean() > 1e-6 else 0
+            rev_cv = (
+                float(revenue.std() / revenue.abs().mean()) if revenue.abs().mean() > 1e-6 else 0
+            )
             if rev_cv > 0 and ocf_cv < rev_cv * 0.3:
-                flags.append({"type": "wc_smoothing", "detail": f"OCF suspiciously smooth (CV={ocf_cv:.2f} vs Revenue CV={rev_cv:.2f})", "severity": "low"})
+                flags.append(
+                    {
+                        "type": "wc_smoothing",
+                        "detail": f"OCF suspiciously smooth (CV={ocf_cv:.2f} vs Revenue CV={rev_cv:.2f})",
+                        "severity": "low",
+                    }
+                )
 
         result["flags"] = flags
         result["risk_score"] = min(100, len(flags) * 30)
@@ -421,6 +457,7 @@ def compute_forensic_cashflow(
 # ---------------------------------------------------------------------------
 # P1: OU Mean Reversion Speed
 # ---------------------------------------------------------------------------
+
 
 def compute_ou_mean_reversion(cache: pd.DataFrame | None, lookback: int = 252) -> dict:
     """Fit Ornstein-Uhlenbeck process to close prices.
@@ -466,7 +503,9 @@ def compute_ou_mean_reversion(cache: pd.DataFrame | None, lookback: int = 252) -
             result["sigma"] = round(sigma, 4)
             result["half_life_days"] = round(half_life, 1)
             result["mean_reverting"] = True
-            result["current_deviation_pct"] = round((float(x[-1]) - mu) / mu * 100, 1) if mu != 0 else 0
+            result["current_deviation_pct"] = (
+                round((float(x[-1]) - mu) / mu * 100, 1) if mu != 0 else 0
+            )
 
         result["available"] = True
 
@@ -478,6 +517,7 @@ def compute_ou_mean_reversion(cache: pd.DataFrame | None, lookback: int = 252) -
 # ---------------------------------------------------------------------------
 # P1: Altman Z'' (non-manufacturing, non-US)
 # ---------------------------------------------------------------------------
+
 
 def compute_altman_z_double_prime(
     income_df: pd.DataFrame,
@@ -547,6 +587,7 @@ def compute_altman_z_double_prime(
 # P2: GARCH Vol Term Structure
 # ---------------------------------------------------------------------------
 
+
 def compute_garch_vol_term_structure(cache: pd.DataFrame | None) -> dict:
     """Synthetic vol term structure from multi-horizon realized vol.
 
@@ -562,6 +603,7 @@ def compute_garch_vol_term_structure(cache: pd.DataFrame | None) -> dict:
 
         # Compute realized vol at multiple horizons
         from operator1.freq_constants import get_periods_per_year, get_vol_annualization
+
         _vol_ann = get_vol_annualization()
         _ppy = get_periods_per_year()
         vol_5d = float(returns.iloc[-5:].std() * _vol_ann)
@@ -587,6 +629,7 @@ def compute_garch_vol_term_structure(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # P2: Insider Alignment Score
 # ---------------------------------------------------------------------------
+
 
 def compute_insider_alignment(
     cache: pd.DataFrame | None,
@@ -623,7 +666,11 @@ def compute_insider_alignment(
             if len(eq) >= 4:
                 eq_growth = float(eq.pct_change().dropna().mean())
                 # Growing equity through issuance (not earnings) = dilution
-                ni = extract_quarterly_series(income_df, "net_income", 8) if income_df is not None else pd.Series()
+                ni = (
+                    extract_quarterly_series(income_df, "net_income", 8)
+                    if income_df is not None
+                    else pd.Series()
+                )
                 if len(ni) >= 4:
                     ni_growth = float(ni.pct_change().dropna().mean())
                     if eq_growth > ni_growth + 0.02:
@@ -634,7 +681,13 @@ def compute_insider_alignment(
         if components:
             result["score"] = round(sum(c[1] for c in components) / len(components), 1)
             result["components"] = {c[0]: round(c[1], 1) for c in components}
-            result["label"] = "aligned" if result["score"] > 65 else "misaligned" if result["score"] < 35 else "neutral"
+            result["label"] = (
+                "aligned"
+                if result["score"] > 65
+                else "misaligned"
+                if result["score"] < 35
+                else "neutral"
+            )
             result["available"] = True
 
     except Exception as exc:
@@ -645,6 +698,7 @@ def compute_insider_alignment(
 # ---------------------------------------------------------------------------
 # P2: Capital Cycle Position
 # ---------------------------------------------------------------------------
+
 
 def compute_capital_cycle(
     income_df: pd.DataFrame,
@@ -718,6 +772,7 @@ def compute_capital_cycle(
 # P2: Earnings Torpedo Detection
 # ---------------------------------------------------------------------------
 
+
 def compute_earnings_torpedo(
     income_df: pd.DataFrame,
     cache: pd.DataFrame | None = None,
@@ -737,7 +792,7 @@ def compute_earnings_torpedo(
         if pe is not None and pe > 30:
             result["flags"].append(f"High PE ({pe:.0f}x)")
         if peer_pe_rank is not None and peer_pe_rank > 80:
-            result["flags"].append(f"PE in top {100-peer_pe_rank:.0f}% of peers")
+            result["flags"].append(f"PE in top {100 - peer_pe_rank:.0f}% of peers")
 
         # Check 2: Revenue deceleration
         rev_changes = extract_qoq_changes(income_df, "revenue", 8)
@@ -777,6 +832,7 @@ def compute_earnings_torpedo(
 # P2: VRP Proxy
 # ---------------------------------------------------------------------------
 
+
 def compute_vrp_proxy(cache: pd.DataFrame | None) -> dict:
     """Volatility risk premium proxy: GARCH forecast vs realized."""
     result = {"available": False}
@@ -788,11 +844,12 @@ def compute_vrp_proxy(cache: pd.DataFrame | None) -> dict:
             return result
 
         from operator1.freq_constants import get_vol_annualization as _gva
+
         realized = float(returns.iloc[-21:].std() * _gva())
 
         # Simple GARCH(1,1) forecast proxy: EWMA variance
         lambda_ewma = 0.94
-        var_series = returns ** 2
+        var_series = returns**2
         ewma_var = var_series.ewm(alpha=1 - lambda_ewma).mean()
         forecast = float(np.sqrt(ewma_var.iloc[-1] * 252))
 
@@ -801,7 +858,9 @@ def compute_vrp_proxy(cache: pd.DataFrame | None) -> dict:
         result["realized_vol"] = round(realized, 4)
         result["forecast_vol"] = round(forecast, 4)
         result["vrp"] = round(vrp, 4)
-        result["regime"] = "risk_premium" if vrp > 0.02 else "tail_event" if vrp < -0.05 else "neutral"
+        result["regime"] = (
+            "risk_premium" if vrp > 0.02 else "tail_event" if vrp < -0.05 else "neutral"
+        )
         result["available"] = True
 
     except Exception as exc:
@@ -812,6 +871,7 @@ def compute_vrp_proxy(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # P3: Implied Cost of Capital (Ohlson-Juettner 2005)
 # ---------------------------------------------------------------------------
+
 
 def compute_implied_cost_of_capital(
     income_df: pd.DataFrame,
@@ -839,7 +899,7 @@ def compute_implied_cost_of_capital(
         ep_ratio = eps / close
 
         A = 0.5 * ((gamma - 1) + ep_ratio)
-        inner = A ** 2 + ep_ratio * (g - (gamma - 1))
+        inner = A**2 + ep_ratio * (g - (gamma - 1))
         if inner < 0:
             return None
 
@@ -855,6 +915,7 @@ def compute_implied_cost_of_capital(
 # P3: Cross-Asset Macro Regime
 # ---------------------------------------------------------------------------
 
+
 def compute_cross_asset_regime(macro_data: dict | None) -> dict:
     """Multi-signal macro regime indicator combining GDP, inflation, rates, FX."""
     result = {"available": False, "regime": "unknown", "signals": {}, "risk_score": 50}
@@ -865,11 +926,31 @@ def compute_cross_asset_regime(macro_data: dict | None) -> dict:
         n_signals = 0
 
         for indicator, label, threshold_fn in [
-            ("gdp", "gdp_declining", lambda s: float(s.iloc[-1]) < float(s.iloc[-2]) if len(s) >= 2 else False),
-            ("inflation", "inflation_rising", lambda s: float(s.iloc[-1]) > float(s.iloc[-2]) if len(s) >= 2 else False),
-            ("interest_rate", "rates_elevated", lambda s: float(s.iloc[-1]) > 0.04 if len(s) >= 1 else False),
-            ("unemployment", "unemployment_rising", lambda s: float(s.iloc[-1]) > float(s.iloc[-2]) if len(s) >= 2 else False),
-            ("currency", "fx_depreciating", lambda s: float(s.iloc[-1]) < float(s.iloc[-2]) * 0.95 if len(s) >= 2 else False),
+            (
+                "gdp",
+                "gdp_declining",
+                lambda s: float(s.iloc[-1]) < float(s.iloc[-2]) if len(s) >= 2 else False,
+            ),
+            (
+                "inflation",
+                "inflation_rising",
+                lambda s: float(s.iloc[-1]) > float(s.iloc[-2]) if len(s) >= 2 else False,
+            ),
+            (
+                "interest_rate",
+                "rates_elevated",
+                lambda s: float(s.iloc[-1]) > 0.04 if len(s) >= 1 else False,
+            ),
+            (
+                "unemployment",
+                "unemployment_rising",
+                lambda s: float(s.iloc[-1]) > float(s.iloc[-2]) if len(s) >= 2 else False,
+            ),
+            (
+                "currency",
+                "fx_depreciating",
+                lambda s: float(s.iloc[-1]) < float(s.iloc[-2]) * 0.95 if len(s) >= 2 else False,
+            ),
         ]:
             series = macro_data.get(indicator)
             if series is not None and not series.empty:
@@ -907,6 +988,7 @@ def compute_cross_asset_regime(macro_data: dict | None) -> dict:
 # Master function: run all 15 advanced methods
 # ---------------------------------------------------------------------------
 
+
 def run_advanced_methods(
     income_df: pd.DataFrame,
     balance_df: pd.DataFrame,
@@ -920,13 +1002,19 @@ def run_advanced_methods(
     result = AdvancedMethodsResult()
 
     # P1: Piotroski F-Score
-    result.piotroski_f_score, result.piotroski_n_available, result.piotroski_label = compute_piotroski_f_score(
-        income_df, balance_df, cashflow_df,
+    result.piotroski_f_score, result.piotroski_n_available, result.piotroski_label = (
+        compute_piotroski_f_score(
+            income_df,
+            balance_df,
+            cashflow_df,
+        )
     )
 
     # P1: Balance Sheet Velocity
     result.balance_sheet_velocity = compute_balance_sheet_velocity(
-        income_df, balance_df, cashflow_df,
+        income_df,
+        balance_df,
+        cashflow_df,
     )
 
     # P1: Earnings Persistence
@@ -934,7 +1022,9 @@ def run_advanced_methods(
 
     # P1: Forensic Cash Flow
     result.forensic_cashflow = compute_forensic_cashflow(
-        income_df, balance_df, cashflow_df,
+        income_df,
+        balance_df,
+        cashflow_df,
     )
 
     # P1: OU Mean Reversion
@@ -950,7 +1040,8 @@ def run_advanced_methods(
 
     # P1: Altman Z''
     result.altman_z_double_prime, result.altman_z_dp_zone = compute_altman_z_double_prime(
-        income_df, balance_df,
+        income_df,
+        balance_df,
     )
 
     # P2: GARCH Vol Term Structure
@@ -1013,6 +1104,7 @@ def run_advanced_methods(
 # Phase 3: Merton Default Term Structure (KMV)
 # ---------------------------------------------------------------------------
 
+
 def _compute_merton_term_structure(cache: pd.DataFrame | None) -> dict:
     """Compute default probability at horizons T = 1, 2, 3, 5 years."""
     from scipy.stats import norm as _norm
@@ -1031,6 +1123,7 @@ def _compute_merton_term_structure(cache: pd.DataFrame | None) -> dict:
 
     E = close.dropna().iloc[-1]  # equity value per share
     from operator1.freq_constants import get_vol_annualization as _gva
+
     sigma_E = vol.dropna().iloc[-1] * _gva()  # annualized
     D = debt.dropna().iloc[-1]
     so = shares.dropna().iloc[-1] if shares is not None and shares.notna().any() else 1.0
@@ -1046,7 +1139,7 @@ def _compute_merton_term_structure(cache: pd.DataFrame | None) -> dict:
 
     term_structure = {}
     for T in [1, 2, 3, 5]:
-        d1 = (np.log(V / D) + (r + 0.5 * sigma_V ** 2) * T) / (sigma_V * np.sqrt(T))
+        d1 = (np.log(V / D) + (r + 0.5 * sigma_V**2) * T) / (sigma_V * np.sqrt(T))
         d2 = d1 - sigma_V * np.sqrt(T)
         dd = d2  # distance to default
         pd_val = float(_norm.cdf(-dd))
@@ -1061,6 +1154,7 @@ def _compute_merton_term_structure(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # Phase 3: Credit Migration Matrix
 # ---------------------------------------------------------------------------
+
 
 def _compute_credit_migration(cache: pd.DataFrame | None) -> dict:
     """Build 4x4 transition matrix from Altman Z-zone history."""
@@ -1108,7 +1202,9 @@ def _compute_credit_migration(cache: pd.DataFrame | None) -> dict:
 
     return {
         "available": True,
-        "matrix": {states[i]: {states[j]: round(matrix[i, j], 4) for j in range(n)} for i in range(n)},
+        "matrix": {
+            states[i]: {states[j]: round(matrix[i, j], 4) for j in range(n)} for i in range(n)
+        },
         "current_state": current,
         "migration_momentum": momentum,
         "n_transitions": int(len(q_zones) - 1),
@@ -1118,6 +1214,7 @@ def _compute_credit_migration(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # Phase 5: Competitive Moat (Greenwald & Kahn 2005)
 # ---------------------------------------------------------------------------
+
 
 def _compute_moat_score(
     income_df: pd.DataFrame,
@@ -1163,7 +1260,12 @@ def _compute_moat_score(
     if not scores:
         return {}
 
-    weights = {"pricing_power": 0.30, "cost_advantage": 0.25, "network_effects": 0.20, "switching_costs": 0.25}
+    weights = {
+        "pricing_power": 0.30,
+        "cost_advantage": 0.25,
+        "network_effects": 0.20,
+        "switching_costs": 0.25,
+    }
     composite = sum(scores.get(k, 50) * w for k, w in weights.items())
     moat_type = max(scores, key=scores.get) if scores else "none"
     trend = "stable"
@@ -1180,6 +1282,7 @@ def _compute_moat_score(
 # ---------------------------------------------------------------------------
 # Phase 7: Multi-Factor Exposure (Ross 1976)
 # ---------------------------------------------------------------------------
+
 
 def _compute_factor_exposure(cache: pd.DataFrame | None) -> dict:
     """Rolling OLS of stock returns on macro factors."""
@@ -1218,7 +1321,7 @@ def _compute_factor_exposure(cache: pd.DataFrame | None) -> dict:
 
     lr = LinearRegression().fit(X[mask], y[mask])
     r2 = lr.score(X[mask], y[mask])
-    betas = {label: round(float(b), 4) for label, b in zip(factors.keys(), lr.coef_)}
+    betas = {label: round(float(b), 4) for label, b in zip(factors.keys(), lr.coef_, strict=False)}
     dominant = max(betas, key=lambda k: abs(betas[k]))
     vulnerability = sum(abs(b) for b in betas.values())
 
@@ -1234,6 +1337,7 @@ def _compute_factor_exposure(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # Phase 7: Equity Duration (Leibowitz 1998)
 # ---------------------------------------------------------------------------
+
 
 def _compute_equity_duration(cache: pd.DataFrame | None) -> dict:
     """Empirical equity duration from returns vs yield changes."""
@@ -1277,6 +1381,7 @@ def _compute_equity_duration(cache: pd.DataFrame | None) -> dict:
 # Phase 8: Governance Quality Score (Gompers et al. 2003)
 # ---------------------------------------------------------------------------
 
+
 def _compute_governance_score(cache: pd.DataFrame | None) -> dict:
     """Governance quality from available financial data proxies."""
     if cache is None:
@@ -1311,9 +1416,21 @@ def _compute_governance_score(cache: pd.DataFrame | None) -> dict:
     if not scores:
         return {}
 
-    weights = {"insider_alignment": 0.40, "ownership_concentration": 0.30, "capital_discipline": 0.30}
+    weights = {
+        "insider_alignment": 0.40,
+        "ownership_concentration": 0.30,
+        "capital_discipline": 0.30,
+    }
     composite = sum(scores.get(k, 50) * w for k, w in weights.items())
-    label = "strong" if composite > 70 else "adequate" if composite > 50 else "weak" if composite > 30 else "poor"
+    label = (
+        "strong"
+        if composite > 70
+        else "adequate"
+        if composite > 50
+        else "weak"
+        if composite > 30
+        else "poor"
+    )
 
     return {
         "available": True,
@@ -1326,6 +1443,7 @@ def _compute_governance_score(cache: pd.DataFrame | None) -> dict:
 # ---------------------------------------------------------------------------
 # Phase 8: Capital Allocation Quality (Jensen 1986)
 # ---------------------------------------------------------------------------
+
 
 def _compute_capital_allocation_quality(
     cashflow_df: pd.DataFrame,

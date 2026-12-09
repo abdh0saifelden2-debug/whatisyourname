@@ -23,6 +23,7 @@ OHLCV: handled separately via ohlcv_provider.py
 
 Coverage: ~700+ listed companies on SGX, ~$0.6T market cap.
 """
+
 from __future__ import annotations
 
 import json
@@ -266,13 +267,13 @@ def _fetch_sgx_disclosure_announcements(
 
     logger.info(
         "SGX DOI search: identifier=%s, company=%s, years=%d",
-        identifier, company_name, years,
+        identifier,
+        company_name,
+        years,
     )
 
     # Calculate the cutoff date for filtering by documentDate
-    cutoff_ms = int(
-        (date.today() - timedelta(days=365 * years)).strftime("%s")
-    ) * 1000
+    cutoff_ms = int((date.today() - timedelta(days=365 * years)).strftime("%s")) * 1000
 
     # Paginate through the financial reports API
     # (like HKEX's date-windowed iteration, but SGX uses page offsets)
@@ -296,7 +297,8 @@ def _fetch_sgx_disclosure_announcements(
         except Exception as exc:
             logger.debug(
                 "SGX financial reports query failed at offset %d: %s",
-                page_start, exc,
+                page_start,
+                exc,
             )
             break
 
@@ -330,7 +332,9 @@ def _fetch_sgx_disclosure_announcements(
 
     logger.info(
         "SGX DOI search for %s: %d disclosure filings found (%d API requests)",
-        identifier, len(all_doi_reports), request_count,
+        identifier,
+        len(all_doi_reports),
+        request_count,
     )
 
     if not all_doi_reports:
@@ -355,14 +359,17 @@ def _fetch_sgx_disclosure_announcements(
             doc_date_str = ""
 
         title = report.get("title", "")
-        company = report.get("companyName", "")
+        report.get("companyName", "")
 
         # Try to scrape the announcement page for shareholder details
         # The links.sgx.com pages sometimes contain structured data
         # about the substantial shareholder (name, percentage, shares)
         try:
             page_holders = _scrape_sgx_announcement_page(
-                url, session, doc_date_str, title,
+                url,
+                session,
+                doc_date_str,
+                title,
             )
             holders.extend(page_holders)
         except Exception as exc:
@@ -476,15 +483,17 @@ def _scrape_sgx_announcement_page(
                         if 0.01 < pct < 100 and i > 0:
                             name = cleaned[i - 1].strip()
                             if name and len(name) > 2:
-                                holders.append({
-                                    "name": name,
-                                    "shares": 0,
-                                    "percentage": round(pct, 2),
-                                    "holder_type": "substantial",
-                                    "date_reported": doc_date,
-                                    "source": "sgx_doi",
-                                    "announcement_url": url,
-                                })
+                                holders.append(
+                                    {
+                                        "name": name,
+                                        "shares": 0,
+                                        "percentage": round(pct, 2),
+                                        "holder_type": "substantial",
+                                        "date_reported": doc_date,
+                                        "source": "sgx_doi",
+                                        "announcement_url": url,
+                                    }
+                                )
                     except ValueError:
                         pass
 
@@ -496,29 +505,33 @@ def _scrape_sgx_announcement_page(
             # Skip if we already found this holder from table parsing
             if any(h["name"].lower() == name.lower() for h in holders):
                 continue
-            holders.append({
-                "name": name,
-                "shares": 0,
-                "percentage": round(pct, 2),
-                "holder_type": "substantial",
-                "date_reported": doc_date,
-                "source": "sgx_doi",
-                "announcement_url": url,
-            })
+            holders.append(
+                {
+                    "name": name,
+                    "shares": 0,
+                    "percentage": round(pct, 2),
+                    "holder_type": "substantial",
+                    "date_reported": doc_date,
+                    "source": "sgx_doi",
+                    "announcement_url": url,
+                }
+            )
     elif found_names and not found_pcts:
         # Names found but no percentages -- still useful
         for name in found_names:
             if any(h["name"].lower() == name.lower() for h in holders):
                 continue
-            holders.append({
-                "name": name,
-                "shares": 0,
-                "percentage": 0.0,
-                "holder_type": "substantial",
-                "date_reported": doc_date,
-                "source": "sgx_doi",
-                "announcement_url": url,
-            })
+            holders.append(
+                {
+                    "name": name,
+                    "shares": 0,
+                    "percentage": 0.0,
+                    "holder_type": "substantial",
+                    "date_reported": doc_date,
+                    "source": "sgx_doi",
+                    "announcement_url": url,
+                }
+            )
 
     # Fallback: extract company name from announcement title
     if not holders and title:
@@ -528,15 +541,17 @@ def _scrape_sgx_announcement_page(
         if len(title_parts) > 1:
             shareholder_name = title_parts[-1].strip()
             if shareholder_name and len(shareholder_name) > 2:
-                holders.append({
-                    "name": shareholder_name,
-                    "shares": 0,
-                    "percentage": 0.0,
-                    "holder_type": "substantial",
-                    "date_reported": doc_date,
-                    "source": "sgx_doi_title",
-                    "announcement_url": url,
-                })
+                holders.append(
+                    {
+                        "name": shareholder_name,
+                        "shares": 0,
+                        "percentage": 0.0,
+                        "holder_type": "substantial",
+                        "date_reported": doc_date,
+                        "source": "sgx_doi_title",
+                        "announcement_url": url,
+                    }
+                )
 
     return holders
 
@@ -603,14 +618,52 @@ def _parse_sgx_shareholding_text(
 
     # Skip words that indicate table headers, labels, or non-name text
     _SKIP_WORDS = {
-        "name", "shareholder", "interest", "total", "percentage",
-        "direct", "deemed", "number", "class", "shares", "ordinary",
-        "size", "shareholdings", "location", "singapore", "malaysia",
-        "overseas", "voting", "rights", "treasury", "issued",
-        "excluding", "based", "calculated", "pursuant", "section",
-        "subsidiary", "wholly", "owned", "note", "the", "and",
-        "for", "with", "from", "this", "that", "which", "are",
-        "was", "were", "has", "have", "not", "but", "all",
+        "name",
+        "shareholder",
+        "interest",
+        "total",
+        "percentage",
+        "direct",
+        "deemed",
+        "number",
+        "class",
+        "shares",
+        "ordinary",
+        "size",
+        "shareholdings",
+        "location",
+        "singapore",
+        "malaysia",
+        "overseas",
+        "voting",
+        "rights",
+        "treasury",
+        "issued",
+        "excluding",
+        "based",
+        "calculated",
+        "pursuant",
+        "section",
+        "subsidiary",
+        "wholly",
+        "owned",
+        "note",
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "this",
+        "that",
+        "which",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "not",
+        "but",
+        "all",
     }
 
     def _is_valid_name(name: str) -> bool:
@@ -627,18 +680,16 @@ def _parse_sgx_shareholding_text(
             return False
         # Should look like an entity name (contains letters, not just numbers)
         alpha_count = sum(1 for c in name_stripped if c.isalpha())
-        if alpha_count < 3:
-            return False
-        return True
+        return not alpha_count < 3
 
     # Pattern: Name followed by share numbers and percentage
     # Matches lines like: "Maju Holdings Pte. Ltd. 484,789,855 – 484,789,855 17.08"
     pat_shares_pct = _re.compile(
         r"^([A-Z][A-Za-z\s&.,()'\-/]+?)"  # company name (starts with uppercase)
         r"\s+"
-        r"([\d,]+(?:\s+[\d,–\-]+)*)"       # one or more share number columns
+        r"([\d,]+(?:\s+[\d,–\-]+)*)"  # one or more share number columns
         r"\s+"
-        r"(\d{1,3}\.\d{1,2})"              # percentage (e.g. 17.08, 28.30)
+        r"(\d{1,3}\.\d{1,2})"  # percentage (e.g. 17.08, 28.30)
         r"\s*$",
         _re.MULTILINE,
     )
@@ -663,24 +714,26 @@ def _parse_sgx_shareholding_text(
                 shares = int(sp_clean)
                 break
         if not any(h["name"].lower() == name.lower() for h in holders):
-            holders.append({
-                "name": name,
-                "shares": shares,
-                "percentage": round(pct, 2),
-                "holder_type": "substantial",
-                "date_reported": date_reported,
-                "source": "sgx_filing_pdf",
-            })
+            holders.append(
+                {
+                    "name": name,
+                    "shares": shares,
+                    "percentage": round(pct, 2),
+                    "holder_type": "substantial",
+                    "date_reported": date_reported,
+                    "source": "sgx_filing_pdf",
+                }
+            )
 
     # Pattern for "Twenty largest shareholders" section
     # Format: "1 CITIBANK NOMINEES SINGAPORE  1,234,567  12.34"
     pat_top20 = _re.compile(
-        r"^\s*(\d{1,2})\s+"                # rank number
-        r"([A-Z][A-Za-z\s&.,()'\-/]+?)"    # shareholder name
+        r"^\s*(\d{1,2})\s+"  # rank number
+        r"([A-Z][A-Za-z\s&.,()'\-/]+?)"  # shareholder name
         r"\s+"
-        r"([\d,]+)"                         # shares
+        r"([\d,]+)"  # shares
         r"\s+"
-        r"(\d{1,3}\.\d{1,2})"              # percentage
+        r"(\d{1,3}\.\d{1,2})"  # percentage
         r"\s*$",
         _re.MULTILINE,
     )
@@ -702,14 +755,16 @@ def _parse_sgx_shareholding_text(
         if not _is_valid_name(name):
             continue
         if not any(h["name"].lower() == name.lower() for h in holders):
-            holders.append({
-                "name": name,
-                "shares": shares,
-                "percentage": round(pct, 2),
-                "holder_type": "top20",
-                "date_reported": date_reported,
-                "source": "sgx_filing_pdf",
-            })
+            holders.append(
+                {
+                    "name": name,
+                    "shares": shares,
+                    "percentage": round(pct, 2),
+                    "holder_type": "top20",
+                    "date_reported": date_reported,
+                    "source": "sgx_filing_pdf",
+                }
+            )
 
 
 class SGSgxClient:
@@ -732,7 +787,10 @@ class SGSgxClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -817,6 +875,7 @@ class SGSgxClient:
         if not raw.get("sector"):
             try:
                 from operator1.clients.supplement import enrich_profile
+
                 enriched = enrich_profile(
                     market_id=self.market_id,
                     ticker=identifier,
@@ -855,6 +914,7 @@ class SGSgxClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -862,8 +922,9 @@ class SGSgxClient:
                 llm_client=None,
             )
             if df is not None and not df.empty:
-                logger.info("SGX %s %s: %d rows from filing discovery",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "SGX %s %s: %d rows from filing discovery", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("SGX filing discovery failed for %s: %s", identifier, exc)
@@ -915,7 +976,8 @@ class SGSgxClient:
                         existing_names.add(dh["name"].lower())
                 logger.info(
                     "SGX DOI announcements for %s: %d additional holders",
-                    identifier, len(doi_holders),
+                    identifier,
+                    len(doi_holders),
                 )
         except Exception as exc:
             logger.debug("SGX DOI scraping failed for %s: %s", identifier, exc)
@@ -933,6 +995,7 @@ class SGSgxClient:
             try:
                 from operator1.clients.filing_discoverer import SGXFilingDiscoverer
                 from operator1.clients.fuzzy_pdf_parser import extract_financials_from_pdf
+
                 discoverer = SGXFilingDiscoverer()
                 discovery = discoverer.discover_filings(identifier, years=1)
 
@@ -963,6 +1026,7 @@ class SGSgxClient:
                             import io as _io
 
                             import pdfplumber as _pdfp
+
                             _SH_KEYWORDS = (
                                 "substantial shareholder",
                                 "statistics of shareholding",
@@ -981,13 +1045,17 @@ class SGSgxClient:
                             if relevant_pages:
                                 text = "\n".join(relevant_pages)
                                 _parse_sgx_shareholding_text(
-                                    text, holders, filing.filing_date or "",
+                                    text,
+                                    holders,
+                                    filing.filing_date or "",
                                 )
 
                             if holders:
                                 logger.info(
                                     "SGX shareholding for %s: %d holders from %d relevant pages (%s)",
-                                    identifier, len(holders), len(relevant_pages),
+                                    identifier,
+                                    len(holders),
+                                    len(relevant_pages),
                                     filing.filing_date,
                                 )
                                 break
@@ -995,25 +1063,28 @@ class SGSgxClient:
                             logger.debug("SGX fuzzy shareholding extraction failed: %s", exc)
                             continue
             except Exception as exc:
-                logger.debug("SGX filing discoverer for shareholding failed for %s: %s", identifier, exc)
+                logger.debug(
+                    "SGX filing discoverer for shareholding failed for %s: %s", identifier, exc
+                )
 
         # Fallback: extract shareholders from filing PDFs
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_shareholding_extraction
+
                 holders = try_shareholding_extraction(identifier, market_id=self.market_id)
                 if holders:
                     logger.info("SGX holders from PDF shareholding extraction: %d", len(holders))
             except Exception as exc:
                 logger.debug("SGX PDF shareholding fallback failed: %s", exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -1024,7 +1095,9 @@ class SGSgxClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -1046,7 +1119,11 @@ class SGSgxClient:
             if not holders:
                 return pd.DataFrame()
 
-            inst_holders = [h for h in holders if h.get("holder_type") in ("substantial", "institutional", "top20")]
+            inst_holders = [
+                h
+                for h in holders
+                if h.get("holder_type") in ("substantial", "institutional", "top20")
+            ]
             inst_pct = sum(h.get("percentage", 0) for h in inst_holders)
 
             hhi = 0.0
@@ -1055,12 +1132,16 @@ class SGSgxClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(inst_holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(inst_holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("SGX holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -1096,8 +1177,13 @@ class SGSgxClient:
             reports = data.get("data", [])
 
             _INSIDER_KEYWORDS = (
-                "director", "appointment", "resignation", "cessation",
-                "change of", "dealings", "interested person",
+                "director",
+                "appointment",
+                "resignation",
+                "cessation",
+                "change of",
+                "dealings",
+                "interested person",
             )
 
             for report in reports:
@@ -1111,26 +1197,30 @@ class SGSgxClient:
                 else:
                     doc_date_str = ""
 
-                transactions.append({
-                    "insider_name": report.get("title", "Unknown"),
-                    "position": "",
-                    "date": doc_date_str,
-                    "transaction": "Disclosure",
-                    "shares": 0,
-                    "value": 0.0,
-                    "source": "sgx_financial_reports",
-                    "announcement_url": report.get("url", ""),
-                })
+                transactions.append(
+                    {
+                        "insider_name": report.get("title", "Unknown"),
+                        "position": "",
+                        "date": doc_date_str,
+                        "transaction": "Disclosure",
+                        "shares": 0,
+                        "value": 0.0,
+                        "source": "sgx_financial_reports",
+                        "announcement_url": report.get("url", ""),
+                    }
+                )
 
             if transactions:
                 logger.info(
                     "SGX insider/director announcements for %s: %d from native API",
-                    identifier, len(transactions),
+                    identifier,
+                    len(transactions),
                 )
         except Exception as exc:
             logger.debug(
                 "SGX insider transaction search failed for %s: %s",
-                identifier, exc,
+                identifier,
+                exc,
             )
         return transactions
 
@@ -1142,11 +1232,14 @@ class SGSgxClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "sg_sgx")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "SGSgxClient segment extraction failed for %s: %s", identifier, exc,
+                "SGSgxClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

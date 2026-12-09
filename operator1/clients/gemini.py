@@ -103,10 +103,7 @@ class GeminiClient(LLMClient):
         When ``system_prompt`` is provided, it is sent via the
         ``systemInstruction`` top-level field (Gemini v1beta API).
         """
-        url = (
-            f"{self._base_url}/models/{self._model}:generateContent"
-            f"?key={self._api_key}"
-        )
+        url = f"{self._base_url}/models/{self._model}:generateContent?key={self._api_key}"
         payload: dict[str, Any] = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -133,9 +130,7 @@ class GeminiClient(LLMClient):
         # Check for safety filtering
         finish_reason = candidates[0].get("finishReason", "")
         if finish_reason == "SAFETY":
-            logger.warning(
-                "Gemini response blocked by safety filter (finishReason=SAFETY)"
-            )
+            logger.warning("Gemini response blocked by safety filter (finishReason=SAFETY)")
             return ""
 
         content = candidates[0].get("content", {})

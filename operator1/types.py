@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 # Verified target (from verify_identifiers.py)
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class VerifiedTarget:
     """Container for a successfully verified target company.
@@ -34,11 +35,11 @@ class VerifiedTarget:
     isin: str
     ticker: str
     name: str
-    country: str          # ISO-2 from PIT provider profile
+    country: str  # ISO-2 from PIT provider profile
     sector: str
     industry: str
     sub_industry: str | None
-    fmp_symbol: str       # kept for backward compat; same as ticker in new arch
+    fmp_symbol: str  # kept for backward compat; same as ticker in new arch
     currency: str
     exchange: str
     raw_profile: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -56,6 +57,7 @@ class VerificationError(Exception):
 # ---------------------------------------------------------------------------
 # Entity data containers (from data_extraction.py)
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class EntityData:
@@ -90,6 +92,7 @@ class ExtractionResult:
 # Cache exceptions (from cache_builder.py)
 # ---------------------------------------------------------------------------
 
+
 class LookAheadError(Exception):
     """Raised when a financial statement leaks future data into a past day."""
 
@@ -110,42 +113,81 @@ class LookAheadError(Exception):
 
 # Profile fields -- stored as static columns
 PROFILE_FIELDS = (
-    "isin", "ticker", "exchange", "currency", "country",
-    "sector", "industry", "sub_industry",
+    "isin",
+    "ticker",
+    "exchange",
+    "currency",
+    "country",
+    "sector",
+    "industry",
+    "sub_industry",
 )
 
 # Quote / price columns expected from PIT provider
 QUOTE_FIELDS = (
-    "open", "high", "low", "close", "volume",
-    "adjusted_close", "vwap", "market_cap", "shares_outstanding",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "adjusted_close",
+    "vwap",
+    "market_cap",
+    "shares_outstanding",
 )
 
 # Financial-statement decision variables (Sec 8)
 STATEMENT_FIELDS = (
-    "revenue", "cost_of_revenue", "gross_profit",
-    "operating_income", "ebit", "ebitda", "net_income",
-    "interest_expense", "taxes",
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities",
-    "cash_and_equivalents", "short_term_debt", "long_term_debt",
-    "total_debt", "retained_earnings",
-    "goodwill", "intangible_assets",
-    "receivables", "inventory", "payables",
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
+    "total_debt",
+    "retained_earnings",
+    "goodwill",
+    "intangible_assets",
+    "receivables",
+    "inventory",
+    "payables",
+    "operating_cash_flow",
+    "capex",
+    "free_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
     "stock_buybacks",
-    "sga_expenses", "rd_expenses",
-    "eps", "eps_diluted",
+    "sga_expenses",
+    "rd_expenses",
+    "eps",
+    "eps_diluted",
 )
 
 # Macro indicator columns persisted in the daily cache
 MACRO_INDICATOR_FIELDS = (
-    "gdp_growth", "gdp_current_usd",
-    "inflation_rate_yoy", "inflation_rate_daily_equivalent",
-    "real_interest_rate", "lending_interest_rate",
+    "gdp_growth",
+    "gdp_current_usd",
+    "inflation_rate_yoy",
+    "inflation_rate_daily_equivalent",
+    "real_interest_rate",
+    "lending_interest_rate",
     "unemployment_rate",
     "official_exchange_rate_lcu_per_usd",
-    "credit_spread", "yield_curve_slope", "fx_volatility",
+    "credit_spread",
+    "yield_curve_slope",
+    "fx_volatility",
     "real_return_1d",
 )
 
@@ -190,15 +232,17 @@ def _load_field_registry() -> dict[str, Any]:
         return _field_registry_cache
 
     try:
-        import yaml
         registry_path = Path(__file__).resolve().parent.parent / "config" / "field_registry.yml"
         if not registry_path.exists():
             logger.debug("Field registry not found at %s", registry_path)
             _field_registry_cache = {}
             return _field_registry_cache
 
-        with open(registry_path, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
+        from operator1.config_loader import load_yaml_strict
+
+        # Strict: a duplicated key in the registry would drop field definitions
+        # silently, which is the failure mode that once left 18 config keys dead.
+        data = load_yaml_strict(registry_path)
 
         _field_registry_cache = data
         return data
@@ -235,8 +279,9 @@ def get_alias_map() -> dict[str, str]:
                 alias_map[alias_str] = canonical_name
 
     _alias_to_canonical_cache = alias_map
-    logger.debug("Field registry loaded: %d aliases -> %d canonical fields",
-                 len(alias_map), len(registry))
+    logger.debug(
+        "Field registry loaded: %d aliases -> %d canonical fields", len(alias_map), len(registry)
+    )
     return alias_map
 
 

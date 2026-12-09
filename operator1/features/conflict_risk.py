@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 # Result container
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ConflictRiskResult:
     """Container for war/conflict risk assessment."""
@@ -56,15 +57,15 @@ class ConflictRiskResult:
     fragile_state_flag: bool = False
 
     # Scores
-    conflict_intensity_score: float = 0.0   # 0.0 = peace, 1.0 = active war
-    conflict_type: str = "none"             # none, low_intensity, civil_war, interstate_war, sanctions
+    conflict_intensity_score: float = 0.0  # 0.0 = peace, 1.0 = active war
+    conflict_type: str = "none"  # none, low_intensity, civil_war, interstate_war, sanctions
 
     # Event-level detail (from UCDP)
     recent_events_30d: int = 0
     recent_events_90d: int = 0
     recent_fatalities_30d: int = 0
     recent_fatalities_90d: int = 0
-    conflict_trend: str = "stable"          # escalating, stable, de-escalating
+    conflict_trend: str = "stable"  # escalating, stable, de-escalating
 
     # News-based (from GDELT)
     news_conflict_mentions_7d: int = 0
@@ -73,7 +74,7 @@ class ConflictRiskResult:
     # Metadata
     data_sources_used: list[str] = field(default_factory=list)
     assessment_date: str = ""
-    confidence: float = 0.0                 # 0-1, based on data availability
+    confidence: float = 0.0  # 0-1, based on data availability
     errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -176,52 +177,123 @@ ACTIVE_WAR_COUNTRIES: set[str] = {
 # Before these dates, the country was relatively peaceful and the
 # conflict flag should be 0 in the daily cache.
 CONFLICT_START_DATES: dict[str, str] = {
-    "UA": "2022-02-24",   # Russia-Ukraine full-scale invasion
-    "PS": "2023-10-07",   # Israel-Palestine escalation
-    "IL": "2023-10-07",   # Israel military operations post Oct 7
-    "SD": "2023-04-15",   # Sudan RSF vs SAF civil war
-    "MM": "2021-02-01",   # Myanmar military coup + civil war
-    "ET": "2020-11-04",   # Tigray war start (Amhara ongoing)
-    "SY": "2011-03-15",   # Syrian civil war (long-running)
-    "YE": "2014-09-21",   # Houthi takeover of Sana'a
-    "SO": "2006-12-24",   # Al-Shabaab insurgency (long-running)
+    "UA": "2022-02-24",  # Russia-Ukraine full-scale invasion
+    "PS": "2023-10-07",  # Israel-Palestine escalation
+    "IL": "2023-10-07",  # Israel military operations post Oct 7
+    "SD": "2023-04-15",  # Sudan RSF vs SAF civil war
+    "MM": "2021-02-01",  # Myanmar military coup + civil war
+    "ET": "2020-11-04",  # Tigray war start (Amhara ongoing)
+    "SY": "2011-03-15",  # Syrian civil war (long-running)
+    "YE": "2014-09-21",  # Houthi takeover of Sana'a
+    "SO": "2006-12-24",  # Al-Shabaab insurgency (long-running)
 }
 
 # ISO-2 to UCDP country ID mapping (for major markets).
 _ISO2_TO_UCDP_ID: dict[str, int] = {
-    "AF": 700, "IQ": 645, "SY": 652, "YE": 679, "LY": 620,
-    "UA": 369, "RU": 365, "IL": 666, "PS": 6661, "ET": 530,
-    "SD": 625, "SS": 626, "MM": 775, "SO": 520, "NG": 475,
-    "ML": 432, "BF": 439, "CD": 490, "CF": 482, "MZ": 541,
+    "AF": 700,
+    "IQ": 645,
+    "SY": 652,
+    "YE": 679,
+    "LY": 620,
+    "UA": 369,
+    "RU": 365,
+    "IL": 666,
+    "PS": 6661,
+    "ET": 530,
+    "SD": 625,
+    "SS": 626,
+    "MM": 775,
+    "SO": 520,
+    "NG": 475,
+    "ML": 432,
+    "BF": 439,
+    "CD": 490,
+    "CF": 482,
+    "MZ": 541,
     "CO": 100,
     # Tier 1+2 market countries (expected low/zero conflict)
-    "US": 2, "GB": 200, "JP": 740, "KR": 732, "TW": 713,
-    "BR": 140, "CL": 155, "IN": 750, "CN": 710, "HK": 7101,
-    "AU": 900, "SG": 830, "ZA": 560, "SA": 670, "AE": 696,
-    "DE": 255, "FR": 220, "CA": 20, "CH": 225, "MX": 70,
+    "US": 2,
+    "GB": 200,
+    "JP": 740,
+    "KR": 732,
+    "TW": 713,
+    "BR": 140,
+    "CL": 155,
+    "IN": 750,
+    "CN": 710,
+    "HK": 7101,
+    "AU": 900,
+    "SG": 830,
+    "ZA": 560,
+    "SA": 670,
+    "AE": 696,
+    "DE": 255,
+    "FR": 220,
+    "CA": 20,
+    "CH": 225,
+    "MX": 70,
     # EU ESEF market countries
-    "ES": 230, "IT": 325, "NL": 210, "SE": 380,
+    "ES": 230,
+    "IT": 325,
+    "NL": 210,
+    "SE": 380,
     "EU": 2551,  # EU aggregate (uses DE as proxy)
 }
 
 # ISO-2 to country name for GDELT queries
 _ISO2_TO_NAME: dict[str, str] = {
-    "AF": "Afghanistan", "IQ": "Iraq", "SY": "Syria", "YE": "Yemen",
-    "UA": "Ukraine", "RU": "Russia", "IL": "Israel", "PS": "Palestine",
-    "ET": "Ethiopia", "SD": "Sudan", "SS": "South Sudan", "MM": "Myanmar",
-    "SO": "Somalia", "NG": "Nigeria", "LY": "Libya", "ML": "Mali",
-    "US": "United States", "GB": "United Kingdom", "JP": "Japan",
-    "KR": "South Korea", "TW": "Taiwan", "BR": "Brazil", "CL": "Chile",
-    "IN": "India", "CN": "China", "HK": "Hong Kong", "AU": "Australia",
-    "SG": "Singapore", "ZA": "South Africa", "SA": "Saudi Arabia",
-    "AE": "UAE", "DE": "Germany", "FR": "France", "CA": "Canada",
-    "CH": "Switzerland", "MX": "Mexico",
-    "ES": "Spain", "IT": "Italy", "NL": "Netherlands", "SE": "Sweden",
+    "AF": "Afghanistan",
+    "IQ": "Iraq",
+    "SY": "Syria",
+    "YE": "Yemen",
+    "UA": "Ukraine",
+    "RU": "Russia",
+    "IL": "Israel",
+    "PS": "Palestine",
+    "ET": "Ethiopia",
+    "SD": "Sudan",
+    "SS": "South Sudan",
+    "MM": "Myanmar",
+    "SO": "Somalia",
+    "NG": "Nigeria",
+    "LY": "Libya",
+    "ML": "Mali",
+    "US": "United States",
+    "GB": "United Kingdom",
+    "JP": "Japan",
+    "KR": "South Korea",
+    "TW": "Taiwan",
+    "BR": "Brazil",
+    "CL": "Chile",
+    "IN": "India",
+    "CN": "China",
+    "HK": "Hong Kong",
+    "AU": "Australia",
+    "SG": "Singapore",
+    "ZA": "South Africa",
+    "SA": "Saudi Arabia",
+    "AE": "UAE",
+    "DE": "Germany",
+    "FR": "France",
+    "CA": "Canada",
+    "CH": "Switzerland",
+    "MX": "Mexico",
+    "ES": "Spain",
+    "IT": "Italy",
+    "NL": "Netherlands",
+    "SE": "Sweden",
     "EU": "European Union",
     "BF": "Burkina Faso",
-    "CD": "Congo", "CF": "Central African Republic", "MZ": "Mozambique",
-    "VE": "Venezuela", "IR": "Iran", "KP": "North Korea", "CU": "Cuba",
-    "BY": "Belarus", "LB": "Lebanon", "HT": "Haiti",
+    "CD": "Congo",
+    "CF": "Central African Republic",
+    "MZ": "Mozambique",
+    "VE": "Venezuela",
+    "IR": "Iran",
+    "KP": "North Korea",
+    "CU": "Cuba",
+    "BY": "Belarus",
+    "LB": "Lebanon",
+    "HT": "Haiti",
 }
 
 
@@ -234,9 +306,7 @@ _UCDP_API_BASE = "https://ucdpapi.pcr.uu.se/api/gedevents/24.0.10"
 # Candidate GED CSV: freely downloadable without authentication.
 # Updated regularly with the most recent conflict events (~1-2 months lag).
 # ~1.2 MB covering ~1,700 events globally per release.
-_UCDP_CANDIDATE_CSV_URL = (
-    "https://ucdp.uu.se/downloads/candidateged/GEDEvent_v26_0_1.csv"
-)
+_UCDP_CANDIDATE_CSV_URL = "https://ucdp.uu.se/downloads/candidateged/GEDEvent_v26_0_1.csv"
 
 # Module-level cache for the bulk CSV (avoid re-downloading per country)
 _ucdp_csv_cache: pd.DataFrame | None = None
@@ -264,6 +334,7 @@ def _fetch_ucdp_csv() -> pd.DataFrame:
         resp = requests.get(_UCDP_CANDIDATE_CSV_URL, timeout=30)
         resp.raise_for_status()
         from io import StringIO
+
         df = pd.read_csv(StringIO(resp.text), low_memory=False)
         _ucdp_csv_cache = df
         _ucdp_csv_cache_time = now
@@ -316,27 +387,27 @@ def _fetch_ucdp_events(
         country_events = csv_df[csv_df["country_id"] == ucdp_id].copy()
         if not country_events.empty:
             # Filter by date
-            country_events["_date"] = pd.to_datetime(
-                country_events["date_start"], errors="coerce"
-            )
-            country_events = country_events[
-                country_events["_date"] >= pd.Timestamp(start_date)
-            ]
+            country_events["_date"] = pd.to_datetime(country_events["date_start"], errors="coerce")
+            country_events = country_events[country_events["_date"] >= pd.Timestamp(start_date)]
             if not country_events.empty:
                 # Convert to the same dict format as the API
                 events = []
                 for _, row in country_events.iterrows():
-                    events.append({
-                        "date_start": str(row.get("date_start", ""))[:10],
-                        "best": int(row.get("best", 0) or 0),
-                        "best_est": int(row.get("best", 0) or 0),
-                        "type_of_violence": int(row.get("type_of_violence", 0) or 0),
-                        "country": row.get("country", ""),
-                        "country_id": int(row.get("country_id", 0)),
-                    })
+                    events.append(
+                        {
+                            "date_start": str(row.get("date_start", ""))[:10],
+                            "best": int(row.get("best", 0) or 0),
+                            "best_est": int(row.get("best", 0) or 0),
+                            "type_of_violence": int(row.get("type_of_violence", 0) or 0),
+                            "country": row.get("country", ""),
+                            "country_id": int(row.get("country_id", 0)),
+                        }
+                    )
                 logger.info(
                     "UCDP CSV: %d events for %s (country_id=%d)",
-                    len(events), country_iso2, ucdp_id,
+                    len(events),
+                    country_iso2,
+                    ucdp_id,
                 )
                 return events
 
@@ -379,9 +450,12 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
     """
     if not events:
         return {
-            "events_30d": 0, "events_90d": 0,
-            "fatalities_30d": 0, "fatalities_90d": 0,
-            "conflict_type": "none", "trend": "stable",
+            "events_30d": 0,
+            "events_90d": 0,
+            "fatalities_30d": 0,
+            "fatalities_90d": 0,
+            "conflict_type": "none",
+            "trend": "stable",
         }
 
     today = date.today()
@@ -478,6 +552,7 @@ def _fetch_gdelt_conflict_news(
 
     # Rate limiting
     import time
+
     now = time.time()
     elapsed = now - _gdelt_last_call
     if elapsed < _GDELT_MIN_INTERVAL:
@@ -520,8 +595,19 @@ def _fetch_gdelt_conflict_news(
     # Negative = negative sentiment, positive = positive sentiment.
     # If tone is missing, estimate from title keywords.
     tones = []
-    negative_keywords = {"war", "attack", "kill", "bomb", "death", "destroy",
-                         "invasion", "missile", "casualt", "strike", "combat"}
+    negative_keywords = {
+        "war",
+        "attack",
+        "kill",
+        "bomb",
+        "death",
+        "destroy",
+        "invasion",
+        "missile",
+        "casualt",
+        "strike",
+        "combat",
+    }
     for article in articles:
         tone = article.get("tone")
         if tone is not None and isinstance(tone, (int, float)):
@@ -546,6 +632,7 @@ def _fetch_gdelt_conflict_news(
 # ---------------------------------------------------------------------------
 # Conflict intensity scoring
 # ---------------------------------------------------------------------------
+
 
 def _compute_intensity_score(
     events_30d: int,
@@ -579,10 +666,7 @@ def _compute_intensity_score(
         event_score = min(0.8 + (events_30d - 50) / 750.0, 1.0)
 
     # Fatality intensity: log-scaled
-    if fatalities_30d == 0:
-        fatality_score = 0.0
-    else:
-        fatality_score = min(math.log10(fatalities_30d + 1) / 4.0, 1.0)
+    fatality_score = 0.0 if fatalities_30d == 0 else min(math.log10(fatalities_30d + 1) / 4.0, 1.0)
 
     # Static flags
     flag_score = 0.0
@@ -620,6 +704,7 @@ def _compute_intensity_score(
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def assess_conflict_risk(
     country_iso2: str,
@@ -680,6 +765,7 @@ def assess_conflict_risk(
     # Auto-detect UCDP key from environment if not provided
     if not ucdp_api_key:
         import os
+
         ucdp_api_key = os.environ.get("UCDP_API_KEY", "")
 
     if not skip_ucdp:
@@ -772,8 +858,11 @@ def assess_conflict_risk(
 
     logger.info(
         "Conflict risk for %s: intensity=%.2f, type=%s, flag=%s, sources=%s",
-        cc, result.conflict_intensity_score, result.conflict_type,
-        result.country_conflict_flag, result.data_sources_used,
+        cc,
+        result.conflict_intensity_score,
+        result.conflict_type,
+        result.country_conflict_flag,
+        result.data_sources_used,
     )
 
     return result
@@ -782,6 +871,7 @@ def assess_conflict_risk(
 # ---------------------------------------------------------------------------
 # Cache injection helper
 # ---------------------------------------------------------------------------
+
 
 def assess_linked_entity_conflict(
     linked_entities: dict[str, list[dict[str, Any]]],
@@ -870,14 +960,16 @@ def assess_linked_entity_conflict(
                 severity = 0.3
                 reason = "fragile state"
 
-            affected_entities.append({
-                "name": entity_name,
-                "country": entity_country,
-                "group": group_name,
-                "risk_type": risk_type,
-                "severity": severity,
-                "reason": reason,
-            })
+            affected_entities.append(
+                {
+                    "name": entity_name,
+                    "country": entity_country,
+                    "group": group_name,
+                    "risk_type": risk_type,
+                    "severity": severity,
+                    "reason": reason,
+                }
+            )
 
             if risk_type == "supply_chain":
                 supply_chain_risks.append(severity)
@@ -918,7 +1010,9 @@ def assess_linked_entity_conflict(
 
     logger.info(
         "Linked entity conflict: %d affected (%d supply chain, %d revenue, %d competitors)",
-        len(affected_entities), len(supply_chain_risks), len(revenue_risks),
+        len(affected_entities),
+        len(supply_chain_risks),
+        len(revenue_risks),
         len(competitive_advantages),
     )
 
@@ -934,6 +1028,7 @@ def assess_linked_entity_conflict(
 # ---------------------------------------------------------------------------
 # Cache injection helper
 # ---------------------------------------------------------------------------
+
 
 def inject_conflict_risk_into_cache(
     cache: pd.DataFrame,
@@ -965,7 +1060,9 @@ def inject_conflict_risk_into_cache(
     if linked_conflict is not None:
         cache["supply_chain_risk_score"] = linked_conflict.get("supply_chain_risk_score", 0.0)
         cache["revenue_exposure_score"] = linked_conflict.get("revenue_exposure_score", 0.0)
-        cache["competitive_advantage_score"] = linked_conflict.get("competitive_advantage_score", 0.0)
+        cache["competitive_advantage_score"] = linked_conflict.get(
+            "competitive_advantage_score", 0.0
+        )
 
     # Apply time-varying conflict flags for historical accuracy
     cache = _apply_time_varying_conflict(cache, conflict_result)
@@ -999,7 +1096,7 @@ def _apply_time_varying_conflict(
     except Exception:
         return cache
 
-    if not hasattr(cache.index, 'dtype') or cache.index.empty:
+    if not hasattr(cache.index, "dtype") or cache.index.empty:
         return cache
 
     pre_conflict = cache.index < start_ts
@@ -1009,7 +1106,8 @@ def _apply_time_varying_conflict(
 
     # Zero out conflict flags for pre-conflict period
     conflict_cols = [
-        "country_conflict_flag", "company_conflict_flag",
+        "country_conflict_flag",
+        "company_conflict_flag",
         "conflict_intensity_score",
     ]
     for col in conflict_cols:
@@ -1022,7 +1120,10 @@ def _apply_time_varying_conflict(
     n_post = (~pre_conflict).sum()
     logger.info(
         "Time-varying conflict for %s: %d days peaceful (before %s), %d days conflict",
-        cc, n_pre, start_str, n_post,
+        cc,
+        n_pre,
+        start_str,
+        n_post,
     )
 
     return cache
@@ -1065,9 +1166,10 @@ def compute_supply_chain_stress(
     if conflict_result is not None:
         if hasattr(conflict_result, "supply_chain_risk_score"):
             geo_score = getattr(conflict_result, "supply_chain_risk_score", 0.0) or 0.0
-        if geo_score == 0.0 and hasattr(conflict_result, "conflict_intensity_score"):
-            if conflict_result.conflict_intensity_score > 0.5:
-                geo_score = conflict_result.conflict_intensity_score * 0.5
+        if (geo_score == 0.0 and hasattr(conflict_result, "conflict_intensity_score")) and (
+            conflict_result.conflict_intensity_score > 0.5
+        ):
+            geo_score = conflict_result.conflict_intensity_score * 0.5
         if geo_score > 0.3:
             result["stress_sources"].append(f"geopolitical_risk ({geo_score:.2f})")
         scores.append(geo_score)
@@ -1124,6 +1226,7 @@ def compute_supply_chain_stress(
 # ---------------------------------------------------------------------------
 # Product-weighted conflict exposure
 # ---------------------------------------------------------------------------
+
 
 def compute_product_weighted_conflict_exposure(
     conflict_result: ConflictRiskResult,

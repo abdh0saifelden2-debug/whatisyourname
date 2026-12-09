@@ -386,18 +386,36 @@ def get_taxonomy_hint(market_id: str) -> str:
 # Canonical financial fields the extractor should look for.
 # These match STATEMENT_FIELDS in cache_builder.py.
 EXTRACTION_FIELDS = [
-    "revenue", "cost_of_revenue", "gross_profit",
-    "operating_income", "ebit", "ebitda", "net_income",
-    "interest_expense", "taxes",
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities",
-    "cash_and_equivalents", "short_term_debt", "long_term_debt",
-    "total_debt", "retained_earnings",
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
+    "total_debt",
+    "retained_earnings",
+    "operating_cash_flow",
+    "capex",
+    "free_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
     "stock_buybacks",
-    "sga_expenses", "rd_expenses",
-    "eps", "eps_diluted",
+    "sga_expenses",
+    "rd_expenses",
+    "eps",
+    "eps_diluted",
 ]
 
 # The LLM prompt -- designed to extract ALL fields in a single call.
@@ -488,29 +506,63 @@ class FilingExtractionResult:
 
 # Keywords that indicate financial statement content
 _FINANCIAL_KEYWORDS = [
-    "income statement", "profit and loss", "profit or loss",
-    "statement of comprehensive income", "statement of profit",
-    "consolidated income", "results of operations",
-    "balance sheet", "statement of financial position",
-    "consolidated balance", "assets and liabilities",
-    "cash flow", "statement of cash flows", "consolidated cash flow",
-    "revenue", "total revenue", "net sales", "cost of sales",
-    "gross profit", "operating income", "operating profit",
-    "profit before tax", "net income", "net profit",
-    "total assets", "total liabilities", "total equity",
-    "shareholders equity", "current assets", "current liabilities",
-    "cash and cash equivalents", "operating activities",
-    "investing activities", "financing activities",
-    "earnings per share", "dividends per share",
-    "us$m", "us$ m", "a$m", "hk$m", "rm m", "r m",
+    "income statement",
+    "profit and loss",
+    "profit or loss",
+    "statement of comprehensive income",
+    "statement of profit",
+    "consolidated income",
+    "results of operations",
+    "balance sheet",
+    "statement of financial position",
+    "consolidated balance",
+    "assets and liabilities",
+    "cash flow",
+    "statement of cash flows",
+    "consolidated cash flow",
+    "revenue",
+    "total revenue",
+    "net sales",
+    "cost of sales",
+    "gross profit",
+    "operating income",
+    "operating profit",
+    "profit before tax",
+    "net income",
+    "net profit",
+    "total assets",
+    "total liabilities",
+    "total equity",
+    "shareholders equity",
+    "current assets",
+    "current liabilities",
+    "cash and cash equivalents",
+    "operating activities",
+    "investing activities",
+    "financing activities",
+    "earnings per share",
+    "dividends per share",
+    "us$m",
+    "us$ m",
+    "a$m",
+    "hk$m",
+    "rm m",
+    "r m",
 ]
 
 # Keywords that indicate non-financial content (noise)
 _NOISE_KEYWORDS = [
-    "table of contents", "risk factors", "forward-looking",
-    "management discussion", "corporate governance",
-    "board of directors", "remuneration", "sustainability",
-    "environmental", "safety", "community",
+    "table of contents",
+    "risk factors",
+    "forward-looking",
+    "management discussion",
+    "corporate governance",
+    "board of directors",
+    "remuneration",
+    "sustainability",
+    "environmental",
+    "safety",
+    "community",
 ]
 
 
@@ -524,7 +576,7 @@ def _score_page_for_financials(text: str) -> float:
             score += 2.0
 
     # Bonus for pages with many numbers (financial tables)
-    number_count = len(re.findall(r'\d[\d,]+\.?\d*', text))
+    number_count = len(re.findall(r"\d[\d,]+\.?\d*", text))
     if number_count > 10:
         score += number_count * 0.1
 
@@ -725,9 +777,7 @@ class LLMFilingExtractor:
                         for table in tables:
                             for row in table:
                                 if row:
-                                    row_text = " | ".join(
-                                        str(cell).strip() for cell in row if cell
-                                    )
+                                    row_text = " | ".join(str(cell).strip() for cell in row if cell)
                                     if row_text:
                                         page_parts.append(row_text)
                     else:
@@ -753,7 +803,8 @@ class LLMFilingExtractor:
 
             logger.info(
                 "PDF smart selection: %d pages total, %d chars selected",
-                len(page_texts), len(text),
+                len(page_texts),
+                len(text),
             )
 
             return self._extract_via_llm(text, market_id, "pdf")
@@ -854,8 +905,7 @@ class LLMFilingExtractor:
                     result.data = self._clean_extracted_data(validated)
                     result.success = True
                     result.validation_passed = not bool(notes) or all(
-                        "correct" in n.lower() or "no issues" in n.lower()
-                        for n in notes
+                        "correct" in n.lower() or "no issues" in n.lower() for n in notes
                     )
                     return result
             except Exception as exc:
@@ -1023,15 +1073,17 @@ class LLMFilingExtractor:
         for field_name in EXTRACTION_FIELDS:
             value = data.get(field_name)
             if value is not None:
-                records.append({
-                    "canonical_name": field_name,
-                    "value": float(value),
-                    "report_date": pd.Timestamp(report_date) if report_date else pd.NaT,
-                    "filing_date": pd.Timestamp(filing_date) if filing_date else pd.NaT,
-                    "currency": currency,
-                    "source": f"llm_extract_{extraction.source_format}",
-                    "market_id": market_id,
-                })
+                records.append(
+                    {
+                        "canonical_name": field_name,
+                        "value": float(value),
+                        "report_date": pd.Timestamp(report_date) if report_date else pd.NaT,
+                        "filing_date": pd.Timestamp(filing_date) if filing_date else pd.NaT,
+                        "currency": currency,
+                        "source": f"llm_extract_{extraction.source_format}",
+                        "market_id": market_id,
+                    }
+                )
 
         if not records:
             return pd.DataFrame()

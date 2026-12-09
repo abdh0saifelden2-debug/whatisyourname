@@ -38,19 +38,61 @@ _MOMENTUM_LONG: int = 21
 
 # Keyword-based fallback scoring
 _POSITIVE_KEYWORDS: set[str] = {
-    "record", "growth", "beat", "profit", "upgrade", "buyback",
-    "surge", "rally", "gain", "revenue", "strong", "positive",
-    "outperform", "expand", "raise", "exceed", "dividend",
-    "acquisition", "partnership", "breakthrough", "innovation",
-    "approval", "launch", "bullish", "upside", "recovery",
+    "record",
+    "growth",
+    "beat",
+    "profit",
+    "upgrade",
+    "buyback",
+    "surge",
+    "rally",
+    "gain",
+    "revenue",
+    "strong",
+    "positive",
+    "outperform",
+    "expand",
+    "raise",
+    "exceed",
+    "dividend",
+    "acquisition",
+    "partnership",
+    "breakthrough",
+    "innovation",
+    "approval",
+    "launch",
+    "bullish",
+    "upside",
+    "recovery",
 }
 
 _NEGATIVE_KEYWORDS: set[str] = {
-    "decline", "loss", "downgrade", "lawsuit", "fine", "debt",
-    "drop", "fall", "miss", "weak", "warning", "concern",
-    "layoff", "restructuring", "investigation", "default",
-    "bankruptcy", "sell", "bearish", "downside", "recession",
-    "crash", "plunge", "violation", "fraud", "delay",
+    "decline",
+    "loss",
+    "downgrade",
+    "lawsuit",
+    "fine",
+    "debt",
+    "drop",
+    "fall",
+    "miss",
+    "weak",
+    "warning",
+    "concern",
+    "layoff",
+    "restructuring",
+    "investigation",
+    "default",
+    "bankruptcy",
+    "sell",
+    "bearish",
+    "downside",
+    "recession",
+    "crash",
+    "plunge",
+    "violation",
+    "fraud",
+    "delay",
 }
 
 # Sentiment label thresholds
@@ -100,13 +142,14 @@ def _keyword_score(text: str) -> float:
     # Try VADER first (better accuracy: handles negation, degree modifiers)
     try:
         from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
         analyzer = SentimentIntensityAnalyzer()
         return analyzer.polarity_scores(text)["compound"]
     except ImportError:
         pass
 
     # Fallback: simple keyword matching
-    words = set(re.findall(r'\w+', text.lower()))
+    words = set(re.findall(r"\w+", text.lower()))
     pos = len(words & _POSITIVE_KEYWORDS)
     neg = len(words & _NEGATIVE_KEYWORDS)
     total = pos + neg
@@ -121,20 +164,76 @@ def _keyword_score(text: str) -> float:
 # ---------------------------------------------------------------------------
 
 _POLICY_RISK_TAXONOMY: dict[str, list[str]] = {
-    "trade": ["tariff", "trade war", "embargo", "import duty", "quota",
-              "sanctions", "trade deficit", "trade surplus", "protectionism",
-              "dumping", "countervailing", "anti-dumping", "customs"],
-    "regulatory": ["regulation", "antitrust", "break up", "fine", "penalty",
-                   "compliance", "enforcement", "deregulation", "oversight",
-                   "investigation", "probe", "lawsuit", "ruling", "ban"],
-    "fiscal": ["tax hike", "tax cut", "stimulus", "austerity", "deficit",
-               "spending bill", "budget", "subsidy", "bailout", "debt ceiling"],
-    "monetary": ["rate hike", "rate cut", "taper", "quantitative easing",
-                 "hawkish", "dovish", "inflation target", "fed", "ecb",
-                 "central bank", "interest rate"],
-    "geopolitical": ["war", "invasion", "conflict", "military", "missile",
-                     "nuclear", "coup", "election", "political crisis",
-                     "regime change", "uprising", "protest"],
+    "trade": [
+        "tariff",
+        "trade war",
+        "embargo",
+        "import duty",
+        "quota",
+        "sanctions",
+        "trade deficit",
+        "trade surplus",
+        "protectionism",
+        "dumping",
+        "countervailing",
+        "anti-dumping",
+        "customs",
+    ],
+    "regulatory": [
+        "regulation",
+        "antitrust",
+        "break up",
+        "fine",
+        "penalty",
+        "compliance",
+        "enforcement",
+        "deregulation",
+        "oversight",
+        "investigation",
+        "probe",
+        "lawsuit",
+        "ruling",
+        "ban",
+    ],
+    "fiscal": [
+        "tax hike",
+        "tax cut",
+        "stimulus",
+        "austerity",
+        "deficit",
+        "spending bill",
+        "budget",
+        "subsidy",
+        "bailout",
+        "debt ceiling",
+    ],
+    "monetary": [
+        "rate hike",
+        "rate cut",
+        "taper",
+        "quantitative easing",
+        "hawkish",
+        "dovish",
+        "inflation target",
+        "fed",
+        "ecb",
+        "central bank",
+        "interest rate",
+    ],
+    "geopolitical": [
+        "war",
+        "invasion",
+        "conflict",
+        "military",
+        "missile",
+        "nuclear",
+        "coup",
+        "election",
+        "political crisis",
+        "regime change",
+        "uprising",
+        "protest",
+    ],
 }
 
 
@@ -191,31 +290,31 @@ def _sentiment_label(score: float) -> str:
 # markets so keyword scoring works, but target the correct country so
 # Google News returns locally relevant English articles.
 _MARKET_TO_GNEWS_COUNTRY: dict[str, str] = {
-    "us_sec_edgar":       "US",
+    "us_sec_edgar": "US",
     "uk_companies_house": "GB",
-    "eu_esef":            "GB",   # pan-EU defaults to UK English news
-    "fr_esef":            "FR",
-    "de_esef":            "DE",
-    "nl_esef":            "NL",
-    "es_esef":            "ES",
-    "it_esef":            "IT",
-    "se_esef":            "SE",
-    "jp_jquants":         "JP",
-    "kr_dart":            "KR",
-    "tw_mops":            "TW",
-    "br_cvm":             "BR",
-    "cl_cmf":             "CL",
-    "cn_sse":             "CN",
-    "in_bse":             "IN",
-    "au_asx":             "AU",
-    "hk_hkex":            "HK",
-    "sg_sgx":             "SG",
-    "za_jse":             "ZA",
-    "sa_tadawul":         "SA",
-    "ae_dfm":             "AE",
-    "mx_bmv":             "MX",
-    "ch_six":             "CH",
-    "ca_sedar":           "CA",
+    "eu_esef": "GB",  # pan-EU defaults to UK English news
+    "fr_esef": "FR",
+    "de_esef": "DE",
+    "nl_esef": "NL",
+    "es_esef": "ES",
+    "it_esef": "IT",
+    "se_esef": "SE",
+    "jp_jquants": "JP",
+    "kr_dart": "KR",
+    "tw_mops": "TW",
+    "br_cvm": "BR",
+    "cl_cmf": "CL",
+    "cn_sse": "CN",
+    "in_bse": "IN",
+    "au_asx": "AU",
+    "hk_hkex": "HK",
+    "sg_sgx": "SG",
+    "za_jse": "ZA",
+    "sa_tadawul": "SA",
+    "ae_dfm": "AE",
+    "mx_bmv": "MX",
+    "ch_six": "CH",
+    "ca_sedar": "CA",
 }
 
 
@@ -253,13 +352,17 @@ def _fetch_news_gnews(
             return pd.DataFrame()
 
         rows = []
-        for art in articles:
-            rows.append({
+        rows.extend(
+            {
                 "date": pd.to_datetime(art.get("published date", ""), errors="coerce"),
                 "title": art.get("title", ""),
                 "url": art.get("url", ""),
-                "source": art.get("publisher", {}).get("title", "") if isinstance(art.get("publisher"), dict) else str(art.get("publisher", "")),
-            })
+                "source": art.get("publisher", {}).get("title", "")
+                if isinstance(art.get("publisher"), dict)
+                else str(art.get("publisher", "")),
+            }
+            for art in articles
+        )
 
         df = pd.DataFrame(rows)
         df = df.dropna(subset=["date"])
@@ -403,12 +506,16 @@ def _fetch_news_rss(symbol: str, market_id: str = "", company_name: str = "") ->
             rows = []
             for entry in feed.entries[:50]:
                 pub_date = entry.get("published", "")
-                rows.append({
-                    "date": pd.to_datetime(pub_date, errors="coerce"),
-                    "title": entry.get("title", ""),
-                    "url": entry.get("link", ""),
-                    "source": entry.get("source", {}).get("title", "") if isinstance(entry.get("source"), dict) else "",
-                })
+                rows.append(
+                    {
+                        "date": pd.to_datetime(pub_date, errors="coerce"),
+                        "title": entry.get("title", ""),
+                        "url": entry.get("link", ""),
+                        "source": entry.get("source", {}).get("title", "")
+                        if isinstance(entry.get("source"), dict)
+                        else "",
+                    }
+                )
 
             df = pd.DataFrame(rows)
             df = df.dropna(subset=["date"])
@@ -420,9 +527,6 @@ def _fetch_news_rss(symbol: str, market_id: str = "", company_name: str = "") ->
 
     logger.debug("No RSS articles found for %s across %d sources", symbol, len(urls_to_try))
     return pd.DataFrame()
-
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -487,7 +591,9 @@ def compute_news_sentiment(
         # Supplementary: local-language RSS (if market has regional feeds)
         if market_id:
             rss_articles = _fetch_news_rss(
-                symbol, market_id=market_id, company_name=company_name or symbol,
+                symbol,
+                market_id=market_id,
+                company_name=company_name or symbol,
             )
             if not rss_articles.empty:
                 if articles.empty:
@@ -498,7 +604,8 @@ def compute_news_sentiment(
                     articles = articles.drop_duplicates(subset=["title"], keep="first")
                     logger.info(
                         "Merged %d RSS articles with GNews (total: %d)",
-                        len(rss_articles), len(articles),
+                        len(rss_articles),
+                        len(articles),
                     )
     else:
         logger.warning("No symbol for sentiment -- skipping news fetch")
@@ -513,9 +620,12 @@ def compute_news_sentiment(
         cache["sentiment_volatility_21d"] = np.nan
         cache["is_missing_sentiment"] = 1
         result.columns_added = [
-            "sentiment_score", "sentiment_count",
-            "sentiment_momentum_5d", "sentiment_momentum_21d",
-            "sentiment_volatility_21d", "is_missing_sentiment",
+            "sentiment_score",
+            "sentiment_count",
+            "sentiment_momentum_5d",
+            "sentiment_momentum_21d",
+            "sentiment_volatility_21d",
+            "is_missing_sentiment",
         ]
         return cache, result
 
@@ -604,15 +714,9 @@ def compute_news_sentiment(
     # Inject columns
     cache["sentiment_score"] = daily_sentiment
     cache["sentiment_count"] = daily_count.astype(int)
-    cache["sentiment_momentum_5d"] = daily_sentiment.rolling(
-        _MOMENTUM_SHORT, min_periods=1
-    ).mean()
-    cache["sentiment_momentum_21d"] = daily_sentiment.rolling(
-        _MOMENTUM_LONG, min_periods=1
-    ).mean()
-    cache["sentiment_volatility_21d"] = daily_sentiment.rolling(
-        _MOMENTUM_LONG, min_periods=2
-    ).std()
+    cache["sentiment_momentum_5d"] = daily_sentiment.rolling(_MOMENTUM_SHORT, min_periods=1).mean()
+    cache["sentiment_momentum_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=1).mean()
+    cache["sentiment_volatility_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=2).std()
     cache["is_missing_sentiment"] = daily_sentiment.isna().astype(int)
 
     # D2: Inject policy risk columns into cache
@@ -639,15 +743,22 @@ def compute_news_sentiment(
         if len(_pr_mean) > 0 and float(_pr_mean.iloc[-1]) > 0.1:
             logger.info(
                 "D2 policy risk: mean=%.3f, max=%.3f, dominant_category=%s",
-                float(_pr_mean.mean()), float(cache["policy_risk_max"].dropna().max()),
-                str(_latest_cat_series.iloc[-1]) if len(_latest_cat_series.dropna()) > 0 else "none",
+                float(_pr_mean.mean()),
+                float(cache["policy_risk_max"].dropna().max()),
+                str(_latest_cat_series.iloc[-1])
+                if len(_latest_cat_series.dropna()) > 0
+                else "none",
             )
 
     result.columns_added = [
-        "sentiment_score", "sentiment_count",
-        "sentiment_momentum_5d", "sentiment_momentum_21d",
-        "sentiment_volatility_21d", "is_missing_sentiment",
-        "policy_risk_score", "policy_risk_max",
+        "sentiment_score",
+        "sentiment_count",
+        "sentiment_momentum_5d",
+        "sentiment_momentum_21d",
+        "sentiment_volatility_21d",
+        "is_missing_sentiment",
+        "policy_risk_score",
+        "policy_risk_max",
     ]
 
     # Summary

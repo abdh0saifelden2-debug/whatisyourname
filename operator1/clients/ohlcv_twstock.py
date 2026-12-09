@@ -49,7 +49,7 @@ def fetch_ohlcv_twstock(
         # that twstock 1.4.0's DATATUPLE (9 fields) doesn't expect.
         _old_fields = _ts_mod.DATATUPLE._fields
         if len(_old_fields) == 9:
-            _new_tuple = namedtuple("Data", list(_old_fields) + ["extra"])
+            _new_tuple = namedtuple("Data", [*list(_old_fields), "extra"])
             _ts_mod.DATATUPLE = _new_tuple
             logger.debug("Patched twstock DATATUPLE to accept 10 fields (TWSE format change)")
 
@@ -63,14 +63,16 @@ def fetch_ohlcv_twstock(
         if not s.date:
             return pd.DataFrame()
 
-        df = pd.DataFrame({
-            "date": s.date,
-            "open": s.open,
-            "high": s.high,
-            "low": s.low,
-            "close": s.close,
-            "volume": s.capacity,
-        })
+        df = pd.DataFrame(
+            {
+                "date": s.date,
+                "open": s.open,
+                "high": s.high,
+                "low": s.low,
+                "close": s.close,
+                "volume": s.capacity,
+            }
+        )
 
         logger.info("twstock fetched %d rows for %s", len(df), ticker)
         return df

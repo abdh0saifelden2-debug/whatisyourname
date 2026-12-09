@@ -23,6 +23,7 @@ from operator1.clients.us_edgar import USEdgarClient, USEdgarError
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def client(tmp_path):
     """Create a USEdgarClient with a temp cache directory."""
@@ -131,6 +132,7 @@ def sample_companyfacts():
 # Protocol compliance tests
 # ---------------------------------------------------------------------------
 
+
 class TestUSEdgarProtocol:
     """Verify USEdgarClient satisfies the PITClient protocol."""
 
@@ -170,6 +172,7 @@ class TestUSEdgarProtocol:
 # Caching tests
 # ---------------------------------------------------------------------------
 
+
 class TestCaching:
     """Test profile and filing caching logic."""
 
@@ -193,24 +196,26 @@ class TestCaching:
 
     def test_filing_cache_structure(self, client, tmp_path):
         """Filings should be cached as separate JSON files per period."""
-        df = pd.DataFrame([
-            {
-                "concept": "revenue",
-                "value": 394328000000,
-                "filing_date": pd.Timestamp("2023-11-03"),
-                "report_date": pd.Timestamp("2023-09-30"),
-                "form": "10-K",
-                "period_type": "annual",
-            },
-            {
-                "concept": "net_income",
-                "value": 96995000000,
-                "filing_date": pd.Timestamp("2023-11-03"),
-                "report_date": pd.Timestamp("2023-09-30"),
-                "form": "10-K",
-                "period_type": "annual",
-            },
-        ])
+        df = pd.DataFrame(
+            [
+                {
+                    "concept": "revenue",
+                    "value": 394328000000,
+                    "filing_date": pd.Timestamp("2023-11-03"),
+                    "report_date": pd.Timestamp("2023-09-30"),
+                    "form": "10-K",
+                    "period_type": "annual",
+                },
+                {
+                    "concept": "net_income",
+                    "value": 96995000000,
+                    "filing_date": pd.Timestamp("2023-11-03"),
+                    "report_date": pd.Timestamp("2023-09-30"),
+                    "form": "10-K",
+                    "period_type": "annual",
+                },
+            ]
+        )
         client._cache_filings("AAPL", df)
 
         # Check file exists
@@ -227,6 +232,7 @@ class TestCaching:
 # Fallback XBRL extraction tests
 # ---------------------------------------------------------------------------
 
+
 class TestFallbackExtraction:
     """Test sec-edgar-api fallback financial extraction."""
 
@@ -238,7 +244,13 @@ class TestFallbackExtraction:
 
         # Mock the CIK resolution
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "0000320193", "exchange": "", "market_id": "us_sec_edgar"}
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "0000320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            }
         ]
 
         df = client._fetch_statement_fallback("AAPL", "income")
@@ -254,7 +266,13 @@ class TestFallbackExtraction:
         client._sec_api_client = mock_sec_client
 
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "0000320193", "exchange": "", "market_id": "us_sec_edgar"}
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "0000320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            }
         ]
 
         df = client._fetch_statement_fallback("AAPL", "balance")
@@ -267,7 +285,13 @@ class TestFallbackExtraction:
         client._sec_api_client = mock_sec_client
 
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "0000320193", "exchange": "", "market_id": "us_sec_edgar"}
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "0000320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            }
         ]
 
         df = client._fetch_statement_fallback("AAPL", "cashflow")
@@ -280,7 +304,13 @@ class TestFallbackExtraction:
         client._sec_api_client = mock_sec_client
 
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "0000320193", "exchange": "", "market_id": "us_sec_edgar"}
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "0000320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            }
         ]
 
         df = client._fetch_statement_fallback("AAPL", "income")
@@ -291,6 +321,7 @@ class TestFallbackExtraction:
 # ---------------------------------------------------------------------------
 # CIK resolution tests
 # ---------------------------------------------------------------------------
+
 
 class TestCIKResolution:
     """Test ticker -> CIK resolution."""
@@ -303,8 +334,20 @@ class TestCIKResolution:
     def test_ticker_resolution(self, client):
         """Ticker should resolve to CIK from company list."""
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "320193", "exchange": "", "market_id": "us_sec_edgar"},
-            {"ticker": "MSFT", "name": "Microsoft", "cik": "789019", "exchange": "", "market_id": "us_sec_edgar"},
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            },
+            {
+                "ticker": "MSFT",
+                "name": "Microsoft",
+                "cik": "789019",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            },
         ]
         result = client._resolve_cik_fallback("AAPL")
         assert result == "0000320193"
@@ -312,7 +355,13 @@ class TestCIKResolution:
     def test_unknown_ticker_raises(self, client):
         """Unknown ticker should raise USEdgarError."""
         client._company_list_cache = [
-            {"ticker": "AAPL", "name": "Apple Inc", "cik": "320193", "exchange": "", "market_id": "us_sec_edgar"},
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "cik": "320193",
+                "exchange": "",
+                "market_id": "us_sec_edgar",
+            },
         ]
         with pytest.raises(USEdgarError):
             client._resolve_cik_fallback("ZZZZZZ")
@@ -321,6 +370,7 @@ class TestCIKResolution:
 # ---------------------------------------------------------------------------
 # Concept mapping tests
 # ---------------------------------------------------------------------------
+
 
 class TestConceptMapping:
     """Test edgartools concept label -> canonical name mapping."""
@@ -332,11 +382,19 @@ class TestConceptMapping:
 
     def test_balance_mappings(self, client):
         assert client._map_edgartools_concept("Total Assets", "balance") == "total_assets"
-        assert client._map_edgartools_concept("Cash and Cash Equivalents", "balance") == "cash_and_equivalents"
-        assert client._map_edgartools_concept("Accounts Receivable, Net", "balance") == "receivables"
+        assert (
+            client._map_edgartools_concept("Cash and Cash Equivalents", "balance")
+            == "cash_and_equivalents"
+        )
+        assert (
+            client._map_edgartools_concept("Accounts Receivable, Net", "balance") == "receivables"
+        )
 
     def test_cashflow_mappings(self, client):
-        assert client._map_edgartools_concept("Operating Cash Flow", "cashflow") == "operating_cash_flow"
+        assert (
+            client._map_edgartools_concept("Operating Cash Flow", "cashflow")
+            == "operating_cash_flow"
+        )
         assert client._map_edgartools_concept("Capital Expenditures", "cashflow") == "capex"
         assert client._map_edgartools_concept("Dividends Paid", "cashflow") == "dividends_paid"
 
@@ -351,6 +409,7 @@ class TestConceptMapping:
 # ---------------------------------------------------------------------------
 # Integration tests (require network -- skip in CI)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.network
 class TestLiveIntegration:

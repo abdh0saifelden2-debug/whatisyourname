@@ -101,10 +101,7 @@ def aapl_cache() -> pd.DataFrame:
     """Frozen AAPL daily cache after L1 feature engineering."""
     path = FIXTURE_DIR / "aapl_cache.parquet"
     if not path.exists():
-        pytest.skip(
-            "Golden AAPL fixture not found. "
-            "Run: python tests/generate_golden_data.py"
-        )
+        pytest.skip("Golden AAPL fixture not found. Run: python tests/generate_golden_data.py")
     return pd.read_parquet(path)
 
 

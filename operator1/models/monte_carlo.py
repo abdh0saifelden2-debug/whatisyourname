@@ -41,9 +41,13 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+import pandas as pd
+
 # ---------------------------------------------------------------------------
 # Market-cap survival floor (Fama-French size quintile calibration)
 # ---------------------------------------------------------------------------
+
 
 def get_mcap_survival_floor(market_cap: float) -> float:
     """Return minimum credible survival probability based on market cap quintile.
@@ -52,15 +56,15 @@ def get_mcap_survival_floor(market_cap: float) -> float:
     experience >40% drawdowns that trigger survival mode.
     """
     if market_cap >= 200e9:
-        return 0.92   # mega-cap: >$200B
+        return 0.92  # mega-cap: >$200B
     elif market_cap >= 10e9:
-        return 0.82   # large-cap: $10B-$200B
+        return 0.82  # large-cap: $10B-$200B
     elif market_cap >= 2e9:
-        return 0.70   # mid-cap: $2B-$10B
+        return 0.70  # mid-cap: $2B-$10B
     elif market_cap >= 300e6:
-        return 0.55   # small-cap: $300M-$2B
+        return 0.55  # small-cap: $300M-$2B
     else:
-        return 0.40   # micro-cap: <$300M
+        return 0.40  # micro-cap: <$300M
 
 
 def anchor_mc_survival(
@@ -97,13 +101,14 @@ def anchor_mc_survival(
         if isinstance(data, dict) and "mean" in data and data["mean"] < floor:
             _logger.info(
                 "MC survival anchor [%s]: %.1f%% -> %.1f%% (floor=%s)",
-                horizon, data["mean"] * 100, floor * 100, source,
+                horizon,
+                data["mean"] * 100,
+                floor * 100,
+                source,
             )
             data["mean"] = floor
             data["floor_source"] = source
 
-import numpy as np
-import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +146,7 @@ def _build_frequency_aware_horizons(cache_len: int) -> dict[str, int]:
         "long": max(2, spy),
     }
 
+
 # Default survival thresholds -- now reads from ThresholdRegistry for
 # sector-aware, layered thresholds. Falls back to hardcoded values
 # only when registry is not initialized (standalone/test usage).
@@ -148,6 +154,7 @@ def _get_default_survival_thresholds() -> dict[str, tuple[str, float]]:
     """Get survival thresholds from the unified ThresholdRegistry."""
     try:
         from operator1.analysis.threshold_registry import get_registry
+
         return get_registry().mc_dict
     except Exception:
         return {
@@ -161,35 +168,44 @@ def _get_default_survival_thresholds() -> dict[str, tuple[str, float]]:
 # Backward-compat module-level reference (lazy -- evaluated on first use)
 class _LazyThresholds:
     """Lazy proxy that reads from registry on first access."""
+
     _cache = None
+
     def __getitem__(self, key):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache[key]
+
     def __iter__(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return iter(self._cache)
+
     def __len__(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return len(self._cache)
+
     def keys(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.keys()
+
     def items(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.items()
+
     def values(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.values()
+
     def get(self, key, default=None):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.get(key, default)
+
 
 DEFAULT_SURVIVAL_THRESHOLDS = _LazyThresholds()
 
@@ -243,6 +259,7 @@ def get_sector_aware_thresholds(
     # Normalize SIC labels (e.g., "Electronic Computers" -> "technology")
     try:
         from operator1.sector_mapper import normalize_sector
+
         sector_lower = normalize_sector(sector)
     except ImportError:
         sector_lower = sector.lower().strip()
@@ -251,10 +268,12 @@ def get_sector_aware_thresholds(
             thresholds.update(overrides)
             logger.info(
                 "MC: sector-aware thresholds applied for '%s': %s",
-                sector, dict(overrides.items()),
+                sector,
+                dict(overrides.items()),
             )
             break
     return thresholds
+
 
 # Importance sampling tilt factor: how much to shift the distribution
 # mean toward the danger zone for tail sampling.
@@ -284,11 +303,11 @@ class RegimeDistribution:
     std: float = 1.0
     n_obs: int = 0
     use_student_t: bool = False  # True when Jarque-Bera rejects normality
-    df_t: float = 30.0           # degrees of freedom for Student-t
+    df_t: float = 30.0  # degrees of freedom for Student-t
     # E1: EVT (Extreme Value Theory) tail parameters via GPD
     evt_fitted: bool = False
-    evt_xi: float = 0.0          # shape parameter (tail heaviness)
-    evt_scale: float = 0.01      # scale parameter
+    evt_xi: float = 0.0  # shape parameter (tail heaviness)
+    evt_scale: float = 0.01  # scale parameter
     evt_threshold: float = -0.03  # P5 threshold for exceedances
 
 
@@ -391,11 +410,13 @@ def estimate_regime_distributions(
 
     if unique_regimes is None:
         if len(clean_labels) > 0:
-            unique_regimes = sorted(set(str(r) for r in clean_labels))
+            unique_regimes = sorted({str(r) for r in clean_labels})
         else:
             # Fallback: derive from all labels (including NaN-return rows).
             non_na_labels = np.array(regime_labels)[~pd.isna(regime_labels)]
-            unique_regimes = sorted(set(str(r) for r in non_na_labels)) if len(non_na_labels) > 0 else []
+            unique_regimes = (
+                sorted({str(r) for r in non_na_labels}) if len(non_na_labels) > 0 else []
+            )
 
     distributions: dict[str, RegimeDistribution] = {}
 
@@ -423,6 +444,7 @@ def estimate_regime_distributions(
                 try:
                     from scipy.stats import jarque_bera
                     from scipy.stats import t as t_dist
+
                     _jb_stat, _jb_p = jarque_bera(regime_returns)
                     if _jb_p < 0.05:
                         _t_params = t_dist.fit(regime_returns)
@@ -430,7 +452,9 @@ def estimate_regime_distributions(
                         dist.df_t = max(2.1, float(_t_params[0]))  # df >= 2.1 for finite variance
                         logger.info(
                             "Regime '%s': Jarque-Bera p=%.4f, using Student-t(df=%.1f)",
-                            regime, _jb_p, dist.df_t,
+                            regime,
+                            _jb_p,
+                            dist.df_t,
                         )
                 except Exception as _exc:
                     logger.debug("Student-t fit skipped for regime '%s': %s", regime, _exc)
@@ -442,8 +466,11 @@ def estimate_regime_distributions(
             if len(regime_returns) >= 50:
                 try:
                     from scipy.stats import genpareto
+
                     _lower_threshold = float(np.percentile(regime_returns, 5))
-                    _exceedances = _lower_threshold - regime_returns[regime_returns < _lower_threshold]
+                    _exceedances = (
+                        _lower_threshold - regime_returns[regime_returns < _lower_threshold]
+                    )
                     if len(_exceedances) >= 5:
                         _xi, _loc, _scale = genpareto.fit(_exceedances, floc=0)
                         dist.evt_xi = float(_xi)
@@ -452,7 +479,11 @@ def estimate_regime_distributions(
                         dist.evt_fitted = True
                         logger.debug(
                             "EVT GPD for regime '%s': xi=%.3f, scale=%.4f, threshold=%.4f, n_exceed=%d",
-                            regime, _xi, _scale, _lower_threshold, len(_exceedances),
+                            regime,
+                            _xi,
+                            _scale,
+                            _lower_threshold,
+                            len(_exceedances),
                         )
                 except Exception as _evt_exc:
                     logger.debug("EVT GPD skipped for regime '%s': %s", regime, _evt_exc)
@@ -507,7 +538,7 @@ def estimate_transition_matrix(
     clean = np.array(regime_labels)[valid]
 
     if unique_regimes is None:
-        unique_regimes = sorted(set(str(r) for r in clean))
+        unique_regimes = sorted({str(r) for r in clean})
 
     n = len(unique_regimes)
     regime_to_idx = {r: i for i, r in enumerate(unique_regimes)}
@@ -667,6 +698,7 @@ def simulate_return_paths(
 
     # Jump-diffusion parameters (Merton 1976): dt = 1 day
     from operator1.freq_constants import get_periods_per_year as _gppy
+
     _dt = 1.0 / _gppy()
     _jump_active = jump_lambda > 0 and jump_std > 0
 
@@ -675,8 +707,7 @@ def simulate_return_paths(
     # than break through. Reflection creates naturally asymmetric distributions
     # near boundaries -- left-skewed near ATH (limited upside), right-skewed
     # near support (limited downside). Only active when both barriers are set.
-    _barriers_active = (ath_barrier > 0 and support_barrier > 0
-                        and ath_barrier > support_barrier)
+    _barriers_active = ath_barrier > 0 and support_barrier > 0 and ath_barrier > support_barrier
     if _barriers_active:
         # Convert price barriers to cumulative log-return barriers
         # relative to current price (mid-point between barriers as reference)
@@ -686,7 +717,10 @@ def simulate_return_paths(
 
     for i in range(effective_n):
         regime_path = _simulate_regime_path(
-            n_steps, current_regime_idx, transition_matrix, rng,
+            n_steps,
+            current_regime_idx,
+            transition_matrix,
+            rng,
         )
 
         path_log_w = 0.0
@@ -711,6 +745,7 @@ def simulate_return_paths(
             if getattr(dist, "use_student_t", False) and dist.df_t > 2.0:
                 try:
                     from scipy.stats import t as t_dist
+
                     z = t_dist.rvs(dist.df_t, loc=tilted_mean, scale=tilted_std, random_state=rng)
                 except Exception:
                     z = rng.normal(tilted_mean, tilted_std)
@@ -734,7 +769,7 @@ def simulate_return_paths(
             # or support. This creates naturally asymmetric terminal
             # distributions near boundaries.
             if _barriers_active:
-                _cum_log_return = np.sum(return_paths[i, :t + 1])
+                _cum_log_return = np.sum(return_paths[i, : t + 1])
                 if _cum_log_return > _ath_log:
                     _excess = _cum_log_return - _ath_log
                     return_paths[i, t] -= 2.0 * _excess
@@ -982,14 +1017,13 @@ def run_simulation(
         )
 
         vars_nom = evolve_variables(
-            ret_nom, initial_values, variable_sensitivities,
+            ret_nom,
+            initial_values,
+            variable_sensitivities,
         )
 
         for i in range(n_nominal):
-            terminal = {
-                var: float(vals[i, -1])
-                for var, vals in vars_nom.items()
-            }
+            terminal = {var: float(vals[i, -1]) for var, vals in vars_nom.items()}
             breached = check_survival_triggers(terminal, survival_thresholds)
             all_survival.append(0.0 if breached else 1.0)
             all_weights.append(1.0)
@@ -1015,14 +1049,13 @@ def run_simulation(
         )
 
         vars_is = evolve_variables(
-            ret_is, initial_values, variable_sensitivities,
+            ret_is,
+            initial_values,
+            variable_sensitivities,
         )
 
         for i in range(n_importance):
-            terminal = {
-                var: float(vals[i, -1])
-                for var, vals in vars_is.items()
-            }
+            terminal = {var: float(vals[i, -1]) for var, vals in vars_is.items()}
             breached = check_survival_triggers(terminal, survival_thresholds)
             all_survival.append(0.0 if breached else 1.0)
             # Importance weight = exp(log_weight).
@@ -1033,13 +1066,10 @@ def run_simulation(
 
     # Normalize weights.
     w_sum = weight_arr.sum()
-    if w_sum > 0:
-        weight_arr = weight_arr / w_sum
-    else:
-        weight_arr = np.ones(len(weight_arr)) / len(weight_arr)
+    weight_arr = weight_arr / w_sum if w_sum > 0 else np.ones(len(weight_arr)) / len(weight_arr)
 
     # Effective sample size.
-    ess = 1.0 / np.sum(weight_arr ** 2) if np.sum(weight_arr ** 2) > 0 else 0.0
+    ess = 1.0 / np.sum(weight_arr**2) if np.sum(weight_arr**2) > 0 else 0.0
 
     return survival_arr, weight_arr, ess
 
@@ -1081,7 +1111,7 @@ def bootstrap_survival_probability(
         }
 
     # Weighted point estimate.
-    point_estimate = float(np.dot(weights, survival_flags))
+    float(np.dot(weights, survival_flags))
 
     # Bootstrap.
     boot_probs = np.zeros(n_bootstrap)
@@ -1227,8 +1257,7 @@ def compute_anticipated_survival(
 
     # Build distribution parameters
     dist_list = [
-        mc_result.regime_distributions.get(r, RegimeDistribution())
-        for r in mc_result.regime_order
+        mc_result.regime_distributions.get(r, RegimeDistribution()) for r in mc_result.regime_order
     ]
 
     # Default thresholds
@@ -1261,6 +1290,7 @@ def compute_anticipated_survival(
             dist = dist_list[regime_idx]
             if dist.use_student_t and dist.df_t > 2:
                 from scipy.stats import t as t_dist
+
                 r = float(t_dist.rvs(dist.df_t, loc=dist.mean, scale=dist.std, random_state=rng))
             else:
                 r = float(rng.normal(dist.mean, dist.std))
@@ -1278,7 +1308,9 @@ def compute_anticipated_survival(
                     _vals[var] += sens * r * _vals[var]
 
                 # Check trigger
-                if (direction == "lt" and _vals[var] < threshold) or (direction == "gt" and _vals[var] > threshold):
+                if (direction == "lt" and _vals[var] < threshold) or (
+                    direction == "gt" and _vals[var] > threshold
+                ):
                     triggered = True
                     break
 
@@ -1291,7 +1323,8 @@ def compute_anticipated_survival(
     anticipated = n_triggered / max(n_paths, 1)
     logger.info(
         "E2 anticipated survival: %.1f%% of paths trigger within %d days",
-        anticipated * 100, horizon_days,
+        anticipated * 100,
+        horizon_days,
     )
     return anticipated
 
@@ -1370,6 +1403,7 @@ def run_monte_carlo(
     # (editable via dashboard Scoring Weights panel).
     try:
         from operator1.scoring_weights import get_weight as _sw_get
+
         _jd_cfg = _sw_get("jump_diffusion", {})
     except Exception:
         _jd_cfg = {}
@@ -1403,7 +1437,9 @@ def run_monte_carlo(
             jump_std = _jd_default_std
             logger.info(
                 "Jump-diffusion calibrated: lambda=%.1f/yr, jump_mu=%.4f, jump_sigma=%.4f",
-                jump_lambda, jump_mean, jump_std,
+                jump_lambda,
+                jump_mean,
+                jump_std,
             )
 
     if horizons is None:
@@ -1424,7 +1460,8 @@ def run_monte_carlo(
         if _ath_barrier > _support_barrier > 0:
             logger.info(
                 "MC barrier reflection: ATH=%.2f, support=%.2f",
-                _ath_barrier, _support_barrier,
+                _ath_barrier,
+                _support_barrier,
             )
 
     # ------------------------------------------------------------------
@@ -1459,7 +1496,9 @@ def run_monte_carlo(
     # Estimate distributions and transitions
     # ------------------------------------------------------------------
     distributions = estimate_regime_distributions(
-        returns, regime_labels, unique_regimes,
+        returns,
+        regime_labels,
+        unique_regimes,
     )
 
     # Override with burn-out calibrated distributions when available.
@@ -1473,8 +1512,8 @@ def run_monte_carlo(
     # Reject distributions where |mean| > 1.0 or std > 1.0 -- these
     # are clearly not daily return distributions (daily returns have
     # mean ~0 and std ~0.01-0.05).
-    _MAX_RETURN_MEAN = 1.0   # daily returns never exceed |1.0|
-    _MAX_RETURN_STD = 1.0    # daily return std never exceeds 1.0
+    _MAX_RETURN_MEAN = 1.0  # daily returns never exceed |1.0|
+    _MAX_RETURN_STD = 1.0  # daily return std never exceeds 1.0
     if burnout_distributions:
         _n_overrides = 0
         _n_rejected = 0
@@ -1489,7 +1528,9 @@ def run_monte_carlo(
                     "MC: rejecting burn-out override for regime '%s' "
                     "(mean=%.2f, std=%.2f -- non-return-scale values detected, "
                     "likely variable leak from burn-out multi-variable walk)",
-                    regime, params.get("mean", 0), params.get("std", 0),
+                    regime,
+                    params.get("mean", 0),
+                    params.get("std", 0),
                 )
                 continue
             if regime in distributions and params.get("n_obs", 0) >= 10:
@@ -1502,7 +1543,9 @@ def run_monte_carlo(
                         "MC: REJECTING burn-out override for regime '%s': "
                         "mean=%.2e, std=%.2e (not return-scale, likely "
                         "contaminated with financial statement values)",
-                        regime, _bo_mean, _bo_std,
+                        regime,
+                        _bo_mean,
+                        _bo_std,
                     )
                     continue
                 old = distributions[regime]
@@ -1514,16 +1557,20 @@ def run_monte_carlo(
                 )
                 _n_overrides += 1
                 logger.info(
-                    "MC: burn-out override for regime '%s': "
-                    "mean %.6f->%.6f, std %.6f->%.6f",
-                    regime, old.mean, _bo_mean,
-                    old.std, _bo_std,
+                    "MC: burn-out override for regime '%s': mean %.6f->%.6f, std %.6f->%.6f",
+                    regime,
+                    old.mean,
+                    _bo_mean,
+                    old.std,
+                    _bo_std,
                 )
         if _n_overrides > 0 or _n_rejected > 0:
             logger.info(
                 "MC: %d/%d regime distributions overridden by burn-out calibration"
                 " (%d rejected as non-return-scale)",
-                _n_overrides, len(distributions), _n_rejected,
+                _n_overrides,
+                len(distributions),
+                _n_rejected,
             )
 
     result.regime_distributions = distributions
@@ -1537,6 +1584,7 @@ def run_monte_carlo(
     _crisis_archetypes_injected = 0
     try:
         from operator1.config_loader import load_config as _load_cfg
+
         _crisis_cfg = _load_cfg("crisis_archetypes")
         _archetypes = _crisis_cfg.get("archetypes", {})
         _base_p_crisis = float(_crisis_cfg.get("base_crisis_probability", 0.05))
@@ -1589,7 +1637,8 @@ def run_monte_carlo(
                 if _crisis_archetypes_injected > 0:
                     logger.info(
                         "A1 crisis archetypes: injected %d archetypes, P(crisis)=%.3f",
-                        _crisis_archetypes_injected, _p_crisis,
+                        _crisis_archetypes_injected,
+                        _p_crisis,
                     )
     except FileNotFoundError:
         pass  # crisis_archetypes.yml not present -- skip gracefully
@@ -1597,7 +1646,8 @@ def run_monte_carlo(
         logger.debug("Crisis archetype injection skipped: %s", _exc)
 
     transition_matrix, regime_order = estimate_transition_matrix(
-        regime_labels, unique_regimes,
+        regime_labels,
+        unique_regimes,
     )
 
     # Patch transition matrix for injected crisis archetypes: add rows/cols
@@ -1639,8 +1689,7 @@ def run_monte_carlo(
     initial_values = extract_initial_values(cache)
     if not initial_values:
         logger.warning(
-            "No survival-trigger variables found in cache -- "
-            "using neutral defaults",
+            "No survival-trigger variables found in cache -- using neutral defaults",
         )
         initial_values = {
             "current_ratio": 1.5,
@@ -1659,17 +1708,27 @@ def run_monte_carlo(
     try:
         if "put_call_ratio" in cache.columns and "vix_term_structure" in cache.columns:
             _pcr = cache["put_call_ratio"].iloc[-1] if cache["put_call_ratio"].notna().any() else 0
-            _vts = cache["vix_term_structure"].iloc[-1] if cache["vix_term_structure"].notna().any() else 1.0
+            _vts = (
+                cache["vix_term_structure"].iloc[-1]
+                if cache["vix_term_structure"].notna().any()
+                else 1.0
+            )
             if isinstance(_pcr, (int, float)) and isinstance(_vts, (int, float)):
                 # PCR > 1.5 = heavy put buying (hedging/fear)
                 # VTS > 1.0 = backwardation (near-term fear > long-term)
                 if float(_pcr) > 1.5 and float(_vts) > 1.0:
                     _stress_tilt_boost += 0.5  # strong options stress
-                    logger.info("MC options stress boost: PCR=%.2f, VTS=%.2f -> +0.5 tilt", _pcr, _vts)
+                    logger.info(
+                        "MC options stress boost: PCR=%.2f, VTS=%.2f -> +0.5 tilt", _pcr, _vts
+                    )
                 elif float(_pcr) > 1.2 or float(_vts) > 1.0:
                     _stress_tilt_boost += 0.25  # moderate options stress
         if "cross_asset_stress" in cache.columns:
-            _cas = cache["cross_asset_stress"].iloc[-1] if cache["cross_asset_stress"].notna().any() else 0
+            _cas = (
+                cache["cross_asset_stress"].iloc[-1]
+                if cache["cross_asset_stress"].notna().any()
+                else 0
+            )
             if isinstance(_cas, (int, float)) and float(_cas) > 0.7:
                 _stress_tilt_boost += 0.25  # cross-asset contagion signal
                 logger.info("MC cross-asset stress boost: stress=%.2f -> +0.25 tilt", _cas)
@@ -1678,7 +1737,11 @@ def run_monte_carlo(
 
     if _stress_tilt_boost > 0:
         importance_tilt = importance_tilt + _stress_tilt_boost
-        logger.info("MC importance_tilt boosted to %.2f (base + %.2f stress)", importance_tilt, _stress_tilt_boost)
+        logger.info(
+            "MC importance_tilt boosted to %.2f (base + %.2f stress)",
+            importance_tilt,
+            _stress_tilt_boost,
+        )
 
     # ------------------------------------------------------------------
     # Run simulations per horizon
@@ -1687,7 +1750,9 @@ def run_monte_carlo(
 
     for h_label, h_steps in sorted(horizons.items(), key=lambda x: x[1]):
         logger.info(
-            "Simulating horizon '%s' (%d steps)...", h_label, h_steps,
+            "Simulating horizon '%s' (%d steps)...",
+            h_label,
+            h_steps,
         )
 
         # P3: Scale IS tilt by horizon to prevent ESS collapse at short
@@ -1728,7 +1793,10 @@ def run_monte_carlo(
 
         # Bootstrap CI.
         stats = bootstrap_survival_probability(
-            survival_flags, weights, n_bootstrap, rng,
+            survival_flags,
+            weights,
+            n_bootstrap,
+            rng,
         )
         result.survival_stats[h_label] = stats
 
@@ -1740,8 +1808,12 @@ def run_monte_carlo(
         try:
             _n_tv = min(n_paths, 500)
             _tv_returns, _ = simulate_return_paths(
-                _n_tv, h_steps, current_idx,
-                transition_matrix, dist_list, rng,
+                _n_tv,
+                h_steps,
+                current_idx,
+                transition_matrix,
+                dist_list,
+                rng,
                 importance_tilt=0.0,
                 ath_barrier=_ath_barrier,
                 support_barrier=_support_barrier,
@@ -1902,7 +1974,7 @@ def run_multivariate_monte_carlo(
 
     # Correlation structure
     if copula_correlation is not None and copula_correlation.shape[0] >= len(available):
-        corr = copula_correlation[:len(available), :len(available)]
+        corr = copula_correlation[: len(available), : len(available)]
     else:
         corr = clean[available].corr().values
         # Ensure positive definite
@@ -1976,7 +2048,10 @@ def run_multivariate_monte_carlo(
 
     logger.info(
         "Multivariate MC: %d paths x %d steps, survival=%.4f, vars=%s",
-        n_paths, horizon_steps, survival_prob, available,
+        n_paths,
+        horizon_steps,
+        survival_prob,
+        available,
     )
 
     return {

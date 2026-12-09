@@ -26,7 +26,7 @@ import os
 import shutil
 import subprocess
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -117,17 +117,17 @@ def _humanize_var(name: str) -> str:
     return human.title()
 
 
-
 # ---------------------------------------------------------------------------
 # Report tiers
 # ---------------------------------------------------------------------------
 
-class ReportTier(str, Enum):
+
+class ReportTier(StrEnum):
     """Three tiers of report detail."""
 
-    BASIC = "basic"       # Quick screening -- 5 sections
-    PRO = "pro"           # Peers + macro context -- 13 sections
-    PREMIUM = "premium"   # Full institutional-grade -- all 22 sections
+    BASIC = "basic"  # Quick screening -- 5 sections
+    PRO = "pro"  # Peers + macro context -- 13 sections
+    PREMIUM = "premium"  # Full institutional-grade -- all 22 sections
 
     @property
     def label(self) -> str:
@@ -142,7 +142,7 @@ class ReportTier(str, Enum):
         return f"{self.value}_report.md"
 
 
-class ReportMode(str, Enum):
+class ReportMode(StrEnum):
     """Two modes controlling explanation depth.
 
     LEARN:   Plain-English explanations for financial newcomers.
@@ -167,8 +167,82 @@ class ReportMode(str, Enum):
 # template headings (1-22).
 TIER_SECTIONS: dict[ReportTier, set[int]] = {
     ReportTier.BASIC: {1, 2, 4, 6, 20, 2007},  # quick screening + position signal
-    ReportTier.PRO: {1, 2, 3, 4, 5, 6, 65, 7, 75, 11, 14, 16, 17, 18, 195, 196, 197, 198, 199, 1995, 1996, 1997, 1998, 1999, 2001, 2002, 20, 2006, 2007, 2008, 2030, 2031, 2032, 2033, 2035},  # + behavioral signals
-    ReportTier.PREMIUM: set(range(1, 23)) | {65, 75, 195, 196, 197, 198, 199, 1995, 1996, 1997, 1998, 1999, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035, 2036, 2037, 2038},  # + behavioral, complexity, feature selection, recursive
+    ReportTier.PRO: {
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        65,
+        7,
+        75,
+        11,
+        14,
+        16,
+        17,
+        18,
+        195,
+        196,
+        197,
+        198,
+        199,
+        1995,
+        1996,
+        1997,
+        1998,
+        1999,
+        2001,
+        2002,
+        20,
+        2006,
+        2007,
+        2008,
+        2030,
+        2031,
+        2032,
+        2033,
+        2035,
+    },  # + behavioral signals
+    ReportTier.PREMIUM: set(range(1, 23))
+    | {
+        65,
+        75,
+        195,
+        196,
+        197,
+        198,
+        199,
+        1995,
+        1996,
+        1997,
+        1998,
+        1999,
+        2001,
+        2002,
+        2003,
+        2004,
+        2005,
+        2006,
+        2007,
+        2008,
+        2023,
+        2024,
+        2025,
+        2026,
+        2027,
+        2028,
+        2029,
+        2030,
+        2031,
+        2032,
+        2033,
+        2034,
+        2035,
+        2036,
+        2037,
+        2038,
+    },  # + behavioral, complexity, feature selection, recursive
 }
 
 
@@ -380,19 +454,13 @@ def _build_executive_summary(profile: dict[str, Any]) -> str:
     ]
 
     if company_flag or country_flag:
-        lines.append(
-            f"**Warning:** The company is currently in **{regime}** mode."
-        )
+        lines.append(f"**Warning:** The company is currently in **{regime}** mode.")
         if surv_prob is not None:
-            lines.append(
-                f"Monte Carlo survival probability: **{_pct(surv_prob)}**"
-            )
+            lines.append(f"Monte Carlo survival probability: **{_pct(surv_prob)}**")
     else:
         lines.append("The company is operating under **normal** conditions.")
         if surv_prob is not None:
-            lines.append(
-                f"Monte Carlo survival probability: **{_pct(surv_prob)}**"
-            )
+            lines.append(f"Monte Carlo survival probability: **{_pct(surv_prob)}**")
 
     return "\n".join(lines)
 
@@ -482,9 +550,11 @@ def _build_financial_health(profile: dict[str, Any]) -> str:
         lines.append(f"**M-Score:** {_fmt(m_val, '.2f')} -- {verdict_desc}")
         if m_data.get("likely_manipulator"):
             lines.append("")
-            lines.append("> **Warning:** M-Score exceeds -1.78 threshold. "
-                        "Financial statements may contain earnings manipulation. "
-                        "Exercise caution with reported profitability metrics.")
+            lines.append(
+                "> **Warning:** M-Score exceeds -1.78 threshold. "
+                "Financial statements may contain earnings manipulation. "
+                "Exercise caution with reported profitability metrics."
+            )
         lines.append("")
 
     # Liquidity Runway
@@ -509,10 +579,12 @@ def _build_financial_health(profile: dict[str, Any]) -> str:
     # Hierarchy Weights
     lines.append("### Portfolio Risk Allocation (Current Market Regime)")
     lines.append("")
-    lines.append("The model dynamically shifts capital allocation across five risk tiers "
-                "based on the prevailing market regime. During periods of financial stress, "
-                "liquidity and solvency tiers receive higher weighting to protect against "
-                "default risk.")
+    lines.append(
+        "The model dynamically shifts capital allocation across five risk tiers "
+        "based on the prevailing market regime. During periods of financial stress, "
+        "liquidity and solvency tiers receive higher weighting to protect against "
+        "default risk."
+    )
     lines.append("")
     weights = survival.get("hierarchy_weights", {})
     _tier_readable = {
@@ -540,7 +612,9 @@ def _build_financial_health(profile: dict[str, Any]) -> str:
         )
         lines.append(f"- **Direction**: {vanity.get('v2_trend', 'N/A')}")
     elif vanity.get("available"):
-        lines.append(f"- **Non-productive expenditure ratio**: {_fmt(vanity.get('latest'), '.1f')}% of revenue")
+        lines.append(
+            f"- **Non-productive expenditure ratio**: {_fmt(vanity.get('latest'), '.1f')}% of revenue"
+        )
     else:
         lines.append("Capital allocation quality data unavailable.")
 
@@ -572,9 +646,13 @@ def _build_enriched_survival_timeline_section(profile: dict[str, Any]) -> str:
         return "Enriched survival timeline data unavailable."
 
     lines = []
-    lines.append(f"- **Regime detection available**: {'Yes' if est.get('regime_available') else 'No'}")
-    lines.append(f"- **Mean survival intensity**: {est.get('mean_intensity', 0):.3f} "
-                 "(0.0 = stable, 1.0 = extreme crisis)")
+    lines.append(
+        f"- **Regime detection available**: {'Yes' if est.get('regime_available') else 'No'}"
+    )
+    lines.append(
+        f"- **Mean survival intensity**: {est.get('mean_intensity', 0):.3f} "
+        "(0.0 = stable, 1.0 = extreme crisis)"
+    )
 
     # State distribution
     dist = est.get("combined_state_distribution", {})
@@ -593,8 +671,10 @@ def _build_enriched_survival_timeline_section(profile: dict[str, Any]) -> str:
         if n_switches is not None:
             lines.append(f"- **Regime switches (2yr window)**: {n_switches}")
         if mean_stability is not None:
-            lines.append(f"- **Mean stability score (21d)**: {mean_stability:.3f} "
-                         "(1.0 = fully stable, 0.0 = constantly switching)")
+            lines.append(
+                f"- **Mean stability score (21d)**: {mean_stability:.3f} "
+                "(1.0 = fully stable, 0.0 = constantly switching)"
+            )
 
     return "\n".join(lines)
 
@@ -617,8 +697,10 @@ def _build_survival_analysis(profile: dict[str, Any]) -> str:
 
     dist = survival.get("regime_distribution_pct", {})
     if dist:
-        for regime, pct in sorted(dist.items(), key=lambda x: -x[1]):
-            lines.append(f"- {regime}: {pct * 100:.1f}%")
+        lines.extend(
+            f"- {regime}: {pct * 100:.1f}%"
+            for regime, pct in sorted(dist.items(), key=lambda x: -x[1])
+        )
     else:
         lines.append("No regime distribution data available.")
 
@@ -630,23 +712,28 @@ def _build_survival_analysis(profile: dict[str, Any]) -> str:
 
         co_days = episodes.get("company_survival_days", 0)
         co_eps = episodes.get("company_episodes", 0)
-        lines.append(f"- **Company distress episodes**: {co_eps} episodes "
-                     f"({co_days} total days over the 2-year window)")
+        lines.append(
+            f"- **Company distress episodes**: {co_eps} episodes "
+            f"({co_days} total days over the 2-year window)"
+        )
         if co_eps > 0:
             lines.append(f"  - Longest episode: {episodes.get('company_longest_episode', 0)} days")
-            lines.append(f"  - Average episode length: {episodes.get('company_avg_episode_length', 0)} days")
+            lines.append(
+                f"  - Average episode length: {episodes.get('company_avg_episode_length', 0)} days"
+            )
 
         ct_days = episodes.get("country_survival_days", 0)
         ct_eps = episodes.get("country_episodes", 0)
-        lines.append(f"- **Country crisis episodes**: {ct_eps} episodes "
-                     f"({ct_days} total days)")
+        lines.append(f"- **Country crisis episodes**: {ct_eps} episodes ({ct_days} total days)")
         if ct_eps > 0:
             lines.append(f"  - Longest episode: {episodes.get('country_longest_episode', 0)} days")
 
         both = episodes.get("both_survival_days", 0)
         if both > 0:
-            lines.append(f"- **Simultaneous company + country distress**: {both} days "
-                        "*(highest risk periods)*")
+            lines.append(
+                f"- **Simultaneous company + country distress**: {both} days "
+                "*(highest risk periods)*"
+            )
 
     # Survival velocity early warning (Duffie et al. 2007)
     vel_flag = survival.get("survival_velocity_flag")
@@ -754,11 +841,13 @@ def _build_regime_analysis(profile: dict[str, Any]) -> str:
             "high_vol": "High Volatility (turbulent conditions, wide price swings)",
             "low_vol": "Low Volatility (calm markets, narrow trading range)",
         }
-        raw_regime = regimes.get('current_regime', 'N/A')
+        raw_regime = regimes.get("current_regime", "N/A")
         regime_desc = _regime_descriptions.get(raw_regime, raw_regime)
         lines.append(f"**Current market regime**: {regime_desc}")
-        lines.append(f"**Structural breaks detected**: {regimes.get('n_structural_breaks', 0)} "
-                     "(sudden shifts in market behaviour identified by statistical change-point analysis)")
+        lines.append(
+            f"**Structural breaks detected**: {regimes.get('n_structural_breaks', 0)} "
+            "(sudden shifts in market behaviour identified by statistical change-point analysis)"
+        )
         lines.append("")
 
         dist = regimes.get("regime_distribution_pct", {})
@@ -793,9 +882,7 @@ def _build_regime_analysis(profile: dict[str, Any]) -> str:
 
         exp_days = shifts.get("expected_days_to_shift")
         if exp_days is not None:
-            lines.append(
-                f"**Expected days until regime change:** ~{exp_days:.0f} trading days"
-            )
+            lines.append(f"**Expected days until regime change:** ~{exp_days:.0f} trading days")
 
         next_regime = shifts.get("most_probable_next_regime", "")
         next_prob = shifts.get("most_probable_next_prob", 0)
@@ -812,13 +899,13 @@ def _build_regime_analysis(profile: dict[str, Any]) -> str:
             lines.append("")
             lines.append("| From | To | Probability | Expected Around | Confidence |")
             lines.append("|------|-----|-------------|-----------------|------------|")
-            for s in predicted[:4]:
-                lines.append(
-                    f"| {s.get('from_regime', '')} | {s.get('to_regime', '')} | "
-                    f"{s.get('probability', 0) * 100:.1f}% | "
-                    f"{s.get('expected_date', 'N/A')} | "
-                    f"{s.get('confidence', 0) * 100:.0f}% |"
-                )
+            lines.extend(
+                f"| {s.get('from_regime', '')} | {s.get('to_regime', '')} | "
+                f"{s.get('probability', 0) * 100:.1f}% | "
+                f"{s.get('expected_date', 'N/A')} | "
+                f"{s.get('confidence', 0) * 100:.0f}% |"
+                for s in predicted[:4]
+            )
             lines.append("")
 
     _horizon_labels = {
@@ -951,18 +1038,18 @@ def _build_risk_assessment(profile: dict[str, Any]) -> str:
     if mc.get("available"):
         lines.append("### Stress Testing (Monte Carlo Simulation)")
         lines.append("")
-        lines.append("The company's financial trajectory was simulated across "
-                     f"**{mc.get('n_paths', 'N/A')} randomised scenarios** "
-                     "to estimate the probability of remaining financially viable "
-                     "under varying market conditions.")
+        lines.append(
+            "The company's financial trajectory was simulated across "
+            f"**{mc.get('n_paths', 'N/A')} randomised scenarios** "
+            "to estimate the probability of remaining financially viable "
+            "under varying market conditions."
+        )
         lines.append("")
         lines.append(
-            f"- **Expected survival probability**: "
-            f"{_pct(mc.get('survival_probability_mean'))}"
+            f"- **Expected survival probability**: {_pct(mc.get('survival_probability_mean'))}"
         )
         lines.append(
-            f"- **Worst-case estimate** (5th percentile): "
-            f"{_pct(mc.get('survival_probability_p5'))}"
+            f"- **Worst-case estimate** (5th percentile): {_pct(mc.get('survival_probability_p5'))}"
         )
         lines.append(
             f"- **Best-case estimate** (95th percentile): "
@@ -987,9 +1074,11 @@ def _build_risk_assessment(profile: dict[str, Any]) -> str:
     if metrics.get("available"):
         lines.append("### Forecast Model Accuracy")
         lines.append("")
-        lines.append("*Lower prediction error indicates a model that fits historical data "
-                     "more closely. Models with the best track record receive higher weight "
-                     "in the final ensemble forecast.*")
+        lines.append(
+            "*Lower prediction error indicates a model that fits historical data "
+            "more closely. Models with the best track record receive higher weight "
+            "in the final ensemble forecast.*"
+        )
         lines.append("")
         _model_readable = {
             "kalman": "Adaptive Kalman Filter (tracks evolving trends)",
@@ -1047,55 +1136,70 @@ def _build_limitations(profile: dict[str, Any]) -> str:
     _ohlcv_source = meta.get("ohlcv_source", "")
 
     if _is_pit:
-        lines.extend([
-            f"- Financial statements and filings are sourced from "
-            f"**{_provider_label}** -- a free government filing API.",
-            "- Filing dates are immutable and used for point-in-time alignment "
-            "(no look-ahead bias in historical analysis).",
-        ])
+        lines.extend(
+            [
+                f"- Financial statements and filings are sourced from "
+                f"**{_provider_label}** -- a free government filing API.",
+                "- Filing dates are immutable and used for point-in-time alignment "
+                "(no look-ahead bias in historical analysis).",
+            ]
+        )
         if _ohlcv_source and _ohlcv_source != _provider:
-            lines.extend([
-                f"- Price data (OHLCV) is sourced from **{_ohlcv_source}**, "
-                "a separate market data provider. Raw exchange prices are "
-                "inherently point-in-time (immutable historical facts).",
-            ])
+            lines.extend(
+                [
+                    f"- Price data (OHLCV) is sourced from **{_ohlcv_source}**, "
+                    "a separate market data provider. Raw exchange prices are "
+                    "inherently point-in-time (immutable historical facts).",
+                ]
+            )
         else:
-            lines.extend([
-                f"- Price data is also sourced from **{_provider_label}**.",
-            ])
-        lines.extend([
-            "- Price data may not account for all corporate actions "
-            "(splits, dividends) depending on exchange adjustments.",
-        ])
+            lines.extend(
+                [
+                    f"- Price data is also sourced from **{_provider_label}**.",
+                ]
+            )
+        lines.extend(
+            [
+                "- Price data may not account for all corporate actions "
+                "(splits, dividends) depending on exchange adjustments.",
+            ]
+        )
     else:
-        lines.extend([
-            f"- Data sourced from **{_provider_label}**.",
-            "- Price data may not account for all corporate actions "
-            "(splits, dividends) depending on source adjustments.",
-        ])
+        lines.extend(
+            [
+                f"- Data sourced from **{_provider_label}**.",
+                "- Price data may not account for all corporate actions "
+                "(splits, dividends) depending on source adjustments.",
+            ]
+        )
 
-    lines.extend([
-        "",
-        "### Macro Data",
-        "",
-    ])
+    lines.extend(
+        [
+            "",
+            "### Macro Data",
+            "",
+        ]
+    )
 
     _macro_source = meta.get("macro_source")
     if _macro_source:
         _macro_country = meta.get("macro_country", "")
-        lines.extend([
-            f"- Macroeconomic indicators sourced from **{_macro_source}** "
-            f"({_macro_country}).",
-            "- GDP data is typically quarterly; inflation and interest rates "
-            "are monthly; exchange rates are daily.",
-            "- All macro series are forward-filled to daily frequency using "
-            "as-of logic (latest available observation as of each trading day).",
-        ])
+        lines.extend(
+            [
+                f"- Macroeconomic indicators sourced from **{_macro_source}** ({_macro_country}).",
+                "- GDP data is typically quarterly; inflation and interest rates "
+                "are monthly; exchange rates are daily.",
+                "- All macro series are forward-filled to daily frequency using "
+                "as-of logic (latest available observation as of each trading day).",
+            ]
+        )
     else:
-        lines.extend([
-            "- No macroeconomic data source was available for this market.",
-            "- Survival mode analysis relies solely on company-level indicators.",
-        ])
+        lines.extend(
+            [
+                "- No macroeconomic data source was available for this market.",
+                "- Survival mode analysis relies solely on company-level indicators.",
+            ]
+        )
 
     # Data missingness
     lines.extend(["### Data Missingness", ""])
@@ -1108,14 +1212,11 @@ def _build_limitations(profile: dict[str, Any]) -> str:
                 if isinstance(info, dict) and (info.get("coverage_pct", 100) or 100) < 80
             ]
             if low_coverage:
-                lines.append(
-                    f"- **{len(low_coverage)}** variable(s) have less than "
-                    "80% coverage:"
+                lines.append(f"- **{len(low_coverage)}** variable(s) have less than 80% coverage:")
+                lines.extend(
+                    f"  - {var}: {_fmt(info.get('coverage_pct'), '.1f')}%"
+                    for var, info in sorted(low_coverage, key=lambda x: x[1].get("coverage_pct", 0))
                 )
-                for var, info in sorted(low_coverage, key=lambda x: x[1].get("coverage_pct", 0)):
-                    lines.append(
-                        f"  - {var}: {_fmt(info.get('coverage_pct'), '.1f')}%"
-                    )
             else:
                 lines.append("- All variables have 80%+ coverage.")
         else:
@@ -1159,44 +1260,64 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
     lines.append("")
 
     _tier_configs = [
-        ("tier1_liquidity", "Tier 1: Liquidity & Cash Position", {
-            "cash_and_equivalents": ("Cash on Hand", None),
-            "cash_ratio": ("Cash Ratio", ".2f"),
-            "current_ratio": ("Current Ratio", ".2f"),
-            "free_cash_flow_ttm": ("Free Cash Flow (TTM)", None),
-            "operating_cash_flow": ("Operating Cash Flow", None),
-        }),
-        ("tier2_solvency", "Tier 2: Solvency & Leverage", {
-            "total_debt": ("Total Debt", None),
-            "debt_to_equity": ("Debt-to-Equity Ratio", ".2f"),
-            "net_debt": ("Net Debt", None),
-            "net_debt_to_ebitda": ("Net Debt / EBITDA", ".2f"),
-            "interest_coverage": ("Interest Coverage Ratio", ".1f"),
-        }),
-        ("tier3_stability", "Tier 3: Market Stability", {
-            "volatility_21d": ("21-Day Volatility (annualised)", ".1%"),
-            "drawdown_252d": ("Maximum Drawdown (1-year)", ".1%"),
-            "beta_252d": ("Market Beta (252-day)", ".2f"),
-            "close": ("Current Share Price", ".2f"),
-            "volume": ("Daily Volume", ",.0f"),
-            "volume_avg_21d": ("21-Day Average Volume", ",.0f"),
-        }),
-        ("tier4_profitability", "Tier 4: Profitability", {
-            "gross_margin": ("Gross Margin", ".1%"),
-            "operating_margin": ("Operating Margin", ".1%"),
-            "net_margin": ("Net Margin", ".1%"),
-            "roe": ("Return on Equity", ".1%"),
-            "roa": ("Return on Assets", ".1%"),
-        }),
-        ("tier5_growth", "Tier 5: Growth & Valuation", {
-            "pe_ratio": ("Price / Earnings", ".1f"),
-            "pb_ratio": ("Price / Book Value", ".1f"),
-            "ev_to_ebitda": ("EV / EBITDA", ".1f"),
-            "fcf_yield": ("Free Cash Flow Yield", ".1%"),
-            "earnings_yield": ("Earnings Yield", ".1%"),
-            "revenue_growth_yoy": ("Revenue Growth (YoY)", ".1%"),
-            "earnings_growth_yoy": ("Earnings Growth (YoY)", ".1%"),
-        }),
+        (
+            "tier1_liquidity",
+            "Tier 1: Liquidity & Cash Position",
+            {
+                "cash_and_equivalents": ("Cash on Hand", None),
+                "cash_ratio": ("Cash Ratio", ".2f"),
+                "current_ratio": ("Current Ratio", ".2f"),
+                "free_cash_flow_ttm": ("Free Cash Flow (TTM)", None),
+                "operating_cash_flow": ("Operating Cash Flow", None),
+            },
+        ),
+        (
+            "tier2_solvency",
+            "Tier 2: Solvency & Leverage",
+            {
+                "total_debt": ("Total Debt", None),
+                "debt_to_equity": ("Debt-to-Equity Ratio", ".2f"),
+                "net_debt": ("Net Debt", None),
+                "net_debt_to_ebitda": ("Net Debt / EBITDA", ".2f"),
+                "interest_coverage": ("Interest Coverage Ratio", ".1f"),
+            },
+        ),
+        (
+            "tier3_stability",
+            "Tier 3: Market Stability",
+            {
+                "volatility_21d": ("21-Day Volatility (annualised)", ".1%"),
+                "drawdown_252d": ("Maximum Drawdown (1-year)", ".1%"),
+                "beta_252d": ("Market Beta (252-day)", ".2f"),
+                "close": ("Current Share Price", ".2f"),
+                "volume": ("Daily Volume", ",.0f"),
+                "volume_avg_21d": ("21-Day Average Volume", ",.0f"),
+            },
+        ),
+        (
+            "tier4_profitability",
+            "Tier 4: Profitability",
+            {
+                "gross_margin": ("Gross Margin", ".1%"),
+                "operating_margin": ("Operating Margin", ".1%"),
+                "net_margin": ("Net Margin", ".1%"),
+                "roe": ("Return on Equity", ".1%"),
+                "roa": ("Return on Assets", ".1%"),
+            },
+        ),
+        (
+            "tier5_growth",
+            "Tier 5: Growth & Valuation",
+            {
+                "pe_ratio": ("Price / Earnings", ".1f"),
+                "pb_ratio": ("Price / Book Value", ".1f"),
+                "ev_to_ebitda": ("EV / EBITDA", ".1f"),
+                "fcf_yield": ("Free Cash Flow Yield", ".1%"),
+                "earnings_yield": ("Earnings Yield", ".1%"),
+                "revenue_growth_yoy": ("Revenue Growth (YoY)", ".1%"),
+                "earnings_growth_yoy": ("Earnings Growth (YoY)", ".1%"),
+            },
+        ),
     ]
 
     for tier_key, tier_title, fields in _tier_configs:
@@ -1223,9 +1344,9 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
                 try:
                     v = float(val)
                     if abs(v) >= 1e9:
-                        formatted = f"${v/1e9:,.1f}B"
+                        formatted = f"${v / 1e9:,.1f}B"
                     elif abs(v) >= 1e6:
-                        formatted = f"${v/1e6:,.1f}M"
+                        formatted = f"${v / 1e6:,.1f}M"
                     else:
                         formatted = f"{v:,.2f}"
                 except (TypeError, ValueError):
@@ -1243,7 +1364,9 @@ def _build_historical_performance(profile: dict[str, Any]) -> str:
     hist = profile.get("historical", {})
     lines: list[str] = []
 
-    lines.append(f"**Analysis Period:** {hist.get('date_range_start', 'N/A')} to {hist.get('date_range_end', 'N/A')}")
+    lines.append(
+        f"**Analysis Period:** {hist.get('date_range_start', 'N/A')} to {hist.get('date_range_end', 'N/A')}"
+    )
     lines.append("")
     lines.append(f"- **Total Return:** {_pct(hist.get('return_total'))}")
     lines.append(f"- **Real Return (inflation-adjusted):** {_pct(hist.get('return_real'))}")
@@ -1255,7 +1378,9 @@ def _build_historical_performance(profile: dict[str, Any]) -> str:
     _rec_max = hist.get("recovery_time_max")
     _rec_n = hist.get("n_recovery_episodes", 0)
     if _rec_avg is not None:
-        lines.append(f"- **Average Recovery Time:** {_rec_avg:.0f} trading days ({_rec_n} episodes)")
+        lines.append(
+            f"- **Average Recovery Time:** {_rec_avg:.0f} trading days ({_rec_n} episodes)"
+        )
     if _rec_max is not None:
         lines.append(f"- **Longest Recovery:** {_rec_max:.0f} trading days")
     lines.append(f"- **Up Days:** {_pct(hist.get('up_days_percentage'))}")
@@ -1285,8 +1410,9 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         if "point_forecast" in h_data:
             pt = h_data["point_forecast"]
             if isinstance(pt, dict):
-                for var, val in list(pt.items())[:10]:
-                    lines.append(f"- **{_humanize_var(var)}:** {_fmt(val)}")
+                lines.extend(
+                    f"- **{_humanize_var(var)}:** {_fmt(val)}" for var, val in list(pt.items())[:10]
+                )
             else:
                 lines.append(f"- Point forecast: {_fmt(pt)}")
 
@@ -1326,7 +1452,9 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         lines.append("")
         lines.append("### Conformal Prediction Intervals")
         lines.append("")
-        lines.append("*Distribution-free intervals with guaranteed coverage (no Gaussian assumption):*")
+        lines.append(
+            "*Distribution-free intervals with guaranteed coverage (no Gaussian assumption):*"
+        )
         lines.append("")
         for var, intervals in list(conformal.items())[:10]:
             if isinstance(intervals, dict):
@@ -1344,8 +1472,10 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         lines.append("")
         lines.append("### What Drove These Predictions")
         lines.append("")
-        lines.append("*Each prediction is decomposed into the contributions of individual "
-                     "factors, showing which inputs pushed the forecast up or down:*")
+        lines.append(
+            "*Each prediction is decomposed into the contributions of individual "
+            "factors, showing which inputs pushed the forecast up or down:*"
+        )
         lines.append("")
         per_var = shap_data.get("per_variable", {})
         for var, exp in list(per_var.items())[:8]:
@@ -1358,7 +1488,9 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
                 for d in drivers[:3]:
                     val = d.get("shap_value", 0)
                     direction = "upward" if val > 0 else "downward"
-                    parts.append(f"{_fmt(abs(val))} {direction} pressure from {d.get('feature', '?')}")
+                    parts.append(
+                        f"{_fmt(abs(val))} {direction} pressure from {d.get('feature', '?')}"
+                    )
                 if parts:
                     lines.append(f"- **{var}:** {'; '.join(parts)}")
 
@@ -1366,8 +1498,10 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         if global_imp:
             lines.append("")
             lines.append("**Most influential factors overall (across all predictions):**")
-            for feat, importance in list(global_imp.items())[:5]:
-                lines.append(f"- {feat}: average influence {_fmt(importance, '.4f')}")
+            lines.extend(
+                f"- {feat}: average influence {_fmt(importance, '.4f')}"
+                for feat, importance in list(global_imp.items())[:5]
+            )
 
     # Historical analogs (DTW)
     analogs = profile.get("extended_models", {}).get("dtw_analogs", {})
@@ -1375,9 +1509,11 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         lines.append("")
         lines.append("### Historical Analogs (DTW Pattern Matching)")
         lines.append("")
-        lines.append(f"*Method: {analogs.get('method', 'DTW')} | "
-                     f"Query window: {analogs.get('query_window_days', '?')} days | "
-                     f"Forecast horizon: {analogs.get('forecast_horizon_days', '?')} days*")
+        lines.append(
+            f"*Method: {analogs.get('method', 'DTW')} | "
+            f"Query window: {analogs.get('query_window_days', '?')} days | "
+            f"Forecast horizon: {analogs.get('forecast_horizon_days', '?')} days*"
+        )
         lines.append("")
 
         emp = analogs.get("empirical_forecast", {})
@@ -1386,7 +1522,9 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
             lines.append("")
             lines.append(f"- Mean return: {_fmt(emp.get('return_mean_pct'))}%")
             lines.append(f"- Median return: {_fmt(emp.get('return_median_pct'))}%")
-            lines.append(f"- Range: [{_fmt(emp.get('return_p5_pct'))}%, {_fmt(emp.get('return_p95_pct'))}%]")
+            lines.append(
+                f"- Range: [{_fmt(emp.get('return_p5_pct'))}%, {_fmt(emp.get('return_p95_pct'))}%]"
+            )
             lines.append(f"- Worst drawdown: {_fmt(emp.get('worst_drawdown_pct'))}%")
             lines.append("")
 
@@ -1394,8 +1532,9 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
         if analog_list:
             lines.append("**Closest historical matches:**")
             lines.append("")
-            for a in analog_list[:5]:
-                lines.append(f"- {a.get('narrative', a.get('period', 'Unknown'))}")
+            lines.extend(
+                f"- {a.get('narrative', a.get('period', 'Unknown'))}" for a in analog_list[:5]
+            )
 
     # --- Beyond Bands: Scenario Decomposition ---
     # Renders the entropy-pooling scenario table from distributional forecasting.
@@ -1436,14 +1575,20 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
             # Skew signal
             skew = pred_entry.get("skew_signal")
             if skew is not None:
-                _direction = "right-skewed (more upside potential)" if skew > 0 else "left-skewed (more downside risk)"
+                _direction = (
+                    "right-skewed (more upside potential)"
+                    if skew > 0
+                    else "left-skewed (more downside risk)"
+                )
                 lines.append(f"**Skew Signal:** {skew:+.2f} ({_direction})")
                 lines.append("")
 
             # Between-model disagreement
             bms = pred_entry.get("between_model_std")
             if bms is not None and bms > 0:
-                lines.append(f"**Model Disagreement:** Between-model std = {_fmt(bms)} (higher = models disagree more)")
+                lines.append(
+                    f"**Model Disagreement:** Between-model std = {_fmt(bms)} (higher = models disagree more)"
+                )
                 lines.append("")
 
             break  # Only render first variable with scenarios per horizon
@@ -1453,8 +1598,12 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
 
 def _build_technical_patterns(profile: dict[str, Any]) -> str:
     """Build the Technical Patterns & Chart Analysis section (Section 9)."""
-    patterns = profile.get("patterns", profile.get("technical_patterns",
-                profile.get("extended_models", {}).get("candlestick_patterns", {})))
+    patterns = profile.get(
+        "patterns",
+        profile.get(
+            "technical_patterns", profile.get("extended_models", {}).get("candlestick_patterns", {})
+        ),
+    )
     lines: list[str] = []
 
     recent = patterns.get("recent_patterns", [])
@@ -1465,7 +1614,9 @@ def _build_technical_patterns(profile: dict[str, Any]) -> str:
     if _has_ohlcv:
         lines.append("*(See attached price history chart with regime shading)*")
     elif _is_priv:
-        lines.append("*(See attached equity trajectory chart -- private company, no market price data)*")
+        lines.append(
+            "*(See attached equity trajectory chart -- private company, no market price data)*"
+        )
     else:
         lines.append("*(Price history chart not available -- no OHLCV data for this company)*")
     lines.append("")
@@ -1473,8 +1624,7 @@ def _build_technical_patterns(profile: dict[str, Any]) -> str:
     if recent:
         lines.append("### Recent Patterns (Last 6 Months)")
         lines.append("")
-        for p in recent[:10]:
-            lines.append(f"- {p}")
+        lines.extend(f"- {p}" for p in recent[:10])
     else:
         lines.append("*No recent candlestick patterns detected.*")
 
@@ -1483,8 +1633,7 @@ def _build_technical_patterns(profile: dict[str, Any]) -> str:
     if predicted:
         lines.append("### Predicted Patterns")
         lines.append("")
-        for p in predicted[:10]:
-            lines.append(f"- {p}")
+        lines.extend(f"- {p}" for p in predicted[:10])
     else:
         lines.append("*No predicted patterns available.*")
 
@@ -1499,36 +1648,45 @@ def _build_technical_patterns(profile: dict[str, Any]) -> str:
         next_week = ohlc.get("next_week", {})
         if next_week:
             wk_ret = next_week.get("predicted_return")
-            lines.append(f"**Next Week** ({next_week.get('n_candles', 0)} trading days): "
-                        f"predicted return {wk_ret:+.1f}%" if wk_ret is not None
-                        else "**Next Week**: candlestick series generated")
+            lines.append(
+                f"**Next Week** ({next_week.get('n_candles', 0)} trading days): "
+                f"predicted return {wk_ret:+.1f}%"
+                if wk_ret is not None
+                else "**Next Week**: candlestick series generated"
+            )
             lines.append("")
 
         next_month = ohlc.get("next_month", {})
         if next_month:
             mo_ret = next_month.get("predicted_return")
-            lines.append(f"**Next Month** ({next_month.get('n_candles', 0)} trading days): "
-                        f"predicted return {mo_ret:+.1f}%" if mo_ret is not None
-                        else "**Next Month**: candlestick series generated")
+            lines.append(
+                f"**Next Month** ({next_month.get('n_candles', 0)} trading days): "
+                f"predicted return {mo_ret:+.1f}%"
+                if mo_ret is not None
+                else "**Next Month**: candlestick series generated"
+            )
             lines.append("")
 
         next_year = ohlc.get("next_year", {})
         if next_year:
             yr_ret = next_year.get("predicted_return")
-            lines.append(f"**Next Year**: predicted return {yr_ret:+.1f}%" if yr_ret is not None
-                        else "**Next Year**: monthly aggregated series generated")
+            lines.append(
+                f"**Next Year**: predicted return {yr_ret:+.1f}%"
+                if yr_ret is not None
+                else "**Next Year**: monthly aggregated series generated"
+            )
             monthly = next_year.get("monthly_aggregates", [])
             if monthly:
                 lines.append("")
                 lines.append("| Month | Open | Close | Range | Confidence |")
                 lines.append("|-------|------|-------|-------|------------|")
-                for m in monthly[:6]:
-                    lines.append(
-                        f"| {m.get('period_start', '?')} | "
-                        f"{_fmt(m.get('open'))} | {_fmt(m.get('close'))} | "
-                        f"{_fmt(m.get('low'))}-{_fmt(m.get('high'))} | "
-                        f"{_fmt(m.get('avg_confidence'), '.0%')} |"
-                    )
+                lines.extend(
+                    f"| {m.get('period_start', '?')} | "
+                    f"{_fmt(m.get('open'))} | {_fmt(m.get('close'))} | "
+                    f"{_fmt(m.get('low'))}-{_fmt(m.get('high'))} | "
+                    f"{_fmt(m.get('avg_confidence'), '.0%')} |"
+                    for m in monthly[:6]
+                )
 
         lines.append("")
         if _has_ohlcv:
@@ -1641,11 +1799,13 @@ def _build_investment_recommendation(profile: dict[str, Any]) -> str:
     if is_survival:
         lines.append("- Liquidity events, refinancing windows, or asset sales")
     lines.append("")
-    lines.append("*This recommendation is generated from quantitative factors across "
-                 f"{total_filters} ethical screens, historical performance, financial "
-                 "health scoring, survival analysis, and market sentiment. "
-                 "Professional judgement and qualitative analysis should supplement "
-                 "this assessment. This is not financial advice.*")
+    lines.append(
+        "*This recommendation is generated from quantitative factors across "
+        f"{total_filters} ethical screens, historical performance, financial "
+        "health scoring, survival analysis, and market sentiment. "
+        "Professional judgement and qualitative analysis should supplement "
+        "this assessment. This is not financial advice.*"
+    )
 
     return "\n".join(lines)
 
@@ -1665,9 +1825,11 @@ def _build_model_diagnostics_section(profile: dict[str, Any]) -> str:
     n_deviated = diag.get("n_models_deviated", 0)
 
     badge = {"high": "HIGH", "medium": "MODERATE", "low": "LOW"}.get(overall, "UNKNOWN")
-    lines.append(f"**Overall Model Robustness: {badge}** "
-                 f"({n_on_track}/{n_assessed} models on track, "
-                 f"{n_deviated} deviated)")
+    lines.append(
+        f"**Overall Model Robustness: {badge}** "
+        f"({n_on_track}/{n_assessed} models on track, "
+        f"{n_deviated} deviated)"
+    )
     lines.append("")
 
     # Data characteristics summary
@@ -1679,11 +1841,19 @@ def _build_model_diagnostics_section(profile: dict[str, Any]) -> str:
         lines.append("|--------|-------|----------------|")
         skew = chars.get("skewness")
         if skew is not None:
-            interp = "negative (downside risk)" if skew < -0.3 else "positive (upward drift)" if skew > 0.3 else "symmetric"
+            interp = (
+                "negative (downside risk)"
+                if skew < -0.3
+                else "positive (upward drift)"
+                if skew > 0.3
+                else "symmetric"
+            )
             lines.append(f"| Return Skewness | {skew:.3f} | {interp} |")
         kurt = chars.get("kurtosis")
         if kurt is not None:
-            interp = "fat tails (extreme events)" if kurt > 3 else "thin tails" if kurt < 0 else "normal"
+            interp = (
+                "fat tails (extreme events)" if kurt > 3 else "thin tails" if kurt < 0 else "normal"
+            )
             lines.append(f"| Return Kurtosis | {kurt:.2f} | {interp} |")
         bc = chars.get("bimodality_coeff")
         if bc is not None:
@@ -1737,7 +1907,9 @@ def _build_model_diagnostics_section(profile: dict[str, Any]) -> str:
                 for k, v in actual.items():
                     if k != "status":
                         actual_parts.append(f"{k}={v}")
-                actual_str = ", ".join(actual_parts[:2]) if actual_parts else actual.get("status", "N/A")
+                actual_str = (
+                    ", ".join(actual_parts[:2]) if actual_parts else actual.get("status", "N/A")
+                )
             else:
                 actual_str = str(actual)
             if len(actual_str) > 50:
@@ -1772,42 +1944,60 @@ def _build_appendix(profile: dict[str, Any]) -> str:
     macro_source = meta.get("macro_source", "")
     if macro_source:
         lines.append(f"- **Macroeconomic indicators**: {macro_source}")
-    lines.append("- **Price data (OHLCV)**: Exchange-reported daily trade data (inherently point-in-time)")
+    lines.append(
+        "- **Price data (OHLCV)**: Exchange-reported daily trade data (inherently point-in-time)"
+    )
     lines.append("")
 
     lines.append("### Methodology Overview")
     lines.append("")
-    lines.append("This analysis uses a **point-in-time (PIT) methodology** to prevent look-ahead bias. "
-                 "All financial data is indexed by the date it became publicly available (the filing date), "
-                 "not the fiscal period it covers. This ensures that no future information leaks into "
-                 "historical calculations.")
+    lines.append(
+        "This analysis uses a **point-in-time (PIT) methodology** to prevent look-ahead bias. "
+        "All financial data is indexed by the date it became publicly available (the filing date), "
+        "not the fiscal period it covers. This ensures that no future information leaks into "
+        "historical calculations."
+    )
     lines.append("")
 
     lines.append("**Key analytical frameworks:**")
     lines.append("")
-    lines.append("- **5-Tier Survival Hierarchy**: Liquidity, Solvency, Market Stability, "
-                 "Profitability, and Growth -- weighted dynamically based on financial distress signals")
-    lines.append("- **Financial Health Scoring**: Composite 0-100 score across all five tiers, "
-                 "with Altman Z-Score (bankruptcy prediction) and Beneish M-Score (earnings manipulation detection)")
-    lines.append("- **Regime Detection**: Hidden Markov Models and Gaussian Mixture Models "
-                 "identify market regime shifts (bull, bear, high-volatility, crisis)")
-    lines.append("- **Multi-Model Forecasting**: Ensemble of Kalman filter, ARIMA, VAR, GARCH, "
-                 "gradient boosted trees, LSTM, and Transformer models -- weighted by inverse validation error")
-    lines.append("- **Monte Carlo Simulation**: 10,000-path simulation for survival probability "
-                 "and Value-at-Risk estimation under current regime conditions")
-    lines.append("- **Conformal Prediction**: Distribution-free confidence intervals that "
-                 "provide guaranteed coverage regardless of model assumptions")
+    lines.append(
+        "- **5-Tier Survival Hierarchy**: Liquidity, Solvency, Market Stability, "
+        "Profitability, and Growth -- weighted dynamically based on financial distress signals"
+    )
+    lines.append(
+        "- **Financial Health Scoring**: Composite 0-100 score across all five tiers, "
+        "with Altman Z-Score (bankruptcy prediction) and Beneish M-Score (earnings manipulation detection)"
+    )
+    lines.append(
+        "- **Regime Detection**: Hidden Markov Models and Gaussian Mixture Models "
+        "identify market regime shifts (bull, bear, high-volatility, crisis)"
+    )
+    lines.append(
+        "- **Multi-Model Forecasting**: Ensemble of Kalman filter, ARIMA, VAR, GARCH, "
+        "gradient boosted trees, LSTM, and Transformer models -- weighted by inverse validation error"
+    )
+    lines.append(
+        "- **Monte Carlo Simulation**: 10,000-path simulation for survival probability "
+        "and Value-at-Risk estimation under current regime conditions"
+    )
+    lines.append(
+        "- **Conformal Prediction**: Distribution-free confidence intervals that "
+        "provide guaranteed coverage regardless of model assumptions"
+    )
     lines.append("")
 
     # Extended models that were used
     ext = profile.get("extended_models", {})
     if ext:
-        used_models = [k.replace("_", " ").title() for k, v in ext.items()
-                      if isinstance(v, dict) and v.get("available")]
+        used_models = [
+            k.replace("_", " ").title()
+            for k, v in ext.items()
+            if isinstance(v, dict) and v.get("available")
+        ]
         if used_models:
             lines.append("**Extended models applied in this analysis:**")
-            for m in used_models:
-                lines.append(f"- {m}")
+            lines.extend(f"- {m}" for m in used_models)
             lines.append("")
 
     lines.append("### Definitions")
@@ -1817,7 +2007,9 @@ def _build_appendix(profile: dict[str, Any]) -> str:
     lines.append("| PIT (Point-in-Time) | Data indexed by publication date, not fiscal period |")
     lines.append("| TTM (Trailing Twelve Months) | Sum of last four quarterly values |")
     lines.append("| FCF (Free Cash Flow) | Operating cash flow minus capital expenditures |")
-    lines.append("| Z-Score (Altman) | Bankruptcy probability predictor (safe > 2.99, distress < 1.81) |")
+    lines.append(
+        "| Z-Score (Altman) | Bankruptcy probability predictor (safe > 2.99, distress < 1.81) |"
+    )
     lines.append("| M-Score (Beneish) | Earnings manipulation detector (flag if > -1.78) |")
     lines.append("| VaR (Value at Risk) | Maximum expected loss at a given confidence level |")
     lines.append("| OHLCV | Open, High, Low, Close, Volume -- standard price bar data |")
@@ -1825,14 +2017,17 @@ def _build_appendix(profile: dict[str, Any]) -> str:
 
     lines.append("### Disclaimers")
     lines.append("")
-    lines.append("This report is generated from quantitative analysis of public regulatory filings "
-                 "and market data. It does not constitute financial advice. Investment decisions should "
-                 "incorporate qualitative factors, management assessment, and professional judgement "
-                 "not captured by quantitative models. Past performance and model predictions do not "
-                 "guarantee future results.")
+    lines.append(
+        "This report is generated from quantitative analysis of public regulatory filings "
+        "and market data. It does not constitute financial advice. Investment decisions should "
+        "incorporate qualitative factors, management assessment, and professional judgement "
+        "not captured by quantitative models. Past performance and model predictions do not "
+        "guarantee future results."
+    )
     lines.append("")
-    lines.append(f"*Report generated using Operator 1 analytical pipeline. "
-                 f"Data source: {pit_source}.*")
+    lines.append(
+        f"*Report generated using Operator 1 analytical pipeline. Data source: {pit_source}.*"
+    )
 
     return "\n".join(lines)
 
@@ -1882,8 +2077,10 @@ def _build_graph_risk_section(profile: dict[str, Any]) -> str:
     if top_pr:
         lines.append("### Most Influential Companies in the Network")
         lines.append("")
-        for name, score in list(top_pr.items())[:5]:
-            lines.append(f"- **{name}**: influence score {_fmt(score, '.4f')}")
+        lines.extend(
+            f"- **{name}**: influence score {_fmt(score, '.4f')}"
+            for name, score in list(top_pr.items())[:5]
+        )
         lines.append("")
 
     return "\n".join(lines)
@@ -1941,12 +2138,13 @@ def _build_game_theory_section(profile: dict[str, Any]) -> str:
     if eq_shares:
         lines.append("### Theoretical Equilibrium Market Shares")
         lines.append("")
-        lines.append("*Based on Nash-Cournot equilibrium -- the stable market share "
-                     "distribution where no player benefits from unilaterally changing "
-                     "output:*")
+        lines.append(
+            "*Based on Nash-Cournot equilibrium -- the stable market share "
+            "distribution where no player benefits from unilaterally changing "
+            "output:*"
+        )
         lines.append("")
-        for name, share in eq_shares.items():
-            lines.append(f"- **{name}**: {_pct(share)}")
+        lines.extend(f"- **{name}**: {_pct(share)}" for name, share in eq_shares.items())
         lines.append("")
 
     return "\n".join(lines)
@@ -2012,8 +2210,7 @@ def _build_pid_section(profile: dict[str, Any]) -> str:
             else:
                 interpretation = "well calibrated, minor adjustments"
             lines.append(
-                f"- **{var}**: calibration factor {_fmt(state.get('output'))} "
-                f"({interpretation})"
+                f"- **{var}**: calibration factor {_fmt(state.get('output'))} ({interpretation})"
             )
         lines.append("")
 
@@ -2072,8 +2269,10 @@ def _build_peer_ranking_section(profile: dict[str, Any]) -> str:
         lines.append("")
         lines.append("| Variable | Percentile |")
         lines.append("|----------|-----------|")
-        for var, rank in sorted(var_ranks.items(), key=lambda x: x[1] or 0, reverse=True):
-            lines.append(f"| {var} | {_fmt(rank, '.0f')} |")
+        lines.extend(
+            f"| {var} | {_fmt(rank, '.0f')} |"
+            for var, rank in sorted(var_ranks.items(), key=lambda x: x[1] or 0, reverse=True)
+        )
         lines.append("")
 
     return "\n".join(lines)
@@ -2111,8 +2310,10 @@ def _build_macro_quadrant_section(profile: dict[str, Any]) -> str:
     if dist:
         lines.append("### Quadrant Distribution (over analysis window)")
         lines.append("")
-        for q, pct in sorted(dist.items(), key=lambda x: x[1], reverse=True):
-            lines.append(f"- **{q.title()}**: {pct*100:.1f}%")
+        lines.extend(
+            f"- **{q.title()}**: {pct * 100:.1f}%"
+            for q, pct in sorted(dist.items(), key=lambda x: x[1], reverse=True)
+        )
         lines.append("")
 
     return "\n".join(lines)
@@ -2141,7 +2342,9 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
     lines.append(f"| Active Variables | {uss.get('n_active_variables', 0)} |")
     lines.append(f"| Frozen Variables | {uss.get('n_frozen_variables', 0)} |")
     lines.append(f"| Priority Variables | {uss.get('n_priority_variables', 0)} |")
-    lines.append(f"| Correlation Override | {uss.get('correlation_override', 'None (empirical)')} |")
+    lines.append(
+        f"| Correlation Override | {uss.get('correlation_override', 'None (empirical)')} |"
+    )
     lines.append(f"| Copula Override | {uss.get('copula_override', 'None (AIC selection)')} |")
     lines.append(f"| Regime Switches | {uss.get('regime_switches', 0)} |")
 
@@ -2154,19 +2357,22 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
     dist = uss.get("regime_distribution", {})
     if dist:
         lines.append("\n**Regime Distribution (historical):**\n")
-        for r, pct in sorted(dist.items(), key=lambda x: -x[1]):
-            lines.append(f"- {r}: {pct:.1%}")
+        lines.extend(f"- {r}: {pct:.1%}" for r, pct in sorted(dist.items(), key=lambda x: -x[1]))
 
     mc = uss.get("model_config", {})
     if mc and is_survival:
         lines.append("\n**Model Reconfiguration:**\n")
-        lines.append(f"- Kalman noise: {mc.get('kalman_process_noise_mult', 1.0):.1f}x process, "
-                     f"{mc.get('kalman_obs_noise_mult', 1.0):.1f}x observation")
+        lines.append(
+            f"- Kalman noise: {mc.get('kalman_process_noise_mult', 1.0):.1f}x process, "
+            f"{mc.get('kalman_obs_noise_mult', 1.0):.1f}x observation"
+        )
         cap = mc.get("nn_lookback_cap")
         if cap:
             lines.append(f"- NN lookback capped at {cap} days")
-        lines.append(f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths, "
-                     f"P{mc.get('mc_stress_percentile', 0.95) * 100:.0f} stress")
+        lines.append(
+            f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths, "
+            f"P{mc.get('mc_stress_percentile', 0.95) * 100:.0f} stress"
+        )
 
     return "\n".join(lines) + "\n"
 
@@ -2178,15 +2384,23 @@ def _build_scenario_analysis_section(profile: dict[str, Any]) -> str:
         return "*Scenario analysis not available (only runs in survival mode).*\n"
 
     lines = []
-    lines.append(f"Three-scenario Monte Carlo analysis ({sa.get('n_paths', 0):,} paths, "
-                 f"{sa.get('horizon_days', 252)} day horizon):\n")
+    lines.append(
+        f"Three-scenario Monte Carlo analysis ({sa.get('n_paths', 0):,} paths, "
+        f"{sa.get('horizon_days', 252)} day horizon):\n"
+    )
 
-    lines.append("| Scenario | Cash Runway | 90d Survival | 252d Survival | Median Return | Max Drawdown |")
-    lines.append("|:---------|:----------:|:------------:|:-------------:|:-------------:|:------------:|")
+    lines.append(
+        "| Scenario | Cash Runway | 90d Survival | 252d Survival | Median Return | Max Drawdown |"
+    )
+    lines.append(
+        "|:---------|:----------:|:------------:|:-------------:|:-------------:|:------------:|"
+    )
 
-    for key, label in [("orderly_resolution", "Orderly Resolution"),
-                       ("muddle_through", "Muddle Through"),
-                       ("catastrophic", "Catastrophic")]:
+    for key, label in [
+        ("orderly_resolution", "Orderly Resolution"),
+        ("muddle_through", "Muddle Through"),
+        ("catastrophic", "Catastrophic"),
+    ]:
         s = sa.get(key, {})
         if not s:
             continue
@@ -2196,8 +2410,7 @@ def _build_scenario_analysis_section(profile: dict[str, Any]) -> str:
         med_ret = s.get("median_return", 0)
         mdd = s.get("max_drawdown_median", 0)
         lines.append(
-            f"| **{label}** | {runway:.0f}d | {s90:.1%} | {s252:.1%} | "
-            f"{med_ret:+.1%} | {mdd:.1%} |"
+            f"| **{label}** | {runway:.0f}d | {s90:.1%} | {s252:.1%} | {med_ret:+.1%} | {mdd:.1%} |"
         )
 
     # Scenario descriptions
@@ -2216,13 +2429,19 @@ def _build_scenario_analysis_section(profile: dict[str, Any]) -> str:
         if shocks:
             lines.append("| Variable | Required Shock |")
             lines.append("|----------|---------------|")
-            for var, shock in sorted(shocks.items(), key=lambda x: abs(x[1]), reverse=True):
-                lines.append(f"| {var} | {shock:+.1%} |")
+            lines.extend(
+                f"| {var} | {shock:+.1%} |"
+                for var, shock in sorted(shocks.items(), key=lambda x: abs(x[1]), reverse=True)
+            )
         dist = rev.get("distance")
         if dist is not None:
-            lines.append(f"\n- **Distance to failure**: {dist:.3f} (Euclidean norm of shock vector)")
+            lines.append(
+                f"\n- **Distance to failure**: {dist:.3f} (Euclidean norm of shock vector)"
+            )
             if dist < 0.5:
-                lines.append("  *Very close to failure -- small shocks could trigger survival mode.*")
+                lines.append(
+                    "  *Very close to failure -- small shocks could trigger survival mode.*"
+                )
 
     return "\n".join(lines) + "\n"
 
@@ -2257,7 +2476,7 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
                     strength = c.get("strength", c.get("amplitude", "?"))
                     lines.append(
                         f"- **{period}-day cycle** (strength: {_fmt(strength)}) "
-                        f"-- approximately {int(period)//21} months"
+                        f"-- approximately {int(period) // 21} months"
                         if isinstance(period, (int, float)) and period > 21
                         else f"- **{period}-day cycle** (strength: {_fmt(strength)})"
                     )
@@ -2283,14 +2502,20 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             try:
                 td = float(tail_dep)
                 if td > 0.4:
-                    lines.append("  *High tail dependence: extreme losses tend to cluster. "
-                                "Diversification benefits reduce significantly in crises.*")
+                    lines.append(
+                        "  *High tail dependence: extreme losses tend to cluster. "
+                        "Diversification benefits reduce significantly in crises.*"
+                    )
                 elif td > 0.2:
-                    lines.append("  *Moderate tail dependence: some tendency for joint extremes. "
-                                "Standard diversification assumptions may be optimistic in stress periods.*")
+                    lines.append(
+                        "  *Moderate tail dependence: some tendency for joint extremes. "
+                        "Standard diversification assumptions may be optimistic in stress periods.*"
+                    )
                 else:
-                    lines.append("  *Low tail dependence: extreme events are relatively independent. "
-                                "Diversification benefits hold up reasonably well in crises.*")
+                    lines.append(
+                        "  *Low tail dependence: extreme events are relatively independent. "
+                        "Diversification benefits hold up reasonably well in crises.*"
+                    )
             except (TypeError, ValueError):
                 pass
         lines.append(f"- **Best-fit distribution model**: {copula_type}")
@@ -2327,7 +2552,7 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
         lines.append(
             "Sobol sensitivity analysis decomposes the variance in daily returns "
             "to determine which input factors contribute most to outcome uncertainty. "
-            "This answers: *\"What drives the risk in this investment?\"*"
+            'This answers: *"What drives the risk in this investment?"*'
         )
         lines.append("")
         first_order = sobol.get("first_order", sobol.get("S1", {}))
@@ -2335,8 +2560,10 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             lines.append("**Top risk drivers (by contribution to return variance):**")
             lines.append("")
             sorted_factors = sorted(first_order.items(), key=lambda x: x[1] or 0, reverse=True)
-            for factor, contrib in sorted_factors[:8]:
-                lines.append(f"- **{factor}**: {_pct(contrib)} of return variance")
+            lines.extend(
+                f"- **{factor}**: {_pct(contrib)} of return variance"
+                for factor, contrib in sorted_factors[:8]
+            )
             lines.append("")
 
     # Particle filter
@@ -2352,8 +2579,10 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
         )
         lines.append("")
         lines.append(f"- **State variables tracked**: {pf.get('n_states', 'N/A')}")
-        lines.append(f"- **Resampling events**: {pf.get('n_resamples', 'N/A')} "
-                     "*(more resampling = more volatile underlying state)*")
+        lines.append(
+            f"- **Resampling events**: {pf.get('n_resamples', 'N/A')} "
+            "*(more resampling = more volatile underlying state)*"
+        )
         lines.append("")
 
     # Transformer
@@ -2376,8 +2605,10 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             lines.append("**Variables the model weighted most heavily:**")
             lines.append("")
             sorted_feats = sorted(feat_imp.items(), key=lambda x: x[1] or 0, reverse=True)
-            for feat, imp in sorted_feats[:5]:
-                lines.append(f"- {_humanize_var(feat)}: attention weight {_fmt(imp, '.4f')}")
+            lines.extend(
+                f"- {_humanize_var(feat)}: attention weight {_fmt(imp, '.4f')}"
+                for feat, imp in sorted_feats[:5]
+            )
         lines.append("")
 
     # Granger causality
@@ -2393,23 +2624,29 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
         )
         lines.append("")
         lines.append(f"- **Significant causal links found**: {gc.get('n_significant_pairs', 0)}")
-        lines.append(f"- **Network density**: {_fmt(gc.get('network_density'))} "
-                     "*(higher = more interconnected system, harder to diversify)*")
-        lines.append(f"- **Variables retained after pruning**: {gc.get('n_retained', 0)} "
-                     f"(removed {gc.get('n_pruned', 0)} non-predictive variables)")
+        lines.append(
+            f"- **Network density**: {_fmt(gc.get('network_density'))} "
+            "*(higher = more interconnected system, harder to diversify)*"
+        )
+        lines.append(
+            f"- **Variables retained after pruning**: {gc.get('n_retained', 0)} "
+            f"(removed {gc.get('n_pruned', 0)} non-predictive variables)"
+        )
         lines.append("")
 
         top_pairs = gc.get("top_pairs", [])
         if top_pairs:
             lines.append("**Strongest causal links:**")
             lines.append("")
-            for pair in top_pairs[:5]:
-                if isinstance(pair, dict):
-                    lines.append(
-                        f"- {pair.get('source', '?')} -> {pair.get('target', '?')} "
-                        f"(lag: {pair.get('best_lag', '?')} days, "
-                        f"significance: {_fmt(pair.get('p_value'), '.4f')})"
-                    )
+            lines.extend(
+                (
+                    f"- {pair.get('source', '?')} -> {pair.get('target', '?')} "
+                    f"(lag: {pair.get('best_lag', '?')} days, "
+                    f"significance: {_fmt(pair.get('p_value'), '.4f')})"
+                )
+                for pair in top_pairs[:5]
+                if isinstance(pair, dict)
+            )
             lines.append("")
 
     # Dual regime classification
@@ -2425,8 +2662,9 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             "fundamental deterioration -- this dual view captures that divergence."
         )
         lines.append("")
-        lines.append(f"- **Current fundamental regime**: "
-                     f"{dr.get('fundamental_regime_current', 'N/A')}")
+        lines.append(
+            f"- **Current fundamental regime**: {dr.get('fundamental_regime_current', 'N/A')}"
+        )
 
         fund_dist = dr.get("fundamental_distribution", {})
         if fund_dist:
@@ -2486,9 +2724,11 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
                 "tier4": "Profitability",
                 "tier5": "Growth & Valuation",
             }
-            lines.append("*The algorithm adjusts model weights per tier "
-                        "(e.g., Kalman dominates for liquidity prediction, "
-                        "deep learning for growth forecasting).*")
+            lines.append(
+                "*The algorithm adjusts model weights per tier "
+                "(e.g., Kalman dominates for liquidity prediction, "
+                "deep learning for growth forecasting).*"
+            )
             lines.append("")
 
     # Candlestick pattern detection
@@ -2508,12 +2748,14 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             lines.append("")
             lines.append("**Most recent patterns:**")
             lines.append("")
-            for p in (pat_list[-5:] if isinstance(pat_list, list) else []):
-                if isinstance(p, dict):
-                    lines.append(
-                        f"- {p.get('pattern', '?')} on {p.get('date', '?')} "
-                        f"({p.get('signal', 'neutral')})"
-                    )
+            lines.extend(
+                (
+                    f"- {p.get('pattern', '?')} on {p.get('date', '?')} "
+                    f"({p.get('signal', 'neutral')})"
+                )
+                for p in (pat_list[-5:] if isinstance(pat_list, list) else [])
+                if isinstance(p, dict)
+            )
             lines.append("")
         motifs = patterns.get("motifs", [])
         discords = patterns.get("discords", [])
@@ -2541,15 +2783,16 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
         lines.append("")
         lines.append(f"- **Overall best model**: {wf.get('overall_best_model', 'N/A')}")
         lines.append(f"- **Overall MAE**: {_fmt(wf.get('overall_mae'), '.6f')}")
-        lines.append(f"- **Retrain events**: {wf.get('n_retrains', 0)} "
-                     "*(model retrained at each regime switch)*")
+        lines.append(
+            f"- **Retrain events**: {wf.get('n_retrains', 0)} "
+            "*(model retrained at each regime switch)*"
+        )
         lines.append("")
         best_by_mode = wf.get("best_model_by_mode", {})
         if best_by_mode:
             lines.append("**Best model per survival mode:**")
             lines.append("")
-            for mode, model in best_by_mode.items():
-                lines.append(f"- {mode}: **{model}**")
+            lines.extend(f"- {mode}: **{model}**" for mode, model in best_by_mode.items())
             lines.append("")
 
     # Burn-out weight calibration
@@ -2600,9 +2843,7 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             lines.append("")
             for pair in emerging[:5]:
                 if isinstance(pair, dict):
-                    lines.append(
-                        f"- {pair.get('source', '?')} -> {pair.get('target', '?')}"
-                    )
+                    lines.append(f"- {pair.get('source', '?')} -> {pair.get('target', '?')}")
                 elif isinstance(pair, (list, tuple)) and len(pair) >= 2:
                     lines.append(f"- {pair[0]} -> {pair[1]}")
             lines.append("")
@@ -2611,9 +2852,7 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             lines.append("")
             for pair in disappearing[:5]:
                 if isinstance(pair, dict):
-                    lines.append(
-                        f"- {pair.get('source', '?')} -> {pair.get('target', '?')}"
-                    )
+                    lines.append(f"- {pair.get('source', '?')} -> {pair.get('target', '?')}")
                 elif isinstance(pair, (list, tuple)) and len(pair) >= 2:
                     lines.append(f"- {pair[0]} -> {pair[1]}")
             lines.append("")
@@ -2657,9 +2896,13 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             f"- **Composite discipline score**: {_fmt(v2_score.get('latest'), '.1f')} / 100 "
             f"({vanity.get('v2_label', 'N/A')})"
         )
-        lines.append(f"- **21-day moving average**: {_fmt(vanity.get('v2_score_21d', {}).get('mean'), '.1f')}")
-        lines.append(f"- **Historical range**: {_fmt(v2_score.get('min'), '.1f')} -- "
-                     f"{_fmt(v2_score.get('max'), '.1f')}")
+        lines.append(
+            f"- **21-day moving average**: {_fmt(vanity.get('v2_score_21d', {}).get('mean'), '.1f')}"
+        )
+        lines.append(
+            f"- **Historical range**: {_fmt(v2_score.get('min'), '.1f')} -- "
+            f"{_fmt(v2_score.get('max'), '.1f')}"
+        )
         lines.append(f"- **Trend**: {vanity.get('v2_trend', 'N/A')}")
         lines.append("")
 
@@ -2724,8 +2967,10 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             # Detailed descriptions for each dimension
             lines.append("**Dimension Definitions:**")
             lines.append("")
-            for comp_key, (dim_name, description) in _dim_labels.items():
-                lines.append(f"- **{dim_name}**: {description}")
+            lines.extend(
+                f"- **{dim_name}**: {description}"
+                for (dim_name, description) in _dim_labels.values()
+            )
             lines.append("")
 
         lines.append(
@@ -2764,42 +3009,41 @@ def _build_economic_position(profile: dict[str, Any]) -> str:
     secondary = plane.get("secondary_planes", [])
 
     lines = [
-        f"The company operates primarily in the **{label}** plane of the economy "
-        f"-- it {desc}.",
+        f"The company operates primarily in the **{label}** plane of the economy -- it {desc}.",
         "",
     ]
 
     if secondary:
         sec_labels = [s.replace("_", " ").title() for s in secondary]
-        lines.append(
-            f"It also has secondary exposure to: {', '.join(sec_labels)}."
-        )
+        lines.append(f"It also has secondary exposure to: {', '.join(sec_labels)}.")
         lines.append("")
 
-    lines.extend([
-        "### How Economic Position Affects Analysis",
-        "",
-        "The company's position in the economic structure determines which "
-        "linked variables matter most:",
-        "",
-    ])
+    lines.extend(
+        [
+            "### How Economic Position Affects Analysis",
+            "",
+            "The company's position in the economic structure determines which "
+            "linked variables matter most:",
+            "",
+        ]
+    )
 
     _plane_impact = {
         "supply": "- Upstream commodity prices and input costs are primary risk factors\n"
-                  "- Downstream manufacturing demand drives revenue\n"
-                  "- Macro indicators (GDP, industrial production) have direct impact",
+        "- Downstream manufacturing demand drives revenue\n"
+        "- Macro indicators (GDP, industrial production) have direct impact",
         "manufacturing": "- Both upstream supply costs and downstream demand affect margins\n"
-                        "- Technology and R&D cycles create competitive dynamics\n"
-                        "- Capital expenditure and capacity utilisation are key drivers",
+        "- Technology and R&D cycles create competitive dynamics\n"
+        "- Capital expenditure and capacity utilisation are key drivers",
         "consumption": "- Consumer sentiment and disposable income drive revenue\n"
-                      "- GDP growth and employment directly affect demand\n"
-                      "- Brand strength and market share determine competitive position",
+        "- GDP growth and employment directly affect demand\n"
+        "- Brand strength and market share determine competitive position",
         "logistics": "- Global trade volumes and shipping rates drive revenue\n"
-                    "- Fuel costs and infrastructure capacity are key constraints\n"
-                    "- Acts as a bridge connecting supply and demand planes",
+        "- Fuel costs and infrastructure capacity are key constraints\n"
+        "- Acts as a bridge connecting supply and demand planes",
         "financial_services": "- Interest rates and monetary policy directly affect margins\n"
-                             "- Credit quality and default rates are survival-critical\n"
-                             "- Systemic risk means this company's health affects all other planes",
+        "- Credit quality and default rates are survival-critical\n"
+        "- Systemic risk means this company's health affects all other planes",
     }
 
     lines.append(_plane_impact.get(primary, "- General economic conditions apply"))
@@ -2808,7 +3052,9 @@ def _build_economic_position(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _build_key_indicators_table(profile: dict[str, Any], mode: ReportMode = ReportMode.RESULTS) -> str:
+def _build_key_indicators_table(
+    profile: dict[str, Any], mode: ReportMode = ReportMode.RESULTS
+) -> str:
     """Build a Key Financial Indicators summary table.
 
     In LEARN mode, each indicator includes a plain-English explanation.
@@ -2829,56 +3075,120 @@ def _build_key_indicators_table(profile: dict[str, Any], mode: ReportMode = Repo
 
     # Indicator definitions: (label, value_key, format, learn_explanation)
     _INDICATORS: list[tuple[str, str, str, str]] = [
-        ("P/E Ratio", "pe_ratio_calc", ".1f",
-         "How much investors pay per dollar of earnings. "
-         "Lower than sector average may suggest undervaluation."),
-        ("P/B Ratio", "pb_ratio", ".2f",
-         "Market price relative to book value. "
-         "Below 1.0 means the market values the company below its net assets."),
-        ("EV/EBITDA", "ev_to_ebitda", ".1f",
-         "Enterprise value relative to operating cash earnings. "
-         "Lower values suggest cheaper valuation relative to cash generation."),
-        ("Gross Margin", "gross_margin", ".1%",
-         "Percentage of revenue retained after direct costs. "
-         "Higher is better -- shows pricing power and cost efficiency."),
-        ("Operating Margin", "operating_margin", ".1%",
-         "Percentage of revenue left after all operating expenses. "
-         "Measures core business profitability before interest and taxes."),
-        ("Net Margin", "net_margin", ".1%",
-         "Percentage of revenue that becomes profit. "
-         "The bottom line -- what shareholders actually keep."),
-        ("ROE", "roe", ".1%",
-         "Return on Equity -- profit generated per dollar of shareholder investment. "
-         "Above 15% is generally considered strong."),
-        ("ROA", "roa", ".1%",
-         "Return on Assets -- how efficiently the company uses its total assets "
-         "to generate profit. Higher means better asset utilization."),
-        ("Current Ratio", "current_ratio", ".2f",
-         "Can the company pay its short-term bills? Above 1.0 means yes. "
-         "Below 1.0 means current debts exceed current assets -- a warning sign."),
-        ("Debt-to-Equity", "debt_to_equity_abs", ".2f",
-         "Total debt relative to shareholder equity. "
-         "Above 2.0 means the company is heavily leveraged."),
-        ("Interest Coverage", "interest_coverage", ".1f",
-         "How many times operating profit covers interest payments. "
-         "Below 1.5 means the company struggles to service its debt."),
-        ("FCF Yield", "fcf_yield", ".1%",
-         "Free cash flow relative to market cap. "
-         "Higher means more cash generated per dollar of market value."),
-        ("Revenue Growth YoY", "revenue_growth_yoy", ".1%",
-         "Year-over-year revenue growth rate. "
-         "Shows whether the business is expanding or contracting."),
-        ("Volatility (21d)", "volatility_21d", ".1%",
-         "How much the stock price fluctuates day-to-day. "
-         "Higher volatility means more risk but also more opportunity."),
-        ("Market Beta", "beta_252d", ".2f",
-         "Measures how much the stock moves relative to the market. "
-         "Beta > 1 means it amplifies market moves (higher risk/reward). "
-         "Beta < 1 means it dampens market moves (defensive). "
-         "Beta = 1 means it tracks the market exactly."),
-        ("Max Drawdown (1Y)", "drawdown_252d", ".1%",
-         "Largest peak-to-trough decline in the past year. "
-         "Shows the worst-case loss an investor would have experienced."),
+        (
+            "P/E Ratio",
+            "pe_ratio_calc",
+            ".1f",
+            "How much investors pay per dollar of earnings. "
+            "Lower than sector average may suggest undervaluation.",
+        ),
+        (
+            "P/B Ratio",
+            "pb_ratio",
+            ".2f",
+            "Market price relative to book value. "
+            "Below 1.0 means the market values the company below its net assets.",
+        ),
+        (
+            "EV/EBITDA",
+            "ev_to_ebitda",
+            ".1f",
+            "Enterprise value relative to operating cash earnings. "
+            "Lower values suggest cheaper valuation relative to cash generation.",
+        ),
+        (
+            "Gross Margin",
+            "gross_margin",
+            ".1%",
+            "Percentage of revenue retained after direct costs. "
+            "Higher is better -- shows pricing power and cost efficiency.",
+        ),
+        (
+            "Operating Margin",
+            "operating_margin",
+            ".1%",
+            "Percentage of revenue left after all operating expenses. "
+            "Measures core business profitability before interest and taxes.",
+        ),
+        (
+            "Net Margin",
+            "net_margin",
+            ".1%",
+            "Percentage of revenue that becomes profit. "
+            "The bottom line -- what shareholders actually keep.",
+        ),
+        (
+            "ROE",
+            "roe",
+            ".1%",
+            "Return on Equity -- profit generated per dollar of shareholder investment. "
+            "Above 15% is generally considered strong.",
+        ),
+        (
+            "ROA",
+            "roa",
+            ".1%",
+            "Return on Assets -- how efficiently the company uses its total assets "
+            "to generate profit. Higher means better asset utilization.",
+        ),
+        (
+            "Current Ratio",
+            "current_ratio",
+            ".2f",
+            "Can the company pay its short-term bills? Above 1.0 means yes. "
+            "Below 1.0 means current debts exceed current assets -- a warning sign.",
+        ),
+        (
+            "Debt-to-Equity",
+            "debt_to_equity_abs",
+            ".2f",
+            "Total debt relative to shareholder equity. "
+            "Above 2.0 means the company is heavily leveraged.",
+        ),
+        (
+            "Interest Coverage",
+            "interest_coverage",
+            ".1f",
+            "How many times operating profit covers interest payments. "
+            "Below 1.5 means the company struggles to service its debt.",
+        ),
+        (
+            "FCF Yield",
+            "fcf_yield",
+            ".1%",
+            "Free cash flow relative to market cap. "
+            "Higher means more cash generated per dollar of market value.",
+        ),
+        (
+            "Revenue Growth YoY",
+            "revenue_growth_yoy",
+            ".1%",
+            "Year-over-year revenue growth rate. "
+            "Shows whether the business is expanding or contracting.",
+        ),
+        (
+            "Volatility (21d)",
+            "volatility_21d",
+            ".1%",
+            "How much the stock price fluctuates day-to-day. "
+            "Higher volatility means more risk but also more opportunity.",
+        ),
+        (
+            "Market Beta",
+            "beta_252d",
+            ".2f",
+            "Measures how much the stock moves relative to the market. "
+            "Beta > 1 means it amplifies market moves (higher risk/reward). "
+            "Beta < 1 means it dampens market moves (defensive). "
+            "Beta = 1 means it tracks the market exactly.",
+        ),
+        (
+            "Max Drawdown (1Y)",
+            "drawdown_252d",
+            ".1%",
+            "Largest peak-to-trough decline in the past year. "
+            "Shows the worst-case loss an investor would have experienced.",
+        ),
     ]
 
     lines = ["### Key Financial Indicators", ""]
@@ -2976,14 +3286,18 @@ def _build_institutional_ownership_deep_section(profile: dict[str, Any]) -> str:
 
         shared = contagion.get("shared_institutions", [])
         if shared:
-            lines.append(f"**Shared institutions ({contagion.get('n_shared', 0)}):** {', '.join(shared[:5])}")
+            lines.append(
+                f"**Shared institutions ({contagion.get('n_shared', 0)}):** {', '.join(shared[:5])}"
+            )
             lines.append("")
 
         lines.append("| Metric | Value |")
         lines.append("|--------|-------|")
         lines.append(f"| Bipartite centrality | {contagion.get('bipartite_centrality', 0):.3f} |")
         lines.append(f"| Network density | {contagion.get('network_density', 0):.3f} |")
-        lines.append(f"| Most influential institution | {contagion.get('most_influential_institution', 'N/A')} |")
+        lines.append(
+            f"| Most influential institution | {contagion.get('most_influential_institution', 'N/A')} |"
+        )
         lines.append("")
 
         lines.append("### Crowding & Liquidity Risk")
@@ -3131,10 +3445,20 @@ def _build_product_catalysts_section(profile: dict[str, Any]) -> str:
 
     lines.append(f"| News Catalyst Score | {news:.2f} | {n_articles} catalyst articles |")
 
-    earn_label = "Strong positive" if earnings > 0.5 else "Positive" if earnings > 0 else "Negative" if earnings < -0.5 else "Neutral"
+    earn_label = (
+        "Strong positive"
+        if earnings > 0.5
+        else "Positive"
+        if earnings > 0
+        else "Negative"
+        if earnings < -0.5
+        else "Neutral"
+    )
     lines.append(f"| Earnings Momentum | {earnings:+.2f} | {earn_label} |")
 
-    lines.append(f"| Revenue Diversification | {rev_div:.3f} | {'Shifting' if rev_div > 0.1 else 'Stable'} |")
+    lines.append(
+        f"| Revenue Diversification | {rev_div:.3f} | {'Shifting' if rev_div > 0.1 else 'Stable'} |"
+    )
     lines.append("")
 
     if score >= 0.5:
@@ -3264,12 +3588,12 @@ def _build_geopolitical_risk_section(profile: dict[str, Any]) -> str:
             lines.append("")
             lines.append("| Entity | Country | Relationship | Risk Type | Severity | Reason |")
             lines.append("|--------|---------|-------------|-----------|----------|--------|")
-            for e in affected:
-                lines.append(
-                    f"| {e.get('name', 'N/A')} | {e.get('country', '')} | "
-                    f"{e.get('group', '')} | {e.get('risk_type', '')} | "
-                    f"{_fmt(e.get('severity'), '.0%')} | {e.get('reason', '')} |"
-                )
+            lines.extend(
+                f"| {e.get('name', 'N/A')} | {e.get('country', '')} | "
+                f"{e.get('group', '')} | {e.get('risk_type', '')} | "
+                f"{_fmt(e.get('severity'), '.0%')} | {e.get('reason', '')} |"
+                for e in affected
+            )
             lines.append("")
 
             sc_risk = linked_conflict.get("supply_chain_risk_score", 0)
@@ -3277,19 +3601,25 @@ def _build_geopolitical_risk_section(profile: dict[str, Any]) -> str:
             comp_adv = linked_conflict.get("competitive_advantage_score", 0)
 
             if sc_risk > 0:
-                lines.append(f"**Supply Chain Risk:** {_fmt(sc_risk, '.0%')} -- "
-                             "linked suppliers or logistics partners operate in conflict zones. "
-                             "Disruption to raw materials, components, or shipping is probable.")
+                lines.append(
+                    f"**Supply Chain Risk:** {_fmt(sc_risk, '.0%')} -- "
+                    "linked suppliers or logistics partners operate in conflict zones. "
+                    "Disruption to raw materials, components, or shipping is probable."
+                )
                 lines.append("")
             if rev_risk > 0:
-                lines.append(f"**Revenue Exposure:** {_fmt(rev_risk, '.0%')} -- "
-                             "linked customers operate in conflict zones. "
-                             "Demand contraction, payment delays, or market exit risk.")
+                lines.append(
+                    f"**Revenue Exposure:** {_fmt(rev_risk, '.0%')} -- "
+                    "linked customers operate in conflict zones. "
+                    "Demand contraction, payment delays, or market exit risk."
+                )
                 lines.append("")
             if comp_adv > 0:
-                lines.append(f"**Competitive Advantage:** {_fmt(comp_adv, '.0%')} -- "
-                             "competitors are impaired by conflict. "
-                             "Potential market share gains if supply chains are diversified.")
+                lines.append(
+                    f"**Competitive Advantage:** {_fmt(comp_adv, '.0%')} -- "
+                    "competitors are impaired by conflict. "
+                    "Potential market share gains if supply chains are diversified."
+                )
                 lines.append("")
 
         summary = linked_conflict.get("linked_conflict_summary", "")
@@ -3405,9 +3735,7 @@ def _build_six_swiss_exchange_section(profile: dict[str, Any]) -> str:
         "- Insider buy/sell transactions are scored for conviction "
         "(buy-weighted net flow adjusted by transaction volume)"
     )
-    lines.append(
-        "- This signal feeds into the sentiment and market stability analysis"
-    )
+    lines.append("- This signal feeds into the sentiment and market stability analysis")
     lines.append("")
 
     # --- 4. Merton Credit Risk ---
@@ -3499,11 +3827,11 @@ def _build_corporate_structure_section(profile: dict[str, Any]) -> str:
         lines.append("**Parent Companies:**\n")
         lines.append("| Name | Country | LEI | Relationship |")
         lines.append("|------|---------|-----|-------------|")
-        for p in parents:
-            lines.append(
-                f"| {p.get('name', 'N/A')} | {p.get('country', 'N/A')} "
-                f"| {p.get('lei', 'N/A')[:20]} | {p.get('relationship', 'parent')} |"
-            )
+        lines.extend(
+            f"| {p.get('name', 'N/A')} | {p.get('country', 'N/A')} "
+            f"| {p.get('lei', 'N/A')[:20]} | {p.get('relationship', 'parent')} |"
+            for p in parents
+        )
         lines.append("")
 
     n_subs = cs.get("n_subsidiaries", 0)
@@ -3519,11 +3847,11 @@ def _build_corporate_structure_section(profile: dict[str, Any]) -> str:
         if subs:
             lines.append("| Name | Country | LEI |")
             lines.append("|------|---------|-----|")
-            for s in subs[:10]:
-                lines.append(
-                    f"| {s.get('name', 'N/A')} | {s.get('country', 'N/A')} "
-                    f"| {s.get('lei', 'N/A')[:20]} |"
-                )
+            lines.extend(
+                f"| {s.get('name', 'N/A')} | {s.get('country', 'N/A')} "
+                f"| {s.get('lei', 'N/A')[:20]} |"
+                for s in subs[:10]
+            )
             if n_subs > 10:
                 lines.append(f"\n*... and {n_subs - 10} more subsidiaries.*")
     else:
@@ -3557,8 +3885,7 @@ def _build_filing_calendar_section(profile: dict[str, Any]) -> str:
     gaps = fc.get("gaps", [])
     if gaps:
         lines.append(f"\n**Filing Gaps Detected:** {len(gaps)}")
-        for gap in gaps[:5]:
-            lines.append(f"  - {gap}")
+        lines.extend(f"  - {gap}" for gap in gaps[:5])
 
     next_filing = fc.get("next_expected_filing", {})
     if next_filing and next_filing.get("available", False):
@@ -3619,8 +3946,7 @@ def _build_supply_chain_stress_section(profile: dict[str, Any]) -> str:
     ]
     if sources:
         lines.append("\n**Stress Sources:**")
-        for src in sources:
-            lines.append(f"  - {src}")
+        lines.extend(f"  - {src}" for src in sources)
 
     return "\n".join(lines)
 
@@ -3648,7 +3974,13 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
         if freq_regimes:
             lines.append("| Frequency | Regime |")
             lines.append("|-----------|--------|")
-            _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
+            _freq_labels = {
+                "A": "Annual",
+                "Q": "Quarterly",
+                "M": "Monthly",
+                "W": "Weekly",
+                "D": "Daily",
+            }
             for f, r in freq_regimes.items():
                 label = _freq_labels.get(f, f)
                 marker = "" if r == consensus else " **"
@@ -3671,7 +4003,13 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
         if per_freq:
             lines.append("| Frequency | Survival Probability |")
             lines.append("|-----------|---------------------|")
-            _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
+            _freq_labels = {
+                "A": "Annual",
+                "Q": "Quarterly",
+                "M": "Monthly",
+                "W": "Weekly",
+                "D": "Daily",
+            }
             for f, p in per_freq.items():
                 label = _freq_labels.get(f, f)
                 marker = " (weakest)" if f == weakest else ""
@@ -3703,50 +4041,60 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
         lines.append("### Frequency Pipeline Summary\n")
         lines.append("| Frequency | Periods | Trend | Regime | Survival | Time |")
         lines.append("|-----------|---------|-------|--------|----------|------|")
-        for f, data in fs.items():
-            lines.append(
-                f"| {data.get('label', f)} | {data.get('n_periods', 0)} "
-                f"| {data.get('trend_direction', 'N/A')} "
-                f"| {data.get('regime_label', 'N/A')} "
-                f"| {data.get('survival_probability', 0):.1%} "
-                f"| {data.get('elapsed_seconds', 0):.1f}s |"
-            )
+        lines.extend(
+            f"| {data.get('label', f)} | {data.get('n_periods', 0)} "
+            f"| {data.get('trend_direction', 'N/A')} "
+            f"| {data.get('regime_label', 'N/A')} "
+            f"| {data.get('survival_probability', 0):.1%} "
+            f"| {data.get('elapsed_seconds', 0):.1f}s |"
+            for f, data in fs.items()
+        )
         lines.append("")
 
     # v2 fields (from advanced frequency fusion, PR#2+)
     disagreement = mf.get("disagreement", {})
     if disagreement and disagreement.get("shape", "unknown") != "unknown":
         lines.append("### Cross-Frequency Disagreement\n")
-        lines.append(f"**Shape:** {disagreement.get('shape', 'N/A')} "
-                     f"(score: {disagreement.get('score', 0):.2f}, "
-                     f"diversity: {disagreement.get('cosine_diversity', 0):.2f})\n")
+        lines.append(
+            f"**Shape:** {disagreement.get('shape', 'N/A')} "
+            f"(score: {disagreement.get('score', 0):.2f}, "
+            f"diversity: {disagreement.get('cosine_diversity', 0):.2f})\n"
+        )
 
     confirmed_breaks = mf.get("confirmed_breaks", [])
     if confirmed_breaks:
         lines.append("### Confirmed Structural Breaks\n")
         lines.append("| Date | Source | Confirming | Confidence |")
         lines.append("|------|--------|------------|------------|")
-        for brk in confirmed_breaks[:10]:
-            lines.append(
-                f"| {brk.get('date', 'N/A')} "
-                f"| {brk.get('source_freq', '?')} "
-                f"| {brk.get('n_confirming', 0)} frequencies "
-                f"| {brk.get('confidence', 'low')} |"
-            )
+        lines.extend(
+            f"| {brk.get('date', 'N/A')} "
+            f"| {brk.get('source_freq', '?')} "
+            f"| {brk.get('n_confirming', 0)} frequencies "
+            f"| {brk.get('confidence', 'low')} |"
+            for brk in confirmed_breaks[:10]
+        )
         lines.append("")
 
     meta_weights = mf.get("meta_learner_weights", {})
     if meta_weights:
         lines.append("### Meta-Learner Frequency Weights\n")
-        _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
+        _freq_labels = {
+            "A": "Annual",
+            "Q": "Quarterly",
+            "M": "Monthly",
+            "W": "Weekly",
+            "D": "Daily",
+        }
         for f, w in sorted(meta_weights.items(), key=lambda x: -x[1]):
             label = _freq_labels.get(f, f)
             lines.append(f"- **{label}:** {w:.1%}")
         lines.append("")
 
     if mf.get("cointegrated"):
-        lines.append(f"**Cointegration:** Frequencies are cointegrated "
-                     f"(ECT = {mf.get('cointegration_ect', 0):.4f})\n")
+        lines.append(
+            f"**Cointegration:** Frequencies are cointegrated "
+            f"(ECT = {mf.get('cointegration_ect', 0):.4f})\n"
+        )
 
     # Cross-frequency momentum (Moskowitz, Ooi & Pedersen 2012)
     cfm_score = mf.get("cross_freq_momentum_score")
@@ -3759,7 +4107,13 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
         if cfm_agreement is not None:
             lines.append(f"**Agreement Ratio:** {cfm_agreement:.0%}")
         if cfm_leading:
-            _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
+            _freq_labels = {
+                "A": "Annual",
+                "Q": "Quarterly",
+                "M": "Monthly",
+                "W": "Weekly",
+                "D": "Daily",
+            }
             lines.append(f"**Leading Frequency:** {_freq_labels.get(cfm_leading, cfm_leading)}")
         if cfm_regime:
             lines.append(f"**Momentum Regime:** {cfm_regime}")
@@ -3799,7 +4153,13 @@ def _build_investment_thesis_scorecard(profile: dict[str, Any]) -> str:
         cf_score = 80 if fcf_yield > 0.05 else 60 if fcf_yield > 0 else 25
     runway = fh.get("runway_months")
     if isinstance(runway, (int, float)):
-        cf_score = min(100, cf_score + 15) if runway > 24 else max(0, cf_score - 20) if runway < 6 else cf_score
+        cf_score = (
+            min(100, cf_score + 15)
+            if runway > 24
+            else max(0, cf_score - 20)
+            if runway < 6
+            else cf_score
+        )
 
     bs_score = 50
     z_score = fh.get("altman_z_score")
@@ -3821,12 +4181,17 @@ def _build_investment_thesis_scorecard(profile: dict[str, Any]) -> str:
     if isinstance(pe, (int, float)):
         val_score = 75 if 5 < pe < 20 else 50 if pe < 40 else 30
 
-    composite = int(0.25 * eq_score + 0.25 * cf_score + 0.20 * bs_score + 0.15 * inf_score + 0.15 * val_score)
+    composite = int(
+        0.25 * eq_score + 0.25 * cf_score + 0.20 * bs_score + 0.15 * inf_score + 0.15 * val_score
+    )
 
     def _label(s):
-        if s >= 75: return "STRONG"
-        if s >= 55: return "ADEQUATE"
-        if s >= 35: return "WEAK"
+        if s >= 75:
+            return "STRONG"
+        if s >= 55:
+            return "ADEQUATE"
+        if s >= 35:
+            return "WEAK"
         return "CRITICAL"
 
     def _bar(s):
@@ -3834,11 +4199,19 @@ def _build_investment_thesis_scorecard(profile: dict[str, Any]) -> str:
 
     lines.append("| Tier | Score | Rating | Visual |")
     lines.append("|------|-------|--------|--------|")
-    for name, score in [("Earnings Quality", eq_score), ("Cash Flow", cf_score),
-                        ("Balance Sheet", bs_score), ("Inflection / Catalysts", inf_score),
-                        ("Valuation", val_score)]:
-        lines.append(f"| {name} | {score}/100 | {_label(score)} | `{_bar(score)}` |")
-    lines.append(f"| **COMPOSITE** | **{composite}/100** | **{_label(composite)}** | `{_bar(composite)}` |")
+    lines.extend(
+        f"| {name} | {score}/100 | {_label(score)} | `{_bar(score)}` |"
+        for name, score in [
+            ("Earnings Quality", eq_score),
+            ("Cash Flow", cf_score),
+            ("Balance Sheet", bs_score),
+            ("Inflection / Catalysts", inf_score),
+            ("Valuation", val_score),
+        ]
+    )
+    lines.append(
+        f"| **COMPOSITE** | **{composite}/100** | **{_label(composite)}** | `{_bar(composite)}` |"
+    )
     lines.append("")
 
     if pos.get("available"):
@@ -3875,9 +4248,13 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
 
     # Strong vs weak classification
     if strong:
-        lines.append(f"**Predictive signals ({len(strong)}):** {', '.join(f'`{s}`' for s in strong[:10])}")
+        lines.append(
+            f"**Predictive signals ({len(strong)}):** {', '.join(f'`{s}`' for s in strong[:10])}"
+        )
     if weak:
-        lines.append(f"**Weak/noisy signals ({len(weak)}):** {', '.join(f'`{s}`' for s in weak[:10])}")
+        lines.append(
+            f"**Weak/noisy signals ({len(weak)}):** {', '.join(f'`{s}`' for s in weak[:10])}"
+        )
     lines.append("")
 
     # IC matrix table
@@ -3885,7 +4262,9 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
     if ic_matrix:
         # Get all horizons from first entry
         sample_key = next(iter(ic_matrix))
-        horizons = sorted(ic_matrix[sample_key].keys()) if isinstance(ic_matrix[sample_key], dict) else []
+        horizons = (
+            sorted(ic_matrix[sample_key].keys()) if isinstance(ic_matrix[sample_key], dict) else []
+        )
 
         if horizons:
             header = "| Signal | " + " | ".join(f"IC ({h})" for h in horizons) + " | Speed |"
@@ -3897,7 +4276,9 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
             # Sort by absolute IC of first horizon
             sorted_signals = sorted(
                 ic_matrix.items(),
-                key=lambda x: abs(list(x[1].values())[0]) if isinstance(x[1], dict) and x[1] else 0,
+                key=lambda x: (
+                    abs(next(iter(x[1].values()))) if isinstance(x[1], dict) and x[1] else 0
+                ),
                 reverse=True,
             )
             for sig_name, horizons_dict in sorted_signals[:15]:
@@ -3910,12 +4291,20 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
 
     # Interpretation
     lines.append("**Interpretation:**")
-    lines.append("- Signals with |ICIR| above threshold are classified as **predictive** and receive priority in the ensemble")
-    lines.append(f"- **{len(weak)}** weak signals were pruned from temporal model features to reduce overfitting")
+    lines.append(
+        "- Signals with |ICIR| above threshold are classified as **predictive** and receive priority in the ensemble"
+    )
+    lines.append(
+        f"- **{len(weak)}** weak signals were pruned from temporal model features to reduce overfitting"
+    )
     if best_ic > 0:
-        lines.append(f"- Positive IC for `{best_signal}` indicates it has genuine forward-return predictive power")
+        lines.append(
+            f"- Positive IC for `{best_signal}` indicates it has genuine forward-return predictive power"
+        )
     elif best_ic < 0:
-        lines.append(f"- Negative IC for `{best_signal}` indicates contrarian signal (high values predict lower returns)")
+        lines.append(
+            f"- Negative IC for `{best_signal}` indicates contrarian signal (high values predict lower returns)"
+        )
 
     return "\n".join(lines) + "\n"
 
@@ -3958,7 +4347,9 @@ def _build_position_signal_section(profile: dict[str, Any]) -> str:
         lines.append(f"**Track Record:** {total} predictions logged")
         n_filled = pl.get("n_filled", 0)
         if n_filled > 0:
-            lines.append(f"  - {n_filled} evaluated, hit rate={pl.get('hit_rate', 0):.1%}, IC={pl.get('realized_ic', 0):.4f}")
+            lines.append(
+                f"  - {n_filled} evaluated, hit rate={pl.get('hit_rate', 0):.1%}, IC={pl.get('realized_ic', 0):.4f}"
+            )
     lines.append("")
     lines.append("> *Directional conviction signal, not investment advice.*")
     return "\n".join(lines)
@@ -3977,9 +4368,11 @@ def _build_synergies_section(profile: dict[str, Any]) -> str:
 
     ucn = syn.get("unified_causal_network", {})
     if ucn:
-        lines.append(f"**Unified Causal Network:** {ucn.get('n_pairs', 0)} pairs, "
-                      f"density={ucn.get('density', 0):.3f}, "
-                      f"{ucn.get('n_retained', 0)} variables retained")
+        lines.append(
+            f"**Unified Causal Network:** {ucn.get('n_pairs', 0)} pairs, "
+            f"density={ucn.get('density', 0):.3f}, "
+            f"{ucn.get('n_retained', 0)} variables retained"
+        )
 
     n_vars = syn.get("variables_after_pruning", 0)
     if n_vars:
@@ -4000,36 +4393,49 @@ def _build_synergies_section(profile: dict[str, Any]) -> str:
 # Hedge Fund Analysis sections (23-29)
 # ---------------------------------------------------------------------------
 
+
 def _build_hf_earnings_quality(profile: dict[str, Any]) -> str:
     """Section 23: HF Earnings Quality (Tier 1)."""
     hf = profile.get("hedge_fund", {})
     if not hf.get("available"):
         return "*Hedge fund analysis not available.*\n"
-    lines = ["Forensic earnings quality assessment using FCF quality scoring, accruals analysis, and smoothing detection.\n"]
+    lines = [
+        "Forensic earnings quality assessment using FCF quality scoring, accruals analysis, and smoothing detection.\n"
+    ]
     fcf = hf.get("fcf_quality", {})
     if fcf.get("available"):
-        lines.append(f"**FCF Quality Score:** {fcf.get('score', 'N/A'):.0f}/100 ({fcf.get('label', '')})")
+        lines.append(
+            f"**FCF Quality Score:** {fcf.get('score', 'N/A'):.0f}/100 ({fcf.get('label', '')})"
+        )
         if fcf.get("narrative"):
             lines.append(f"> {fcf['narrative']}")
     acc = hf.get("accruals_forensic", {})
     if acc.get("available"):
-        lines.append(f"\n**Accruals Red Flag:** {acc.get('red_flag_score', 'N/A'):.0f}/100 ({acc.get('label', '')})")
+        lines.append(
+            f"\n**Accruals Red Flag:** {acc.get('red_flag_score', 'N/A'):.0f}/100 ({acc.get('label', '')})"
+        )
         if acc.get("narrative"):
             lines.append(f"> {acc['narrative']}")
     sm = hf.get("smoothing", {})
     if sm.get("available"):
-        lines.append(f"\n**Smoothing Index:** {sm.get('smoothing_index', 'N/A'):.0f}/100 ({sm.get('label', '')})")
+        lines.append(
+            f"\n**Smoothing Index:** {sm.get('smoothing_index', 'N/A'):.0f}/100 ({sm.get('label', '')})"
+        )
         if sm.get("narrative"):
             lines.append(f"> {sm['narrative']}")
     # Advanced: Piotroski + Forensic CF
     adv = hf.get("advanced", {})
     if adv.get("available"):
-        lines.append(f"\n**Piotroski F-Score:** {adv.get('piotroski_f_score', 'N/A')}/9 ({adv.get('piotroski_label', '')})")
+        lines.append(
+            f"\n**Piotroski F-Score:** {adv.get('piotroski_f_score', 'N/A')}/9 ({adv.get('piotroski_label', '')})"
+        )
         fc = adv.get("forensic_cashflow", {})
         if fc.get("available") and fc.get("flags"):
             lines.append(f"**Forensic Cash Flow Flags:** {len(fc['flags'])} detected")
-            for f in fc["flags"][:3]:
-                lines.append(f"  - [{f.get('severity','?')}] {f.get('type','')}: {f.get('detail','')}")
+            lines.extend(
+                f"  - [{f.get('severity', '?')}] {f.get('type', '')}: {f.get('detail', '')}"
+                for f in fc["flags"][:3]
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -4041,15 +4447,25 @@ def _build_hf_cash_flow(profile: dict[str, Any]) -> str:
     lines = ["Cash flow sustainability and stress testing.\n"]
     db = hf.get("dividend_burn", {})
     if db.get("available"):
-        lines.append(f"**Dividend Burn Risk:** {db.get('risk_score', 'N/A'):.0f}/100 ({db.get('label', '')})")
+        lines.append(
+            f"**Dividend Burn Risk:** {db.get('risk_score', 'N/A'):.0f}/100 ({db.get('label', '')})"
+        )
     rs = hf.get("return_spread", {})
     if rs.get("available"):
         spread = rs.get("spread_bps")
-        lines.append(f"**CROA vs ROIC Spread:** {spread:.0f} bps ({rs.get('quality_label', '')})" if spread else "**CROA vs ROIC:** N/A")
+        lines.append(
+            f"**CROA vs ROIC Spread:** {spread:.0f} bps ({rs.get('quality_label', '')})"
+            if spread
+            else "**CROA vs ROIC:** N/A"
+        )
         # DuPont 5-factor decomposition (Palepu, Healy & Peek 2019)
-        dupont_keys = [("dupont_tax_burden", "Tax Burden"), ("dupont_interest_burden", "Interest Burden"),
-                       ("dupont_operating_margin", "Operating Margin"), ("dupont_asset_turnover", "Asset Turnover"),
-                       ("dupont_equity_multiplier", "Equity Multiplier")]
+        dupont_keys = [
+            ("dupont_tax_burden", "Tax Burden"),
+            ("dupont_interest_burden", "Interest Burden"),
+            ("dupont_operating_margin", "Operating Margin"),
+            ("dupont_asset_turnover", "Asset Turnover"),
+            ("dupont_equity_multiplier", "Equity Multiplier"),
+        ]
         dupont_vals = {k: rs.get(k) for k, _ in dupont_keys if rs.get(k) is not None}
         if dupont_vals:
             lines.append("\n**DuPont Decomposition:**")
@@ -4059,7 +4475,9 @@ def _build_hf_cash_flow(profile: dict[str, Any]) -> str:
                     lines.append(f"  - {label}: {v:.3f}")
     ol = hf.get("operating_leverage", {})
     if ol.get("available"):
-        lines.append(f"**Operating Leverage (DOL):** {ol.get('dol', 'N/A')}, sensitivity={ol.get('earnings_sensitivity', '')}")
+        lines.append(
+            f"**Operating Leverage (DOL):** {ol.get('dol', 'N/A')}, sensitivity={ol.get('earnings_sensitivity', '')}"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -4071,12 +4489,18 @@ def _build_hf_balance_sheet(profile: dict[str, Any]) -> str:
     lines = ["Balance sheet hidden risks and leverage stress scenarios.\n"]
     obs = hf.get("obs_risk", {})
     if obs.get("available"):
-        lines.append(f"**Off-Balance-Sheet Risk:** {obs.get('risk_score', 'N/A'):.0f}/100 ({obs.get('label', '')})")
+        lines.append(
+            f"**Off-Balance-Sheet Risk:** {obs.get('risk_score', 'N/A'):.0f}/100 ({obs.get('label', '')})"
+        )
     aq = hf.get("asset_quality", {})
     if aq.get("available"):
-        lines.append(f"**Asset Quality Deterioration:** {aq.get('deterioration_score', 'N/A'):.0f}/100 ({aq.get('label', '')})")
+        lines.append(
+            f"**Asset Quality Deterioration:** {aq.get('deterioration_score', 'N/A'):.0f}/100 ({aq.get('label', '')})"
+        )
         if aq.get("dso"):
-            lines.append(f"  DSO: {aq['dso']:.0f} days (change: {aq.get('dso_change_pct', 0):+.1f}%)")
+            lines.append(
+                f"  DSO: {aq['dso']:.0f} days (change: {aq.get('dso_change_pct', 0):+.1f}%)"
+            )
     ls = hf.get("leverage_stress", {})
     if ls.get("available"):
         lines.append("\n**Leverage Stress Scenarios:**\n")
@@ -4087,11 +4511,15 @@ def _build_hf_balance_sheet(profile: dict[str, Any]) -> str:
             de = sc.get("debt_to_ebitda")
             ic = sc.get("interest_coverage")
             cb = "BREACH" if sc.get("covenant_breach") else "OK"
-            lines.append(f"| {sc_name.replace('_', ' ').title()} | {f'{de:.1f}x' if de else 'N/A'} | {f'{ic:.1f}x' if ic else 'N/A'} | {cb} |")
+            lines.append(
+                f"| {sc_name.replace('_', ' ').title()} | {f'{de:.1f}x' if de else 'N/A'} | {f'{ic:.1f}x' if ic else 'N/A'} | {cb} |"
+            )
     # Advanced: Altman Z''
     adv = hf.get("advanced", {})
     if adv.get("available") and adv.get("altman_z_double_prime"):
-        lines.append(f"\n**Altman Z'' (non-US):** {adv['altman_z_double_prime']:.2f} ({adv.get('altman_z_dp_zone', '')})")
+        lines.append(
+            f"\n**Altman Z'' (non-US):** {adv['altman_z_double_prime']:.2f} ({adv.get('altman_z_dp_zone', '')})"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -4103,18 +4531,24 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
     lines = ["Momentum, growth quality, and earnings surprise probability.\n"]
     mom = hf.get("momentum", {})
     if mom.get("available"):
-        lines.append(f"**Momentum Score:** {mom.get('score', 'N/A'):.0f}/100 ({mom.get('label', '')})")
+        lines.append(
+            f"**Momentum Score:** {mom.get('score', 'N/A'):.0f}/100 ({mom.get('label', '')})"
+        )
         if mom.get("inflection_detected"):
             lines.append("> **Inflection detected:** momentum is reversing")
     gq = hf.get("growth_quality", {})
     if gq.get("available"):
-        lines.append(f"**Growth Quality:** {gq.get('score', 'N/A'):.0f}/100 ({gq.get('label', '')})")
+        lines.append(
+            f"**Growth Quality:** {gq.get('score', 'N/A'):.0f}/100 ({gq.get('label', '')})"
+        )
         if gq.get("organic_fraction") is not None:
             lines.append(f"  Organic fraction: {gq['organic_fraction']:.0%}")
     es = hf.get("earnings_surprise", {})
     if es.get("available"):
         lines.append("\n**Earnings Surprise Probability:**")
-        lines.append(f"  P(beat)={es.get('p_beat', 0):.0%}, P(miss)={es.get('p_miss', 0):.0%}, P(inline)={es.get('p_inline', 0):.0%}")
+        lines.append(
+            f"  P(beat)={es.get('p_beat', 0):.0%}, P(miss)={es.get('p_miss', 0):.0%}, P(inline)={es.get('p_inline', 0):.0%}"
+        )
         lines.append(f"  Direction: {es.get('expected_direction', 'neutral')}")
         if es.get("days_to_next_filing"):
             lines.append(f"  Next filing in ~{es['days_to_next_filing']} days")
@@ -4124,8 +4558,7 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
         torp = adv.get("earnings_torpedo", {})
         if torp.get("torpedo_risk", 0) > 25:
             lines.append(f"\n**Earnings Torpedo Risk:** {torp['torpedo_risk']}%")
-            for f in torp.get("flags", []):
-                lines.append(f"  - {f}")
+            lines.extend(f"  - {f}" for f in torp.get("flags", []))
         cc = adv.get("capital_cycle", {})
         if cc.get("available"):
             lines.append(f"**Capital Cycle Position:** {cc.get('cycle_position', 'unknown')}")
@@ -4143,7 +4576,13 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
         lines.append("**DCF Monte Carlo Intrinsic Value:**\n")
         lines.append("| Percentile | Value |")
         lines.append("|-----------|-------|")
-        for p in ("intrinsic_p10", "intrinsic_p25", "intrinsic_p50", "intrinsic_p75", "intrinsic_p90"):
+        for p in (
+            "intrinsic_p10",
+            "intrinsic_p25",
+            "intrinsic_p50",
+            "intrinsic_p75",
+            "intrinsic_p90",
+        ):
             val = dcf.get(p)
             label = p.replace("intrinsic_", "").upper()
             lines.append(f"| {label} | {f'${val:.2f}' if val else 'N/A'} |")
@@ -4153,14 +4592,18 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
             lines.append(f"**Upside/Downside:** {dcf['upside_pct']:+.1f}%")
     vq = hf.get("valuation_quality", {})
     if vq.get("available"):
-        lines.append(f"\n**Valuation-Quality Matrix:** {vq.get('quadrant', '').replace('_', ' ').title()}")
+        lines.append(
+            f"\n**Valuation-Quality Matrix:** {vq.get('quadrant', '').replace('_', ' ').title()}"
+        )
         lines.append(f"  Quality Score: {vq.get('quality_score', 0):.0f}/100")
     peg = hf.get("peg_composite", {})
     if peg.get("available"):
         if peg.get("peg_adjusted"):
             lines.append(f"**Quality-Adjusted PEG:** {peg['peg_adjusted']:.1f}x")
         if peg.get("fcf_spread_bps"):
-            lines.append(f"**FCF Yield vs Debt Cost:** {peg['fcf_spread_bps']:.0f} bps ({'deleverageable' if peg.get('cheap_flag') else 'tight'})")
+            lines.append(
+                f"**FCF Yield vs Debt Cost:** {peg['fcf_spread_bps']:.0f} bps ({'deleverageable' if peg.get('cheap_flag') else 'tight'})"
+            )
     # Advanced: ICC, OU
     adv = hf.get("advanced", {})
     if adv.get("available"):
@@ -4168,7 +4611,9 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
             lines.append(f"\n**Implied Cost of Capital:** {adv['implied_cost_of_capital']:.1%}")
         ou = adv.get("ou_mean_reversion", {})
         if ou.get("available") and ou.get("mean_reverting"):
-            lines.append(f"**Mean Reversion Half-Life:** {ou.get('half_life_days', 'N/A')} days (deviation: {ou.get('current_deviation_pct', 0):+.1f}%)")
+            lines.append(
+                f"**Mean Reversion Half-Life:** {ou.get('half_life_days', 'N/A')} days (deviation: {ou.get('current_deviation_pct', 0):+.1f}%)"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -4181,7 +4626,9 @@ def _build_hf_scorecard(profile: dict[str, Any]) -> str:
     if not sc.get("available"):
         return "*Scorecard not available.*\n"
     lines = ["5-tier investment thesis scorecard.\n"]
-    lines.append(f"**Investment Grade: {sc.get('investment_grade', 'N/A')}** | Conviction: {sc.get('conviction', 0)}/10\n")
+    lines.append(
+        f"**Investment Grade: {sc.get('investment_grade', 'N/A')}** | Conviction: {sc.get('conviction', 0)}/10\n"
+    )
     lines.append("| Tier | Score | Label |")
     lines.append("|------|-------|-------|")
     for tier_key in ("earnings_quality", "cash_flow", "balance_sheet", "inflection", "valuation"):
@@ -4199,14 +4646,20 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
     if not ps.get("available"):
         return "*Product segment data not available for this company.*\n"
 
-    lines = ["Product-level revenue decomposition, lifecycle classification, and risk assessment.\n"]
+    lines = [
+        "Product-level revenue decomposition, lifecycle classification, and risk assessment.\n"
+    ]
 
     # Segment overview
     lines.append(f"**Segments**: {ps.get('n_segments', 0)} product lines")
-    lines.append(f"**Dominant segment**: {ps.get('dominant_segment', 'N/A')} "
-                 f"({ps.get('dominant_segment_pct', 0):.0%} of revenue)")
+    lines.append(
+        f"**Dominant segment**: {ps.get('dominant_segment', 'N/A')} "
+        f"({ps.get('dominant_segment_pct', 0):.0%} of revenue)"
+    )
     hhi = ps.get("hhi", 0)
-    conc_label = "Low" if hhi < 0.25 else "Moderate" if hhi < 0.5 else "High" if hhi < 0.75 else "Very High"
+    conc_label = (
+        "Low" if hhi < 0.25 else "Moderate" if hhi < 0.5 else "High" if hhi < 0.75 else "Very High"
+    )
     lines.append(f"**Revenue concentration (HHI)**: {hhi:.3f} ({conc_label})")
 
     # Lifecycle
@@ -4222,7 +4675,9 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
 
     # Pricing power
     pp = ps.get("pricing_power", 0)
-    pp_label = "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
+    pp_label = (
+        "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
+    )
     lines.append(f"\n**Pricing Power**: {pp:.3f} ({pp_label})")
     if pp > 0:
         lines.append("- Company can raise prices above inflation -- moat indicator")
@@ -4232,13 +4687,17 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
     # Cannibalization
     cr = ps.get("cannibalization_rate", 0)
     if cr > 0.1:
-        lines.append(f"\n**Cannibalization Rate**: {cr:.0%} of new product revenue displaces existing products")
+        lines.append(
+            f"\n**Cannibalization Rate**: {cr:.0%} of new product revenue displaces existing products"
+        )
 
     # Network effect
     nfx = ps.get("network_effect_score", 0)
     if nfx > 0.1:
         nfx_label = "Strong" if nfx > 0.5 else "Moderate"
-        lines.append(f"\n**Network Effect**: {nfx:.2f} ({nfx_label}) -- platform economics detected")
+        lines.append(
+            f"\n**Network Effect**: {nfx:.2f} ({nfx_label}) -- platform economics detected"
+        )
 
     return "\n".join(lines) + "\n"
 
@@ -4293,11 +4752,13 @@ def _build_options_signals_section(profile: dict[str, Any]) -> str:
     pcr = opt.get("put_call_ratio")
     rr = opt.get("risk_reversal_25d")
     vrp = opt.get("variance_risk_premium")
-    stress_count = sum([
-        1 if pcr is not None and pcr > 1.0 else 0,
-        1 if rr is not None and rr < -0.02 else 0,
-        1 if vrp is not None and vrp > 0.05 else 0,
-    ])
+    stress_count = sum(
+        [
+            1 if pcr is not None and pcr > 1.0 else 0,
+            1 if rr is not None and rr < -0.02 else 0,
+            1 if vrp is not None and vrp > 0.05 else 0,
+        ]
+    )
     badge = "RISK OFF" if stress_count >= 2 else "RISK ON" if stress_count == 0 else "NEUTRAL"
     lines.append(f"**Composite Signal:** {badge}\n")
 
@@ -4305,20 +4766,44 @@ def _build_options_signals_section(profile: dict[str, Any]) -> str:
     lines.append("|--------|-------|----------------|")
 
     if pcr is not None:
-        interp = "Bearish (put demand)" if pcr > 1.0 else "Bullish (call demand)" if pcr < 0.7 else "Neutral"
+        interp = (
+            "Bearish (put demand)"
+            if pcr > 1.0
+            else "Bullish (call demand)"
+            if pcr < 0.7
+            else "Neutral"
+        )
         lines.append(f"| Put/Call Ratio | {pcr:.2f} | {interp} |")
     if rr is not None:
-        interp = "Institutional hedging" if rr < -0.02 else "Upside positioning" if rr > 0.02 else "Balanced"
+        interp = (
+            "Institutional hedging"
+            if rr < -0.02
+            else "Upside positioning"
+            if rr > 0.02
+            else "Balanced"
+        )
         lines.append(f"| 25-Delta Risk Reversal | {rr:.4f} | {interp} |")
 
     iv_skew = opt.get("iv_skew")
     if iv_skew is not None:
-        interp = "High crash fear premium" if iv_skew > 0.1 else "Low tail risk" if iv_skew < 0.02 else "Normal"
+        interp = (
+            "High crash fear premium"
+            if iv_skew > 0.1
+            else "Low tail risk"
+            if iv_skew < 0.02
+            else "Normal"
+        )
         lines.append(f"| IV Skew | {iv_skew:.4f} | {interp} |")
 
     vts = opt.get("vix_term_structure")
     if vts is not None:
-        interp = "Backwardation (near-term fear)" if vts < 0 else "Contango (normal)" if vts > 0 else "Flat"
+        interp = (
+            "Backwardation (near-term fear)"
+            if vts < 0
+            else "Contango (normal)"
+            if vts > 0
+            else "Flat"
+        )
         lines.append(f"| VIX Term Structure | {vts:.3f} | {interp} |")
 
     skew = opt.get("skew_index")
@@ -4327,7 +4812,13 @@ def _build_options_signals_section(profile: dict[str, Any]) -> str:
         lines.append(f"| SKEW Index | {skew:.1f} | {interp} |")
 
     if vrp is not None:
-        interp = "Markets overpricing risk" if vrp > 0.03 else "Markets underpricing risk" if vrp < -0.01 else "Fair"
+        interp = (
+            "Markets overpricing risk"
+            if vrp > 0.03
+            else "Markets underpricing risk"
+            if vrp < -0.01
+            else "Fair"
+        )
         lines.append(f"| Variance Risk Premium | {vrp:.4f} | {interp} |")
 
     lines.append("")
@@ -4360,13 +4851,31 @@ def _build_cross_asset_signals_section(profile: dict[str, Any]) -> str:
         status = "Outperforming" if rs > 0.02 else "Underperforming" if rs < -0.02 else "In-line"
         lines.append(f"| Relative Strength vs S&P 500 | {rs:.3f} | {status} |")
     if disp is not None:
-        status = "High dispersion (stock picking)" if disp > 0.02 else "Low dispersion (herding)" if disp < 0.005 else "Normal"
+        status = (
+            "High dispersion (stock picking)"
+            if disp > 0.02
+            else "Low dispersion (herding)"
+            if disp < 0.005
+            else "Normal"
+        )
         lines.append(f"| Sector Dispersion | {disp:.5f} | {status} |")
     if yc is not None:
-        status = "INVERTED (recession signal)" if yc < 0 else "Steep (growth signal)" if yc > 1.5 else "Normal"
+        status = (
+            "INVERTED (recession signal)"
+            if yc < 0
+            else "Steep (growth signal)"
+            if yc > 1.5
+            else "Normal"
+        )
         lines.append(f"| Yield Curve (10Y-2Y) | {yc:.3f} | {status} |")
     if usd is not None:
-        status = "Strong dollar headwind" if usd > 0.02 else "Weak dollar tailwind" if usd < -0.02 else "Stable"
+        status = (
+            "Strong dollar headwind"
+            if usd > 0.02
+            else "Weak dollar tailwind"
+            if usd < -0.02
+            else "Stable"
+        )
         lines.append(f"| USD Momentum (21d) | {usd:.3f} | {status} |")
     if stress is not None:
         status = "ELEVATED" if stress > 0.7 else "MODERATE" if stress > 0.3 else "LOW"
@@ -4395,7 +4904,9 @@ def _build_event_calendar_section(profile: dict[str, Any]) -> str:
 
     if premium is not None:
         pct = premium * 100
-        lines.append(f"**Uncertainty Premium:** {pct:.1f}% confidence haircut applied to predictions\n")
+        lines.append(
+            f"**Uncertainty Premium:** {pct:.1f}% confidence haircut applied to predictions\n"
+        )
 
     lines.append("| Event Type | Proximity | Impact |")
     lines.append("|------------|-----------|--------|")
@@ -4404,7 +4915,9 @@ def _build_event_calendar_section(profile: dict[str, Any]) -> str:
         impact = "HIGH -- rate-sensitive" if fomc < 5 else "MODERATE" if fomc < 15 else "LOW"
         lines.append(f"| FOMC Meeting | {int(fomc)} days | {impact} |")
     if earnings is not None:
-        impact = "HIGH -- vol compression" if earnings < 10 else "MODERATE" if earnings < 30 else "LOW"
+        impact = (
+            "HIGH -- vol compression" if earnings < 10 else "MODERATE" if earnings < 30 else "LOW"
+        )
         lines.append(f"| Earnings Release | {int(earnings)} days | {impact} |")
 
     if density is not None:
@@ -4415,7 +4928,9 @@ def _build_event_calendar_section(profile: dict[str, Any]) -> str:
     fc = profile.get("filing_calendar", {})
     nf = fc.get("next_expected_filing", {})
     if nf.get("available", False) and nf.get("predicted_date"):
-        lines.append(f"| Next Expected Filing | {nf['predicted_date']} | Confidence: {nf.get('confidence', 'N/A')} |")
+        lines.append(
+            f"| Next Expected Filing | {nf['predicted_date']} | Confidence: {nf.get('confidence', 'N/A')} |"
+        )
 
     lines.append("")
     return "\n".join(lines) + "\n"
@@ -4446,10 +4961,22 @@ def _build_predicted_regime_shifts_section(profile: dict[str, Any]) -> str:
     lines.append("|---------|---------------|----------------|")
 
     if p21 is not None:
-        interp = "Likely shift imminent" if p21 > 0.5 else "Moderate transition risk" if p21 > 0.2 else "Regime stable"
+        interp = (
+            "Likely shift imminent"
+            if p21 > 0.5
+            else "Moderate transition risk"
+            if p21 > 0.2
+            else "Regime stable"
+        )
         lines.append(f"| 21 days | {p21:.1%} | {interp} |")
     if p252 is not None:
-        interp = "Almost certain shift" if p252 > 0.8 else "Probable shift" if p252 > 0.5 else "May persist"
+        interp = (
+            "Almost certain shift"
+            if p252 > 0.8
+            else "Probable shift"
+            if p252 > 0.5
+            else "May persist"
+        )
         lines.append(f"| 252 days | {p252:.1%} | {interp} |")
 
     # Transition matrix if available
@@ -4464,7 +4991,9 @@ def _build_predicted_regime_shifts_section(profile: dict[str, Any]) -> str:
             lines.append(sep)
             for i, row in enumerate(tm):
                 if isinstance(row, list):
-                    cells = " | ".join(f"{v:.2f}" if isinstance(v, (int, float)) else str(v) for v in row)
+                    cells = " | ".join(
+                        f"{v:.2f}" if isinstance(v, (int, float)) else str(v) for v in row
+                    )
                     lines.append(f"| {regime_order[i] if i < len(regime_order) else i} | {cells} |")
 
     lines.append("")
@@ -4477,22 +5006,38 @@ def _build_behavioral_signals_section(profile: dict[str, Any]) -> str:
     if not bs.get("available"):
         return "*Behavioral signal data not available.*\n"
     lines: list[str] = []
-    lines.append("Behavioral finance signals capture investor psychology biases exploitable for prediction.\n")
+    lines.append(
+        "Behavioral finance signals capture investor psychology biases exploitable for prediction.\n"
+    )
     lines.append("| Signal | Value | Interpretation |")
     lines.append("|--------|-------|----------------|")
     a52h = bs.get("anchoring_52w_high")
     if a52h is not None:
-        interp = "Near 52-week high (momentum)" if a52h > 0.9 else "Far from high (reversal potential)" if a52h < 0.7 else "Mid-range"
+        interp = (
+            "Near 52-week high (momentum)"
+            if a52h > 0.9
+            else "Far from high (reversal potential)"
+            if a52h < 0.7
+            else "Mid-range"
+        )
         lines.append(f"| 52-Week High Anchoring | {a52h:.2f} | {interp} |")
     disp = bs.get("disposition_effect_proxy")
     if disp is not None:
         interp = "Strong disposition effect" if abs(disp) > 0.3 else "Weak disposition effect"
         lines.append(f"| Disposition Effect | {disp:.3f} | {interp} |")
     attn = bs.get("attention_spike")
-    lines.append(f"| Attention Spike | {'Yes' if attn else 'No'} | {'Unusual volume detected' if attn else 'Normal volume'} |")
+    lines.append(
+        f"| Attention Spike | {'Yes' if attn else 'No'} | {'Unusual volume detected' if attn else 'Normal volume'} |"
+    )
     lottery = bs.get("lottery_characteristics")
     if lottery is not None:
-        interp = "Lottery stock characteristics" if lottery > 0.6 else "Institutional quality" if lottery < 0.3 else "Mixed"
+        interp = (
+            "Lottery stock characteristics"
+            if lottery > 0.6
+            else "Institutional quality"
+            if lottery < 0.3
+            else "Mixed"
+        )
         lines.append(f"| Lottery Characteristics | {lottery:.2f} | {interp} |")
     lines.append("")
     return "\n".join(lines) + "\n"
@@ -4504,24 +5049,50 @@ def _build_complexity_signals_section(profile: dict[str, Any]) -> str:
     if not cs.get("available"):
         return "*Complexity signal data not available.*\n"
     lines: list[str] = []
-    lines.append("Information-theoretic measures of time-series predictability. Higher complexity = lower predictability = wider confidence intervals.\n")
+    lines.append(
+        "Information-theoretic measures of time-series predictability. Higher complexity = lower predictability = wider confidence intervals.\n"
+    )
     lines.append("| Metric | Value | Interpretation |")
     lines.append("|--------|-------|----------------|")
     se = cs.get("sample_entropy_21d")
     if se is not None:
-        interp = "High regularity (predictable)" if se < 0.5 else "High complexity (unpredictable)" if se > 1.5 else "Moderate complexity"
+        interp = (
+            "High regularity (predictable)"
+            if se < 0.5
+            else "High complexity (unpredictable)"
+            if se > 1.5
+            else "Moderate complexity"
+        )
         lines.append(f"| Sample Entropy (21d) | {se:.3f} | {interp} |")
     pe = cs.get("perm_entropy_21d")
     if pe is not None:
-        interp = "Ordered (trending)" if pe < 0.6 else "Near-random" if pe > 0.9 else "Moderate structure"
+        interp = (
+            "Ordered (trending)"
+            if pe < 0.6
+            else "Near-random"
+            if pe > 0.9
+            else "Moderate structure"
+        )
         lines.append(f"| Permutation Entropy (21d) | {pe:.3f} | {interp} |")
     lz = cs.get("lz_complexity")
     if lz is not None:
-        interp = "Compressible (patterned)" if lz < 0.5 else "Near-random walk" if lz > 0.8 else "Moderate complexity"
+        interp = (
+            "Compressible (patterned)"
+            if lz < 0.5
+            else "Near-random walk"
+            if lz > 0.8
+            else "Moderate complexity"
+        )
         lines.append(f"| Lempel-Ziv Complexity | {lz:.3f} | {interp} |")
     ae = cs.get("approx_entropy_price")
     if ae is not None:
-        interp = "Price-level predictable" if ae < 0.3 else "Price-level chaotic" if ae > 0.7 else "Moderate"
+        interp = (
+            "Price-level predictable"
+            if ae < 0.3
+            else "Price-level chaotic"
+            if ae > 0.7
+            else "Moderate"
+        )
         lines.append(f"| Approximate Entropy (Price) | {ae:.3f} | {interp} |")
     lines.append("")
     return "\n".join(lines) + "\n"
@@ -4535,23 +5106,31 @@ def _build_feature_selection_section(profile: dict[str, Any]) -> str:
     lines: list[str] = []
     n_in = fs.get("n_input", 0)
     n_out = fs.get("n_output", 0)
-    lines.append(f"3-layer feature selection reduced **{n_in}** candidate features to **{n_out}** informative features.\n")
+    lines.append(
+        f"3-layer feature selection reduced **{n_in}** candidate features to **{n_out}** informative features.\n"
+    )
     boruta = fs.get("boruta_confirmed", [])
     if boruta:
-        lines.append(f"**Boruta Confirmed ({len(boruta)}):** {', '.join(_humanize_var(v) for v in boruta[:15])}" + (f" (+{len(boruta)-15} more)" if len(boruta) > 15 else ""))
+        lines.append(
+            f"**Boruta Confirmed ({len(boruta)}):** {', '.join(_humanize_var(v) for v in boruta[:15])}"
+            + (f" (+{len(boruta) - 15} more)" if len(boruta) > 15 else "")
+        )
     tentative = fs.get("boruta_tentative", [])
     if tentative:
-        lines.append(f"\n**Boruta Tentative ({len(tentative)}):** {', '.join(_humanize_var(v) for v in tentative[:10])}")
+        lines.append(
+            f"\n**Boruta Tentative ({len(tentative)}):** {', '.join(_humanize_var(v) for v in tentative[:10])}"
+        )
     mrmr = fs.get("mrmr_selected", [])
     if mrmr:
-        lines.append(f"\n**mRMR Selected ({len(mrmr)}):** {', '.join(_humanize_var(v) for v in mrmr[:15])}")
+        lines.append(
+            f"\n**mRMR Selected ({len(mrmr)}):** {', '.join(_humanize_var(v) for v in mrmr[:15])}"
+        )
     mc = fs.get("method_contributions", {})
     if mc:
         lines.append("\n**Method Contributions:**\n")
         lines.append("| Method | Features Selected |")
         lines.append("|--------|-------------------|")
-        for method, count in mc.items():
-            lines.append(f"| {method} | {count} |")
+        lines.extend(f"| {method} | {count} |" for method, count in mc.items())
     lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -4563,13 +5142,17 @@ def _build_recursive_predictions_section(profile: dict[str, Any]) -> str:
     if not rp.get("available"):
         return "*Recursive day-by-day prediction data not available.*\n"
     lines: list[str] = []
-    lines.append("Autoregressive chaining: each day's prediction feeds as input to the next day's model.\n")
+    lines.append(
+        "Autoregressive chaining: each day's prediction feeds as input to the next day's model.\n"
+    )
     n_days = rp.get("n_days_predicted", 0)
     method = rp.get("method", "recursive_chaining")
     lines.append(f"**Days predicted:** {n_days}")
     lines.append(f"**Method:** {method}\n")
     if rp.get("confidence_decay"):
-        lines.append(f"**Confidence decay:** Bands widen by approximately {rp.get('confidence_decay_rate', 'N/A')} per step\n")
+        lines.append(
+            f"**Confidence decay:** Bands widen by approximately {rp.get('confidence_decay_rate', 'N/A')} per step\n"
+        )
     lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -4617,14 +5200,25 @@ def _build_fallback_report(
         195: ("19.5. Geopolitical & Conflict Risk", _build_geopolitical_risk_section(profile)),
         196: ("19.6. SIX Swiss Exchange Analysis", _build_six_swiss_exchange_section(profile)),
         197: ("19.7. Institutional / Major Holders", _build_institutional_holders_section(profile)),
-        198: ("19.8. Institutional Ownership Deep Analysis", _build_institutional_ownership_deep_section(profile)),
+        198: (
+            "19.8. Institutional Ownership Deep Analysis",
+            _build_institutional_ownership_deep_section(profile),
+        ),
         199: ("19.9. Market Demand & Buying Power", _build_market_buying_power_section(profile)),
-        1995: ("19.10. Product Catalysts & Forward Signals", _build_product_catalysts_section(profile)),
+        1995: (
+            "19.10. Product Catalysts & Forward Signals",
+            _build_product_catalysts_section(profile),
+        ),
         1996: ("19.11. Unified Survival System", _build_unified_survival_system_section(profile)),
         1997: ("19.12. Scenario Analysis", _build_scenario_analysis_section(profile)),
-        20: ("20. Risk Factors & Limitations", (
-            _build_risk_assessment(profile) + "\n\n### 20.1 LIMITATIONS\n\n" + _build_limitations(profile)
-        )),
+        20: (
+            "20. Risk Factors & Limitations",
+            (
+                _build_risk_assessment(profile)
+                + "\n\n### 20.1 LIMITATIONS\n\n"
+                + _build_limitations(profile)
+            ),
+        ),
         21: ("21. Investment Recommendation", _build_investment_recommendation(profile)),
         1998: ("21.5. Model Robustness Diagnostics", _build_model_diagnostics_section(profile)),
         2006: ("21.12. Investment Thesis Scorecard", _build_investment_thesis_scorecard(profile)),
@@ -4646,20 +5240,30 @@ def _build_fallback_report(
         2029: ("29. Position Signal & Sizing (HF)", _build_hf_position(profile)),
         2030: ("30. Product Portfolio Analysis", _build_product_segments_section(profile)),
         2031: ("31. Options-Derived Forward Signals", _build_options_signals_section(profile)),
-        2032: ("32. Cross-Asset Sector Rotation Signals", _build_cross_asset_signals_section(profile)),
-        2033: ("33. Upcoming Events & Uncertainty Calendar", _build_event_calendar_section(profile)),
+        2032: (
+            "32. Cross-Asset Sector Rotation Signals",
+            _build_cross_asset_signals_section(profile),
+        ),
+        2033: (
+            "33. Upcoming Events & Uncertainty Calendar",
+            _build_event_calendar_section(profile),
+        ),
         2034: ("34. Predicted Regime Shifts", _build_predicted_regime_shifts_section(profile)),
         2035: ("35. Behavioral Finance Signals", _build_behavioral_signals_section(profile)),
         2036: ("36. Time-Series Complexity Analysis", _build_complexity_signals_section(profile)),
         2037: ("37. Feature Selection Results", _build_feature_selection_section(profile)),
-        2038: ("38. Recursive Day-by-Day Predictions", _build_recursive_predictions_section(profile)),
+        2038: (
+            "38. Recursive Day-by-Day Predictions",
+            _build_recursive_predictions_section(profile),
+        ),
         22: ("22. Appendix & Methodology", _build_appendix(profile)),
     }
 
     included = TIER_SECTIONS.get(tier, TIER_SECTIONS[ReportTier.PREMIUM])
 
     generated_at = profile.get("meta", {}).get(
-        "generated_at", datetime.now(UTC).isoformat(),
+        "generated_at",
+        datetime.now(UTC).isoformat(),
     )
     identity = profile.get("identity", {})
     company_name = identity.get("name", "Unknown Company")
@@ -4730,8 +5334,7 @@ def _build_fallback_report(
             "AI-generated narrative powered by institutional-grade LLM analysis",
         ]
         _premium_teasers_pro = [
-            "Capital allocation deep dive with five-dimension management "
-            "discipline scoring",
+            "Capital allocation deep dive with five-dimension management discipline scoring",
             "Temporal regime detection and predictive model ensemble",
             "Prediction forecasts with Monte Carlo simulation confidence bands",
             "Technical pattern recognition and chart-based signals",
@@ -4744,8 +5347,7 @@ def _build_fallback_report(
         ]
 
         teasers = _premium_teasers_basic if tier == ReportTier.BASIC else _premium_teasers_pro
-        for teaser in teasers:
-            lines.append(f"- {teaser}")
+        lines.extend(f"- {teaser}" for teaser in teasers)
         lines.append("")
         lines.append("---")
         lines.append("")
@@ -4808,16 +5410,15 @@ def validate_gemini_report(
     md_lower = markdown.lower()
 
     # Check 1: Section presence
-    for section_name in _REQUIRED_SECTIONS:
-        if section_name.lower() not in md_lower:
-            issues.append(f"Missing section: '{section_name}'")
+    issues.extend(
+        f"Missing section: '{section_name}'"
+        for section_name in _REQUIRED_SECTIONS
+        if section_name.lower() not in md_lower
+    )
 
     # Check 2: Investment recommendation keyword
     rec_keywords = ["buy", "hold", "sell"]
-    has_recommendation = any(
-        kw in md_lower
-        for kw in rec_keywords
-    )
+    has_recommendation = any(kw in md_lower for kw in rec_keywords)
     if not has_recommendation:
         issues.append("No investment recommendation keyword (BUY/HOLD/SELL) found")
 
@@ -4928,6 +5529,7 @@ def generate_charts(
 
     try:
         import matplotlib
+
         matplotlib.use("Agg")  # Non-interactive backend
         import matplotlib.dates as mdates
         import matplotlib.pyplot as plt
@@ -4939,13 +5541,13 @@ def generate_charts(
     # --- Operator 1 Brand Palette ---
     # Proton-inspired: warm, clean, trustworthy, distinctive.
     # Purple accent is our signature -- no other finance product uses it.
-    _CHART_BG = "#1c1b22"       # deep warm charcoal (not cold navy)
-    _CHART_FG = "#eae7e1"       # warm off-white text
-    _CHART_GRID = "#2d2b33"     # subtle warm grid
-    _CHART_ACCENT = "#6d4aff"   # Proton-inspired purple (brand signature)
-    _CHART_RED = "#dc3545"      # clear danger/bearish
-    _CHART_GREEN = "#1ea885"    # teal-green (calmer than neon)
-    _CHART_GOLD = "#e8950a"     # warm amber warning
+    _CHART_BG = "#1c1b22"  # deep warm charcoal (not cold navy)
+    _CHART_FG = "#eae7e1"  # warm off-white text
+    _CHART_GRID = "#2d2b33"  # subtle warm grid
+    _CHART_ACCENT = "#6d4aff"  # Proton-inspired purple (brand signature)
+    _CHART_RED = "#dc3545"  # clear danger/bearish
+    _CHART_GREEN = "#1ea885"  # teal-green (calmer than neon)
+    _CHART_GOLD = "#e8950a"  # warm amber warning
 
     def _apply_brand_style(fig, ax, title: str, *, use_date_axis: bool = True) -> None:
         """Apply Operator 1 brand theme to a chart.
@@ -5014,11 +5616,16 @@ def generate_charts(
                                 ev.min() * 0.98,
                                 ev.max() * 1.02,
                                 where=mask.reindex(cache.index, fill_value=False),
-                                alpha=0.15, color=color, label=label,
+                                alpha=0.15,
+                                color=color,
+                                label=label,
                             )
                     ax.legend(
-                        loc="upper left", fontsize=9, facecolor=_CHART_BG,
-                        edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
+                        loc="upper left",
+                        fontsize=9,
+                        facecolor=_CHART_BG,
+                        edgecolor=_CHART_GRID,
+                        labelcolor=_CHART_FG,
                     )
 
                 fig.tight_layout()
@@ -5043,9 +5650,13 @@ def generate_charts(
                 ax.axhline(y=est_low, color=_CHART_GOLD, linestyle="--", linewidth=1.5, alpha=0.8)
                 ax.annotate(
                     f"Next-Day Low: {est_low:,.2f}",
-                    xy=(1.0, est_low), xycoords=("axes fraction", "data"),
-                    fontsize=9, color=_CHART_GOLD, fontweight="bold",
-                    ha="right", va="bottom",
+                    xy=(1.0, est_low),
+                    xycoords=("axes fraction", "data"),
+                    fontsize=9,
+                    color=_CHART_GOLD,
+                    fontweight="bold",
+                    ha="right",
+                    va="bottom",
                 )
 
             # Regime shading with professional colors
@@ -5063,11 +5674,17 @@ def generate_charts(
                             cache.index,
                             cache["close"].min() * 0.98,
                             cache["close"].max() * 1.02,
-                            where=mask, alpha=0.15, color=color, label=label,
+                            where=mask,
+                            alpha=0.15,
+                            color=color,
+                            label=label,
                         )
                 ax.legend(
-                    loc="upper left", fontsize=9, facecolor=_CHART_BG,
-                    edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
+                    loc="upper left",
+                    fontsize=9,
+                    facecolor=_CHART_BG,
+                    edgecolor=_CHART_GRID,
+                    labelcolor=_CHART_FG,
                 )
 
             fig.tight_layout()
@@ -5082,7 +5699,8 @@ def generate_charts(
     # Chart 2: Survival Mode Timeline
     try:
         flag_cols = [
-            c for c in (
+            c
+            for c in (
                 "company_survival_mode_flag",
                 "country_survival_mode_flag",
                 "country_protected_flag",
@@ -5099,16 +5717,22 @@ def generate_charts(
             colors = [_CHART_RED, _CHART_GOLD, _CHART_GREEN]
             for i, col in enumerate(flag_cols):
                 ax.fill_between(
-                    cache.index, i, i + cache[col].fillna(0).astype(float),
-                    alpha=0.7, color=colors[i % len(colors)],
+                    cache.index,
+                    i,
+                    i + cache[col].fillna(0).astype(float),
+                    alpha=0.7,
+                    color=colors[i % len(colors)],
                     label=nice_labels.get(col, col),
                 )
             ax.set_yticks(range(len(flag_cols)))
             ax.set_yticklabels([nice_labels.get(c, c) for c in flag_cols], fontsize=10)
             _apply_brand_style(fig, ax, f"{company} -- Survival Mode Timeline")
             ax.legend(
-                loc="upper right", fontsize=9, facecolor=_CHART_BG,
-                edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
+                loc="upper right",
+                fontsize=9,
+                facecolor=_CHART_BG,
+                edgecolor=_CHART_GRID,
+                labelcolor=_CHART_FG,
             )
             fig.tight_layout()
             path = str(out / "survival_timeline.png")
@@ -5124,8 +5748,11 @@ def generate_charts(
         if _has_ohlcv and "volatility_21d" in cache.columns:
             fig, ax = plt.subplots(figsize=(16, 5))
             ax.fill_between(
-                cache.index, 0, cache["volatility_21d"],
-                alpha=0.3, color=_CHART_RED,
+                cache.index,
+                0,
+                cache["volatility_21d"],
+                alpha=0.3,
+                color=_CHART_RED,
             )
             ax.plot(cache.index, cache["volatility_21d"], linewidth=1.2, color=_CHART_RED)
             _apply_brand_style(fig, ax, f"{company} -- 21-Day Realized Volatility")
@@ -5147,10 +5774,10 @@ def generate_charts(
             score = cache["fh_composite_score"]
             ax.plot(cache.index, score, linewidth=1.5, color=_CHART_GREEN, zorder=3)
             ax.axhline(y=50, color=_CHART_FG, linestyle="--", alpha=0.3, label="Neutral (50)")
-            ax.fill_between(cache.index, 0, score, where=score >= 50,
-                            alpha=0.15, color=_CHART_GREEN)
-            ax.fill_between(cache.index, 0, score, where=score < 50,
-                            alpha=0.15, color=_CHART_RED)
+            ax.fill_between(
+                cache.index, 0, score, where=score >= 50, alpha=0.15, color=_CHART_GREEN
+            )
+            ax.fill_between(cache.index, 0, score, where=score < 50, alpha=0.15, color=_CHART_RED)
             _apply_brand_style(fig, ax, f"{company} -- Financial Health Composite (0-100)")
             ax.set_ylabel("Health Score", color=_CHART_FG)
             ax.set_ylim(0, 100)
@@ -5168,19 +5795,32 @@ def generate_charts(
         if "sentiment_score" in cache.columns and cache["sentiment_score"].notna().any():
             fig, ax = plt.subplots(figsize=(16, 5))
             sent = cache["sentiment_score"]
-            ax.bar(cache.index, sent, width=1.0, alpha=0.4,
-                   color=[_CHART_GREEN if v >= 0 else _CHART_RED for v in sent.fillna(0)])
+            ax.bar(
+                cache.index,
+                sent,
+                width=1.0,
+                alpha=0.4,
+                color=[_CHART_GREEN if v >= 0 else _CHART_RED for v in sent.fillna(0)],
+            )
             if "sentiment_momentum_21d" in cache.columns:
-                ax.plot(cache.index, cache["sentiment_momentum_21d"],
-                        linewidth=2, color=_CHART_GOLD, label="21-Day Sentiment Trend")
+                ax.plot(
+                    cache.index,
+                    cache["sentiment_momentum_21d"],
+                    linewidth=2,
+                    color=_CHART_GOLD,
+                    label="21-Day Sentiment Trend",
+                )
             ax.axhline(y=0, color=_CHART_FG, linewidth=0.5, alpha=0.5)
             _apply_brand_style(fig, ax, f"{company} -- Market Sentiment & News Flow")
             ax.set_ylabel("Sentiment (-1 Bearish to +1 Bullish)", color=_CHART_FG)
             ax.set_ylim(-1.1, 1.1)
             # ax.legend() renders the legend; its return value is unused.
             ax.legend(
-                loc="upper left", fontsize=9, facecolor=_CHART_BG,
-                edgecolor=_CHART_GRID, labelcolor=_CHART_FG,
+                loc="upper left",
+                fontsize=9,
+                facecolor=_CHART_BG,
+                edgecolor=_CHART_GRID,
+                labelcolor=_CHART_FG,
             )
             fig.tight_layout()
             path = str(out / "sentiment.png")
@@ -5223,8 +5863,15 @@ def generate_charts(
                     # Body
                     body_bottom = min(o, c_)
                     body_height = abs(c_ - o)
-                    ax.bar(i, body_height, bottom=body_bottom, width=0.6,
-                           color=color, edgecolor=color, alpha=0.85)
+                    ax.bar(
+                        i,
+                        body_height,
+                        bottom=body_bottom,
+                        width=0.6,
+                        color=color,
+                        edgecolor=color,
+                        alpha=0.85,
+                    )
                     # Wicks
                     ax.plot([i, i], [l, h], color=color, linewidth=0.8)
 
@@ -5232,11 +5879,19 @@ def generate_charts(
                 confidences = [c.get("confidence", 1.0) for c in series]
                 mid_prices = [(c["high"] + c["low"]) / 2 for c in series]
                 ranges = [c["high"] - c["low"] for c in series]
-                upper = [m + r * (2 - conf) for m, r, conf in zip(mid_prices, ranges, confidences)]
-                lower = [m - r * (2 - conf) for m, r, conf in zip(mid_prices, ranges, confidences)]
+                upper = [
+                    m + r * (2 - conf)
+                    for m, r, conf in zip(mid_prices, ranges, confidences, strict=False)
+                ]
+                lower = [
+                    m - r * (2 - conf)
+                    for m, r, conf in zip(mid_prices, ranges, confidences, strict=False)
+                ]
                 ax.fill_between(dates, lower, upper, alpha=0.08, color=_CHART_ACCENT)
 
-                _apply_brand_style(fig, ax, f"{company} -- Predicted Price (Next Month)", use_date_axis=False)
+                _apply_brand_style(
+                    fig, ax, f"{company} -- Predicted Price (Next Month)", use_date_axis=False
+                )
                 ax.set_ylabel("Price ($)", color=_CHART_FG)
                 ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
@@ -5245,8 +5900,10 @@ def generate_charts(
                 if pred_ret is not None:
                     ax.annotate(
                         f"Predicted return: {pred_ret:+.1f}%",
-                        xy=(0.02, 0.95), xycoords="axes fraction",
-                        fontsize=11, color=_CHART_GREEN if pred_ret >= 0 else _CHART_RED,
+                        xy=(0.02, 0.95),
+                        xycoords="axes fraction",
+                        fontsize=11,
+                        color=_CHART_GREEN if pred_ret >= 0 else _CHART_RED,
                         fontweight="bold",
                     )
 
@@ -5268,11 +5925,20 @@ def generate_charts(
             for i, candle in enumerate(week_series):
                 o, h, l, c_ = candle["open"], candle["high"], candle["low"], candle["close"]
                 color = _CHART_GREEN if c_ >= o else _CHART_RED
-                ax.bar(i, abs(c_ - o), bottom=min(o, c_), width=0.6,
-                       color=color, edgecolor=color, alpha=0.85)
+                ax.bar(
+                    i,
+                    abs(c_ - o),
+                    bottom=min(o, c_),
+                    width=0.6,
+                    color=color,
+                    edgecolor=color,
+                    alpha=0.85,
+                )
                 ax.plot([i, i], [l, h], color=color, linewidth=0.8)
 
-            _apply_brand_style(fig, ax, f"{company} -- Predicted Price (Next Week)", use_date_axis=False)
+            _apply_brand_style(
+                fig, ax, f"{company} -- Predicted Price (Next Week)", use_date_axis=False
+            )
             ax.set_ylabel("Price ($)", color=_CHART_FG)
             ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
@@ -5280,8 +5946,10 @@ def generate_charts(
             if week_ret is not None:
                 ax.annotate(
                     f"Predicted return: {week_ret:+.1f}%",
-                    xy=(0.02, 0.95), xycoords="axes fraction",
-                    fontsize=11, color=_CHART_GREEN if week_ret >= 0 else _CHART_RED,
+                    xy=(0.02, 0.95),
+                    xycoords="axes fraction",
+                    fontsize=11,
+                    color=_CHART_GREEN if week_ret >= 0 else _CHART_RED,
                     fontweight="bold",
                 )
 
@@ -5302,7 +5970,7 @@ def generate_charts(
             # Aggregate 252 daily candles into weekly bars for readability
             weekly_bars = []
             for w_start in range(0, len(year_series), 5):
-                week = year_series[w_start:w_start + 5]
+                week = year_series[w_start : w_start + 5]
                 if not week:
                     continue
                 w_open = week[0].get("open", 0) or 0
@@ -5311,8 +5979,15 @@ def generate_charts(
                 w_close = week[-1].get("close", 0) or 0
                 w_conf = sum(c.get("confidence", 1.0) for c in week) / len(week)
                 if w_open and w_close and w_low < float("inf"):
-                    weekly_bars.append({"open": w_open, "high": w_high, "low": w_low,
-                                        "close": w_close, "confidence": w_conf})
+                    weekly_bars.append(
+                        {
+                            "open": w_open,
+                            "high": w_high,
+                            "low": w_low,
+                            "close": w_close,
+                            "confidence": w_conf,
+                        }
+                    )
 
             if len(weekly_bars) >= 5:
                 fig, ax = plt.subplots(figsize=(16, 7))
@@ -5321,19 +5996,39 @@ def generate_charts(
                     color = _CHART_GREEN if c_ >= o else _CHART_RED
                     body_bottom = min(o, c_)
                     body_height = abs(c_ - o)
-                    ax.bar(i, body_height, bottom=body_bottom, width=0.6,
-                           color=color, edgecolor=color, alpha=0.85)
+                    ax.bar(
+                        i,
+                        body_height,
+                        bottom=body_bottom,
+                        width=0.6,
+                        color=color,
+                        edgecolor=color,
+                        alpha=0.85,
+                    )
                     ax.plot([i, i], [l, h], color=color, linewidth=0.8)
 
                 # Confidence envelope
                 confidences = [c["confidence"] for c in weekly_bars]
                 mid_prices = [(c["high"] + c["low"]) / 2 for c in weekly_bars]
                 ranges = [c["high"] - c["low"] for c in weekly_bars]
-                upper = [m + r * (2 - conf) for m, r, conf in zip(mid_prices, ranges, confidences)]
-                lower = [m - r * (2 - conf) for m, r, conf in zip(mid_prices, ranges, confidences)]
-                ax.fill_between(range(len(weekly_bars)), lower, upper, alpha=0.08, color=_CHART_ACCENT)
+                upper = [
+                    m + r * (2 - conf)
+                    for m, r, conf in zip(mid_prices, ranges, confidences, strict=False)
+                ]
+                lower = [
+                    m - r * (2 - conf)
+                    for m, r, conf in zip(mid_prices, ranges, confidences, strict=False)
+                ]
+                ax.fill_between(
+                    range(len(weekly_bars)), lower, upper, alpha=0.08, color=_CHART_ACCENT
+                )
 
-                _apply_brand_style(fig, ax, f"{company} -- Predicted Price (Next Year, Weekly)", use_date_axis=False)
+                _apply_brand_style(
+                    fig,
+                    ax,
+                    f"{company} -- Predicted Price (Next Year, Weekly)",
+                    use_date_axis=False,
+                )
                 ax.set_ylabel("Price ($)", color=_CHART_FG)
                 ax.set_xlabel("Weeks Ahead", color=_CHART_FG)
 
@@ -5341,8 +6036,10 @@ def generate_charts(
                 if year_ret is not None:
                     ax.annotate(
                         f"Predicted annual return: {year_ret:+.1f}%",
-                        xy=(0.02, 0.95), xycoords="axes fraction",
-                        fontsize=11, color=_CHART_GREEN if year_ret >= 0 else _CHART_RED,
+                        xy=(0.02, 0.95),
+                        xycoords="axes fraction",
+                        fontsize=11,
+                        color=_CHART_GREEN if year_ret >= 0 else _CHART_RED,
                         fontweight="bold",
                     )
 
@@ -5358,8 +6055,16 @@ def generate_charts(
     # Chart 9: Conflict Risk Gauge (if conflict data available)
     try:
         if "conflict_intensity_score" in cache.columns:
-            intensity = cache["conflict_intensity_score"].iloc[-1] if not cache["conflict_intensity_score"].isna().all() else 0
-            conflict_flag = cache["country_conflict_flag"].iloc[-1] if "country_conflict_flag" in cache.columns else 0
+            intensity = (
+                cache["conflict_intensity_score"].iloc[-1]
+                if not cache["conflict_intensity_score"].isna().all()
+                else 0
+            )
+            conflict_flag = (
+                cache["country_conflict_flag"].iloc[-1]
+                if "country_conflict_flag" in cache.columns
+                else 0
+            )
             sanctions = cache["sanctions_flag"].iloc[-1] if "sanctions_flag" in cache.columns else 0
 
             fig, axes = plt.subplots(1, 3, figsize=(16, 5))
@@ -5371,21 +6076,45 @@ def generate_charts(
             theta = intensity * 180  # 0 to 180 degrees
             # Draw arc background
             from matplotlib.patches import Wedge
-            for i, (start, end, color) in enumerate([(0, 60, _CHART_GREEN), (60, 120, _CHART_GOLD), (120, 180, _CHART_RED)]):
-                wedge = Wedge((0.5, 0), 0.4, start, end, width=0.12,
-                              facecolor=color, alpha=0.3, transform=ax.transAxes)
+
+            for _i, (start, end, color) in enumerate(
+                [(0, 60, _CHART_GREEN), (60, 120, _CHART_GOLD), (120, 180, _CHART_RED)]
+            ):
+                wedge = Wedge(
+                    (0.5, 0),
+                    0.4,
+                    start,
+                    end,
+                    width=0.12,
+                    facecolor=color,
+                    alpha=0.3,
+                    transform=ax.transAxes,
+                )
                 ax.add_patch(wedge)
             # Needle
             import math
+
             needle_angle = math.radians(180 - theta)
             nx = 0.5 + 0.35 * math.cos(needle_angle)
             ny = 0.35 * math.sin(needle_angle)
-            ax.annotate("", xy=(nx, ny), xytext=(0.5, 0),
-                        arrowprops={"arrowstyle": "-|>", "color": _CHART_FG, "lw": 2},
-                        xycoords="axes fraction", textcoords="axes fraction")
-            ax.text(0.5, -0.15, f"Intensity: {intensity:.2f}", ha="center",
-                    color=_CHART_FG, fontsize=12, fontweight="bold",
-                    transform=ax.transAxes)
+            ax.annotate(
+                "",
+                xy=(nx, ny),
+                xytext=(0.5, 0),
+                arrowprops={"arrowstyle": "-|>", "color": _CHART_FG, "lw": 2},
+                xycoords="axes fraction",
+                textcoords="axes fraction",
+            )
+            ax.text(
+                0.5,
+                -0.15,
+                f"Intensity: {intensity:.2f}",
+                ha="center",
+                color=_CHART_FG,
+                fontsize=12,
+                fontweight="bold",
+                transform=ax.transAxes,
+            )
             ax.set_title("Conflict Intensity", color=_CHART_FG, fontsize=11, fontweight="bold")
             ax.set_xlim(-0.1, 1.1)
             ax.set_ylim(-0.3, 0.6)
@@ -5396,12 +6125,21 @@ def generate_charts(
             ax.set_facecolor(_CHART_BG)
             status_color = _CHART_RED if conflict_flag else _CHART_GREEN
             status_text = "ACTIVE" if conflict_flag else "CLEAR"
-            circle = plt.Circle((0.5, 0.3), 0.25, color=status_color, alpha=0.3,
-                                transform=ax.transAxes)
+            circle = plt.Circle(
+                (0.5, 0.3), 0.25, color=status_color, alpha=0.3, transform=ax.transAxes
+            )
             ax.add_patch(circle)
-            ax.text(0.5, 0.3, status_text, ha="center", va="center",
-                    color=status_color, fontsize=16, fontweight="bold",
-                    transform=ax.transAxes)
+            ax.text(
+                0.5,
+                0.3,
+                status_text,
+                ha="center",
+                va="center",
+                color=status_color,
+                fontsize=16,
+                fontweight="bold",
+                transform=ax.transAxes,
+            )
             ax.set_title("Country Conflict", color=_CHART_FG, fontsize=11, fontweight="bold")
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 0.7)
@@ -5412,19 +6150,32 @@ def generate_charts(
             ax.set_facecolor(_CHART_BG)
             sanc_color = _CHART_RED if sanctions else _CHART_GREEN
             sanc_text = "SANCTIONED" if sanctions else "CLEAR"
-            circle = plt.Circle((0.5, 0.3), 0.25, color=sanc_color, alpha=0.3,
-                                transform=ax.transAxes)
+            circle = plt.Circle(
+                (0.5, 0.3), 0.25, color=sanc_color, alpha=0.3, transform=ax.transAxes
+            )
             ax.add_patch(circle)
-            ax.text(0.5, 0.3, sanc_text, ha="center", va="center",
-                    color=sanc_color, fontsize=16, fontweight="bold",
-                    transform=ax.transAxes)
+            ax.text(
+                0.5,
+                0.3,
+                sanc_text,
+                ha="center",
+                va="center",
+                color=sanc_color,
+                fontsize=16,
+                fontweight="bold",
+                transform=ax.transAxes,
+            )
             ax.set_title("Sanctions Status", color=_CHART_FG, fontsize=11, fontweight="bold")
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 0.7)
             ax.axis("off")
 
-            fig.suptitle(f"{company} -- Geopolitical Risk Dashboard",
-                         color=_CHART_FG, fontsize=14, fontweight="bold")
+            fig.suptitle(
+                f"{company} -- Geopolitical Risk Dashboard",
+                color=_CHART_FG,
+                fontsize=14,
+                fontweight="bold",
+            )
             fig.tight_layout()
             path = str(out / "conflict_risk.png")
             fig.savefig(path, dpi=180, facecolor=_CHART_BG)
@@ -5606,23 +6357,36 @@ def _generate_pdf(
 
     # Try weasyprint first (supports CSS natively for beautiful PDFs)
     for engine, engine_args in [
-        ("weasyprint", [
-            "--pdf-engine=weasyprint",
-            *(["--css", str(css_path)] if css_path.exists() else []),
-        ]),
-        ("xelatex", [
-            "--pdf-engine=xelatex",
-            "-V", "geometry:margin=1in",
-            "-V", "fontsize=10pt",
-            "-V", "mainfont=DejaVu Sans",
-            "-V", "monofont=DejaVu Sans Mono",
-        ]),
-        ("wkhtmltopdf", [
-            "--pdf-engine=wkhtmltopdf",
-            *(["--css", str(css_path)] if css_path.exists() else []),
-        ]),
+        (
+            "weasyprint",
+            [
+                "--pdf-engine=weasyprint",
+                *(["--css", str(css_path)] if css_path.exists() else []),
+            ],
+        ),
+        (
+            "xelatex",
+            [
+                "--pdf-engine=xelatex",
+                "-V",
+                "geometry:margin=1in",
+                "-V",
+                "fontsize=10pt",
+                "-V",
+                "mainfont=DejaVu Sans",
+                "-V",
+                "monofont=DejaVu Sans Mono",
+            ],
+        ),
+        (
+            "wkhtmltopdf",
+            [
+                "--pdf-engine=wkhtmltopdf",
+                *(["--css", str(css_path)] if css_path.exists() else []),
+            ],
+        ),
     ]:
-        cmd = ["pandoc", str(md), "-o", str(pdf), "--standalone"] + engine_args
+        cmd = ["pandoc", str(md), "-o", str(pdf), "--standalone", *engine_args]
         try:
             subprocess.run(
                 cmd,
@@ -5777,7 +6541,9 @@ def generate_report(
                         markdown += f"\n\n---\n\n## {section_name.title()}\n\n{content}\n"
                         logger.info("Auto-patched missing section: %s", section_name)
                     else:
-                        logger.info("Missing section '%s' -- no matching fallback builder", section_name)
+                        logger.info(
+                            "Missing section '%s' -- no matching fallback builder", section_name
+                        )
 
     # Step 2: Save markdown
     md_path = out / tier.filename
@@ -5814,6 +6580,7 @@ def generate_report(
     if tier == ReportTier.PREMIUM:
         try:
             from operator1.report.enhanced_outputs import generate_enhanced_outputs
+
             enhanced = generate_enhanced_outputs(
                 markdown=markdown,
                 cache=cache,
@@ -5915,6 +6682,8 @@ def generate_all_reports(
 
     logger.info(
         "Reports generated: %s",
-        ", ".join(f"{k}={'ok' if r.get('markdown_path') else 'failed'}" for k, r in results.items()),
+        ", ".join(
+            f"{k}={'ok' if r.get('markdown_path') else 'failed'}" for k, r in results.items()
+        ),
     )
     return results

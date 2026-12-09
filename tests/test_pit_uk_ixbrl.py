@@ -84,15 +84,21 @@ class TestIXBRLValueExtraction:
         mock_ixbrl_module.parse = mock_parse_fn
 
         with patch("requests.get", return_value=self._mock_response()):
-            with patch.dict("sys.modules", {
-                "ixbrl_parse": MagicMock(),
-                "ixbrl_parse.ixbrl": mock_ixbrl_module,
-            }):
+            with patch.dict(
+                "sys.modules",
+                {
+                    "ixbrl_parse": MagicMock(),
+                    "ixbrl_parse.ixbrl": mock_ixbrl_module,
+                },
+            ):
                 values = client._extract_ixbrl_values("00000001", "txn123")
 
         # Should have extracted financial values (either via mock ixbrl-parse or regex fallback)
         assert "revenue" in values
-        assert values["revenue"] in (1500000.0, 1600000.0)  # ixbrl-parse or regex may pick different tag
+        assert values["revenue"] in (
+            1500000.0,
+            1600000.0,
+        )  # ixbrl-parse or regex may pick different tag
         # total_equity may come from ixbrl-parse mock or regex fallback
         assert "total_equity" in values or "operating_income" in values
 
@@ -126,6 +132,7 @@ class TestFRS102TagMapping:
 
     def test_frs102_income_tags(self):
         from operator1.clients.canonical_translator import _UKGAAP_MAP
+
         assert _UKGAAP_MAP["frs102:TurnoverRevenue"] == "revenue"
         assert _UKGAAP_MAP["frs102:OperatingProfit"] == "operating_income"
         assert _UKGAAP_MAP["frs102:ProfitLossBeforeTax"] == "ebit"
@@ -133,6 +140,7 @@ class TestFRS102TagMapping:
 
     def test_frs102_balance_tags(self):
         from operator1.clients.canonical_translator import _UKGAAP_MAP
+
         assert _UKGAAP_MAP["frs102:ShareholderFunds"] == "total_equity"
         assert _UKGAAP_MAP["frs102:CreditorsDueWithinOneYear"] == "current_liabilities"
         assert _UKGAAP_MAP["frs102:CreditorsDueAfterOneYear"] == "long_term_debt"
@@ -140,18 +148,21 @@ class TestFRS102TagMapping:
 
     def test_frs102_cashflow_tags(self):
         from operator1.clients.canonical_translator import _UKGAAP_MAP
+
         assert _UKGAAP_MAP["frs102:NetCashFromOperatingActivities"] == "operating_cash_flow"
         assert _UKGAAP_MAP["frs102:NetCashUsedInInvestingActivities"] == "investing_cf"
         assert _UKGAAP_MAP["frs102:NetCashUsedInFinancingActivities"] == "financing_cf"
 
     def test_bare_name_tags(self):
         from operator1.clients.canonical_translator import _UKGAAP_MAP
+
         assert _UKGAAP_MAP["Turnover"] == "revenue"
         assert _UKGAAP_MAP["OperatingProfit"] == "operating_income"
         assert _UKGAAP_MAP["ShareholderFunds"] == "total_equity"
 
     def test_combined_map_in_market_concept_maps(self):
         from operator1.clients.canonical_translator import get_concept_map
+
         cmap = get_concept_map("uk_companies_house")
         # Should include both UK GAAP and IFRS mappings
         assert "uk-gaap:TurnoverRevenue" in cmap

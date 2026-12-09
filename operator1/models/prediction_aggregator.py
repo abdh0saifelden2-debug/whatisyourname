@@ -250,10 +250,9 @@ class FixedShareForecaster:
         total = sum(self._weights.values())
         if total > 0:
             for name in self._models:
-                self._weights[name] = (
-                    (1 - self._alpha) * self._weights[name] / total
-                    + self._alpha / self._n
-                )
+                self._weights[name] = (1 - self._alpha) * self._weights[
+                    name
+                ] / total + self._alpha / self._n
 
     def get_weights(self) -> dict[str, float]:
         """Return current normalized weights."""
@@ -285,19 +284,13 @@ class FixedShareForecaster:
         if confidence_set is None:
             return raw
 
-        filtered = {
-            name: (w if name in confidence_set else 0.0)
-            for name, w in raw.items()
-        }
+        filtered = {name: (w if name in confidence_set else 0.0) for name, w in raw.items()}
         total = sum(filtered.values())
         if total > 0:
             return {name: w / total for name, w in filtered.items()}
         # Fallback: equal weight across confidence set
         n_mcs = len(confidence_set)
-        return {
-            name: (1.0 / n_mcs if name in confidence_set else 0.0)
-            for name in self._models
-        }
+        return {name: (1.0 / n_mcs if name in confidence_set else 0.0) for name in self._models}
 
 
 # ---------------------------------------------------------------------------
@@ -524,15 +517,11 @@ def compute_bma_between_model_std(
         return 0.0
 
     # BMA posterior mean
-    mu_bma = sum(
-        base_weights.get(name, 0) * fc
-        for name, fc in model_forecasts.items()
-    )
+    mu_bma = sum(base_weights.get(name, 0) * fc for name, fc in model_forecasts.items())
 
     # Between-model variance
     between_var = sum(
-        base_weights.get(name, 0) * (fc - mu_bma) ** 2
-        for name, fc in model_forecasts.items()
+        base_weights.get(name, 0) * (fc - mu_bma) ** 2 for name, fc in model_forecasts.items()
     )
 
     # Cap at 3x the median model RMSE to prevent outlier model from
@@ -607,7 +596,10 @@ def _entropy_pooling_scenarios(
             return -1000.0 * obj, 1000.0 * grad
 
         result = _sp_minimize(
-            _dual_obj, x0=np.array([0.0]), jac=True, method="L-BFGS-B",
+            _dual_obj,
+            x0=np.array([0.0]),
+            jac=True,
+            method="L-BFGS-B",
         )
         log_q = log_p - 1.0 - A.flatten() * result.x[0]
         log_q = np.clip(log_q, -500.0, 500.0)
@@ -622,18 +614,17 @@ def _entropy_pooling_scenarios(
         labels = ["bear", "base_low", "base_high", "bull"]
         for idx in range(4):
             lo, hi = pcts[idx], pcts[idx + 1]
-            if idx == 3:
-                mask = mc_prices >= lo
-            else:
-                mask = (mc_prices >= lo) & (mc_prices < hi)
+            mask = mc_prices >= lo if idx == 3 else (mc_prices >= lo) & (mc_prices < hi)
             if mask.sum() > 0:
                 _w = q[mask]
-                scenarios.append({
-                    "label": labels[idx],
-                    "probability": round(float(_w.sum()), 4),
-                    "target_price": round(float(np.average(mc_prices[mask], weights=_w)), 2),
-                    "n_paths": int(mask.sum()),
-                })
+                scenarios.append(
+                    {
+                        "label": labels[idx],
+                        "probability": round(float(_w.sum()), 4),
+                        "target_price": round(float(np.average(mc_prices[mask], weights=_w)), 2),
+                        "n_paths": int(mask.sum()),
+                    }
+                )
 
         weighted_point = float(last_close * np.average(mc_terminal_values, weights=q))
         kl_div = float(np.sum(q * np.log((q + 1e-30) / (p + 1e-30))))
@@ -691,8 +682,12 @@ def _constrained_point_forecast(
     -------
     Constrained optimal point forecast (guaranteed within bounds).
     """
-    if (math.isnan(raw_forecast) or math.isnan(lower_bound)
-            or math.isnan(upper_bound) or lower_bound >= upper_bound):
+    if (
+        math.isnan(raw_forecast)
+        or math.isnan(lower_bound)
+        or math.isnan(upper_bound)
+        or lower_bound >= upper_bound
+    ):
         return raw_forecast
 
     try:
@@ -726,7 +721,9 @@ def _constrained_point_forecast(
             return model_loss + momentum_loss + mean_rev + skew_loss
 
         result = minimize_scalar(
-            _objective, bounds=(lower_bound, upper_bound), method="bounded",
+            _objective,
+            bounds=(lower_bound, upper_bound),
+            method="bounded",
         )
         return float(result.x) if result.success else raw_forecast
 
@@ -840,8 +837,7 @@ def apply_prediction_log_feedback(
             n = len(base_weights)
             uniform = 1.0 / max(n, 1)
             adjusted = {
-                k: _confidence * v + (1 - _confidence) * uniform
-                for k, v in base_weights.items()
+                k: _confidence * v + (1 - _confidence) * uniform for k, v in base_weights.items()
             }
             total = sum(adjusted.values())
             return {k: v / total for k, v in adjusted.items()} if total > 0 else base_weights
@@ -939,8 +935,7 @@ def train_stacking_meta_learner(
 
         # Extract learned weights (coefficients)
         raw_weights = {
-            model_names[i]: max(0.0, float(meta.coef_[i]))
-            for i in range(len(model_names))
+            model_names[i]: max(0.0, float(meta.coef_[i])) for i in range(len(model_names))
         }
 
         # Normalize to sum to 1
@@ -951,9 +946,9 @@ def train_stacking_meta_learner(
             return None
 
         logger.info(
-            "F1 stacking meta-learner: trained on %d samples, %d models, "
-            "weights=%s",
-            len(X_rows), len(model_names),
+            "F1 stacking meta-learner: trained on %d samples, %d models, weights=%s",
+            len(X_rows),
+            len(model_names),
             {k: f"{v:.3f}" for k, v in sorted(weights.items(), key=lambda x: -x[1])[:5]},
         )
         return weights
@@ -1037,10 +1032,10 @@ def optimise_ensemble_weights_ga(
         logger.info(
             "GA ensemble optimisation converged (gen=%d): %s",
             generations,
-            {n: round(float(w), 4) for n, w in zip(model_names, opt_weights)},
+            {n: round(float(w), 4) for n, w in zip(model_names, opt_weights, strict=False)},
         )
 
-        return {n: float(w) for n, w in zip(model_names, opt_weights)}
+        return {n: float(w) for n, w in zip(model_names, opt_weights, strict=False)}
 
     except ImportError:
         logger.info("scipy.optimize not available for GA -- using inverse-RMSE")
@@ -1130,9 +1125,10 @@ def _get_best_rmse_for_variable(
     best = float("nan")
 
     for m in metrics:
-        if m.variable == variable and m.fitted and not math.isnan(m.rmse):
-            if math.isnan(best) or m.rmse < best:
-                best = m.rmse
+        if (m.variable == variable and m.fitted and not math.isnan(m.rmse)) and (
+            math.isnan(best) or m.rmse < best
+        ):
+            best = m.rmse
 
     return best
 
@@ -1195,7 +1191,7 @@ def compute_uncertainty_bands(
     # When models disagree, between_model_std > 0 widens the bands
     # even if the best model has low RMSE.
     if between_model_std > 0:
-        within_var = base_spread ** 2
+        within_var = base_spread**2
         between_var = (between_model_std * math.sqrt(max(horizon_days, 1))) ** 2
         base_spread = math.sqrt(within_var + between_var)
 
@@ -1219,14 +1215,13 @@ def _prediction_interval_cfg() -> dict[str, Any]:
     """
     try:
         from operator1.config_loader import load_config
+
         cfg = load_config("global_config").get("uncertainty_bands", {}) or {}
     except Exception:
         cfg = {}
     return {
         "cap_mode": str(cfg.get("cap_mode", _DEFAULT_CAP_MODE) or _DEFAULT_CAP_MODE),
-        "cap_sigma_multiple": float(
-            cfg.get("cap_sigma_multiple", _DEFAULT_CAP_SIGMA_MULTIPLE)
-        ),
+        "cap_sigma_multiple": float(cfg.get("cap_sigma_multiple", _DEFAULT_CAP_SIGMA_MULTIPLE)),
     }
 
 
@@ -1429,17 +1424,12 @@ def apply_technical_alpha_mask(
     # Get last observed close.
     if "close" in cache.columns:
         close_series = cache["close"].dropna()
-        if len(close_series) > 0:
-            last_close = float(close_series.iloc[-1])
-        else:
-            last_close = float("nan")
+        last_close = float(close_series.iloc[-1]) if len(close_series) > 0 else float("nan")
     else:
         last_close = float("nan")
 
     if math.isnan(last_close):
-        logger.warning(
-            "No close price available for Technical Alpha estimation"
-        )
+        logger.warning("No close price available for Technical Alpha estimation")
         return mask
 
     # Get volatility estimate.
@@ -1531,7 +1521,9 @@ def get_conformal_interval(
         logger.debug(
             "Conformal interval for %s/%s has only %d calibration samples "
             "(need 20) -- falling back to RMSE",
-            variable, horizon, cal_size,
+            variable,
+            horizon,
+            cal_size,
         )
         return float("nan"), float("nan"), False
 
@@ -1588,8 +1580,11 @@ def compute_regime_blended_weights(
         mrp = dual_regime_result.market_regime_probs
         if mrp is not None and len(mrp) > 0:
             last_row = mrp.iloc[-1]
-            market_probs = {col: float(last_row[col]) for col in mrp.columns
-                           if not math.isnan(float(last_row[col]))}
+            market_probs = {
+                col: float(last_row[col])
+                for col in mrp.columns
+                if not math.isnan(float(last_row[col]))
+            }
     except Exception:
         pass
 
@@ -1597,8 +1592,11 @@ def compute_regime_blended_weights(
         frp = dual_regime_result.fund_regime_probs
         if frp is not None and len(frp) > 0:
             last_row = frp.iloc[-1]
-            fund_probs = {col: float(last_row[col]) for col in frp.columns
-                          if not math.isnan(float(last_row[col]))}
+            fund_probs = {
+                col: float(last_row[col])
+                for col in frp.columns
+                if not math.isnan(float(last_row[col]))
+            }
     except Exception:
         pass
 
@@ -1614,17 +1612,35 @@ def compute_regime_blended_weights(
             name_lower = model_name.lower()
             affinity: dict[str, float] = {}
             if "kalman" in name_lower or "var" in name_lower or "ema" in name_lower:
-                affinity = {"bull": 1.2, "low_vol": 1.2, "bear": 0.8,
-                            "high_vol": 0.8, "healthy": 1.1, "stressed": 0.9,
-                            "distress": 0.7}
+                affinity = {
+                    "bull": 1.2,
+                    "low_vol": 1.2,
+                    "bear": 0.8,
+                    "high_vol": 0.8,
+                    "healthy": 1.1,
+                    "stressed": 0.9,
+                    "distress": 0.7,
+                }
             elif "tree" in name_lower or "xgb" in name_lower or "forest" in name_lower:
-                affinity = {"bull": 0.9, "low_vol": 0.9, "bear": 1.2,
-                            "high_vol": 1.3, "healthy": 1.0, "stressed": 1.1,
-                            "distress": 1.2}
+                affinity = {
+                    "bull": 0.9,
+                    "low_vol": 0.9,
+                    "bear": 1.2,
+                    "high_vol": 1.3,
+                    "healthy": 1.0,
+                    "stressed": 1.1,
+                    "distress": 1.2,
+                }
             elif "garch" in name_lower:
-                affinity = {"bull": 0.8, "low_vol": 0.8, "bear": 1.1,
-                            "high_vol": 1.4, "healthy": 0.9, "stressed": 1.1,
-                            "distress": 1.1}
+                affinity = {
+                    "bull": 0.8,
+                    "low_vol": 0.8,
+                    "bear": 1.1,
+                    "high_vol": 1.4,
+                    "healthy": 0.9,
+                    "stressed": 1.1,
+                    "distress": 1.1,
+                }
             else:
                 affinity = dict.fromkeys(list(market_probs.keys()) + list(fund_probs.keys()), 1.0)
             model_regime_affinity[model_name] = affinity
@@ -1974,9 +1990,9 @@ def compute_recency_weighted_rmse(
 
     # Filter to matching variable and model, take last N.
     matching = [
-        de for de in day_errors
-        if getattr(de, "variable", "") == variable
-        and getattr(de, "model_name", "") == model_name
+        de
+        for de in day_errors
+        if getattr(de, "variable", "") == variable and getattr(de, "model_name", "") == model_name
     ]
 
     if not matching:
@@ -1989,15 +2005,16 @@ def compute_recency_weighted_rmse(
 
     # Compute exponentially-weighted squared errors.
     n = len(recent)
-    weights = np.array([
-        math.exp(-i / max(decay_halflife, 1))
-        for i in range(n - 1, -1, -1)  # most recent gets highest weight
-    ])
+    weights = np.array(
+        [
+            math.exp(-i / max(decay_halflife, 1))
+            for i in range(n - 1, -1, -1)  # most recent gets highest weight
+        ]
+    )
 
-    sq_errors = np.array([
-        getattr(de, "squared_error", getattr(de, "error", 0.0) ** 2)
-        for de in recent
-    ])
+    sq_errors = np.array(
+        [getattr(de, "squared_error", getattr(de, "error", 0.0) ** 2) for de in recent]
+    )
 
     # Filter out NaN.
     mask = np.isfinite(sq_errors)
@@ -2043,8 +2060,8 @@ def save_predictions(
     # -- Parquet: flattened predictions table --
     rows: list[dict[str, Any]] = []
     for horizons in result.predictions.values():
-        for pred in horizons.values():
-            rows.append({
+        rows.extend(
+            {
                 "variable": pred.variable,
                 "horizon": pred.horizon,
                 "point_forecast": pred.point_forecast,
@@ -2058,7 +2075,9 @@ def save_predictions(
                 "analog_forecast": _safe_float(pred.analog_forecast),
                 "causal_adjustment": pred.causal_adjustment,
                 "regime_blend_applied": pred.regime_blend_applied,
-            })
+            }
+            for pred in horizons.values()
+        )
 
     parquet_path = cache_path / "predictions.parquet"
     if rows:
@@ -2066,12 +2085,23 @@ def save_predictions(
         df.to_parquet(parquet_path, index=False)
     else:
         # Write empty parquet with correct schema.
-        df = pd.DataFrame(columns=[
-            "variable", "horizon", "point_forecast", "lower_ci",
-            "upper_ci", "confidence", "model_used", "ensemble_weight",
-            "survival_adjusted", "interval_source", "analog_forecast",
-            "causal_adjustment", "regime_blend_applied",
-        ])
+        df = pd.DataFrame(
+            columns=[
+                "variable",
+                "horizon",
+                "point_forecast",
+                "lower_ci",
+                "upper_ci",
+                "confidence",
+                "model_used",
+                "ensemble_weight",
+                "survival_adjusted",
+                "interval_source",
+                "analog_forecast",
+                "causal_adjustment",
+                "regime_blend_applied",
+            ]
+        )
         df.to_parquet(parquet_path, index=False)
 
     logger.info("Saved predictions to %s (%d rows)", parquet_path, len(rows))
@@ -2207,13 +2237,15 @@ def iterative_multi_step_predict(
     current_values: dict[str, float] = {}
     for var in variables:
         val = initial_state.get(var, 0.0) if var in initial_state.index else 0.0
-        current_values[var] = float(val) if not (isinstance(val, float) and math.isnan(val)) else 0.0
+        current_values[var] = (
+            float(val) if not (isinstance(val, float) and math.isnan(val)) else 0.0
+        )
 
     # --- Deterministic chain (point forecast) ---
     point_chain: list[dict[str, float]] = []
     state = dict(current_values)
 
-    for step in range(1, horizon_days + 1):
+    for _step in range(1, horizon_days + 1):
         step_forecast: dict[str, float] = {}
         for var in variables:
             wrapper = models.get(var)
@@ -2272,13 +2304,15 @@ def iterative_multi_step_predict(
             lower_ci[var] = float(np.percentile(mc_arr, 5))
             upper_ci[var] = float(np.percentile(mc_arr, 95))
 
-        results.append(StepPrediction(
-            step=step_num,
-            point_forecast=point,
-            lower_ci=lower_ci,
-            upper_ci=upper_ci,
-            regime_probabilities={},
-        ))
+        results.append(
+            StepPrediction(
+                step=step_num,
+                point_forecast=point,
+                lower_ci=lower_ci,
+                upper_ci=upper_ci,
+                regime_probabilities={},
+            )
+        )
 
     return results
 
@@ -2323,6 +2357,7 @@ def build_multi_horizon_predictions(
         vol = cache["volatility_21d"].dropna()
         if len(vol) > 0:
             from operator1.freq_constants import get_vol_annualization as _gva
+
             regime_std = float(vol.iloc[-1]) / _gva()  # period vol
 
     horizons = {"next_day": 1, "next_week": 5, "next_month": 21, "next_year": 252}
@@ -2341,12 +2376,15 @@ def build_multi_horizon_predictions(
         except Exception as exc:
             logger.warning("Iterative prediction failed for %s: %s -- using fallback", label, exc)
             # Fallback: use last known values
-            steps = [StepPrediction(
-                step=s + 1,
-                point_forecast={v: float(initial_state.get(v, 0.0)) for v in models},
-                lower_ci={v: float(initial_state.get(v, 0.0)) * 0.95 for v in models},
-                upper_ci={v: float(initial_state.get(v, 0.0)) * 1.05 for v in models},
-            ) for s in range(days)]
+            steps = [
+                StepPrediction(
+                    step=s + 1,
+                    point_forecast={v: float(initial_state.get(v, 0.0)) for v in models},
+                    lower_ci={v: float(initial_state.get(v, 0.0)) * 0.95 for v in models},
+                    upper_ci={v: float(initial_state.get(v, 0.0)) * 1.05 for v in models},
+                )
+                for s in range(days)
+            ]
 
         horizon_data: dict[str, Any] = {
             "steps": len(steps),
@@ -2367,13 +2405,15 @@ def build_multi_horizon_predictions(
                     close_val = s.point_forecast.get("close", 0.0)
                     lo = s.lower_ci.get("close", close_val * 0.99)
                     hi = s.upper_ci.get("close", close_val * 1.01)
-                    ohlc_series.append({
-                        "step": s.step,
-                        "open": close_val,  # simplified: open = predicted close
-                        "high": hi,
-                        "low": lo,
-                        "close": close_val,
-                    })
+                    ohlc_series.append(
+                        {
+                            "step": s.step,
+                            "open": close_val,  # simplified: open = predicted close
+                            "high": hi,
+                            "low": lo,
+                            "close": close_val,
+                        }
+                    )
 
                 # Technical Alpha protection for next_day
                 if label == "next_day" and ohlc_series:
@@ -2557,6 +2597,7 @@ def compute_model_routing_weights(cache: pd.DataFrame) -> dict[str, float]:
     # Load affinity weights from config (with fallbacks)
     try:
         from operator1.scoring_weights import get_weight
+
         _trend = get_weight("model_routing.trend_affinity", {})
         _volatile = get_weight("model_routing.volatile_affinity", {})
         _mean_rev = get_weight("model_routing.mean_revert_affinity", {})
@@ -2572,8 +2613,12 @@ def compute_model_routing_weights(cache: pd.DataFrame) -> dict[str, float]:
 
     latest = cache.iloc[-1]
     weights: dict[str, float] = {
-        "kalman": 1.0, "garch": 1.0, "var": 1.0,
-        "lstm": 1.0, "tree": 1.0, "baseline": 1.0,
+        "kalman": 1.0,
+        "garch": 1.0,
+        "var": 1.0,
+        "lstm": 1.0,
+        "tree": 1.0,
+        "baseline": 1.0,
     }
 
     # Detect market regime from technical indicators
@@ -2824,8 +2869,7 @@ def run_prediction_aggregation(
             previous_mode=surv_ctx["previous_mode"],
         )
         logger.info(
-            "Survival-aware weights applied: mode=%s, days_in_mode=%d, "
-            "stability=%.3f",
+            "Survival-aware weights applied: mode=%s, days_in_mode=%d, stability=%.3f",
             surv_ctx["current_mode"],
             surv_ctx["days_in_mode"],
             surv_ctx["stability_score"],
@@ -2845,9 +2889,7 @@ def run_prediction_aggregation(
         if regime_blend_applied:
             result.ensemble_weights = blended
             result.regime_blend_method = "soft_probability"
-            logger.info(
-                "Regime probability blending applied to ensemble weights"
-            )
+            logger.info("Regime probability blending applied to ensemble weights")
         else:
             result.regime_blend_method = "hard_label"
     else:
@@ -2898,7 +2940,9 @@ def run_prediction_aggregation(
     n_granger_adjustments = 0
     if granger_result is not None:
         aggregated, n_granger_adjustments = apply_granger_causal_propagation(
-            aggregated, granger_result, cache,
+            aggregated,
+            granger_result,
+            cache,
         )
         if n_granger_adjustments > 0:
             result.granger_adjustments_applied = n_granger_adjustments
@@ -2924,7 +2968,9 @@ def run_prediction_aggregation(
     if copula_result is not None:
         try:
             copula_tail_risk = getattr(
-                copula_result, "joint_crisis_probability", 0.0,
+                copula_result,
+                "joint_crisis_probability",
+                0.0,
             )
             if math.isnan(copula_tail_risk):
                 copula_tail_risk = 0.0
@@ -2942,30 +2988,25 @@ def run_prediction_aggregation(
     # Phase 5b: SHAP availability
     # ------------------------------------------------------------------
     if shap_result is not None:
-        result.shap_available = bool(
-            getattr(shap_result, "explanations", {})
-        )
+        result.shap_available = bool(getattr(shap_result, "explanations", {}))
 
     # ------------------------------------------------------------------
     # Phase 1: Conformal coverage metadata
     # ------------------------------------------------------------------
     if conformal_result is not None:
         result.conformal_coverage = getattr(
-            conformal_result, "coverage_level", None,
+            conformal_result,
+            "coverage_level",
+            None,
         )
 
     # ------------------------------------------------------------------
     # Reference RMSE for confidence scoring
     # ------------------------------------------------------------------
     valid_rmse_values = [
-        m.rmse
-        for m in forecast_result.metrics
-        if m.fitted and not math.isnan(m.rmse)
+        m.rmse for m in forecast_result.metrics if m.fitted and not math.isnan(m.rmse)
     ]
-    if valid_rmse_values:
-        rmse_reference = float(np.median(valid_rmse_values))
-    else:
-        rmse_reference = float("nan")
+    rmse_reference = float(np.median(valid_rmse_values)) if valid_rmse_values else float("nan")
 
     # ------------------------------------------------------------------
     # Z-score for requested confidence level
@@ -2981,10 +3022,13 @@ def run_prediction_aggregation(
         # Phase 6: Recency-weighted RMSE from walk-forward.
         model_name = forecast_result.model_used.get(var_name, "unknown")
         recency_rmse = compute_recency_weighted_rmse(
-            var_name, model_name, walk_forward_result,
+            var_name,
+            model_name,
+            walk_forward_result,
         )
         var_rmse = _get_best_rmse_for_variable(
-            var_name, forecast_result.metrics,
+            var_name,
+            forecast_result.metrics,
         )
         if not math.isnan(recency_rmse):
             var_rmse = recency_rmse
@@ -3048,8 +3092,12 @@ def run_prediction_aggregation(
                     logger.debug(
                         "B1 survival adjustment: %s %s haircut=%.3f "
                         "(intensity=%.2f, dd=%.2f, hf=%.1f)",
-                        var_name, h_label, _distress_haircut,
-                        _surv_intensity, _expected_dd, _hf,
+                        var_name,
+                        h_label,
+                        _distress_haircut,
+                        _surv_intensity,
+                        _expected_dd,
+                        _hf,
                     )
 
             # ----------------------------------------------------------
@@ -3057,9 +3105,11 @@ def run_prediction_aggregation(
             # When macro quadrant indicates deterioration, apply a
             # drift adjustment to return-like variables.
             # ----------------------------------------------------------
-            if (not math.isnan(point)
-                    and macro_quadrant_label
-                    and var_name in ("close", "return_1d", "return_5d", "return_21d")):
+            if (
+                not math.isnan(point)
+                and macro_quadrant_label
+                and var_name in ("close", "return_1d", "return_5d", "return_21d")
+            ):
                 _QUADRANT_DRIFT = {
                     "goldilocks": +0.0005,
                     "overheating": +0.0002,
@@ -3078,10 +3128,12 @@ def run_prediction_aggregation(
             # B3: Scenario-weighted price expectation.
             # During survival mode, blend with scenario engine results.
             # ----------------------------------------------------------
-            if (not math.isnan(point)
-                    and scenario_result is not None
-                    and getattr(scenario_result, "available", False)
-                    and var_name == "close"):
+            if (
+                not math.isnan(point)
+                and scenario_result is not None
+                and getattr(scenario_result, "available", False)
+                and var_name == "close"
+            ):
                 _surv_intensity_b3 = 0.0
                 if "survival_intensity" in cache.columns:
                     _si_b3 = cache["survival_intensity"].dropna()
@@ -3101,10 +3153,14 @@ def run_prediction_aggregation(
                             _p_ord = 0.30
                             _p_mud = 0.45
                             _p_cat = 0.25
-                            _scenario_price = _p_ord * _ord_med + _p_mud * _mud_med + _p_cat * _cat_med
+                            _scenario_price = (
+                                _p_ord * _ord_med + _p_mud * _mud_med + _p_cat * _cat_med
+                            )
                             if _scenario_price > 0 and not math.isnan(_scenario_price):
                                 _scen_weight = min(0.6, _surv_intensity_b3 * 0.8)
-                                point = (1.0 - _scen_weight) * point + _scen_weight * _scenario_price
+                                point = (
+                                    1.0 - _scen_weight
+                                ) * point + _scen_weight * _scenario_price
                     except Exception:
                         pass  # scenario data structure mismatch -- skip gracefully
 
@@ -3113,11 +3169,13 @@ def run_prediction_aggregation(
             # Blend price forecasts with fundamental fair value (DCF)
             # for 21d+ horizons. Price converges to fundamentals over time.
             # ----------------------------------------------------------
-            if (not math.isnan(point)
-                    and fundamental_fair_value is not None
-                    and not math.isnan(fundamental_fair_value)
-                    and fundamental_fair_value > 0
-                    and var_name == "close"):
+            if (
+                not math.isnan(point)
+                and fundamental_fair_value is not None
+                and not math.isnan(fundamental_fair_value)
+                and fundamental_fair_value > 0
+                and var_name == "close"
+            ):
                 _FUND_WEIGHTS = {"1d": 0.00, "5d": 0.05, "21d": 0.20, "252d": 0.50}
                 _fw = _FUND_WEIGHTS.get(h_label, 0.0)
                 if _fw > 0:
@@ -3127,7 +3185,9 @@ def run_prediction_aggregation(
             # Phase 1: Try conformal intervals first.
             # ----------------------------------------------------------
             conf_lower, conf_upper, used_conformal = get_conformal_interval(
-                var_name, h_label, conformal_result,
+                var_name,
+                h_label,
+                conformal_result,
             )
             if used_conformal:
                 # Re-center conformal bounds on the ensemble point forecast.
@@ -3152,10 +3212,16 @@ def run_prediction_aggregation(
                     upper = point + half_width
             else:
                 # Fallback to RMSE-based bands (with BMA Method 6 between-model var).
-                _bma_std = compute_bma_between_model_std(
-                    forecast_result.metrics, forecast_result.forecasts,
-                    var_name, h_label,
-                ) if forecast_result is not None else 0.0
+                _bma_std = (
+                    compute_bma_between_model_std(
+                        forecast_result.metrics,
+                        forecast_result.forecasts,
+                        var_name,
+                        h_label,
+                    )
+                    if forecast_result is not None
+                    else 0.0
+                )
                 lower, upper = compute_uncertainty_bands(
                     point,
                     var_rmse,
@@ -3172,11 +3238,7 @@ def run_prediction_aggregation(
                 # errors, which underestimates uncertainty during trending
                 # markets.  MC path percentiles from 10K regime-switching
                 # simulations capture serial correlation and tail risk.
-                if (
-                    mc_result is not None
-                    and horizon_days >= 21
-                    and var_name == "close"
-                ):
+                if mc_result is not None and horizon_days >= 21 and var_name == "close":
                     try:
                         _mc_tv = getattr(mc_result, "terminal_values", {})
                         _mc_paths = _mc_tv.get(horizon_days)
@@ -3184,7 +3246,9 @@ def run_prediction_aggregation(
                             _mc_paths = _mc_tv.get(f"{horizon_days}d")
                         if _mc_paths is not None and len(_mc_paths) > 100:
                             _mc_arr = np.array(_mc_paths)
-                            _mc_base = last_value if last_value and not math.isnan(last_value) else point
+                            _mc_base = (
+                                last_value if last_value and not math.isnan(last_value) else point
+                            )
                             _mc_p5 = float(np.percentile(_mc_arr, 5)) * _mc_base
                             _mc_p95 = float(np.percentile(_mc_arr, 95)) * _mc_base
                             if (_mc_p95 - _mc_p5) > (upper - lower):
@@ -3213,7 +3277,11 @@ def run_prediction_aggregation(
             if survival_adjusted:
                 _TIER_CONFIDENCE = {1: 1.0, 2: 1.0, 3: 0.9, 4: 0.5, 5: 0.3}
                 _var_tier = _get_tier_for_variable(var_name, tier_map) if tier_map else None
-                _tier_num = int(_var_tier.replace("tier", "")) if _var_tier and _var_tier.startswith("tier") else 3
+                _tier_num = (
+                    int(_var_tier.replace("tier", ""))
+                    if _var_tier and _var_tier.startswith("tier")
+                    else 3
+                )
                 _conf_mult = _TIER_CONFIDENCE.get(_tier_num, 1.0)
                 if _conf_mult < 1.0:
                     mid = point if not math.isnan(point) else (lower + upper) / 2.0
@@ -3225,7 +3293,8 @@ def run_prediction_aggregation(
             # Phase 3: Copula tail risk widening.
             # ----------------------------------------------------------
             copula_multiplier = compute_copula_tail_adjustment(
-                var_name, copula_result,
+                var_name,
+                copula_result,
             )
             if copula_multiplier > 1.0:
                 mid = point if not math.isnan(point) else (lower + upper) / 2.0
@@ -3240,7 +3309,9 @@ def run_prediction_aggregation(
             _MIN_HW_PCT = 0.01
             if not math.isnan(point) and abs(point) > 0:
                 _min_hw = abs(point) * _MIN_HW_PCT * math.sqrt(max(horizon_days, 1))
-                _cur_hw = (upper - lower) / 2.0 if not (math.isnan(upper) or math.isnan(lower)) else 0.0
+                _cur_hw = (
+                    (upper - lower) / 2.0 if not (math.isnan(upper) or math.isnan(lower)) else 0.0
+                )
                 if _cur_hw < _min_hw:
                     lower = point - _min_hw
                     upper = point + _min_hw
@@ -3253,13 +3324,18 @@ def run_prediction_aggregation(
             # ----------------------------------------------------------
             if forecast_result is not None and hasattr(forecast_result, "metrics"):
                 _model_rmses = [
-                    m.rmse for m in forecast_result.metrics
+                    m.rmse
+                    for m in forecast_result.metrics
                     if m.variable == var_name and m.fitted and m.rmse > 0
                 ]
                 if len(_model_rmses) >= 2:
                     _rmse_spread = max(_model_rmses) - min(_model_rmses)
                     _disagree_hw = z_score * _rmse_spread * math.sqrt(max(horizon_days, 1))
-                    _cur_hw = (upper - lower) / 2.0 if not (math.isnan(upper) or math.isnan(lower)) else 0.0
+                    _cur_hw = (
+                        (upper - lower) / 2.0
+                        if not (math.isnan(upper) or math.isnan(lower))
+                        else 0.0
+                    )
                     if _disagree_hw > _cur_hw:
                         lower = point - _disagree_hw
                         upper = point + _disagree_hw
@@ -3276,8 +3352,11 @@ def run_prediction_aggregation(
                     _iv30_val = float(_iv_series.iloc[-1])
                     if _iv30_val > 0 and not math.isnan(_iv30_val):
                         from operator1.freq_constants import get_vol_annualization as _gva2
+
                         _iv_daily = _iv30_val / _gva2()
-                        _last_px = last_value if last_value and not math.isnan(last_value) else point
+                        _last_px = (
+                            last_value if last_value and not math.isnan(last_value) else point
+                        )
                         _iv_hw = z_score * _last_px * _iv_daily * math.sqrt(max(horizon_days, 1))
                         _cur_hw = (upper - lower) / 2.0
                         # Horizon-decaying IV blend: IV is best at short
@@ -3322,11 +3401,12 @@ def run_prediction_aggregation(
             # Phase 3.9: Invariant guard -- lower <= point <= upper.
             # Must ALWAYS hold regardless of which interval path fired.
             # ----------------------------------------------------------
-            if not math.isnan(point) and not math.isnan(lower) and not math.isnan(upper):
-                if lower > point or upper < point:
-                    _hw = max(abs(upper - lower) / 2.0, abs(point) * _MIN_HW_PCT)
-                    lower = point - _hw
-                    upper = point + _hw
+            if (not math.isnan(point) and not math.isnan(lower) and not math.isnan(upper)) and (
+                lower > point or upper < point
+            ):
+                _hw = max(abs(upper - lower) / 2.0, abs(point) * _MIN_HW_PCT)
+                lower = point - _hw
+                upper = point + _hw
 
             # ----------------------------------------------------------
             # Phase 3.10: Width cap -- prevent multiplicative blowup.
@@ -3342,7 +3422,9 @@ def run_prediction_aggregation(
                         _mc_paths_cap = _mc_tv.get(f"{horizon_days}d")
                     if _mc_paths_cap is not None and len(_mc_paths_cap) > 100:
                         _mc_arr_cap = np.array(_mc_paths_cap)
-                        _mc_base_cap = last_value if last_value and not math.isnan(last_value) else point
+                        _mc_base_cap = (
+                            last_value if last_value and not math.isnan(last_value) else point
+                        )
                         _mc_p5_cap = float(np.percentile(_mc_arr_cap, 5)) * _mc_base_cap
                         _mc_p95_cap = float(np.percentile(_mc_arr_cap, 95)) * _mc_base_cap
                         _mc_max_hw = (_mc_p95_cap - _mc_p5_cap) / 2.0
@@ -3381,7 +3463,10 @@ def run_prediction_aggregation(
             # Phase 4: DTW analog forecast.
             # ----------------------------------------------------------
             analog_point, _analog_lower, _analog_upper = compute_dtw_analog_forecast(
-                var_name, last_value, dtw_result, h_label,
+                var_name,
+                last_value,
+                dtw_result,
+                h_label,
             )
 
             # If analog is available, blend it into the point forecast
@@ -3400,10 +3485,16 @@ def run_prediction_aggregation(
             # = high confidence).  MC confidence reflects survival risk.
             # At short horizons bands dominate; at long horizons MC dominates.
             _base_confidence = compute_confidence_score(
-                var_rmse, rmse_reference, surv_prob,
+                var_rmse,
+                rmse_reference,
+                surv_prob,
             )
             _band_conf = _band_derived_confidence(
-                point, lower, upper, last_value, horizon_days,
+                point,
+                lower,
+                upper,
+                last_value,
+                horizon_days,
             )
             _w_band = _BAND_CONFIDENCE_WEIGHT.get(horizon_days, 0.30)
             confidence = _w_band * _band_conf + (1.0 - _w_band) * _base_confidence
@@ -3422,7 +3513,12 @@ def run_prediction_aggregation(
                         _clamped = max(_lower_bound, min(_upper_bound, point))
                         logger.debug(
                             "P2 clamp: %s/%s %.2f -> %.2f (last=%.2f, max_pct=%.0f%%)",
-                            var_name, h_label, point, _clamped, _last_val, _max_pct * 100,
+                            var_name,
+                            h_label,
+                            point,
+                            _clamped,
+                            _last_val,
+                            _max_pct * 100,
                         )
                         point = _clamped
                         # Also tighten CIs to clamped range
@@ -3442,8 +3538,7 @@ def run_prediction_aggregation(
             # Method 1: Quantile regression skew signal from tree metrics.
             if forecast_result is not None:
                 for _m in forecast_result.metrics:
-                    if (_m.variable == var_name and _m.fitted
-                            and _m.quantile_forecasts is not None):
+                    if _m.variable == var_name and _m.fitted and _m.quantile_forecasts is not None:
                         _qf = _m.quantile_forecasts
                         _p05 = _qf.get(0.05)
                         _p50 = _qf.get(0.50)
@@ -3463,11 +3558,18 @@ def run_prediction_aggregation(
             # Method 2: Conditional sigma from distributional model.
             if forecast_result is not None:
                 for _m in forecast_result.metrics:
-                    if (_m.variable == var_name and _m.fitted
-                            and _m.conditional_sigma is not None
-                            and _m.conditional_sigma > 0):
+                    if (
+                        _m.variable == var_name
+                        and _m.fitted
+                        and _m.conditional_sigma is not None
+                        and _m.conditional_sigma > 0
+                    ):
                         _cond_hw = z_score * _m.conditional_sigma * math.sqrt(max(horizon_days, 1))
-                        _cur_hw = (upper - lower) / 2.0 if not (math.isnan(upper) or math.isnan(lower)) else 0.0
+                        _cur_hw = (
+                            (upper - lower) / 2.0
+                            if not (math.isnan(upper) or math.isnan(lower))
+                            else 0.0
+                        )
                         if _cond_hw > _cur_hw:
                             lower = point - _cond_hw
                             upper = point + _cond_hw
@@ -3484,16 +3586,19 @@ def run_prediction_aggregation(
                 )
 
             # Method 4: Entropy pooling scenario decomposition (close only).
-            if (mc_result is not None and var_name == "close"
-                    and not math.isnan(point)):
+            if mc_result is not None and var_name == "close" and not math.isnan(point):
                 _mc_tv = getattr(mc_result, "terminal_values", {})
                 _mc_paths_ep = _mc_tv.get(h_label)
                 if _mc_paths_ep is None:
                     _mc_paths_ep = _mc_tv.get(horizon_days)
                 if _mc_paths_ep is not None and len(_mc_paths_ep) > 100:
-                    _model_ret = (point / last_value - 1.0) if last_value and last_value > 0 else 0.0
+                    _model_ret = (
+                        (point / last_value - 1.0) if last_value and last_value > 0 else 0.0
+                    )
                     _ep = _entropy_pooling_scenarios(
-                        np.array(_mc_paths_ep), _model_ret, last_value or point,
+                        np.array(_mc_paths_ep),
+                        _model_ret,
+                        last_value or point,
                     )
                     if _ep.get("available"):
                         _bb_scenario_point = _ep["weighted_point"]
@@ -3508,8 +3613,12 @@ def run_prediction_aggregation(
                     if len(_r5d_s) > 0:
                         _mom_5d = float(_r5d_s.iloc[-1])
                 point = _constrained_point_forecast(
-                    point, lower, upper,
-                    last_value or point, _mom_5d, result.current_regime,
+                    point,
+                    lower,
+                    upper,
+                    last_value or point,
+                    _mom_5d,
+                    result.current_regime,
                 )
 
             pred = HorizonPrediction(
@@ -3547,6 +3656,7 @@ def run_prediction_aggregation(
     # Asymmetric: does NOT shrink after drawdowns -- recovery rallies are valid.
     try:
         from operator1.scoring_weights import get_weight as _mr_gw
+
         _mr_enabled = _mr_gw("mean_reversion.enabled", True)
         _mr_threshold = float(_mr_gw("mean_reversion.trailing_return_threshold", 0.20))
         _mr_max_shrinkage = float(_mr_gw("mean_reversion.max_shrinkage", 0.50))
@@ -3555,13 +3665,22 @@ def run_prediction_aggregation(
         _mr_min_horizon = int(_mr_gw("mean_reversion.min_horizon_days", 21))
 
         # Sector-aware anchor premiums
-        _mr_sector_premiums = _mr_gw("mean_reversion.sector_premiums", {
-            "technology": 0.12, "communication_services": 0.11,
-            "healthcare": 0.10, "consumer_discretionary": 0.10,
-            "financial_services": 0.09, "industrials": 0.09,
-            "energy": 0.08, "consumer_staples": 0.07,
-            "real_estate": 0.07, "utilities": 0.06, "materials": 0.08,
-        })
+        _mr_sector_premiums = _mr_gw(
+            "mean_reversion.sector_premiums",
+            {
+                "technology": 0.12,
+                "communication_services": 0.11,
+                "healthcare": 0.10,
+                "consumer_discretionary": 0.10,
+                "financial_services": 0.09,
+                "industrials": 0.09,
+                "energy": 0.08,
+                "consumer_staples": 0.07,
+                "real_estate": 0.07,
+                "utilities": 0.06,
+                "materials": 0.08,
+            },
+        )
 
         if _mr_enabled and "close" in cache.columns and cache["close"].notna().sum() >= 252:
             _last_close = float(cache["close"].dropna().iloc[-1])
@@ -3575,7 +3694,9 @@ def run_prediction_aggregation(
 
                 # Sector-aware anchor (refinement #2)
                 _sector = sector  # from function parameter
-                _mr_anchor = _mr_sector_premiums.get(_sector.lower().replace(" ", "_"), _mr_anchor_default)
+                _mr_anchor = _mr_sector_premiums.get(
+                    _sector.lower().replace(" ", "_"), _mr_anchor_default
+                )
 
                 for _h_label, _h_days in [("21d", 21), ("252d", 252)]:
                     if _h_days < _mr_min_horizon:
@@ -3603,8 +3724,12 @@ def run_prediction_aggregation(
                             logger.info(
                                 "Mean-reversion shrinkage at %s: trailing=%.1f%%, shrinkage=%.2f, "
                                 "anchor=%.1f%%, pred=%.1f%%->%.1f%%",
-                                _h_label, _trailing_12m * 100, _shrinkage,
-                                _mr_anchor * 100, _pred_ret * 100, _adj_ret * 100,
+                                _h_label,
+                                _trailing_12m * 100,
+                                _shrinkage,
+                                _mr_anchor * 100,
+                                _pred_ret * 100,
+                                _adj_ret * 100,
                             )
 
                     # Adjust return_1d for consistency (refinement #4)
@@ -3613,7 +3738,9 @@ def run_prediction_aggregation(
                         _rpf = getattr(_r_pred, "point_forecast", None)
                         if _rpf is not None:
                             _anchor_daily = _mr_anchor / 252.0
-                            _r_pred.point_forecast = (1.0 - _shrinkage) * _rpf + _shrinkage * _anchor_daily
+                            _r_pred.point_forecast = (
+                                1.0 - _shrinkage
+                            ) * _rpf + _shrinkage * _anchor_daily
     except Exception as _mr_exc:
         logger.debug("Mean-reversion shrinkage skipped: %s", _mr_exc)
 
@@ -3634,7 +3761,9 @@ def run_prediction_aggregation(
         _o_val = getattr(_o, "point_forecast", None) if _o else None
         if _h_val is not None and _l_val is not None and _l_val > _h_val:
             _h.point_forecast, _l.point_forecast = _l_val, _h_val
-            logger.warning("OHLC fix: swapped high/low at %s (was h=%.2f < l=%.2f)", _ohlc_h, _h_val, _l_val)
+            logger.warning(
+                "OHLC fix: swapped high/low at %s (was h=%.2f < l=%.2f)", _ohlc_h, _h_val, _l_val
+            )
         # Enforce high >= max(open, close)
         if _h and _c_val is not None and _o_val is not None:
             _h_now = getattr(_h, "point_forecast", None)
@@ -3730,7 +3859,9 @@ def run_prediction_aggregation(
     # When Boruta/PIMP/mRMR confirmed features, boost confidence proportionally.
     # More confirmed features = more information supporting the prediction.
     try:
-        if feature_selection_result is not None and getattr(feature_selection_result, "fitted", False):
+        if feature_selection_result is not None and getattr(
+            feature_selection_result, "fitted", False
+        ):
             _boruta = getattr(feature_selection_result, "boruta_confirmed", [])
             _n_confirmed = len(_boruta) if _boruta else 0
             # support ranges from 0.3 (0 features) to 1.0 (10+ features)
@@ -3766,18 +3897,27 @@ def run_prediction_aggregation(
         if event_calendar_result is not None and getattr(event_calendar_result, "available", False):
             _ec_days = getattr(event_calendar_result, "days_to_next_event", None)
             _ec_prem = getattr(event_calendar_result, "event_uncertainty_premium", None)
-            if _ec_days is not None and _ec_days < 30 and _ec_prem is not None and abs(_ec_prem) > 0.001:
+            if (
+                _ec_days is not None
+                and _ec_days < 30
+                and _ec_prem is not None
+                and abs(_ec_prem) > 0.001
+            ):
                 _ec_drift = -_ec_prem * 0.001 * min(_ec_days, 21)
                 _ec_n = 0
                 for _ecv in result.predictions:
                     if _ecv == "close" and isinstance(result.predictions[_ecv], dict):
                         for _echp in result.predictions[_ecv].values():
                             if hasattr(_echp, "point_forecast") and _echp.point_forecast:
-                                _echp.point_forecast *= (1 + _ec_drift)
+                                _echp.point_forecast *= 1 + _ec_drift
                                 _ec_n += 1
                 if _ec_n > 0:
-                    logger.debug("PEAD drift applied: %.4f (%d days to event, premium=%.4f)",
-                                _ec_drift, _ec_days, _ec_prem)
+                    logger.debug(
+                        "PEAD drift applied: %.4f (%d days to event, premium=%.4f)",
+                        _ec_drift,
+                        _ec_days,
+                        _ec_prem,
+                    )
     except Exception:
         pass
 

@@ -84,6 +84,7 @@ def fetch_macro_ecb(
     # Method 1: Try sdmx1 library (more structured, but can be slow)
     try:
         import sdmx
+
         # Use the new ECB data API endpoint (migrated from sdw-wsrest)
         ecb = sdmx.Client(
             "ECB",
@@ -126,6 +127,7 @@ def fetch_macro_ecb(
     # Method 2: Direct REST API with CSV format (faster, no sdmx1 needed)
     try:
         import requests
+
         for canonical_name, url in _ECB_DIRECT_URLS.items():
             try:
                 # format=csvdata is appended to URLs already; just request it
@@ -139,6 +141,7 @@ def fetch_macro_ecb(
                 )
                 if resp.status_code == 200 and resp.text:
                     import io
+
                     df = pd.read_csv(io.StringIO(resp.text))
                     if not df.empty and "OBS_VALUE" in df.columns:
                         time_col = "TIME_PERIOD" if "TIME_PERIOD" in df.columns else df.columns[0]
@@ -158,7 +161,10 @@ def fetch_macro_ecb(
                             if not growth.empty:
                                 growth.name = "gdp_growth"
                                 results["gdp_growth"] = growth
-                                logger.debug("ECB REST gdp_growth: %d obs (computed from levels)", len(growth))
+                                logger.debug(
+                                    "ECB REST gdp_growth: %d obs (computed from levels)",
+                                    len(growth),
+                                )
                         else:
                             series.name = canonical_name
                             results[canonical_name] = series

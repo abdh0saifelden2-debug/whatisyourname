@@ -30,7 +30,7 @@ import time
 from datetime import date
 from io import StringIO
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -44,8 +44,7 @@ _CACHE_DIR = Path("cache/tw_mops")
 
 # XBRL platform URL template (single call = all 3 statements)
 _XBRL_URL = (
-    "{base}/server-java/t164sb01"
-    "?step=1&CO_ID={co_id}&SYEAR={syear}&SSEASON={sseason}&REPORT_ID=C"
+    "{base}/server-java/t164sb01?step=1&CO_ID={co_id}&SYEAR={syear}&SSEASON={sseason}&REPORT_ID=C"
 )
 
 _REQUEST_DELAY_S = 1.5
@@ -76,7 +75,7 @@ def _ce_to_roc(ce_year: int) -> int:
 _XBRL_BALANCE_MAP: dict[str, str] = {
     "1100": "cash_and_equivalents",
     "1170": "receivables",
-    "1180": "receivables",        # receivables from related parties
+    "1180": "receivables",  # receivables from related parties
     "130X": "inventory",
     "11XX": "current_assets",
     "1600": "property_plant_equipment",
@@ -85,7 +84,7 @@ _XBRL_BALANCE_MAP: dict[str, str] = {
     "1XXX": "total_assets",
     "2170": "payables",
     "2530": "bonds_payable",
-    "2320": "short_term_debt",     # current portion of LT debt
+    "2320": "short_term_debt",  # current portion of LT debt
     "2540": "long_term_debt",
     "2200": "other_payables",
     "21XX": "current_liabilities",
@@ -107,7 +106,7 @@ _XBRL_INCOME_MAP: dict[str, str] = {
     "4000": "revenue",
     "5000": "cost_of_revenue",
     "5900": "gross_profit",
-    "5950": "gross_profit",        # gross profit net
+    "5950": "gross_profit",  # gross profit net
     "6100": "selling_expenses",
     "6200": "admin_expenses",
     "6300": "rd_expenses",
@@ -116,12 +115,12 @@ _XBRL_INCOME_MAP: dict[str, str] = {
     "7100": "interest_income",
     "7510": "interest_expense",
     "7000": "non_operating_income",
-    "7900": "ebit",                # pre-tax income
+    "7900": "ebit",  # pre-tax income
     "7950": "taxes",
-    "8200": "net_income",          # net income from continuing operations
+    "8200": "net_income",  # net income from continuing operations
     "8500": "comprehensive_income",
     "8610": "net_income_attributable",  # attributable to parent
-    "8620": "minority_interest",   # attributable to NCI
+    "8620": "minority_interest",  # attributable to NCI
     "9750": "eps",
     "9850": "eps_diluted",
 }
@@ -162,19 +161,30 @@ _JSON_API_ENDPOINTS: dict[str, str] = {
 
 # JSON API Chinese -> canonical (fallback only)
 _JSON_INCOME_MAP: dict[str, str] = {
-    "營業收入合計": "revenue", "營業成本合計": "cost_of_revenue",
-    "營業毛利（毛損）": "gross_profit", "研究發展費用": "rd_expenses",
-    "營業費用合計": "sga_expenses", "營業利益（損失）": "operating_income",
-    "財務成本淨額": "interest_expense", "稅前淨利（淨損）": "ebit",
-    "所得稅費用（利益）合計": "taxes", "本期淨利（淨損）": "net_income",
-    "基本每股盈餘": "eps", "稀釋每股盈餘": "eps_diluted",
+    "營業收入合計": "revenue",
+    "營業成本合計": "cost_of_revenue",
+    "營業毛利（毛損）": "gross_profit",
+    "研究發展費用": "rd_expenses",
+    "營業費用合計": "sga_expenses",
+    "營業利益（損失）": "operating_income",
+    "財務成本淨額": "interest_expense",
+    "稅前淨利（淨損）": "ebit",
+    "所得稅費用（利益）合計": "taxes",
+    "本期淨利（淨損）": "net_income",
+    "基本每股盈餘": "eps",
+    "稀釋每股盈餘": "eps_diluted",
 }
 _JSON_BALANCE_MAP: dict[str, str] = {
-    "現金及約當現金": "cash_and_equivalents", "流動資產合計": "current_assets",
-    "資產總計": "total_assets", "資產總額": "total_assets",
-    "流動負債合計": "current_liabilities", "負債總計": "total_liabilities",
-    "負債總額": "total_liabilities", "保留盈餘合計": "retained_earnings",
-    "權益總計": "total_equity", "權益總額": "total_equity",
+    "現金及約當現金": "cash_and_equivalents",
+    "流動資產合計": "current_assets",
+    "資產總計": "total_assets",
+    "資產總額": "total_assets",
+    "流動負債合計": "current_liabilities",
+    "負債總計": "total_liabilities",
+    "負債總額": "total_liabilities",
+    "保留盈餘合計": "retained_earnings",
+    "權益總計": "total_equity",
+    "權益總額": "total_equity",
 }
 _JSON_CASHFLOW_MAP: dict[str, str] = {
     "營業活動之淨現金流入（流出）": "operating_cash_flow",
@@ -194,9 +204,11 @@ _JSON_STATEMENT_CONFIG: dict[str, tuple[str, dict[str, str]]] = {
 # curl_cffi session helper
 # ---------------------------------------------------------------------------
 
+
 def _get_session():
     """Create a curl_cffi session with Chrome TLS fingerprint."""
     from curl_cffi import requests as cf_requests
+
     return cf_requests.Session(impersonate="chrome")
 
 
@@ -219,6 +231,7 @@ def _parse_number(s: str) -> float | None:
 # ---------------------------------------------------------------------------
 # Main client class
 # ---------------------------------------------------------------------------
+
 
 class TWMopsClient:
     """Point-in-time client for MOPS (Taiwanese equities).
@@ -286,22 +299,22 @@ class TWMopsClient:
             )
             data = r.json()
             items = data.get("data", []) if isinstance(data, dict) else []
-            companies = []
-            for item in items:
-                if isinstance(item, (list, tuple)) and len(item) >= 2:
-                    companies.append({
-                        "ticker": str(item[0]),
-                        "name": str(item[1]),
-                        "cik": str(item[0]),
-                        "exchange": "TWSE",
-                        "country": "TW",
-                        "market_id": self.market_id,
-                    })
+            companies = [
+                {
+                    "ticker": str(item[0]),
+                    "name": str(item[1]),
+                    "cik": str(item[0]),
+                    "exchange": "TWSE",
+                    "country": "TW",
+                    "market_id": self.market_id,
+                }
+                for item in items
+                if isinstance(item, (list, tuple)) and len(item) >= 2
+            ]
             if query:
                 q = query.lower()
                 companies = [
-                    c for c in companies
-                    if q in c["ticker"].lower() or q in c["name"].lower()
+                    c for c in companies if q in c["ticker"].lower() or q in c["name"].lower()
                 ]
             return companies
         except Exception as exc:
@@ -343,6 +356,7 @@ class TWMopsClient:
         }
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -375,7 +389,9 @@ class TWMopsClient:
             return df
 
         # Fallback: JSON API
-        logger.info("XBRL fast path empty for %s/%s, trying JSON fallback", identifier, statement_type)
+        logger.info(
+            "XBRL fast path empty for %s/%s, trying JSON fallback", identifier, statement_type
+        )
         return self._fetch_json_fallback(identifier, statement_type)
 
     def _fetch_xbrl_all(self, identifier: str) -> dict[str, pd.DataFrame]:
@@ -391,7 +407,9 @@ class TWMopsClient:
         current_year = date.today().year
 
         all_rows: dict[str, list[dict]] = {
-            "balance": [], "income": [], "cashflow": [],
+            "balance": [],
+            "income": [],
+            "cashflow": [],
         }
 
         # Fetch all 4 seasons for current year + 2 prior years
@@ -406,7 +424,13 @@ class TWMopsClient:
                 try:
                     r = session.get(url, timeout=30)
                     if len(r.content) < 10000:
-                        logger.debug("XBRL response too small for %s/%s/Q%d: %d bytes", identifier, syear, sseason, len(r.content))
+                        logger.debug(
+                            "XBRL response too small for %s/%s/Q%d: %d bytes",
+                            identifier,
+                            syear,
+                            sseason,
+                            len(r.content),
+                        )
                         continue
 
                     dfs = pd.read_html(StringIO(r.text))
@@ -418,17 +442,24 @@ class TWMopsClient:
                         if table_idx >= len(dfs):
                             continue
                         rows = self._parse_xbrl_table(
-                            dfs[table_idx], field_map, identifier, stmt_type,
+                            dfs[table_idx],
+                            field_map,
+                            identifier,
+                            stmt_type,
                         )
                         all_rows[stmt_type].extend(rows)
 
                     logger.debug(
                         "XBRL %s/%d/Q%d: parsed OK",
-                        identifier, syear, sseason,
+                        identifier,
+                        syear,
+                        sseason,
                     )
 
                 except Exception as exc:
-                    logger.warning("XBRL fetch failed for %s/%s/Q%d: %s", identifier, syear, sseason, exc)
+                    logger.warning(
+                        "XBRL fetch failed for %s/%s/Q%d: %s", identifier, syear, sseason, exc
+                    )
 
                 time.sleep(_REQUEST_DELAY_S)
 
@@ -451,12 +482,15 @@ class TWMopsClient:
                 if col in df.columns:
                     df[col] = pd.to_datetime(df[col], errors="coerce")
             df = df.drop_duplicates(
-                subset=["canonical_name", "report_date"], keep="first",
+                subset=["canonical_name", "report_date"],
+                keep="first",
             )
             result[stmt_type] = df
             logger.info(
                 "MOPS XBRL %s for %s: %d rows across %d periods",
-                stmt_type, identifier, len(df),
+                stmt_type,
+                identifier,
+                len(df),
                 df["report_date"].nunique(),
             )
 
@@ -523,16 +557,18 @@ class TWMopsClient:
 
                 report_date = f"{year}-12-31"
 
-                rows.append({
-                    "canonical_name": canonical,
-                    "value": value,
-                    "report_date": report_date,
-                    "filing_date": report_date,
-                    "source": "mops_xbrl",
-                    "market_id": "tw_mops",
-                    "identifier": identifier,
-                    "xbrl_code": code,
-                })
+                rows.append(
+                    {
+                        "canonical_name": canonical,
+                        "value": value,
+                        "report_date": report_date,
+                        "filing_date": report_date,
+                        "source": "mops_xbrl",
+                        "market_id": "tw_mops",
+                        "identifier": identifier,
+                        "xbrl_code": code,
+                    }
+                )
 
         return rows
 
@@ -541,11 +577,14 @@ class TWMopsClient:
     # ------------------------------------------------------------------
 
     def _fetch_json_fallback(
-        self, identifier: str, statement_type: str,
+        self,
+        identifier: str,
+        statement_type: str,
     ) -> pd.DataFrame:
         """Fetch annual data from the new MOPS JSON API as fallback."""
         endpoint, field_map = _JSON_STATEMENT_CONFIG.get(
-            statement_type, ("t164sb04", _JSON_INCOME_MAP),
+            statement_type,
+            ("t164sb04", _JSON_INCOME_MAP),
         )
         session = self._get_or_create_session()
 
@@ -559,13 +598,15 @@ class TWMopsClient:
             try:
                 r = session.post(
                     f"{_MOPS_API}/{endpoint}",
-                    data=json.dumps({
-                        "companyId": identifier,
-                        "dataType": "1",
-                        "season": "4",
-                        "year": roc_year,
-                        "subsidiaryCompanyId": "",
-                    }),
+                    data=json.dumps(
+                        {
+                            "companyId": identifier,
+                            "dataType": "1",
+                            "season": "4",
+                            "year": roc_year,
+                            "subsidiaryCompanyId": "",
+                        }
+                    ),
                     headers={
                         "Content-Type": "application/json",
                         "Origin": _MOPS_BASE,
@@ -576,7 +617,9 @@ class TWMopsClient:
                 j = r.json()
                 if j.get("code") == 200 and j.get("result"):
                     return self._parse_json_report(
-                        j["result"], field_map, identifier,
+                        j["result"],
+                        field_map,
+                        identifier,
                     )
             except Exception as exc:
                 logger.debug("JSON fallback failed for %s: %s", identifier, exc)
@@ -626,15 +669,17 @@ class TWMopsClient:
                 value = _parse_number(row[val_idx])
                 if value is None:
                     continue
-                rows.append({
-                    "canonical_name": canonical,
-                    "value": value,
-                    "report_date": f"{year}-12-31",
-                    "filing_date": f"{year}-12-31",
-                    "source": "mops_json_api",
-                    "market_id": "tw_mops",
-                    "identifier": identifier,
-                })
+                rows.append(
+                    {
+                        "canonical_name": canonical,
+                        "value": value,
+                        "report_date": f"{year}-12-31",
+                        "filing_date": f"{year}-12-31",
+                        "source": "mops_json_api",
+                        "market_id": "tw_mops",
+                        "identifier": identifier,
+                    }
+                )
 
         if not rows:
             return pd.DataFrame()
@@ -683,6 +728,7 @@ class TWMopsClient:
         _total_shares = 0
         try:
             from curl_cffi import requests as _cf
+
             _s = _cf.Session(impersonate="chrome")
             _r = _s.get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L", timeout=20)
             if _r.status_code == 200:
@@ -699,6 +745,7 @@ class TWMopsClient:
         # --- Path 1: TWSE t187ap11_L -- director/officer shareholdings ---
         try:
             from curl_cffi import requests as cf_requests
+
             sess = cf_requests.Session(impersonate="chrome")
             r = sess.get(
                 "https://openapi.twse.com.tw/v1/opendata/t187ap11_L",
@@ -708,44 +755,44 @@ class TWMopsClient:
                 data = r.json()
                 if isinstance(data, list):
                     # Filter for this company code
-                    company_rows = [
-                        d for d in data
-                        if d.get("公司代號", "").strip() == code
-                    ]
+                    company_rows = [d for d in data if d.get("公司代號", "").strip() == code]
                     for row in company_rows:
                         name = row.get("姓名", "").strip()
                         position = row.get("職稱", "").strip()
                         current_shares = 0
                         with contextlib.suppress(ValueError, TypeError):
-                            current_shares = int(
-                                row.get("目前持股", "0").replace(",", "")
-                            )
+                            current_shares = int(row.get("目前持股", "0").replace(",", ""))
                         pledged = 0
                         with contextlib.suppress(ValueError, TypeError):
-                            pledged = int(
-                                row.get("設質股數", "0").replace(",", "")
-                            )
+                            pledged = int(row.get("設質股數", "0").replace(",", ""))
                         date_str = row.get("資料年月", "")
-                        report_date = row.get("出表日期", "")
+                        row.get("出表日期", "")
 
                         if name and current_shares > 0:
-                            pct = round(current_shares / _total_shares * 100, 4) if _total_shares > 0 else 0.0
-                            holders.append({
-                                "name": name,
-                                "shares": current_shares,
-                                "value": 0.0,
-                                "percentage": pct,
-                                "holder_type": "director" if "董事" in position else "officer",
-                                "position": position,
-                                "pledged_shares": pledged,
-                                "date_reported": date_str,
-                                "source": "twse_openapi_t187ap11",
-                            })
+                            pct = (
+                                round(current_shares / _total_shares * 100, 4)
+                                if _total_shares > 0
+                                else 0.0
+                            )
+                            holders.append(
+                                {
+                                    "name": name,
+                                    "shares": current_shares,
+                                    "value": 0.0,
+                                    "percentage": pct,
+                                    "holder_type": "director" if "董事" in position else "officer",
+                                    "position": position,
+                                    "pledged_shares": pledged,
+                                    "date_reported": date_str,
+                                    "source": "twse_openapi_t187ap11",
+                                }
+                            )
 
                     if holders:
                         logger.info(
                             "TW holders for %s: %d directors/officers from TWSE OpenAPI",
-                            identifier, len(holders),
+                            identifier,
+                            len(holders),
                         )
         except Exception as exc:
             logger.debug("TWSE t187ap11 failed for %s: %s", identifier, exc)
@@ -754,6 +801,7 @@ class TWMopsClient:
         if not holders:
             try:
                 from curl_cffi import requests as cf_requests
+
                 sess = cf_requests.Session(impersonate="chrome")
                 r = sess.get(
                     "https://openapi.twse.com.tw/v1/opendata/t187ap02_L",
@@ -762,37 +810,37 @@ class TWMopsClient:
                 if r.status_code == 200:
                     data = r.json()
                     if isinstance(data, list):
-                        company_rows = [
-                            d for d in data
-                            if d.get("公司代號", "").strip() == code
-                        ]
+                        company_rows = [d for d in data if d.get("公司代號", "").strip() == code]
                         for row in company_rows:
                             name = row.get("大股東名稱", "").strip()
                             if name:
-                                holders.append({
-                                    "name": name,
-                                    "shares": 0,
-                                    "value": 0.0,
-                                    "percentage": 0.0,
-                                    "holder_type": "major_shareholder",
-                                    "date_reported": row.get("出表日期", ""),
-                                    "source": "twse_openapi_t187ap02",
-                                })
+                                holders.append(
+                                    {
+                                        "name": name,
+                                        "shares": 0,
+                                        "value": 0.0,
+                                        "percentage": 0.0,
+                                        "holder_type": "major_shareholder",
+                                        "date_reported": row.get("出表日期", ""),
+                                        "source": "twse_openapi_t187ap02",
+                                    }
+                                )
                         if holders:
                             logger.info(
                                 "TW holders for %s: %d major shareholders from TWSE OpenAPI",
-                                identifier, len(holders),
+                                identifier,
+                                len(holders),
                             )
             except Exception as exc:
                 logger.debug("TWSE t187ap02 failed for %s: %s", identifier, exc)
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -803,7 +851,9 @@ class TWMopsClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -828,6 +878,7 @@ class TWMopsClient:
             _outstanding = 0
             try:
                 from curl_cffi import requests as _cf
+
                 _s = _cf.Session(impersonate="chrome")
                 _r = _s.get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L", timeout=20)
                 if _r.status_code == 200:
@@ -849,14 +900,18 @@ class TWMopsClient:
                     top5_hhi = sum((h.get("shares", 0) / _outstanding) ** 2 for h in top5)
                     top5_hhi = round(top5_hhi, 6)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(date.today()),
-                "inst_ownership_pct": ownership_pct,
-                "inst_top5_concentration": top5_hhi,
-                "inst_holder_count": len(directors),
-                "director_total_shares": total_shares,
-                "director_pledged_shares": total_pledged,
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(date.today()),
+                        "inst_ownership_pct": ownership_pct,
+                        "inst_top5_concentration": top5_hhi,
+                        "inst_holder_count": len(directors),
+                        "director_total_shares": total_shares,
+                        "director_pledged_shares": total_pledged,
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("TW holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -870,6 +925,7 @@ class TWMopsClient:
         code = identifier.strip()
         try:
             from curl_cffi import requests as cf_requests
+
             sess = cf_requests.Session(impersonate="chrome")
             r = sess.get(
                 "https://openapi.twse.com.tw/v1/opendata/t187ap12_L",
@@ -878,24 +934,26 @@ class TWMopsClient:
             if r.status_code == 200:
                 data = r.json()
                 if isinstance(data, list):
-                    company_rows = [
-                        d for d in data
-                        if d.get("公司代號", "").strip() == code
-                    ]
-                    for row in company_rows:
-                        transactions.append({
+                    company_rows = [d for d in data if d.get("公司代號", "").strip() == code]
+                    transactions.extend(
+                        {
                             "insider_name": row.get("姓名", ""),
                             "position": row.get("申報人身分", ""),
                             "date": row.get("出表日期", ""),
                             "transaction": row.get("預定轉讓方式及股數-轉讓方式", "Transfer"),
-                            "shares": int(row.get("預定轉讓方式及股數-轉讓股數", "0").replace(",", "") or 0),
+                            "shares": int(
+                                row.get("預定轉讓方式及股數-轉讓股數", "0").replace(",", "") or 0
+                            ),
                             "value": 0.0,
                             "source": "twse_openapi_t187ap12",
-                        })
+                        }
+                        for row in company_rows
+                    )
                     if transactions:
                         logger.info(
                             "TW insider transactions for %s: %d from TWSE OpenAPI",
-                            identifier, len(transactions),
+                            identifier,
+                            len(transactions),
                         )
         except Exception as exc:
             logger.debug("TWSE t187ap12 failed for %s: %s", identifier, exc)
@@ -927,12 +985,12 @@ class TWMopsClient:
     _DOC_TWSE_BASE = "https://doc.twse.com.tw"
 
     # SEC EDGAR ADR map (fallback only)
-    _TW_ADR_MAP: dict[str, str] = {
-        "2330": "TSM",    # TSMC
-        "2303": "UMC",    # UMC
-        "3711": "ASX",    # ASE Technology
-        "2412": "CHT",    # Chunghwa Telecom
-        "2379": "SIMO",   # Silicon Motion
+    _TW_ADR_MAP: ClassVar[dict[str, str]] = {
+        "2330": "TSM",  # TSMC
+        "2303": "UMC",  # UMC
+        "3711": "ASX",  # ASE Technology
+        "2412": "CHT",  # Chunghwa Telecom
+        "2379": "SIMO",  # Silicon Motion
     }
 
     def _fetch_annual_report_pdf(self, co_id: str) -> bytes | None:
@@ -959,9 +1017,12 @@ class TWMopsClient:
                 r = session.post(
                     f"{self._DOC_TWSE_BASE}/server-java/t57sb01",
                     data={
-                        "step": "1", "co_id": co_id,
-                        "year": roc_year, "seamon": "",
-                        "mtype": "F", "dtype": "",
+                        "step": "1",
+                        "co_id": co_id,
+                        "year": roc_year,
+                        "seamon": "",
+                        "mtype": "F",
+                        "dtype": "",
                     },
                     timeout=20,
                 )
@@ -991,8 +1052,10 @@ class TWMopsClient:
                 r2 = session.post(
                     f"{self._DOC_TWSE_BASE}/server-java/t57sb01",
                     data={
-                        "step": "9", "kind": "F",
-                        "co_id": co_id, "filename": filename,
+                        "step": "9",
+                        "kind": "F",
+                        "co_id": co_id,
+                        "filename": filename,
                     },
                     timeout=30,
                 )
@@ -1012,14 +1075,18 @@ class TWMopsClient:
                 if r3.content[:4] == b"%PDF" and len(r3.content) > 50_000:
                     logger.info(
                         "TW annual report PDF downloaded for %s: %s (%d bytes)",
-                        co_id, filename, len(r3.content),
+                        co_id,
+                        filename,
+                        len(r3.content),
                     )
                     return r3.content
 
             except Exception as exc:
                 logger.debug(
                     "TW annual report PDF fetch failed for %s (year %s): %s",
-                    co_id, roc_year, exc,
+                    co_id,
+                    roc_year,
+                    exc,
                 )
             time.sleep(_REQUEST_DELAY_S)
 
@@ -1044,8 +1111,11 @@ class TWMopsClient:
         ``n_segments``, ``has_revenue``, ``has_descriptions``, ``source``.
         """
         empty: dict[str, Any] = {
-            "n_segments": 0, "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False,
+            "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
         }
         code = identifier.strip()
 
@@ -1054,20 +1124,24 @@ class TWMopsClient:
             pdf_bytes = self._fetch_annual_report_pdf(code)
             if pdf_bytes:
                 from operator1.clients.fuzzy_pdf_parser import extract_segments_from_pdf
+
                 result = extract_segments_from_pdf(
-                    pdf_bytes, market_id="tw_mops",
+                    pdf_bytes,
+                    market_id="tw_mops",
                 )
                 if result and result.get("n_segments", 0) >= 2:
                     result["source"] = "twse_annual_report_pdf"
                     logger.info(
                         "TW segment extraction via annual report PDF for %s: %d segments",
-                        code, result["n_segments"],
+                        code,
+                        result["n_segments"],
                     )
                     return result
         except Exception as exc:
             logger.debug(
                 "TW annual report segment extraction failed for %s: %s",
-                code, exc,
+                code,
+                exc,
             )
 
         # --- Path 2 (fallback): SEC EDGAR ADR ---
@@ -1075,22 +1149,28 @@ class TWMopsClient:
         if adr_ticker:
             try:
                 from operator1.clients.us_edgar import USEdgarClient
+
                 edgar = USEdgarClient()
                 result = edgar.extract_segment_data(adr_ticker)
                 if result and result.get("n_segments", 0) >= 2:
                     result["source"] = "sec_edgar_20f_adr"
                     logger.info(
                         "TW segment extraction via SEC EDGAR ADR for %s -> %s: %d segments",
-                        code, adr_ticker, result["n_segments"],
+                        code,
+                        adr_ticker,
+                        result["n_segments"],
                     )
                     return result
             except Exception as exc:
                 logger.debug(
                     "TW SEC EDGAR ADR segment extraction failed for %s (%s): %s",
-                    code, adr_ticker, exc,
+                    code,
+                    adr_ticker,
+                    exc,
                 )
 
         logger.info(
-            "TW segment extraction: no data found for %s", code,
+            "TW segment extraction: no data found for %s",
+            code,
         )
         return empty

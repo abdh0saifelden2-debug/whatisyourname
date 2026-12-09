@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 # Disk cache helpers
 # ---------------------------------------------------------------------------
 
+
 def _entity_cache_dir(isin: str) -> Path:
     """Return the raw cache directory for an entity."""
     return Path(RAW_CACHE_DIR) / isin.replace("/", "_")
@@ -76,6 +77,7 @@ def _read_json(isin: str, name: str) -> Any:
 # Long-to-wide format bridge
 # ---------------------------------------------------------------------------
 
+
 def _ensure_wide_format(df: pd.DataFrame) -> pd.DataFrame:
     """Bridge between wrapper output and cache_builder expectations.
 
@@ -102,6 +104,7 @@ def _ensure_wide_format(df: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Per-entity extraction
 # ---------------------------------------------------------------------------
+
 
 def _fetch_entity_data(
     isin: str,
@@ -213,6 +216,7 @@ def _fetch_entity_data(
 # Main extraction orchestrator
 # ---------------------------------------------------------------------------
 
+
 def extract_all_data(
     target: VerifiedTarget,
     linked_isins: list[str],
@@ -251,7 +255,10 @@ def extract_all_data(
     # ------------------------------------------------------------------
     logger.info("Extracting target data for %s (%s) ...", target.name, target.isin)
     result.target = _fetch_entity_data(
-        target.isin, pit_client, is_target=True, force_rebuild=force_rebuild,
+        target.isin,
+        pit_client,
+        is_target=True,
+        force_rebuild=force_rebuild,
     )
 
     # ------------------------------------------------------------------
@@ -271,6 +278,7 @@ def extract_all_data(
         )
         try:
             from operator1.clients.ohlcv_provider import fetch_ohlcv
+
             result.target.ohlcv = fetch_ohlcv(
                 ticker=ticker,
                 market_id=market_id,
@@ -279,17 +287,20 @@ def extract_all_data(
             if not result.target.ohlcv.empty:
                 logger.info(
                     "OHLCV provider fetched %d rows for %s",
-                    len(result.target.ohlcv), ticker,
+                    len(result.target.ohlcv),
+                    ticker,
                 )
         except Exception as exc:
             logger.warning("OHLCV provider failed for %s: %s", ticker, exc)
 
     if result.target.ohlcv.empty:
-        result.errors.append({
-            "entity": target.isin,
-            "module": "pit_ohlcv",
-            "error": "PIT source does not provide OHLCV -- price-dependent modules may be limited",
-        })
+        result.errors.append(
+            {
+                "entity": target.isin,
+                "module": "pit_ohlcv",
+                "error": "PIT source does not provide OHLCV -- price-dependent modules may be limited",
+            }
+        )
 
     # ------------------------------------------------------------------
     # 3. Linked entities -- PIT data (batched)
@@ -297,25 +308,35 @@ def extract_all_data(
     total = len(linked_isins)
     for idx, isin in enumerate(linked_isins, 1):
         logger.info(
-            "Extracting linked entity %d/%d: %s ...", idx, total, isin,
+            "Extracting linked entity %d/%d: %s ...",
+            idx,
+            total,
+            isin,
         )
         try:
             entity_data = _fetch_entity_data(
-                isin, pit_client, is_target=False, force_rebuild=force_rebuild,
+                isin,
+                pit_client,
+                is_target=False,
+                force_rebuild=force_rebuild,
             )
             result.linked[isin] = entity_data
         except Exception as exc:
             logger.error("Extraction failed for linked entity %s: %s", isin, exc)
-            result.errors.append({
-                "entity": isin,
-                "module": "pit_linked",
-                "error": str(exc),
-            })
+            result.errors.append(
+                {
+                    "entity": isin,
+                    "module": "pit_linked",
+                    "error": str(exc),
+                }
+            )
 
     # Summary
     logger.info(
         "Extraction complete: target=%s, linked=%d, errors=%d",
-        target.isin, len(result.linked), len(result.errors),
+        target.isin,
+        len(result.linked),
+        len(result.errors),
     )
 
     return result

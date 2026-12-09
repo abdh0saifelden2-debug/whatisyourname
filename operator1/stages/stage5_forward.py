@@ -30,12 +30,14 @@ def run_5_1_forward_pass(state: PipelineState) -> None:
 
     if not state.extra_vars:
         from operator1.stages.stage3_temporal import _init_extra_vars
+
         _init_extra_vars(state)
 
     regime_labels = cache.get("regime_label") if "regime_label" in cache.columns else None
 
     try:
         from operator1.models.forecasting import run_forward_pass
+
         state.forward_pass_result = run_forward_pass(
             cache,
             hierarchy_weights=state.weights,
@@ -58,9 +60,11 @@ def run_5_1_forward_pass(state: PipelineState) -> None:
                     _fi = getattr(_model, "feature_importances_", None)
                     if _fi is None:
                         continue
-                    _fn = getattr(_wrapper, "feature_names", None) or getattr(_model, "feature_names_in_", None)
+                    _fn = getattr(_wrapper, "feature_names", None) or getattr(
+                        _model, "feature_names_in_", None
+                    )
                     if _fn is not None and len(_fn) == len(_fi):
-                        _pairs = sorted(zip(_fn, _fi), key=lambda x: -abs(x[1]))[:10]
+                        _pairs = sorted(zip(_fn, _fi, strict=False), key=lambda x: -abs(x[1]))[:10]
                         _inline[_var] = {
                             "feature_importance": {str(k): round(float(v), 6) for k, v in _pairs},
                             "model_type": type(_model).__name__,
@@ -72,6 +76,7 @@ def run_5_1_forward_pass(state: PipelineState) -> None:
                 logger.info("Extracted inline SHAP importance for %d variables", len(_inline))
     except Exception as exc:
         import traceback
+
         logger.warning("Forward pass failed: %s\n%s", exc, traceback.format_exc())
 
 
@@ -79,14 +84,18 @@ def run_5_2_burnout(state: PipelineState) -> None:
     """5.2: Burn-out (weight calibration via exponential gradient learning)."""
     logger.info("Sub-stage 5.2: Burn-out")
     cache = state.cache
-    regime_labels = cache.get("regime_label") if cache is not None and "regime_label" in cache.columns else None
+    regime_labels = (
+        cache.get("regime_label") if cache is not None and "regime_label" in cache.columns else None
+    )
 
     if not state.extra_vars:
         from operator1.stages.stage3_temporal import _init_extra_vars
+
         _init_extra_vars(state)
 
     try:
         from operator1.models.forecasting import run_burnout
+
         state.burnout_result = run_burnout(
             cache,
             hierarchy_weights=state.weights,
@@ -113,6 +122,7 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
     try:
         from operator1.analysis.survival_timeline import compute_survival_timeline
         from operator1.models.walk_forward import run_walk_forward
+
         _wf_timeline_result = compute_survival_timeline(cache)
         _wf_timeline_df = (
             _wf_timeline_result.timeline
@@ -137,7 +147,8 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
                 "Walk-forward: best=%s, MAE=%.6f",
                 state.walk_forward_result.overall_best_model,
                 state.walk_forward_result.overall_mae
-                if not pd.isna(state.walk_forward_result.overall_mae) else 0.0,
+                if not pd.isna(state.walk_forward_result.overall_mae)
+                else 0.0,
             )
     except Exception as exc:
         logger.warning("Walk-forward evaluation failed: %s", exc)
@@ -145,7 +156,9 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
     # Forward pass error aggregation + MCS + Fixed Share
     state.mode_weights = None
     try:
-        if state.forward_pass_result is not None and hasattr(state.forward_pass_result, "predictions_log"):
+        if state.forward_pass_result is not None and hasattr(
+            state.forward_pass_result, "predictions_log"
+        ):
             from operator1.models.prediction_aggregator import FixedShareForecaster
             from operator1.models.walk_forward import (
                 aggregate_forward_pass_errors,
@@ -163,7 +176,9 @@ def run_5_3_walk_forward(state: PipelineState) -> None:
                     if _all_model_names:
                         _fixed_share = FixedShareForecaster(sorted(_all_model_names))
                         for mode_models in _mode_errors.values():
-                            _min_len = min(len(v) for v in mode_models.values()) if mode_models else 0
+                            _min_len = (
+                                min(len(v) for v in mode_models.values()) if mode_models else 0
+                            )
                             for step in range(min(_min_len, 50)):
                                 step_losses = {
                                     name: errs[step]
@@ -195,11 +210,15 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
     try:
         from operator1.analysis.threshold_registry import get_registry
         from operator1.models.monte_carlo import run_monte_carlo
+
         _mc_returns = "equity_change_rate" if state.is_private else "return_1d"
         _mc_thresholds = None
-        if state.adaptive_thresholds is not None and getattr(state.adaptive_thresholds, "adapted", False):
+        if state.adaptive_thresholds is not None and getattr(
+            state.adaptive_thresholds, "adapted", False
+        ):
             try:
                 from operator1.analysis.adaptive_thresholds import threshold_set_to_mc_dict
+
                 _mc_thresholds = threshold_set_to_mc_dict(state.adaptive_thresholds)
             except Exception:
                 pass
@@ -227,7 +246,8 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
             else None
         )
         state.mc_result = run_monte_carlo(
-            cache, returns_col=_mc_returns,
+            cache,
+            returns_col=_mc_returns,
             n_paths=_mc_n,
             importance_tilt=_mc_tilt,
             survival_thresholds=_mc_thresholds,
@@ -237,15 +257,20 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
 
         # Product concentration risk flag
         if state.mc_result is not None and "segment_hhi" in cache.columns:
-            _seg_hhi = float(cache["segment_hhi"].iloc[-1]) if cache["segment_hhi"].notna().any() else 0
+            _seg_hhi = (
+                float(cache["segment_hhi"].iloc[-1]) if cache["segment_hhi"].notna().any() else 0
+            )
             state.mc_result.segment_hhi = _seg_hhi
             state.mc_result.concentration_risk_flag = _seg_hhi > 0.5
 
         # E2: Anticipated survival (path-wise trigger checking)
         try:
             from operator1.models.monte_carlo import compute_anticipated_survival
+
             for _h_label, _h_days in [("63d", 63), ("252d", 252)]:
-                _as_prob = compute_anticipated_survival(cache, state.mc_result, horizon_days=_h_days)
+                _as_prob = compute_anticipated_survival(
+                    cache, state.mc_result, horizon_days=_h_days
+                )
                 if state.mc_result is not None:
                     state.mc_result.anticipated_survival[_h_label] = _as_prob
         except Exception:
@@ -256,6 +281,7 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
     # Regime shift prediction
     try:
         from operator1.models.regime_shift_predictor import predict_regime_shifts
+
         _mc_trans = state.mc_result.transition_matrix if state.mc_result is not None else None
         _mc_order = getattr(state.mc_result, "regime_order", None) if state.mc_result else None
         _stab = None
@@ -270,6 +296,7 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
             else None
         )
         from datetime import datetime as _dt
+
         _ref = _dt.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None
         state.regime_shift_result = predict_regime_shifts(
             cache,
@@ -280,14 +307,16 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
             reference_date=_ref,
         )
         if state.regime_shift_result and state.regime_shift_result.available:
-            logger.info("Regime shift: P(exit 21d)=%.1f%%",
-                        state.regime_shift_result.prob_exit_21d * 100)
+            logger.info(
+                "Regime shift: P(exit 21d)=%.1f%%", state.regime_shift_result.prob_exit_21d * 100
+            )
     except Exception as exc:
         logger.debug("Regime shift prediction skipped: %s", exc)
 
     # Market-cap survival floor (anchor MC survival for mega/large-caps)
     try:
         from operator1.models.monte_carlo import anchor_mc_survival
+
         _mcap = None
         if "market_cap" in cache.columns and cache["market_cap"].notna().any():
             _mcap = float(cache["market_cap"].dropna().iloc[-1])
@@ -301,6 +330,7 @@ def run_5_5_copula(state: PipelineState) -> None:
     logger.info("Sub-stage 5.5: Copula analysis")
     try:
         from operator1.models.copula import run_copula_analysis
+
         state.copula_result = run_copula_analysis(state.cache)
         logger.info("Copula analysis complete")
     except Exception as exc:

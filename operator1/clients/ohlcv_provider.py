@@ -53,6 +53,7 @@ def fetch_ohlcv(
     if primary == "pykrx":
         try:
             from operator1.clients.ohlcv_pykrx import fetch_ohlcv_pykrx
+
             df = fetch_ohlcv_pykrx(ticker, years=years)
         except Exception as exc:
             logger.debug("pykrx primary failed: %s", exc)
@@ -60,6 +61,7 @@ def fetch_ohlcv(
     elif primary == "twstock":
         try:
             from operator1.clients.ohlcv_twstock import fetch_ohlcv_twstock
+
             df = fetch_ohlcv_twstock(ticker, years=years)
         except Exception as exc:
             logger.debug("twstock primary failed: %s", exc)
@@ -67,6 +69,7 @@ def fetch_ohlcv(
     elif primary == "baostock":
         try:
             from operator1.clients.ohlcv_baostock import fetch_ohlcv_baostock
+
             df = fetch_ohlcv_baostock(ticker, years=years)
         except Exception as exc:
             logger.debug("baostock primary failed: %s", exc)
@@ -74,6 +77,7 @@ def fetch_ohlcv(
     elif primary == "nselib":
         try:
             from operator1.clients.ohlcv_nselib import fetch_ohlcv_nselib
+
             df = fetch_ohlcv_nselib(ticker, years=years)
         except Exception as exc:
             logger.debug("nselib primary failed: %s", exc)
@@ -107,7 +111,10 @@ def fetch_ohlcv(
                 df = df.sort_values("date").reset_index(drop=True)
                 logger.info(
                     "TMX+yfinance merged for %s: %d yf + %d tmx = %d total rows",
-                    ticker, len(yf_no_overlap), len(tmx_df), len(df),
+                    ticker,
+                    len(yf_no_overlap),
+                    len(tmx_df),
+                    len(df),
                 )
             elif not tmx_df.empty:
                 df = tmx_df
@@ -124,10 +131,12 @@ def fetch_ohlcv(
         if primary:
             logger.info(
                 "Per-region OHLCV (%s) returned empty for %s; falling back to yfinance",
-                primary, ticker,
+                primary,
+                ticker,
             )
         try:
             from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
             df = fetch_ohlcv_yfinance(ticker, market_id=market_id, years=years)
         except Exception as exc:
             logger.warning("yfinance fallback also failed for %s: %s", ticker, exc)
@@ -150,12 +159,12 @@ def _load_benchmarks() -> dict[str, str]:
     try:
         from pathlib import Path
 
-        import yaml
         path = Path(__file__).resolve().parent.parent.parent / "config" / "market_benchmarks.yml"
         if not path.exists():
             return {}
-        with open(path, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+        from operator1.config_loader import load_yaml_strict
+
+        return load_yaml_strict(path)
     except Exception:
         return {}
 
@@ -194,6 +203,7 @@ def fetch_benchmark_returns(
 
     try:
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance(ticker, market_id="", years=years)
     except Exception as exc:
         logger.warning("Benchmark fetch failed for %s (%s): %s", market_id, ticker, exc)
@@ -217,7 +227,9 @@ def fetch_benchmark_returns(
 
     logger.info(
         "Benchmark returns fetched: %s (%s), %d days",
-        market_id, ticker, returns.notna().sum(),
+        market_id,
+        ticker,
+        returns.notna().sum(),
     )
 
     _benchmark_cache[market_id] = returns
@@ -270,6 +282,7 @@ def fetch_implied_volatility(
 
         # Pick expiry closest to 30 days
         from datetime import datetime, timedelta
+
         target_date = datetime.now() + timedelta(days=30)
         _closest_exp = min(
             expirations,
@@ -388,7 +401,9 @@ def fetch_sector_leading_indicators(
             result = pd.DataFrame(returns_dict)
             logger.info(
                 "Sector leaders fetched: sector=%s, %d ETFs (%s)",
-                sector, len(result.columns), list(result.columns),
+                sector,
+                len(result.columns),
+                list(result.columns),
             )
             _leader_cache[_sector_key] = result
             return result

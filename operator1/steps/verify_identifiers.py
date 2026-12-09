@@ -84,7 +84,10 @@ def verify_identifiers(
 
     logger.info(
         "Profile OK -- %s (%s), country=%s, sector=%s",
-        profile.get("name"), profile.get("ticker"), country, profile.get("sector"),
+        profile.get("name"),
+        profile.get("ticker"),
+        country,
+        profile.get("sector"),
     )
 
     # ------------------------------------------------------------------

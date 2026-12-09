@@ -44,6 +44,7 @@ result instead of breaking the dashboard.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -105,13 +106,17 @@ def _now() -> str:
 def enabled() -> bool:
     """False when ``OP1_TELEMETRY=0``; lets tests import entry points safely."""
     return os.environ.get("OP1_TELEMETRY", "1").strip().lower() not in {
-        "0", "false", "no", "off",
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
 # ---------------------------------------------------------------------------
 # Locking / atomic IO
 # ---------------------------------------------------------------------------
+
 
 @contextmanager
 def _locked() -> Iterator[None]:
@@ -174,6 +179,7 @@ def _write_current_unlocked(
 # Public writer API
 # ---------------------------------------------------------------------------
 
+
 def emit(event: str, **fields: Any) -> None:
     """Record one telemetry event and refresh ``current.json``.
 
@@ -209,7 +215,14 @@ def emit(event: str, **fields: Any) -> None:
             reset: tuple[str, ...] = ()
 
             if event == "run_start":
-                reset = ("index", "total", "elapsed", "last_error", "finished_at", "stage_started_at")
+                reset = (
+                    "index",
+                    "total",
+                    "elapsed",
+                    "last_error",
+                    "finished_at",
+                    "stage_started_at",
+                )
                 patch.update(
                     status="running",
                     started_at=fields.get("started_at", stamp),
@@ -258,13 +271,21 @@ def emit(event: str, **fields: Any) -> None:
                         except Exception:
                             pass
             elif event == "run_done":
-                patch.update(status="done", finished_at=stamp,
-                             stage_label="complete", stage_started_at=None,
-                             last_error=None)
+                patch.update(
+                    status="done",
+                    finished_at=stamp,
+                    stage_label="complete",
+                    stage_started_at=None,
+                    last_error=None,
+                )
             elif event == "run_failed":
-                patch.update(status="failed", finished_at=stamp,
-                             stage_label="failed", stage_started_at=None,
-                             last_error=fields.get("message", ""))
+                patch.update(
+                    status="failed",
+                    finished_at=stamp,
+                    stage_label="failed",
+                    stage_started_at=None,
+                    last_error=fields.get("message", ""),
+                )
 
             for key in ("pid", "run_id", "company", "market", "log_path"):
                 if fields.get(key) is not None:
@@ -295,6 +316,7 @@ def _rotate_events_if_needed() -> None:
 # ---------------------------------------------------------------------------
 # Public reader API
 # ---------------------------------------------------------------------------
+
 
 def read_current() -> dict[str, Any]:
     """Return the live run state, or ``{}`` when nothing has run yet."""
@@ -379,9 +401,7 @@ def is_pid_alive(pid: Any) -> bool:
         return False
 
     try:
-        stat = Path(f"/proc/{pid_int}/stat").read_text(
-            encoding="utf-8", errors="ignore"
-        )
+        stat = Path(f"/proc/{pid_int}/stat").read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return True
     try:
@@ -487,7 +507,6 @@ def heartbeat() -> None:
         return
 
 
-
 # ---------------------------------------------------------------------------
 # Logging bridge
 # ---------------------------------------------------------------------------
@@ -584,10 +603,8 @@ _heartbeat_guard = threading.Lock()
 def _heartbeat_loop() -> None:
     while True:
         time.sleep(_HEARTBEAT_INTERVAL_S)
-        try:
+        with contextlib.suppress(Exception):  # pragma: no cover
             heartbeat()
-        except Exception:  # pragma: no cover
-            pass
 
 
 def start_heartbeat() -> None:

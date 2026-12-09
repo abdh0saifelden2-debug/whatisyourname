@@ -281,6 +281,7 @@ def twse_enrich(ticker: str) -> dict[str, Any]:
 
     # Try PBR/sector data
     from datetime import date
+
     try:
         data = cached_get(
             _TWSE_COMPANY_URL,
@@ -354,7 +355,11 @@ def b3_enrich(ticker: str = "", cnpj: str = "", name: str = "") -> dict[str, Any
         company_cnpj = item.get("CNPJ_CIA", "")
         company_name = item.get("DENOM_SOCIAL", "")
 
-        if (ticker and cd_cvm == str(ticker)) or (cnpj and company_cnpj == cnpj) or (name and name.lower() in company_name.lower()):
+        if (
+            (ticker and cd_cvm == str(ticker))
+            or (cnpj and company_cnpj == cnpj)
+            or (name and name.lower() in company_name.lower())
+        ):
             pass
         else:
             continue
@@ -479,10 +484,14 @@ _MARKET_ENRICHERS = {
     "jp_jquants": lambda t, **kw: jpx_enrich(ticker=t),
     "tw_mops": lambda t, **kw: twse_enrich(ticker=t),
     "br_cvm": lambda t, **kw: b3_enrich(
-        ticker=t, cnpj=kw.get("cnpj", ""), name=kw.get("name", ""),
+        ticker=t,
+        cnpj=kw.get("cnpj", ""),
+        name=kw.get("name", ""),
     ),
     "cl_cmf": lambda t, **kw: santiago_enrich(
-        ticker=t, rut=kw.get("rut", ""), name=kw.get("name", ""),
+        ticker=t,
+        rut=kw.get("rut", ""),
+        name=kw.get("name", ""),
     ),
 }
 
@@ -525,7 +534,9 @@ def enrich_profile(
     except Exception as exc:
         logger.debug(
             "Supplement enrichment failed for %s/%s: %s",
-            market_id, ticker, exc,
+            market_id,
+            ticker,
+            exc,
         )
         return profile
 
@@ -545,7 +556,9 @@ def enrich_profile(
 
     logger.info(
         "Profile enriched for %s via %s: filled %d fields",
-        ticker, market_id, len(profile.get("_supplement_fields", [])),
+        ticker,
+        market_id,
+        len(profile.get("_supplement_fields", [])),
     )
 
     return profile

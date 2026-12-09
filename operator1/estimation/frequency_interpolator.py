@@ -41,26 +41,53 @@ logger = logging.getLogger(__name__)
 
 # Stock variables: point-in-time balance sheet snapshots.
 # These are interpolated linearly between filings.
-STOCK_VARIABLES: frozenset[str] = frozenset({
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities",
-    "cash_and_equivalents", "short_term_debt", "long_term_debt",
-    "total_debt", "total_debt_asof",
-    "receivables", "inventory", "payables",
-    "retained_earnings", "goodwill", "intangible_assets",
-    "shares_outstanding", "net_debt",
-})
+STOCK_VARIABLES: frozenset[str] = frozenset(
+    {
+        "total_assets",
+        "total_liabilities",
+        "total_equity",
+        "current_assets",
+        "current_liabilities",
+        "cash_and_equivalents",
+        "short_term_debt",
+        "long_term_debt",
+        "total_debt",
+        "total_debt_asof",
+        "receivables",
+        "inventory",
+        "payables",
+        "retained_earnings",
+        "goodwill",
+        "intangible_assets",
+        "shares_outstanding",
+        "net_debt",
+    }
+)
 
 # Flow variables: cumulative totals over the reporting period.
 # These are distributed across the business days in the period.
-FLOW_VARIABLES: frozenset[str] = frozenset({
-    "revenue", "cost_of_revenue", "gross_profit",
-    "operating_income", "ebit", "ebitda", "net_income",
-    "interest_expense", "taxes",
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid",
-    "stock_buybacks", "sga_expenses", "rd_expenses",
-})
+FLOW_VARIABLES: frozenset[str] = frozenset(
+    {
+        "revenue",
+        "cost_of_revenue",
+        "gross_profit",
+        "operating_income",
+        "ebit",
+        "ebitda",
+        "net_income",
+        "interest_expense",
+        "taxes",
+        "operating_cash_flow",
+        "capex",
+        "free_cash_flow",
+        "investing_cf",
+        "financing_cf",
+        "dividends_paid",
+        "stock_buybacks",
+        "sga_expenses",
+        "rd_expenses",
+    }
+)
 
 # Filing frequency configs (days between filings, used for confidence)
 _FREQ_CONFIG: dict[str, dict[str, Any]] = {
@@ -74,6 +101,7 @@ _FREQ_CONFIG: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 # Frequency detection helper
 # ---------------------------------------------------------------------------
+
 
 def detect_frequency_from_dates(filing_dates: list[pd.Timestamp]) -> str:
     """Detect filing frequency from a list of report/filing dates.
@@ -118,6 +146,7 @@ def classify_variable(col_name: str) -> str:
 # ---------------------------------------------------------------------------
 # Core interpolation functions
 # ---------------------------------------------------------------------------
+
 
 def _interpolate_stock(
     filing_values: pd.Series,
@@ -214,7 +243,8 @@ def _distribute_flow(
                 # Infer gap from global filing dates when the column
                 # has only 1 non-NaN value (F5 bug fix).
                 gap = _infer_period_gap_from_global_dates(
-                    period_end, filing_dates,
+                    period_end,
+                    filing_dates,
                 )
             period_start = period_end - pd.Timedelta(days=gap)
         else:
@@ -246,7 +276,8 @@ def _distribute_flow(
         gap = (sorted_dates[1] - sorted_dates[0]).days
     else:
         gap = _infer_period_gap_from_global_dates(
-            first_period_start, filing_dates,
+            first_period_start,
+            filing_dates,
         )
     estimated_start = first_period_start - pd.Timedelta(days=gap)
     before_mask = (daily_index <= estimated_start) & result.isna()
@@ -326,8 +357,7 @@ def _infer_period_gap_from_global_dates(
         return 90  # genuine single-filing fallback
 
     sorted_global = sorted(filing_dates)
-    gaps = [(sorted_global[i + 1] - sorted_global[i]).days
-            for i in range(len(sorted_global) - 1)]
+    gaps = [(sorted_global[i + 1] - sorted_global[i]).days for i in range(len(sorted_global) - 1)]
     median_gap = int(np.median(gaps))
 
     # Count how many global filing dates precede period_end where
@@ -388,7 +418,8 @@ def _distribute_flow_to_index(
                 # has only 1 non-NaN value.  Prevents distributing an
                 # annual total over a quarterly window (F5 bug fix).
                 gap = _infer_period_gap_from_global_dates(
-                    period_end, filing_dates,
+                    period_end,
+                    filing_dates,
                 )
             period_start = period_end - pd.Timedelta(days=gap)
         else:
@@ -418,7 +449,8 @@ def _distribute_flow_to_index(
         gap = (sorted_dates[1] - sorted_dates[0]).days
     else:
         gap = _infer_period_gap_from_global_dates(
-            first_end, filing_dates,
+            first_end,
+            filing_dates,
         )
     estimated_start = first_end - pd.Timedelta(days=gap)
     before_mask = (target_index <= estimated_start) & result.isna()
@@ -491,6 +523,7 @@ def _compute_interpolation_confidence(
 # Public API
 # ---------------------------------------------------------------------------
 
+
 def interpolate_statement_to_frequency(
     stmt_indexed: pd.DataFrame,
     target_index: pd.DatetimeIndex,
@@ -547,7 +580,10 @@ def interpolate_statement_to_frequency(
     freq_label = {"D": "daily", "W": "weekly", "M": "monthly"}.get(target_freq, target_freq)
     logger.info(
         "Interpolating %d filing periods (%s frequency) to %d %s rows",
-        len(filing_dates), frequency, len(target_index), freq_label,
+        len(filing_dates),
+        frequency,
+        len(target_index),
+        freq_label,
     )
 
     result = pd.DataFrame(index=target_index)
@@ -564,16 +600,22 @@ def interpolate_statement_to_frequency(
 
         if var_type == "flow":
             result[col] = _distribute_flow_to_index(
-                col_values, filing_dates, target_index, target_freq,
+                col_values,
+                filing_dates,
+                target_index,
+                target_freq,
             )
         else:
             # Stock or unknown: linear interpolation
             result[col] = _interpolate_stock_to_index(
-                col_values, target_index,
+                col_values,
+                target_index,
             )
 
         confidence[col] = _compute_interpolation_confidence(
-            target_index, filing_dates, frequency,
+            target_index,
+            filing_dates,
+            frequency,
             variable_type=var_type if var_type != "unknown" else "stock",
         )
 
@@ -582,7 +624,10 @@ def interpolate_statement_to_frequency(
     n_other = len(stmt_indexed.columns) - n_stock - n_flow
     logger.info(
         "  Interpolated (%s): %d stock (linear), %d flow (distributed), %d other",
-        freq_label, n_stock, n_flow, n_other,
+        freq_label,
+        n_stock,
+        n_flow,
+        n_other,
     )
 
     return result, confidence

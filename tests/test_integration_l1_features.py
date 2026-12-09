@@ -12,8 +12,14 @@ import pandas as pd
 from tests.conftest import AAPL_EXPECTED
 
 CORE_COLUMNS = [
-    "return_1d", "volatility_21d", "current_ratio", "gross_margin",
-    "pe_ratio_calc", "drawdown_252d", "debt_to_equity_abs", "fcf_yield",
+    "return_1d",
+    "volatility_21d",
+    "current_ratio",
+    "gross_margin",
+    "pe_ratio_calc",
+    "drawdown_252d",
+    "debt_to_equity_abs",
+    "fcf_yield",
 ]
 
 
@@ -22,11 +28,13 @@ class TestL1DerivedVariablesOnSynthetic:
 
     def test_derived_variables_runs_without_crash(self, synthetic_cache):
         from operator1.features.derived_variables import compute_derived_variables
+
         result = compute_derived_variables(synthetic_cache.copy())
         assert len(result.columns) > len(synthetic_cache.columns)
 
     def test_returns_are_return_scale(self, synthetic_cache):
         from operator1.features.derived_variables import compute_derived_variables
+
         result = compute_derived_variables(synthetic_cache.copy())
         if "return_1d" in result.columns:
             r = result["return_1d"].dropna()
@@ -38,13 +46,12 @@ class TestL1DerivedVariablesOnSynthetic:
 
     def test_column_count_above_minimum(self, synthetic_cache):
         from operator1.features.derived_variables import compute_derived_variables
+
         result = compute_derived_variables(synthetic_cache.copy())
         # Synthetic cache starts with ~27 cols; derived adds ~185 -> ~212 total.
         # Golden AAPL cache has 300+. Use lower threshold for synthetic.
         min_cols = 100
-        assert len(result.columns) >= min_cols, (
-            f"Column count {len(result.columns)} < {min_cols}"
-        )
+        assert len(result.columns) >= min_cols, f"Column count {len(result.columns)} < {min_cols}"
 
 
 class TestL1DerivedVariablesOnGolden:
@@ -54,18 +61,14 @@ class TestL1DerivedVariablesOnGolden:
         for col in CORE_COLUMNS:
             if col in aapl_cache.columns:
                 non_nan = aapl_cache[col].notna().sum()
-                assert non_nan > 50, (
-                    f"{col} has only {non_nan} non-NaN values (expected >50)"
-                )
+                assert non_nan > 50, f"{col} has only {non_nan} non-NaN values (expected >50)"
 
     def test_core_nan_rate_within_bounds(self, aapl_cache):
         max_rate = AAPL_EXPECTED.get("l1_core_nan_rate_max", 0.25)
         for col in CORE_COLUMNS:
             if col in aapl_cache.columns:
                 nan_rate = aapl_cache[col].isna().mean()
-                assert nan_rate < max_rate, (
-                    f"{col} NaN rate={nan_rate:.1%} exceeds {max_rate:.0%}"
-                )
+                assert nan_rate < max_rate, f"{col} NaN rate={nan_rate:.1%} exceeds {max_rate:.0%}"
 
     def test_no_inf_values_in_cache(self, aapl_cache):
         numeric = aapl_cache.select_dtypes(include=[np.number])

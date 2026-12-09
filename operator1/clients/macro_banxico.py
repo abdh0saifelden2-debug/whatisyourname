@@ -19,9 +19,9 @@ logger = logging.getLogger(__name__)
 
 # Banxico series IDs for canonical macro variables
 _BANXICO_SERIES: dict[str, str] = {
-    "interest_rate": "SF61745",      # Target rate
-    "inflation_rate_yoy": "SP74665", # CPI annual change
-    "exchange_rate": "SF63528",      # USD/MXN exchange rate
+    "interest_rate": "SF61745",  # Target rate
+    "inflation_rate_yoy": "SP74665",  # CPI annual change
+    "exchange_rate": "SF63528",  # USD/MXN exchange rate
 }
 
 
@@ -60,6 +60,7 @@ def fetch_macro_banxico(
         return {}
 
     from datetime import date, timedelta
+
     start = (date.today() - timedelta(days=365 * years)).strftime("%Y-%m-%d")
     end = date.today().strftime("%Y-%m-%d")
     results: dict[str, pd.Series] = {}

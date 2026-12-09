@@ -35,16 +35,19 @@ def _make_cache(days: int = 250, *, seed: int = 42) -> pd.DataFrame:
     # Protected flag: always on for first 80% of days
     prot_flag = np.concatenate([np.ones(4 * days // 5), np.zeros(days - 4 * days // 5)])
 
-    return pd.DataFrame({
-        "close": close,
-        "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
-        "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
-        "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
-        "volatility_21d": np.abs(np.random.randn(days) * 0.1) + 0.05,
-        "company_survival_mode_flag": comp_flag,
-        "country_survival_mode_flag": ctry_flag,
-        "country_protected_flag": prot_flag,
-    }, index=idx)
+    return pd.DataFrame(
+        {
+            "close": close,
+            "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
+            "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
+            "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
+            "volatility_21d": np.abs(np.random.randn(days) * 0.1) + 0.05,
+            "company_survival_mode_flag": comp_flag,
+            "country_survival_mode_flag": ctry_flag,
+            "country_protected_flag": prot_flag,
+        },
+        index=idx,
+    )
 
 
 # ===========================================================================
@@ -57,28 +60,34 @@ class TestClassifySurvivalMode(unittest.TestCase):
 
     def test_normal(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(0, 0, 0), "normal")
         self.assertEqual(classify_survival_mode(0, 0, 1), "normal")
 
     def test_company_only(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(1, 0, 0), "company_only")
         self.assertEqual(classify_survival_mode(1, 0, 1), "company_only")
 
     def test_country_protected(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(0, 1, 1), "country_protected")
 
     def test_country_exposed(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(0, 1, 0), "country_exposed")
 
     def test_both_unprotected(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(1, 1, 0), "both_unprotected")
 
     def test_both_protected(self):
         from operator1.analysis.survival_timeline import classify_survival_mode
+
         self.assertEqual(classify_survival_mode(1, 1, 1), "both_protected")
 
 
@@ -96,8 +105,13 @@ class TestSurvivalTimeline(unittest.TestCase):
         self.assertEqual(len(result.timeline), 100)
 
         # Check required columns exist
-        for col in ("survival_mode", "survival_mode_code", "switch_point",
-                     "days_in_mode", "stability_score_21d"):
+        for col in (
+            "survival_mode",
+            "survival_mode_code",
+            "switch_point",
+            "days_in_mode",
+            "stability_score_21d",
+        ):
             self.assertIn(col, result.timeline.columns)
 
     def test_switch_points_detected(self):
@@ -311,8 +325,9 @@ class TestWalkForwardEngine(unittest.TestCase):
         # Weights within each mode should sum to ~1.0
         for mode, weights in mode_weights.items():
             total = sum(weights.values())
-            self.assertAlmostEqual(total, 1.0, places=5,
-                                   msg=f"Weights for mode {mode} don't sum to 1")
+            self.assertAlmostEqual(
+                total, 1.0, places=5, msg=f"Weights for mode {mode} don't sum to 1"
+            )
 
 
 # ===========================================================================
@@ -327,6 +342,7 @@ class TestSurvivalAwareWeights(unittest.TestCase):
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
         )
+
         base = {"model_a": 0.6, "model_b": 0.4}
         result = compute_survival_aware_weights(base, mode_weights=None)
         self.assertEqual(result, base)
@@ -335,12 +351,15 @@ class TestSurvivalAwareWeights(unittest.TestCase):
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
         )
+
         base = {"model_a": 0.6, "model_b": 0.4}
         mode_w = {
             "company_only": {"model_a": 0.3, "model_b": 0.7},
         }
         result = compute_survival_aware_weights(
-            base, mode_weights=mode_w, current_mode="company_only",
+            base,
+            mode_weights=mode_w,
+            current_mode="company_only",
         )
         # model_b should have higher weight in company_only mode
         self.assertGreater(result["model_b"], result["model_a"])
@@ -349,6 +368,7 @@ class TestSurvivalAwareWeights(unittest.TestCase):
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
         )
+
         base = {"model_a": 0.5, "model_b": 0.5}
         mode_w = {
             "normal": {"model_a": 0.8, "model_b": 0.2},
@@ -357,7 +377,8 @@ class TestSurvivalAwareWeights(unittest.TestCase):
 
         # Day 1 of transition: should blend (more like previous mode)
         result_day1 = compute_survival_aware_weights(
-            base, mode_weights=mode_w,
+            base,
+            mode_weights=mode_w,
             current_mode="company_only",
             days_in_mode=1,
             previous_mode="normal",
@@ -366,7 +387,8 @@ class TestSurvivalAwareWeights(unittest.TestCase):
 
         # Day 20 of transition: should be almost fully in new mode
         result_day20 = compute_survival_aware_weights(
-            base, mode_weights=mode_w,
+            base,
+            mode_weights=mode_w,
             current_mode="company_only",
             days_in_mode=20,
             previous_mode="normal",
@@ -380,11 +402,14 @@ class TestSurvivalAwareWeights(unittest.TestCase):
         from operator1.models.prediction_aggregator import (
             compute_survival_aware_weights,
         )
+
         base = {"m1": 0.3, "m2": 0.3, "m3": 0.4}
         mode_w = {"normal": {"m1": 0.5, "m2": 0.3, "m3": 0.2}}
 
         result = compute_survival_aware_weights(
-            base, mode_weights=mode_w, current_mode="normal",
+            base,
+            mode_weights=mode_w,
+            current_mode="normal",
         )
         total = sum(result.values())
         self.assertAlmostEqual(total, 1.0, places=5)
@@ -399,12 +424,15 @@ class TestSurvivalContextExtraction(unittest.TestCase):
         )
 
         idx = _make_daily_index(50)
-        cache = pd.DataFrame({
-            "close": np.random.randn(50),
-            "survival_mode": ["normal"] * 40 + ["company_only"] * 10,
-            "days_in_mode": list(range(1, 41)) + list(range(1, 11)),
-            "stability_score_21d": [1.0] * 40 + [0.5] * 10,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "close": np.random.randn(50),
+                "survival_mode": ["normal"] * 40 + ["company_only"] * 10,
+                "days_in_mode": list(range(1, 41)) + list(range(1, 11)),
+                "stability_score_21d": [1.0] * 40 + [0.5] * 10,
+            },
+            index=idx,
+        )
 
         ctx = get_survival_context_from_cache(cache)
         self.assertEqual(ctx["current_mode"], "company_only")
@@ -416,6 +444,7 @@ class TestSurvivalContextExtraction(unittest.TestCase):
         from operator1.models.prediction_aggregator import (
             get_survival_context_from_cache,
         )
+
         ctx = get_survival_context_from_cache(pd.DataFrame())
         self.assertEqual(ctx["current_mode"], "normal")
 
@@ -433,6 +462,7 @@ class TestCacheEnrichment(unittest.TestCase):
             MACRO_INDICATOR_FIELDS,
             PROTECTION_SCORE_FIELDS,
         )
+
         # Verify the tuples exist and are non-empty
         self.assertGreater(len(MACRO_INDICATOR_FIELDS), 0)
         self.assertGreater(len(PROTECTION_SCORE_FIELDS), 0)
@@ -443,11 +473,14 @@ class TestCacheEnrichment(unittest.TestCase):
         cache = _make_cache(50)
         # Create a mock macro_aligned DataFrame
         idx = cache.index
-        macro = pd.DataFrame({
-            "gdp_growth": np.full(len(idx), 2.5),
-            "inflation_rate_yoy": np.full(len(idx), 3.0),
-            "unemployment_rate": np.full(len(idx), 5.0),
-        }, index=idx)
+        macro = pd.DataFrame(
+            {
+                "gdp_growth": np.full(len(idx), 2.5),
+                "inflation_rate_yoy": np.full(len(idx), 3.0),
+                "unemployment_rate": np.full(len(idx), 5.0),
+            },
+            index=idx,
+        )
 
         enriched = enrich_cache_with_indicators(cache, macro_aligned=macro)
 
@@ -459,11 +492,14 @@ class TestCacheEnrichment(unittest.TestCase):
         from operator1.steps.cache_builder import enrich_cache_with_indicators
 
         cache = _make_cache(50)
-        flags = pd.DataFrame({
-            "company_survival_mode_flag": np.ones(len(cache)),
-            "country_survival_mode_flag": np.zeros(len(cache)),
-            "country_protected_flag": np.ones(len(cache)),
-        }, index=cache.index)
+        flags = pd.DataFrame(
+            {
+                "company_survival_mode_flag": np.ones(len(cache)),
+                "country_survival_mode_flag": np.zeros(len(cache)),
+                "country_protected_flag": np.ones(len(cache)),
+            },
+            index=cache.index,
+        )
 
         enriched = enrich_cache_with_indicators(cache, survival_flags=flags)
 
@@ -473,17 +509,21 @@ class TestCacheEnrichment(unittest.TestCase):
         from operator1.steps.cache_builder import enrich_cache_with_indicators
 
         cache = _make_cache(50)
-        fuzzy = pd.DataFrame({
-            "fuzzy_protection_degree": np.full(len(cache), 0.75),
-            "fuzzy_sector_score": np.full(len(cache), 0.9),
-            "fuzzy_economic_score": np.full(len(cache), 0.3),
-            "fuzzy_policy_score": np.full(len(cache), 0.1),
-        }, index=cache.index)
+        fuzzy = pd.DataFrame(
+            {
+                "fuzzy_protection_degree": np.full(len(cache), 0.75),
+                "fuzzy_sector_score": np.full(len(cache), 0.9),
+                "fuzzy_economic_score": np.full(len(cache), 0.3),
+                "fuzzy_policy_score": np.full(len(cache), 0.1),
+            },
+            index=cache.index,
+        )
 
         enriched = enrich_cache_with_indicators(cache, fuzzy_result_series=fuzzy)
 
         self.assertAlmostEqual(
-            float(enriched["fuzzy_protection_degree"].iloc[0]), 0.75,
+            float(enriched["fuzzy_protection_degree"].iloc[0]),
+            0.75,
         )
 
 
@@ -526,8 +566,12 @@ class TestEndToEndIntegration(unittest.TestCase):
         self.assertIsInstance(mode_weights, dict)
 
         # Step 5: Compute survival-aware weights
-        base_weights = {"baseline_last": 0.25, "ema_21": 0.25,
-                        "linear_trend": 0.25, "mean_reversion": 0.25}
+        base_weights = {
+            "baseline_last": 0.25,
+            "ema_21": 0.25,
+            "linear_trend": 0.25,
+            "mean_reversion": 0.25,
+        }
 
         current_mode = str(tl.timeline["survival_mode"].iloc[-1])
         days_in = int(tl.timeline["days_in_mode"].iloc[-1])

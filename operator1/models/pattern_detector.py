@@ -33,6 +33,7 @@ _DOJI_THRESHOLD = 0.1
 @dataclass
 class PatternMatch:
     """A single detected pattern occurrence."""
+
     name: str
     date: str
     direction: str  # "bullish", "bearish", "neutral"
@@ -42,6 +43,7 @@ class PatternMatch:
 @dataclass
 class MotifMatch:
     """A recurring motif discovered by Matrix Profile."""
+
     start_idx_1: int = 0
     start_idx_2: int = 0
     distance: float = 0.0
@@ -52,6 +54,7 @@ class MotifMatch:
 @dataclass
 class PatternDetectorResult:
     """Result from pattern detection."""
+
     recent_patterns: list[PatternMatch] = field(default_factory=list)
     predicted_patterns_week: list[dict[str, Any]] = field(default_factory=list)
     # Matrix Profile motifs (recurring patterns)
@@ -66,15 +69,23 @@ class PatternDetectorResult:
             "available": self.available,
             "error": self.error,
             "recent_patterns": [
-                {"name": p.name, "date": p.date,
-                 "direction": p.direction, "confidence": p.confidence}
+                {
+                    "name": p.name,
+                    "date": p.date,
+                    "direction": p.direction,
+                    "confidence": p.confidence,
+                }
                 for p in self.recent_patterns
             ],
             "predicted_patterns_week": self.predicted_patterns_week,
             "motifs": [
-                {"start_1": m.start_idx_1, "start_2": m.start_idx_2,
-                 "distance": round(m.distance, 4), "window": m.window_size,
-                 "label": m.label}
+                {
+                    "start_1": m.start_idx_1,
+                    "start_2": m.start_idx_2,
+                    "distance": round(m.distance, 4),
+                    "window": m.window_size,
+                    "label": m.label,
+                }
                 for m in self.motifs
             ],
             "discords": self.discords,
@@ -84,6 +95,7 @@ class PatternDetectorResult:
 # ---------------------------------------------------------------------------
 # Individual pattern detectors
 # ---------------------------------------------------------------------------
+
 
 def _body(o: float, c: float) -> float:
     return abs(c - o)
@@ -116,11 +128,7 @@ def detect_hammer(o: float, h: float, l: float, c: float) -> bool:
     lower = _lower_shadow(o, l, c)
     upper = _upper_shadow(o, h, c)
     rng = _range(h, l)
-    return (
-        body / rng < _BODY_THRESHOLD
-        and lower >= 2 * body
-        and upper < body * 0.5
-    )
+    return body / rng < _BODY_THRESHOLD and lower >= 2 * body and upper < body * 0.5
 
 
 def detect_shooting_star(o: float, h: float, l: float, c: float) -> bool:
@@ -129,15 +137,14 @@ def detect_shooting_star(o: float, h: float, l: float, c: float) -> bool:
     lower = _lower_shadow(o, l, c)
     upper = _upper_shadow(o, h, c)
     rng = _range(h, l)
-    return (
-        body / rng < _BODY_THRESHOLD
-        and upper >= 2 * body
-        and lower < body * 0.5
-    )
+    return body / rng < _BODY_THRESHOLD and upper >= 2 * body and lower < body * 0.5
 
 
 def detect_engulfing(
-    o1: float, c1: float, o2: float, c2: float,
+    o1: float,
+    c1: float,
+    o2: float,
+    c2: float,
 ) -> str | None:
     """Two-candle engulfing. Returns 'bullish' or 'bearish' or None."""
     # Bullish engulfing: day1 bearish, day2 bullish, day2 body engulfs day1
@@ -150,25 +157,29 @@ def detect_engulfing(
 
 
 def detect_three_soldiers_crows(
-    opens: list[float], closes: list[float],
+    opens: list[float],
+    closes: list[float],
 ) -> str | None:
     """Three consecutive strong candles in the same direction."""
     if len(opens) < 3 or len(closes) < 3:
         return None
     # Three White Soldiers: 3 consecutive bullish candles, each closing higher
-    if all(c > o for o, c in zip(opens, closes)):
-        if closes[1] > closes[0] and closes[2] > closes[1]:
-            return "bullish"
+    if (all(c > o for o, c in zip(opens, closes, strict=False))) and (
+        closes[1] > closes[0] and closes[2] > closes[1]
+    ):
+        return "bullish"
     # Three Black Crows: 3 consecutive bearish, each closing lower
-    if all(c < o for o, c in zip(opens, closes)):
-        if closes[1] < closes[0] and closes[2] < closes[1]:
-            return "bearish"
+    if (all(c < o for o, c in zip(opens, closes, strict=False))) and (
+        closes[1] < closes[0] and closes[2] < closes[1]
+    ):
+        return "bearish"
     return None
 
 
 # ---------------------------------------------------------------------------
 # Matrix Profile motif/discord detection via stumpy
 # ---------------------------------------------------------------------------
+
 
 def _detect_motifs_stumpy(
     close: np.ndarray,
@@ -217,13 +228,15 @@ def _detect_motifs_stumpy(
                 continue
             if abs(idx - nn) < window_size:
                 continue
-            motifs.append(MotifMatch(
-                start_idx_1=int(idx),
-                start_idx_2=nn,
-                distance=float(distances[idx]),
-                window_size=window_size,
-                label=f"motif_{len(motifs)+1}",
-            ))
+            motifs.append(
+                MotifMatch(
+                    start_idx_1=int(idx),
+                    start_idx_2=nn,
+                    distance=float(distances[idx]),
+                    window_size=window_size,
+                    label=f"motif_{len(motifs) + 1}",
+                )
+            )
             seen.update(range(idx, idx + window_size))
             seen.update(range(nn, nn + window_size))
 
@@ -236,17 +249,21 @@ def _detect_motifs_stumpy(
                 break
             if idx in seen_d:
                 continue
-            discords.append({
-                "start_idx": int(idx),
-                "distance": float(distances[idx]),
-                "window_size": window_size,
-                "label": f"discord_{len(discords)+1}",
-            })
+            discords.append(
+                {
+                    "start_idx": int(idx),
+                    "distance": float(distances[idx]),
+                    "window_size": window_size,
+                    "label": f"discord_{len(discords) + 1}",
+                }
+            )
             seen_d.update(range(idx, idx + window_size))
 
         logger.info(
             "Matrix Profile: %d motifs, %d discords (window=%d)",
-            len(motifs), len(discords), window_size,
+            len(motifs),
+            len(discords),
+            window_size,
         )
         return motifs, discords
 
@@ -258,6 +275,7 @@ def _detect_motifs_stumpy(
 # ---------------------------------------------------------------------------
 # Main detection pipeline
 # ---------------------------------------------------------------------------
+
 
 def detect_patterns(
     cache: pd.DataFrame,
@@ -298,7 +316,8 @@ def _detect_patterns_impl(
     df = cache[["open", "high", "low", "close"]].dropna().tail(lookback_days)
     if len(df) < 3:
         return PatternDetectorResult(
-            available=False, error="Insufficient OHLC data",
+            available=False,
+            error="Insufficient OHLC data",
         )
 
     patterns: list[PatternMatch] = []
@@ -337,13 +356,23 @@ def _detect_patterns_impl(
                 [closes[i - 2], closes[i - 1], c],
             )
             if tsc == "bullish":
-                patterns.append(PatternMatch(
-                    "Three White Soldiers", d, "bullish", 0.75,
-                ))
+                patterns.append(
+                    PatternMatch(
+                        "Three White Soldiers",
+                        d,
+                        "bullish",
+                        0.75,
+                    )
+                )
             elif tsc == "bearish":
-                patterns.append(PatternMatch(
-                    "Three Black Crows", d, "bearish", 0.75,
-                ))
+                patterns.append(
+                    PatternMatch(
+                        "Three Black Crows",
+                        d,
+                        "bearish",
+                        0.75,
+                    )
+                )
 
     # Take last 20 patterns as "recent"
     recent = patterns[-20:]
@@ -355,15 +384,19 @@ def _detect_patterns_impl(
 
     predicted: list[dict[str, Any]] = []
     if bullish_count > bearish_count:
-        predicted.append({
-            "pattern": "Bullish continuation expected",
-            "confidence": min(0.9, 0.5 + 0.05 * (bullish_count - bearish_count)),
-        })
+        predicted.append(
+            {
+                "pattern": "Bullish continuation expected",
+                "confidence": min(0.9, 0.5 + 0.05 * (bullish_count - bearish_count)),
+            }
+        )
     elif bearish_count > bullish_count:
-        predicted.append({
-            "pattern": "Bearish pressure expected",
-            "confidence": min(0.9, 0.5 + 0.05 * (bearish_count - bullish_count)),
-        })
+        predicted.append(
+            {
+                "pattern": "Bearish pressure expected",
+                "confidence": min(0.9, 0.5 + 0.05 * (bearish_count - bullish_count)),
+            }
+        )
     else:
         predicted.append({"pattern": "Neutral / consolidation", "confidence": 0.5})
 
@@ -373,8 +406,12 @@ def _detect_patterns_impl(
     logger.info(
         "Pattern detection: %d patterns found in %d days "
         "(%d bullish, %d bearish), %d motifs, %d discords",
-        len(patterns), len(df), bullish_count, bearish_count,
-        len(motifs), len(discords),
+        len(patterns),
+        len(df),
+        bullish_count,
+        bearish_count,
+        len(motifs),
+        len(discords),
     )
 
     return PatternDetectorResult(
@@ -454,54 +491,65 @@ def detect_patterns_on_predicted_ohlc(
 
         # Single-candle patterns
         if body_ratio < 0.1:
-            predicted_patterns.append({
-                "pattern": "Doji",
-                "date": d,
-                "direction": "neutral",
-                "confidence": round(0.6 * candle_conf, 3),
-            })
+            predicted_patterns.append(
+                {
+                    "pattern": "Doji",
+                    "date": d,
+                    "direction": "neutral",
+                    "confidence": round(0.6 * candle_conf, 3),
+                }
+            )
         elif body_ratio < 0.3:
             lower_shadow = min(o, c) - lo
             upper_shadow = h - max(o, c)
             if lower_shadow > 2 * body and upper_shadow < body:
                 direction = "bullish"
-                predicted_patterns.append({
-                    "pattern": "Hammer",
-                    "date": d,
-                    "direction": direction,
-                    "confidence": round(0.65 * candle_conf, 3),
-                })
+                predicted_patterns.append(
+                    {
+                        "pattern": "Hammer",
+                        "date": d,
+                        "direction": direction,
+                        "confidence": round(0.65 * candle_conf, 3),
+                    }
+                )
             elif upper_shadow > 2 * body and lower_shadow < body:
-                predicted_patterns.append({
-                    "pattern": "Inverted Hammer",
-                    "date": d,
-                    "direction": "bearish",
-                    "confidence": round(0.6 * candle_conf, 3),
-                })
+                predicted_patterns.append(
+                    {
+                        "pattern": "Inverted Hammer",
+                        "date": d,
+                        "direction": "bearish",
+                        "confidence": round(0.6 * candle_conf, 3),
+                    }
+                )
 
         # Two-candle patterns (engulfing)
         if prev_o is not None and prev_c is not None:
             prev_body = abs(prev_c - prev_o)
             if body > prev_body * 1.1:
                 if c > o and prev_c < prev_o:
-                    predicted_patterns.append({
-                        "pattern": "Bullish Engulfing",
-                        "date": d,
-                        "direction": "bullish",
-                        "confidence": round(0.7 * candle_conf, 3),
-                    })
+                    predicted_patterns.append(
+                        {
+                            "pattern": "Bullish Engulfing",
+                            "date": d,
+                            "direction": "bullish",
+                            "confidence": round(0.7 * candle_conf, 3),
+                        }
+                    )
                 elif c < o and prev_c > prev_o:
-                    predicted_patterns.append({
-                        "pattern": "Bearish Engulfing",
-                        "date": d,
-                        "direction": "bearish",
-                        "confidence": round(0.7 * candle_conf, 3),
-                    })
+                    predicted_patterns.append(
+                        {
+                            "pattern": "Bearish Engulfing",
+                            "date": d,
+                            "direction": "bearish",
+                            "confidence": round(0.7 * candle_conf, 3),
+                        }
+                    )
 
         prev_o, prev_c = o, c
 
     logger.info(
         "Predicted OHLC pattern detection: %d patterns found in %d predicted candles",
-        len(predicted_patterns), len(candles),
+        len(predicted_patterns),
+        len(candles),
     )
     return predicted_patterns

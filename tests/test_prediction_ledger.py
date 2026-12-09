@@ -98,9 +98,7 @@ def test_read_tolerates_torn_final_line(ledger_path: Path) -> None:
 
 
 def test_read_skips_unknown_schema_version(ledger_path: Path) -> None:
-    ledger_path.write_text(
-        json.dumps(_record(schema_version=999)) + "\n", encoding="utf-8"
-    )
+    ledger_path.write_text(json.dumps(_record(schema_version=999)) + "\n", encoding="utf-8")
     assert pl.read_ledger(ledger_path) == []
 
 
@@ -461,10 +459,10 @@ def test_cwc_nan_on_empty_inputs() -> None:
 def test_size_stratified_coverage_splits_by_width() -> None:
     """Narrow and wide strata are reported separately."""
     scored = [
-        _record(realised=100.0, lower=99.0, upper=101.0),   # narrow, covered
-        _record(realised=100.0, lower=98.0, upper=102.0),   # narrow, covered
-        _record(realised=500.0, lower=0.0, upper=1.0),      # wide-ish, missed
-        _record(realised=0.5, lower=0.0, upper=1.0),        # covered
+        _record(realised=100.0, lower=99.0, upper=101.0),  # narrow, covered
+        _record(realised=100.0, lower=98.0, upper=102.0),  # narrow, covered
+        _record(realised=500.0, lower=0.0, upper=1.0),  # wide-ish, missed
+        _record(realised=0.5, lower=0.0, upper=1.0),  # covered
     ]
     ssc = pl.size_stratified_coverage(scored, n_buckets=2)
     assert ssc, "expected at least one stratum"
@@ -517,11 +515,16 @@ def test_score_due_then_report_produces_metrics(tmp_path: Path) -> None:
     """
     ledger = tmp_path / "prediction_ledger.jsonl"
     pl.append_predictions(
-        [_record(
-            target_date="2024-01-02", as_of="2024-01-01",
-            market_id="us_sec_edgar", company="AAPL",
-            lower=95.0, upper=105.0,
-        )],
+        [
+            _record(
+                target_date="2024-01-02",
+                as_of="2024-01-01",
+                market_id="us_sec_edgar",
+                company="AAPL",
+                lower=95.0,
+                upper=105.0,
+            )
+        ],
         ledger,
     )
 
@@ -532,10 +535,15 @@ def test_score_due_then_report_produces_metrics(tmp_path: Path) -> None:
     # variables are scoreable at all. Stubbing the wrong function silently let
     # this test reach the network.
     import pandas as pd
+
     idx = pd.to_datetime(["2023-12-29", "2024-01-02"])
     frame = pd.DataFrame(
-        {"close": [99.0, 103.0], "open": [98.0, 102.0],
-         "high": [100.0, 104.0], "low": [97.0, 101.0]},
+        {
+            "close": [99.0, 103.0],
+            "open": [98.0, 102.0],
+            "high": [100.0, 104.0],
+            "low": [97.0, 101.0],
+        },
         index=idx,
     )
     original = sr._fetch_ohlcv
@@ -565,13 +573,24 @@ def test_score_due_then_report_produces_metrics(tmp_path: Path) -> None:
 # second, which is what matters when comparing peers.
 
 
-def _xt(company: str, point: float, realised: float, *, horizon: str = "5d",
-        target_date: str = "2024-01-09") -> dict:
+def _xt(
+    company: str,
+    point: float,
+    realised: float,
+    *,
+    horizon: str = "5d",
+    target_date: str = "2024-01-09",
+) -> dict:
     return {
         "schema_version": pl.SCHEMA_VERSION,
-        "run_id": "r", "variable": "close", "horizon": horizon,
-        "market_id": "us_sec_edgar", "company": company,
-        "point": point, "realised": realised, "target_date": target_date,
+        "run_id": "r",
+        "variable": "close",
+        "horizon": horizon,
+        "market_id": "us_sec_edgar",
+        "company": company,
+        "point": point,
+        "realised": realised,
+        "target_date": target_date,
     }
 
 
@@ -612,10 +631,9 @@ def test_cross_sectional_ic_empty_input() -> None:
 
 def test_cross_sectional_ic_separates_dates() -> None:
     """Two dates are two cross-sections, not one mixed ranking."""
-    scored = (
-        [_xt(f"A{i}", float(i), float(i), target_date="2024-01-09") for i in range(1, 7)]
-        + [_xt(f"B{i}", float(i), float(i), target_date="2024-02-09") for i in range(1, 7)]
-    )
+    scored = [_xt(f"A{i}", float(i), float(i), target_date="2024-01-09") for i in range(1, 7)] + [
+        _xt(f"B{i}", float(i), float(i), target_date="2024-02-09") for i in range(1, 7)
+    ]
     result = pl.cross_sectional_ic(scored, horizon="5d")
     assert result["n_cross_sections"] == 2
 

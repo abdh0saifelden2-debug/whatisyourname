@@ -175,10 +175,11 @@ def compute_transfer_entropy(
     data = cache[available].dropna()
 
     if len(data) < 30 or len(available) < 2:
-        logger.warning("Insufficient data for transfer entropy (%d rows, %d vars)", len(data), len(available))
+        logger.warning(
+            "Insufficient data for transfer entropy (%d rows, %d vars)", len(data), len(available)
+        )
         return pd.DataFrame(0.0, index=available, columns=available)
 
-    n = len(data)
     te_matrix = pd.DataFrame(0.0, index=available, columns=available)
 
     for target_var in available:
@@ -199,7 +200,8 @@ def compute_transfer_entropy(
 
     logger.info(
         "Transfer entropy computed: %d variables, mean TE = %.4f",
-        len(available), te_matrix.values.mean(),
+        len(available),
+        te_matrix.values.mean(),
     )
 
     return te_matrix
@@ -341,11 +343,7 @@ def prune_weak_relationships(
     all_vars = strong_vars | (protected & set(causality_matrix.index))
 
     # Sort by causal strength descending.
-    sorted_vars = (
-        incoming.loc[list(all_vars)]
-        .sort_values(ascending=False)
-        .index.tolist()
-    )
+    sorted_vars = incoming.loc[list(all_vars)].sort_values(ascending=False).index.tolist()
 
     # Apply hard cap.
     if len(sorted_vars) > max_vars:

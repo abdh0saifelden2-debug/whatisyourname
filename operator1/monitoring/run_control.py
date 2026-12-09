@@ -90,7 +90,10 @@ def start_run(
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = telemetry.state_dir() / f"run_{_safe_id(run_id)}_{stamp}.log"
-    log_file = open(log_path, "wb")
+    # Deliberately not a context manager: the descriptor is handed to the child
+    # process as its stdout, and the parent closes it in `finally` once the spawn
+    # outcome is known. A `with` block would close it before the child inherits.
+    log_file = open(log_path, "wb")  # noqa: SIM115
 
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"

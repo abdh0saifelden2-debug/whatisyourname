@@ -230,19 +230,50 @@ _MARKET_HINTS: dict[str, list[tuple[str, str]]] = {
 
 # Keywords that indicate a page has financial content
 _FINANCIAL_KEYWORDS = [
-    "revenue", "profit", "loss", "income", "expense", "assets",
-    "liabilities", "equity", "cash", "earnings", "ebitda", "ebit",
-    "tax", "depreciation", "borrowings", "receivables", "payables",
-    "dividend", "capital", "turnover", "net worth", "balance sheet",
-    "statement of profit", "financial results", "standalone", "consolidated",
+    "revenue",
+    "profit",
+    "loss",
+    "income",
+    "expense",
+    "assets",
+    "liabilities",
+    "equity",
+    "cash",
+    "earnings",
+    "ebitda",
+    "ebit",
+    "tax",
+    "depreciation",
+    "borrowings",
+    "receivables",
+    "payables",
+    "dividend",
+    "capital",
+    "turnover",
+    "net worth",
+    "balance sheet",
+    "statement of profit",
+    "financial results",
+    "standalone",
+    "consolidated",
 ]
 
 # Keywords for noise pages to skip
 _NOISE_KEYWORDS = [
-    "auditor", "chartered accountant", "deloitte", "kpmg", "pwc",
-    "ernst & young", "corporate governance", "risk factors",
-    "directors' report", "management discussion", "secretarial",
-    "related party", "notes to", "accounting policies",
+    "auditor",
+    "chartered accountant",
+    "deloitte",
+    "kpmg",
+    "pwc",
+    "ernst & young",
+    "corporate governance",
+    "risk factors",
+    "directors' report",
+    "management discussion",
+    "secretarial",
+    "related party",
+    "notes to",
+    "accounting policies",
 ]
 
 
@@ -297,7 +328,8 @@ def extract_financials_from_pdf(
         concepts = market_hints + concepts
         logger.debug(
             "Fuzzy parser: added %d market hints for %s",
-            len(market_hints), market_id,
+            len(market_hints),
+            market_id,
         )
 
     # Smart routing: detect whether PDF pages contain tables.
@@ -307,13 +339,19 @@ def extract_financials_from_pdf(
 
     if has_tables:
         # Camelot excels at structured table extraction (bordered + borderless)
-        rows = _extract_with_camelot(pdf_bytes, concepts, filing_date, report_date, similarity_threshold)
+        rows = _extract_with_camelot(
+            pdf_bytes, concepts, filing_date, report_date, similarity_threshold
+        )
         if not rows:
             # Camelot found tables but couldn't match concepts -- try pdfplumber
-            rows = _extract_with_pdfplumber(pdf_bytes, concepts, filing_date, report_date, similarity_threshold)
+            rows = _extract_with_pdfplumber(
+                pdf_bytes, concepts, filing_date, report_date, similarity_threshold
+            )
     else:
         # No tables detected -- use pdfplumber for text-based extraction
-        rows = _extract_with_pdfplumber(pdf_bytes, concepts, filing_date, report_date, similarity_threshold)
+        rows = _extract_with_pdfplumber(
+            pdf_bytes, concepts, filing_date, report_date, similarity_threshold
+        )
 
     # Post-extraction validation: remove obviously wrong values
     rows = _validate_extracted_rows(rows)
@@ -321,7 +359,8 @@ def extract_financials_from_pdf(
     if rows:
         logger.info(
             "Fuzzy PDF parser: %d concepts extracted (threshold=%.2f)",
-            len(rows), similarity_threshold,
+            len(rows),
+            similarity_threshold,
         )
     return rows
 
@@ -355,6 +394,7 @@ def _detect_tables_in_pdf(pdf_bytes: bytes) -> bool:
 
     try:
         import io
+
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             for page_num in financial_pages:
                 if page_num < 1 or page_num > len(pdf.pages):
@@ -364,7 +404,8 @@ def _detect_tables_in_pdf(pdf_bytes: bytes) -> bool:
                 if tables:
                     logger.debug(
                         "Table detection: found %d tables on financial page %d",
-                        len(tables), page_num,
+                        len(tables),
+                        page_num,
                     )
                     return True
         return False
@@ -444,12 +485,14 @@ def _extract_with_camelot(
                 if value is None:
                     continue
 
-                rows.append({
-                    "concept": best_match,
-                    "value": value,
-                    "filing_date": filing_date,
-                    "report_date": report_date,
-                })
+                rows.append(
+                    {
+                        "concept": best_match,
+                        "value": value,
+                        "filing_date": filing_date,
+                        "report_date": report_date,
+                    }
+                )
                 seen.add(best_match)
 
     finally:
@@ -505,16 +548,30 @@ def _extract_with_pdfplumber(
             for table in tables:
                 if not table or len(table) < 2:
                     continue
-                rows.extend(_extract_from_table(
-                    table, concepts, seen, filing_date, report_date, threshold,
-                ))
+                rows.extend(
+                    _extract_from_table(
+                        table,
+                        concepts,
+                        seen,
+                        filing_date,
+                        report_date,
+                        threshold,
+                    )
+                )
 
             if not tables:
                 text = page.extract_text()
                 if text:
-                    rows.extend(_extract_from_text(
-                        text, concepts, seen, filing_date, report_date, threshold,
-                    ))
+                    rows.extend(
+                        _extract_from_text(
+                            text,
+                            concepts,
+                            seen,
+                            filing_date,
+                            report_date,
+                            threshold,
+                        )
+                    )
 
     return rows
 
@@ -552,11 +609,13 @@ def _page_score(text: str) -> float:
     number_score = min(len(numbers) / 30.0, 1.0)
 
     # Table structure indicators
-    has_table_chars = ("|" in text or "\t" in text)
+    has_table_chars = "|" in text or "\t" in text
     table_bonus = 0.2 if has_table_chars else 0.0
 
     # Combined score
-    return (keyword_score * 0.4 + number_score * 0.4 + table_bonus + 0.0) * (1.0 - noise_count * 0.1)
+    return (keyword_score * 0.4 + number_score * 0.4 + table_bonus + 0.0) * (
+        1.0 - noise_count * 0.1
+    )
 
 
 def _extract_from_table(
@@ -632,12 +691,14 @@ def _extract_from_table(
         if value is None:
             continue
 
-        rows.append({
-            "concept": best_match,
-            "value": value,
-            "filing_date": filing_date,
-            "report_date": report_date,
-        })
+        rows.append(
+            {
+                "concept": best_match,
+                "value": value,
+                "filing_date": filing_date,
+                "report_date": report_date,
+            }
+        )
         seen.add(best_match)
 
     # Post-extraction validation: remove obviously wrong values
@@ -679,9 +740,10 @@ def _validate_extracted_rows(rows: list[dict]) -> list[dict]:
             to_remove.add("total_assets")
 
     # If total_assets < total_equity, it's a segment value not real total_assets
-    if ta is not None and values.get("total_equity") is not None:
-        if ta < values["total_equity"]:
-            to_remove.add("total_assets")
+    if (ta is not None and values.get("total_equity") is not None) and (
+        ta < values["total_equity"]
+    ):
+        to_remove.add("total_assets")
 
     # gross_profit should be a reasonable fraction of revenue
     rev = values.get("revenue")
@@ -741,37 +803,46 @@ def _apply_accounting_identities(rows: list[dict]) -> list[dict]:
                 logger.debug(
                     "Accounting identity fix: total_assets %.0f -> %.0f "
                     "(= equity %.0f + liabilities %.0f)",
-                    ta, derived_ta, te, tl,
+                    ta,
+                    derived_ta,
+                    te,
+                    tl,
                 )
                 ta_row["value"] = derived_ta
         else:
             # Derive total_assets from identity
-            rows.append({
-                "concept": "total_assets",
-                "value": derived_ta,
-                "filing_date": fd,
-                "report_date": rd,
-            })
+            rows.append(
+                {
+                    "concept": "total_assets",
+                    "value": derived_ta,
+                    "filing_date": fd,
+                    "report_date": rd,
+                }
+            )
             logger.debug(
-                "Accounting identity derived: total_assets = %.0f "
-                "(equity %.0f + liabilities %.0f)",
-                derived_ta, te, tl,
+                "Accounting identity derived: total_assets = %.0f (equity %.0f + liabilities %.0f)",
+                derived_ta,
+                te,
+                tl,
             )
 
     elif te is not None and ta is not None and tl is None:
         # Derive total_liabilities from identity
         derived_tl = ta - te
         if derived_tl >= 0:
-            rows.append({
-                "concept": "total_liabilities",
-                "value": derived_tl,
-                "filing_date": fd,
-                "report_date": rd,
-            })
+            rows.append(
+                {
+                    "concept": "total_liabilities",
+                    "value": derived_tl,
+                    "filing_date": fd,
+                    "report_date": rd,
+                }
+            )
             logger.debug(
-                "Accounting identity derived: total_liabilities = %.0f "
-                "(assets %.0f - equity %.0f)",
-                derived_tl, ta, te,
+                "Accounting identity derived: total_liabilities = %.0f (assets %.0f - equity %.0f)",
+                derived_tl,
+                ta,
+                te,
             )
 
     return rows
@@ -802,12 +873,14 @@ def _extract_from_text(
         if value is None:
             continue
 
-        rows.append({
-            "concept": best_match,
-            "value": value,
-            "filing_date": filing_date,
-            "report_date": report_date,
-        })
+        rows.append(
+            {
+                "concept": best_match,
+                "value": value,
+                "filing_date": filing_date,
+                "report_date": report_date,
+            }
+        )
         seen.add(best_match)
 
     return rows
@@ -850,6 +923,7 @@ def _fuzzy_match_concept(
     # Try rapidfuzz (much faster and more accurate than difflib)
     try:
         from rapidfuzz import fuzz, process
+
         # WRatio is the best general-purpose scorer -- it automatically
         # picks the best combination of ratio, partial_ratio,
         # token_sort_ratio, and token_set_ratio.
@@ -868,6 +942,7 @@ def _fuzzy_match_concept(
 
     # Fallback: difflib SequenceMatcher
     from difflib import SequenceMatcher
+
     best_ratio = 0.0
     best_canonical = None
 
@@ -917,14 +992,25 @@ def _extract_number_from_text(line: str) -> float | None:
 
 # Keywords that identify pages containing shareholder data (English base)
 _SHAREHOLDER_KEYWORDS = [
-    "shareholding pattern", "major shareholders", "ownership structure",
-    "substantial shareholders", "top shareholders", "significant shareholders",
-    "beneficial owners", "institutional holders", "holder name",
-    "persons with significant control", "register of members",
-    "shareholding of promoters", "category of shareholders",
-    "public shareholding", "promoter and promoter group",
-    "holding of specified securities", "shares held",
-    "percentage of holding", "% of total",
+    "shareholding pattern",
+    "major shareholders",
+    "ownership structure",
+    "substantial shareholders",
+    "top shareholders",
+    "significant shareholders",
+    "beneficial owners",
+    "institutional holders",
+    "holder name",
+    "persons with significant control",
+    "register of members",
+    "shareholding of promoters",
+    "category of shareholders",
+    "public shareholding",
+    "promoter and promoter group",
+    "holding of specified securities",
+    "shares held",
+    "percentage of holding",
+    "% of total",
     "directors and key managerial personnel",
 ]
 
@@ -932,105 +1018,195 @@ _SHAREHOLDER_KEYWORDS = [
 _SHAREHOLDER_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
     "in_bse": [
         # SEBI format (Regulation 31)
-        "shareholding of promoter", "public shareholding",
-        "shares held by custodians", "non-institutions",
-        "central government", "state government",
-        "mutual funds", "financial institutions",
-        "foreign institutional investors", "foreign portfolio",
-        "bodies corporate", "individuals", "nri",
+        "shareholding of promoter",
+        "public shareholding",
+        "shares held by custodians",
+        "non-institutions",
+        "central government",
+        "state government",
+        "mutual funds",
+        "financial institutions",
+        "foreign institutional investors",
+        "foreign portfolio",
+        "bodies corporate",
+        "individuals",
+        "nri",
         "statement showing shareholding pattern",
     ],
     "jp_jquants": [
         # Japanese
-        "大株主の状況", "所有者別状況", "株式の状況",
-        "major shareholders", "status of shareholders",
+        "大株主の状況",
+        "所有者別状況",
+        "株式の状況",
+        "major shareholders",
+        "status of shareholders",
     ],
     "kr_dart": [
         # Korean
-        "주주현황", "최대주주", "주요주주", "소액주주",
-        "지분율", "보유주식수",
-        "shareholder status", "largest shareholder",
+        "주주현황",
+        "최대주주",
+        "주요주주",
+        "소액주주",
+        "지분율",
+        "보유주식수",
+        "shareholder status",
+        "largest shareholder",
     ],
     "tw_mops": [
         # Chinese (Traditional)
-        "股東名簿", "持股比例", "大股東", "股權結構",
-        "主要股東", "股東持股",
+        "股東名簿",
+        "持股比例",
+        "大股東",
+        "股權結構",
+        "主要股東",
+        "股東持股",
     ],
     "br_cvm": [
         # Portuguese
-        "composição acionária", "ações detidas", "participação acionária",
-        "acionistas", "controlador", "free float",
-        "posição acionária", "quadro societário",
+        "composição acionária",
+        "ações detidas",
+        "participação acionária",
+        "acionistas",
+        "controlador",
+        "free float",
+        "posição acionária",
+        "quadro societário",
     ],
     "cl_cmf": [
         # Spanish
-        "composición accionaria", "principales accionistas",
-        "estructura de propiedad", "participación accionaria",
+        "composición accionaria",
+        "principales accionistas",
+        "estructura de propiedad",
+        "participación accionaria",
     ],
     "fr_esef": [
         # French
-        "répartition du capital", "actionnariat",
-        "principaux actionnaires", "structure du capital",
-        "droits de vote", "capital social",
+        "répartition du capital",
+        "actionnariat",
+        "principaux actionnaires",
+        "structure du capital",
+        "droits de vote",
+        "capital social",
     ],
     "de_esef": [
         # German
-        "aktionärsstruktur", "stimmrechte", "anteilseigner",
-        "hauptaktionäre", "aktienbesitz", "grundkapital",
+        "aktionärsstruktur",
+        "stimmrechte",
+        "anteilseigner",
+        "hauptaktionäre",
+        "aktienbesitz",
+        "grundkapital",
         "stimmrechtsmitteilung",
     ],
     "sa_tadawul": [
         # Arabic + English
-        "هيكل الملكية", "المساهمون الرئيسيون",
-        "نسبة الملكية", "الأسهم المملوكة",
-        "ownership structure", "major shareholders",
+        "هيكل الملكية",
+        "المساهمون الرئيسيون",
+        "نسبة الملكية",
+        "الأسهم المملوكة",
+        "ownership structure",
+        "major shareholders",
     ],
     "sg_sgx": [
-        "substantial shareholders", "directors interests",
-        "statistics of shareholdings", "distribution of shareholdings",
+        "substantial shareholders",
+        "directors interests",
+        "statistics of shareholdings",
+        "distribution of shareholdings",
     ],
     "au_asx": [
-        "substantial shareholders", "top 20 shareholders",
-        "distribution of equity securities", "voting rights",
+        "substantial shareholders",
+        "top 20 shareholders",
+        "distribution of equity securities",
+        "voting rights",
     ],
     "ca_sedar": [
-        "principal shareholders", "voting securities",
-        "ownership of securities", "control persons",
+        "principal shareholders",
+        "voting securities",
+        "ownership of securities",
+        "control persons",
     ],
     "za_jse": [
-        "shareholder spread", "major shareholders",
-        "beneficial shareholders", "fund managers",
+        "shareholder spread",
+        "major shareholders",
+        "beneficial shareholders",
+        "fund managers",
     ],
     "hk_hkex": [
         # Chinese (Simplified) + English
-        "股东", "持股", "主要股东", "股权结构",
-        "substantial shareholders", "disclosure of interests",
+        "股东",
+        "持股",
+        "主要股东",
+        "股权结构",
+        "substantial shareholders",
+        "disclosure of interests",
     ],
     "cn_sse": [
         # Chinese (Simplified)
-        "股东", "持股", "十大股东", "前十大股东",
-        "股权结构", "流通股股东", "实际控制人",
+        "股东",
+        "持股",
+        "十大股东",
+        "前十大股东",
+        "股权结构",
+        "流通股股东",
+        "实际控制人",
     ],
     "ae_dfm": [
         # Arabic + English
-        "المساهمون", "هيكل الملكية",
-        "shareholders", "ownership",
+        "المساهمون",
+        "هيكل الملكية",
+        "shareholders",
+        "ownership",
     ],
     "mx_bmv": [
         # Spanish
-        "estructura accionaria", "principales accionistas",
-        "tenencia accionaria", "capital social",
+        "estructura accionaria",
+        "principales accionistas",
+        "tenencia accionaria",
+        "capital social",
     ],
 }
 
 # Keywords that indicate a row is a holder name (not a section header)
 _HOLDER_ROW_INDICATORS = [
-    "ltd", "limited", "inc", "corp", "llc", "plc", "nv", "ag", "sa", "sas",
-    "gmbh", "fund", "trust", "bank", "capital", "asset", "management",
-    "investment", "insurance", "pension", "securities", "holdings",
-    "group", "partners", "advisors", "state", "government", "mutual",
-    "fidelity", "vanguard", "blackrock", "jpmorgan", "goldman",
-    "amundi", "ubs", "hsbc", "citibank", "nomura", "dws",
+    "ltd",
+    "limited",
+    "inc",
+    "corp",
+    "llc",
+    "plc",
+    "nv",
+    "ag",
+    "sa",
+    "sas",
+    "gmbh",
+    "fund",
+    "trust",
+    "bank",
+    "capital",
+    "asset",
+    "management",
+    "investment",
+    "insurance",
+    "pension",
+    "securities",
+    "holdings",
+    "group",
+    "partners",
+    "advisors",
+    "state",
+    "government",
+    "mutual",
+    "fidelity",
+    "vanguard",
+    "blackrock",
+    "jpmorgan",
+    "goldman",
+    "amundi",
+    "ubs",
+    "hsbc",
+    "citibank",
+    "nomura",
+    "dws",
 ]
 
 
@@ -1040,34 +1216,67 @@ _HOLDER_ROW_INDICATORS = [
 
 # Keywords that identify pages containing segment revenue data
 _SEGMENT_KEYWORDS = [
-    "segment information", "operating segments", "reportable segments",
-    "business segments", "segment revenue", "segment reporting",
-    "revenue by segment", "segment-wise revenue", "business segment revenue",
-    "products and services", "geographic revenue", "revenue by geography",
-    "revenue by product", "revenue disaggregation", "disaggregation of revenue",
-    "segment results", "segment performance", "divisional performance",
-    "revenue by business", "revenue by division", "revenue breakdown",
-    "ind as 108", "ifrs 8", "asc 280", "operating segment information",
+    "segment information",
+    "operating segments",
+    "reportable segments",
+    "business segments",
+    "segment revenue",
+    "segment reporting",
+    "revenue by segment",
+    "segment-wise revenue",
+    "business segment revenue",
+    "products and services",
+    "geographic revenue",
+    "revenue by geography",
+    "revenue by product",
+    "revenue disaggregation",
+    "disaggregation of revenue",
+    "segment results",
+    "segment performance",
+    "divisional performance",
+    "revenue by business",
+    "revenue by division",
+    "revenue breakdown",
+    "ind as 108",
+    "ifrs 8",
+    "asc 280",
+    "operating segment information",
 ]
 
 # Per-market segment keywords
 _SEGMENT_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
     "uk_companies_house": [
-        "segment information", "operating segments", "ifrs 8",
-        "reportable segments", "revenue by segment",
-        "segment revenue", "business segments",
-        "geographical segments", "revenue from external customers",
-        "beauty & wellbeing", "personal care",  # Unilever segment names
-        "home care", "nutrition", "ice cream",  # Unilever segment names
-        "upstream", "downstream", "customers & products",  # BP segment names
-        "uk & roi", "central europe", "booker",  # Tesco segment names
+        "segment information",
+        "operating segments",
+        "ifrs 8",
+        "reportable segments",
+        "revenue by segment",
+        "segment revenue",
+        "business segments",
+        "geographical segments",
+        "revenue from external customers",
+        "beauty & wellbeing",
+        "personal care",  # Unilever segment names
+        "home care",
+        "nutrition",
+        "ice cream",  # Unilever segment names
+        "upstream",
+        "downstream",
+        "customers & products",  # BP segment names
+        "uk & roi",
+        "central europe",
+        "booker",  # Tesco segment names
         "revenue by operating segment",
-        "segment reporting", "segment results",
+        "segment reporting",
+        "segment results",
         "business review",  # UK annual report section header
     ],
     "in_bse": [
-        "segment reporting as per ind as 108", "segment wise revenue",
-        "segment wise results", "business segment", "geographical segment",
+        "segment reporting as per ind as 108",
+        "segment wise revenue",
+        "segment wise results",
+        "business segment",
+        "geographical segment",
         "segment assets and liabilities",
         "segment value of sales",  # Reliance: "Segment Value of Sales & Services"
         "segment profit",  # "Segment Profit before Interest and Tax"
@@ -1077,7 +1286,8 @@ _SEGMENT_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
         "consolidated segment information",  # Header on data pages
     ],
     "au_asx": [
-        "operating segment information", "segment revenues",
+        "operating segment information",
+        "segment revenues",
         "revenue from external customers by segment",
         "financial performance summary",  # BHP/mining annual report layout
         "key asset metrics",
@@ -1088,118 +1298,197 @@ _SEGMENT_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
         "underlying ebit",
     ],
     "ca_sedar": [
-        "segment disclosures", "operating segments",
-        "revenue by operating segment", "segmented information",
+        "segment disclosures",
+        "operating segments",
+        "revenue by operating segment",
+        "segmented information",
         "results by business segment",  # RBC/TD/BMO annual report format
-        "personal & commercial banking", "wealth management",
-        "capital markets", "investor & treasury services",
-        "segment net income", "segment revenue",
-        "total segment", "intersegment",
+        "personal & commercial banking",
+        "wealth management",
+        "capital markets",
+        "investor & treasury services",
+        "segment net income",
+        "segment revenue",
+        "total segment",
+        "intersegment",
     ],
     "sg_sgx": [
-        "segment information", "business segment",
-        "revenue by segment", "operating segments",
+        "segment information",
+        "business segment",
+        "revenue by segment",
+        "operating segments",
         "business segment reporting",  # DBS Note 44.1 heading
         "segment reporting",  # SFRS(I) 8 disclosure
         "total income",  # DBS key row in segment table
-        "consumer banking", "institutional banking",  # DBS/OCBC/UOB segment names
-        "wealth management", "markets trading",  # DBS segment names
-        "group wholesale banking", "group retail",  # OCBC segment names
+        "consumer banking",
+        "institutional banking",  # DBS/OCBC/UOB segment names
+        "wealth management",
+        "markets trading",  # DBS segment names
+        "group wholesale banking",
+        "group retail",  # OCBC segment names
     ],
     "za_jse": [
-        "segment report", "segmental analysis",
-        "revenue per segment", "operating segments",
+        "segment report",
+        "segmental analysis",
+        "revenue per segment",
+        "operating segments",
         "group performance",  # Sasol-style segment table footer
         "intersegmental turnover",  # Sasol inter-segment elimination line
         "external turnover",  # Sasol net turnover line
         "southern africa",  # Sasol segment group heading
         "international chemicals",  # Sasol segment group heading
-        "turnover", "ebit",  # JSE column headers
+        "turnover",
+        "ebit",  # JSE column headers
     ],
     "ae_dfm": [
-        "segment information", "operating segments",
+        "segment information",
+        "operating segments",
         "revenue by segment",
     ],
     "hk_hkex": [
-        "segment information", "business segments",
-        "revenue by segment", "分部资料", "业务分部",
+        "segment information",
+        "business segments",
+        "revenue by segment",
+        "分部资料",
+        "业务分部",
         "revenues of the group and its segments",  # Tencent-style revenue table header
         "sets forth revenues",  # "The following table sets forth revenues..."
         "revenue from contracts with customers",  # IFRS 15 disclosure
         "revenues % of total revenues",  # Tencent column header
-        "segment revenue", "revenue breakdown",
+        "segment revenue",
+        "revenue breakdown",
         "value-added services",  # Tencent segment name (VAS)
         "fintech and business services",  # Tencent segment name
         "marketing services",  # Tencent segment name
     ],
     "sa_tadawul": [
-        "segment information", "operating segments",
-        "revenue by segment", "معلومات القطاعات",
+        "segment information",
+        "operating segments",
+        "revenue by segment",
+        "معلومات القطاعات",
         "reportable segments",  # IFRS 8 disclosure
         "segment reporting",
-        "upstream", "downstream",  # Aramco/petrochemical segment names
-        "chemicals", "refining",  # SABIC/Ma'aden segment names
-        "retail banking", "corporate banking",  # Bank segment names (Al Rajhi, SNB)
+        "upstream",
+        "downstream",  # Aramco/petrochemical segment names
+        "chemicals",
+        "refining",  # SABIC/Ma'aden segment names
+        "retail banking",
+        "corporate banking",  # Bank segment names (Al Rajhi, SNB)
         "insurance operations",  # Insurance segment names (Bupa Arabia, Tawuniya)
         "revenue from external customers",  # IFRS 8 disclosure line
         "zakat",  # Saudi-specific tax line (confirms Saudi PDF)
     ],
     "mx_bmv": [
-        "información por segmentos", "segmentos operativos",
+        "información por segmentos",
+        "segmentos operativos",
         "ingresos por segmento",
     ],
     "br_cvm": [
-        "informações por segmento", "segmentos operacionais",
-        "receita por segmento", "cpc 22", "ifrs 8",
-        "segmentos reportáveis", "informação por segmento",
-        "receita líquida por segmento", "resultado por segmento",
+        "informações por segmento",
+        "segmentos operacionais",
+        "receita por segmento",
+        "cpc 22",
+        "ifrs 8",
+        "segmentos reportáveis",
+        "informação por segmento",
+        "receita líquida por segmento",
+        "resultado por segmento",
         "exploração e produção",  # Petrobras segment name
         "refino e comercialização",  # Petrobras segment name
         "gás e energia",  # Petrobras segment name
         "distribuição",  # Petrobras/fuel retail segment
-        "receita intersegmentos", "eliminações entre segmentos",
+        "receita intersegmentos",
+        "eliminações entre segmentos",
         "notas explicativas",  # Notes section where segments live
     ],
     "ch_six": [
-        "segment information", "operating segments", "ifrs 8",
-        "reportable segments", "revenue by division",
-        "sales by division", "net revenue by division",
-        "divisional results", "business area results",
-        "pharma", "diagnostics",  # Roche segments
-        "innovative medicines", "sandoz",  # Novartis segments
-        "zone", "nutrition", "health science",  # Nestle segments
-        "power grids", "electrification",  # ABB segments
-        "reinsurance", "corporate solutions",  # Swiss Re segments
-        "global wealth management", "investment bank",  # UBS segments
+        "segment information",
+        "operating segments",
+        "ifrs 8",
+        "reportable segments",
+        "revenue by division",
+        "sales by division",
+        "net revenue by division",
+        "divisional results",
+        "business area results",
+        "pharma",
+        "diagnostics",  # Roche segments
+        "innovative medicines",
+        "sandoz",  # Novartis segments
+        "zone",
+        "nutrition",
+        "health science",  # Nestle segments
+        "power grids",
+        "electrification",  # ABB segments
+        "reinsurance",
+        "corporate solutions",  # Swiss Re segments
+        "global wealth management",
+        "investment bank",  # UBS segments
     ],
 }
 
 # Labels that indicate a row is a segment total or header (not an individual segment)
 _SEGMENT_SKIP_LABELS = {
-    "total", "grand total", "sub-total", "subtotal", "consolidated",
-    "elimination", "eliminations", "inter-segment", "intersegment",
-    "unallocated", "corporate", "others", "other", "adjustments",
-    "reconciliation", "head office", "holding company",
-    "total revenue", "total segment revenue", "total consolidated",
-    "particulars", "segment", "description", "category",
-    "group", "the group", "total group", "group and unallocated",
-    "group and unallocated items", "third-party products",
-    "revenue from operations", "gross value of sales",
-    "value of sales", "net revenue", "total income",
-    "profit before tax", "profit after tax", "net profit",
-    "current tax", "deferred tax", "tax expense",
-    "net interest income", "net fee and commission income",
-    "other non-interest income", "total expenses", "expenses",
-    "amortisation of intangible assets", "depreciation",
+    "total",
+    "grand total",
+    "sub-total",
+    "subtotal",
+    "consolidated",
+    "elimination",
+    "eliminations",
+    "inter-segment",
+    "intersegment",
+    "unallocated",
+    "corporate",
+    "others",
+    "other",
+    "adjustments",
+    "reconciliation",
+    "head office",
+    "holding company",
+    "total revenue",
+    "total segment revenue",
+    "total consolidated",
+    "particulars",
+    "segment",
+    "description",
+    "category",
+    "group",
+    "the group",
+    "total group",
+    "group and unallocated",
+    "group and unallocated items",
+    "third-party products",
+    "revenue from operations",
+    "gross value of sales",
+    "value of sales",
+    "net revenue",
+    "total income",
+    "profit before tax",
+    "profit after tax",
+    "net profit",
+    "current tax",
+    "deferred tax",
+    "tax expense",
+    "net interest income",
+    "net fee and commission income",
+    "other non-interest income",
+    "total expenses",
+    "expenses",
+    "amortisation of intangible assets",
+    "depreciation",
     "allowances for credit and other losses",
     "income tax expense and non-controlling interest",
     "net profit attributable to shareholders",
-    "capital expenditure", "total liabilities",
+    "capital expenditure",
+    "total liabilities",
     "goodwill and intangible assets",
     "share of profits or losses of associates",
     "interests",
-    "group performance", "intersegmental turnover",
-    "external turnover", "business support",
+    "group performance",
+    "intersegmental turnover",
+    "external turnover",
+    "business support",
 }
 
 
@@ -1286,6 +1575,7 @@ _SEGMENT_EXTRACTION_CONFIG: dict[str, dict[str, Any]] = {
 def _ocr_cache_path(pdf_bytes: bytes) -> Path:
     """Return the disk cache path for OCR'd page text keyed by PDF hash."""
     import hashlib
+
     pdf_hash = hashlib.sha256(pdf_bytes[:8192]).hexdigest()[:16]
     return Path("cache") / "ocr_pages" / f"{pdf_hash}.json"
 
@@ -1392,7 +1682,9 @@ def _ocr_extract_segments(
         if page_texts:
             logger.info(
                 "OCR cache hit: %d pages already OCR'd (resuming from page %d of %d)",
-                len(page_texts), resume_from, n_pages,
+                len(page_texts),
+                resume_from,
+                n_pages,
             )
 
         # If all pages are already cached, skip directly to extraction
@@ -1402,7 +1694,9 @@ def _ocr_extract_segments(
             # Determine which pages still need OCR
             remaining_start = max(resume_from, 0)
             remaining_pages = n_pages - remaining_start
-            n_batches = (remaining_pages + batch_size - 1) // batch_size if remaining_pages > 0 else 0
+            n_batches = (
+                (remaining_pages + batch_size - 1) // batch_size if remaining_pages > 0 else 0
+            )
 
             # Limit batches per invocation (0 = unlimited)
             if max_batches_per_run > 0:
@@ -1413,11 +1707,17 @@ def _ocr_extract_segments(
             logger.info(
                 "OCR scanning %d remaining pages (of %d total) in %d batches of %d "
                 "(running %d batch(es) this invocation)...",
-                remaining_pages, n_pages, n_batches, batch_size, batches_to_run,
+                remaining_pages,
+                n_pages,
+                n_batches,
+                batch_size,
+                batches_to_run,
             )
 
             # Load OCR model once (expensive -- reused across all batches)
-            model = ocr_predictor(det_arch="db_resnet50", reco_arch="crnn_vgg16_bn", pretrained=True)
+            model = ocr_predictor(
+                det_arch="db_resnet50", reco_arch="crnn_vgg16_bn", pretrained=True
+            )
 
             for batch_idx in range(batches_to_run):
                 batch_start = remaining_start + batch_idx * batch_size
@@ -1425,7 +1725,10 @@ def _ocr_extract_segments(
 
                 logger.info(
                     "OCR batch %d/%d: pages %d-%d",
-                    batch_idx + 1, n_batches, batch_start, batch_end - 1,
+                    batch_idx + 1,
+                    n_batches,
+                    batch_start,
+                    batch_end - 1,
                 )
 
                 for pg_num in range(batch_start, batch_end):
@@ -1460,7 +1763,9 @@ def _ocr_extract_segments(
 
                 logger.info(
                     "OCR batch %d/%d complete: %d total pages OCR'd (saved to cache)",
-                    batch_idx + 1, n_batches, len(page_texts),
+                    batch_idx + 1,
+                    n_batches,
+                    len(page_texts),
                 )
 
                 # Score all OCR'd pages and try extraction
@@ -1474,7 +1779,7 @@ def _ocr_extract_segments(
                 if scored_pages:
                     scored_pages.sort(key=lambda x: -x[1])
 
-                    for pg_num, score in scored_pages[:max_pages]:
+                    for pg_num, _score in scored_pages[:max_pages]:
                         text = page_texts.get(pg_num, "")
                         if not text:
                             continue
@@ -1491,7 +1796,9 @@ def _ocr_extract_segments(
                 if len(segments) >= 3:
                     logger.info(
                         "OCR early exit after batch %d/%d: %d segments found",
-                        batch_idx + 1, n_batches, len(segments),
+                        batch_idx + 1,
+                        n_batches,
+                        len(segments),
                     )
                     break
 
@@ -1510,10 +1817,13 @@ def _ocr_extract_segments(
                 logger.info(
                     "OCR: %d pages scored across all cached text, top page %d (score=%d), "
                     "processing top %d",
-                    len(scored_pages), scored_pages[0][0], scored_pages[0][1], max_pages,
+                    len(scored_pages),
+                    scored_pages[0][0],
+                    scored_pages[0][1],
+                    max_pages,
                 )
 
-                for pg_num, score in scored_pages[:max_pages]:
+                for pg_num, _score in scored_pages[:max_pages]:
                     text = page_texts.get(pg_num, "")
                     if not text:
                         continue
@@ -1532,7 +1842,9 @@ def _ocr_extract_segments(
         if len(segments) >= 2:
             logger.info(
                 "OCR segment extraction: %d segments from %d OCR'd pages (%s)",
-                len(segments), len(page_texts), market_id or "unknown",
+                len(segments),
+                len(page_texts),
+                market_id or "unknown",
             )
 
     except Exception as exc:
@@ -1599,11 +1911,17 @@ def extract_segments_from_pdf(
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as doc:
             # Check if this is an image-based PDF (no extractable text).
             # Sample 5 pages -- if all return empty text, use docTR OCR.
-            _sample_pages = [0, len(doc.pages) // 4, len(doc.pages) // 2,
-                             3 * len(doc.pages) // 4, len(doc.pages) - 1]
+            _sample_pages = [
+                0,
+                len(doc.pages) // 4,
+                len(doc.pages) // 2,
+                3 * len(doc.pages) // 4,
+                len(doc.pages) - 1,
+            ]
             _has_text = any(
                 len((doc.pages[p].extract_text() or "").strip()) > 20
-                for p in _sample_pages if p < len(doc.pages)
+                for p in _sample_pages
+                if p < len(doc.pages)
             )
             if not _has_text:
                 logger.info(
@@ -1611,7 +1929,9 @@ def extract_segments_from_pdf(
                     "Attempting docTR OCR...",
                     len(doc.pages),
                 )
-                ocr_segments = _ocr_extract_segments(pdf_bytes, keywords, min_page_score, max_pages, market_id)
+                ocr_segments = _ocr_extract_segments(
+                    pdf_bytes, keywords, min_page_score, max_pages, market_id
+                )
                 if ocr_segments and len(ocr_segments) >= 2:
                     return ocr_segments
 
@@ -1629,6 +1949,7 @@ def extract_segments_from_pdf(
                     # line -- this ONLY appears on the business segment data page
                     # where pdfplumber merges both columns into one line.
                     import re as _re
+
                     if _re.search(r"total income.*in\s+[\$]\s+millions", text):
                         score += 15  # Strongest boost -- this is THE segment data page
                     if "geographical segment" in text and "business segment" not in text:
@@ -1656,7 +1977,10 @@ def extract_segments_from_pdf(
 
             logger.debug(
                 "Segment pages found: %d (top score: %d, min_score: %d, market: %s)",
-                len(seg_pages), seg_pages[0][1], min_page_score, market_id or "default",
+                len(seg_pages),
+                seg_pages[0][1],
+                min_page_score,
+                market_id or "default",
             )
 
             # Target top N highest-scoring pages (1-indexed for camelot)
@@ -1675,11 +1999,14 @@ def extract_segments_from_pdf(
                 for page_obj in doc.pages:
                     page_text = page_obj.extract_text() or ""
                     for text_line in page_text.split("\n"):
-                        if (text_line.lower().startswith("total income")
-                                and re.search(r"In\s+[\$]\s+millions", text_line)):
+                        if text_line.lower().startswith("total income") and re.search(
+                            r"In\s+[\$]\s+millions", text_line
+                        ):
                             clean = re.split(r"In\s+[\$]\s+millions", text_line, maxsplit=1)[0]
-                            nums = [_parse_indian_number(n)
-                                    for n in re.findall(r"[\(\-]?[\d,]+\.?\d*\)?", clean)]
+                            nums = [
+                                _parse_indian_number(n)
+                                for n in re.findall(r"[\(\-]?[\d,]+\.?\d*\)?", clean)
+                            ]
                             nums = [n for n in nums if n is not None and abs(n) >= 1.0]
                             if len(nums) >= 4:
                                 seg_vals = nums[:-1]  # exclude group total
@@ -1723,16 +2050,21 @@ def extract_segments_from_pdf(
                     try:
                         page_str = ",".join(str(p) for p in target_pages[:10])
                         tables = camelot.read_pdf(tmp_path, pages=page_str, flavor=camelot_flavor)
-                        logger.debug("Camelot segment tables: %d on pages %s (flavor=%s)",
-                                     len(tables), page_str, camelot_flavor)
+                        logger.debug(
+                            "Camelot segment tables: %d on pages %s (flavor=%s)",
+                            len(tables),
+                            page_str,
+                            camelot_flavor,
+                        )
 
                         for table in tables:
                             if table.shape[0] < 3:
                                 continue
                             extracted = _extract_segments_from_table(table.df.values.tolist())
-                            if extracted and len(extracted) >= 2:
-                                if len(extracted) > len(segments):
-                                    segments = extracted
+                            if (extracted and len(extracted) >= 2) and (
+                                len(extracted) > len(segments)
+                            ):
+                                segments = extracted
                     finally:
                         if os.path.exists(tmp_path):
                             os.unlink(tmp_path)
@@ -1752,9 +2084,10 @@ def extract_segments_from_pdf(
                                 continue
 
                             extracted = _extract_segments_from_table(table)
-                            if extracted and len(extracted) >= 2:
-                                if len(extracted) > len(segments):
-                                    segments = extracted
+                            if (extracted and len(extracted) >= 2) and (
+                                len(extracted) > len(segments)
+                            ):
+                                segments = extracted
 
                         if len(segments) >= 2:
                             break
@@ -1775,7 +2108,9 @@ def extract_segments_from_pdf(
     if len(segments) >= 2:
         logger.info(
             "Fuzzy PDF segment extraction: %d segments from %d pages (%s)",
-            len(segments), len(seg_pages), market_id or "unknown",
+            len(segments),
+            len(seg_pages),
+            market_id or "unknown",
         )
     else:
         segments = {}
@@ -1812,13 +2147,10 @@ def _extract_segments_from_table(table: list[list]) -> dict[str, float]:
             header_text += " " + " ".join(cells)
             header_rows += 1
 
-    header = table[0] if table[0] else []
-    header_lower = [str(h).lower().strip() if h else "" for h in header]
-
     # Detect if first column is segment names (rows = segments layout)
     text_count = 0
     num_count = 0
-    for row in table[max(1, header_rows):]:
+    for row in table[max(1, header_rows) :]:
         if not row or not row[0]:
             continue
         cell = str(row[0]).strip()
@@ -1835,7 +2167,7 @@ def _extract_segments_from_table(table: list[list]) -> dict[str, float]:
     # Find the best numeric column (most populated, excluding col 0)
     n_cols = max(len(r) for r in table if r)
     col_counts = [0] * n_cols
-    for row in table[max(1, header_rows):]:
+    for row in table[max(1, header_rows) :]:
         if not row:
             continue
         for ci in range(1, min(len(row), n_cols)):
@@ -1855,10 +2187,11 @@ def _extract_segments_from_table(table: list[list]) -> dict[str, float]:
             continue
         for ci, cell in enumerate(table[ri]):
             h = str(cell).lower().strip() if cell else ""
-            if ci > 0 and any(kw in h for kw in ["revenue", "sales", "turnover"]):
-                if col_counts[ci] >= 2 if ci < len(col_counts) else False:
-                    best_col = ci
-                    break
+            if (ci > 0 and any(kw in h for kw in ["revenue", "sales", "turnover"])) and (
+                col_counts[ci] >= 2 if ci < len(col_counts) else False
+            ):
+                best_col = ci
+                break
         if best_col >= 0:
             break
 
@@ -1869,7 +2202,7 @@ def _extract_segments_from_table(table: list[list]) -> dict[str, float]:
     segments: dict[str, float] = {}
     total_segments: dict[str, float] = {}
 
-    for row in table[max(1, header_rows):]:
+    for row in table[max(1, header_rows) :]:
         if not row or not row[0]:
             continue
 
@@ -1912,16 +2245,21 @@ def _extract_segments_from_table(table: list[list]) -> dict[str, float]:
             total_name = clean_name[6:].strip()  # strip "Total "
             # Remove "from Group production" suffix
             total_name = re.sub(
-                r"\s+from\s+Group\s+production\s*$", "",
-                total_name, flags=re.IGNORECASE,
+                r"\s+from\s+Group\s+production\s*$",
+                "",
+                total_name,
+                flags=re.IGNORECASE,
             ).strip()
             # Skip grand totals (Total Group, Total Revenue, Total Consolidated)
             if total_name.lower() in _SEGMENT_SKIP_LABELS:
                 continue
-            if total_name and len(total_name) >= 2:
-                # Keep higher value if duplicate base name
-                if total_name not in total_segments or value > total_segments[total_name]:
-                    total_segments[total_name] = value
+            # Keep higher value if duplicate base name
+            if (
+                total_name
+                and len(total_name) >= 2
+                and (total_name not in total_segments or value > total_segments[total_name])
+            ):
+                total_segments[total_name] = value
         elif not any(skip in name_lower for skip in _SEGMENT_SKIP_LABELS):
             segments[clean_name] = value
 
@@ -1962,14 +2300,41 @@ def _extract_geo_segments_from_text(text: str) -> dict[str, float]:
 
     # Known geographic region names (case-insensitive match)
     _GEO_NAMES = {
-        "americas", "united states", "u.s.", "us", "north america",
-        "europe", "emea", "european union", "eu", "middle east",
-        "asia", "asia pacific", "asia-pacific", "apac", "greater china",
-        "china", "japan", "rest of asia", "rest of asia pacific",
-        "latin america", "south america", "brazil",
-        "africa", "rest of world", "other regions", "other countries",
-        "canada", "india", "australia", "uk", "united kingdom",
-        "germany", "france", "international", "domestic",
+        "americas",
+        "united states",
+        "u.s.",
+        "us",
+        "north america",
+        "europe",
+        "emea",
+        "european union",
+        "eu",
+        "middle east",
+        "asia",
+        "asia pacific",
+        "asia-pacific",
+        "apac",
+        "greater china",
+        "china",
+        "japan",
+        "rest of asia",
+        "rest of asia pacific",
+        "latin america",
+        "south america",
+        "brazil",
+        "africa",
+        "rest of world",
+        "other regions",
+        "other countries",
+        "canada",
+        "india",
+        "australia",
+        "uk",
+        "united kingdom",
+        "germany",
+        "france",
+        "international",
+        "domestic",
     }
 
     geo_segments: dict[str, float] = {}
@@ -1981,7 +2346,7 @@ def _extract_geo_segments_from_text(text: str) -> dict[str, float]:
         if match:
             start = match.start()
             # Extract ~2000 chars after the marker (enough for the table)
-            geo_section = text[start:start + 2000]
+            geo_section = text[start : start + 2000]
             break
 
     if not geo_section:
@@ -2012,18 +2377,30 @@ def _extract_geo_segments_from_text(text: str) -> dict[str, float]:
             if not is_geo and len(name) >= 3:
                 # Heuristic: if the name is in the geographic section and isn't
                 # a financial term, treat it as a region
-                skip_terms = {"total", "revenue", "net sales", "operating", "income",
-                              "cost", "expense", "profit", "loss", "depreciation",
-                              "segment", "eliminations", "corporate", "unallocated"}
+                skip_terms = {
+                    "total",
+                    "revenue",
+                    "net sales",
+                    "operating",
+                    "income",
+                    "cost",
+                    "expense",
+                    "profit",
+                    "loss",
+                    "depreciation",
+                    "segment",
+                    "eliminations",
+                    "corporate",
+                    "unallocated",
+                }
                 is_geo = not any(st in name_lower for st in skip_terms)
 
             if is_geo:
                 val_str = match.group(2).strip()
                 value = _parse_indian_number(val_str)
-                if value is not None and abs(value) >= 1.0:
-                    # Skip "Total" aggregates
-                    if not name_lower.startswith("total"):
-                        geo_segments[name] = abs(value)
+                # Skip "Total" aggregates
+                if value is not None and abs(value) >= 1.0 and not name_lower.startswith("total"):
+                    geo_segments[name] = abs(value)
 
     return geo_segments
 
@@ -2102,8 +2479,8 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
         _sa_num = r"\d{1,3}(?:\s\d{3})*"
         jse_match = re.match(
             r"^(" + _sa_num + r")\s+(" + _sa_num + r")\s+"  # two SA-format numbers
-            r"([A-Z][A-Za-z ]+?)\s+"                          # segment name
-            r"[\(\-]?[\d]",                                    # EBIT number starts
+            r"([A-Z][A-Za-z ]+?)\s+"  # segment name
+            r"[\(\-]?[\d]",  # EBIT number starts
             line,
         )
         if jse_match:
@@ -2161,7 +2538,9 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
                 clean_line = re.split(r"In\s+[\$]\s+millions", line, maxsplit=1)[0]
             else:
                 clean_line = line
-            numbers = [_parse_indian_number(n) for n in re.findall(r"[\(\-]?[\d,]+\.?\d*\)?", clean_line)]
+            numbers = [
+                _parse_indian_number(n) for n in re.findall(r"[\(\-]?[\d,]+\.?\d*\)?", clean_line)
+            ]
             numbers = [n for n in numbers if n is not None and abs(n) >= 1.0]
             # DBS/OCBC/UOB pattern: 4 segment values + 1 total = 5 numbers
             # We take numbers[:-1] as segments (exclude last = total)
@@ -2190,11 +2569,11 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
         # The first number is the current-year revenue figure.
         hkex_pct_match = re.match(
             r"^([A-Za-z][\w\s&/\-\.]+?)\s+"
-            r"([\(\-]?[\d,]+\.?\d*\)?)\s+"     # current year number
-            r"(?:[\(\-]?[\d,]+\.?\d*\)?\s+)"    # prior year number
-            r"(?:[\-\+]?\d+%?\s+)"               # YoY change (7%, -5%, NA, etc.)
-            r"(?:\d+%?\s+)"                       # current % of total
-            r"(?:\d+%?)\s*$",                     # prior % of total
+            r"([\(\-]?[\d,]+\.?\d*\)?)\s+"  # current year number
+            r"(?:[\(\-]?[\d,]+\.?\d*\)?\s+)"  # prior year number
+            r"(?:[\-\+]?\d+%?\s+)"  # YoY change (7%, -5%, NA, etc.)
+            r"(?:\d+%?\s+)"  # current % of total
+            r"(?:\d+%?)\s*$",  # prior % of total
             line,
         )
         if hkex_pct_match:
@@ -2213,9 +2592,9 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
         # Quarterly results have: Segment | Q Revenue | Q-1 Revenue | QoQ%
         hkex_simple_match = re.match(
             r"^([A-Za-z][\w\s&/\-\.]+?)\s+"
-            r"([\(\-]?[\d,]+\.?\d*\)?)\s+"     # current period number
-            r"[\(\-]?[\d,]+\.?\d*\)?\s+"        # prior period number
-            r"[\-\+]?\d+%\s*$",                 # percentage change
+            r"([\(\-]?[\d,]+\.?\d*\)?)\s+"  # current period number
+            r"[\(\-]?[\d,]+\.?\d*\)?\s+"  # prior period number
+            r"[\-\+]?\d+%\s*$",  # percentage change
             line,
         )
         if hkex_simple_match:
@@ -2274,10 +2653,9 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
             value = _parse_indian_number(val_str)
             if value is not None and abs(value) >= 1.0 and len(name) >= 2:
                 name_lower = name.lower()
-                if not any(skip in name_lower for skip in _SEGMENT_SKIP_LABELS):
-                    # Skip if name is too short (likely a sub-item like "Other")
-                    if len(name) >= 3:
-                        segments[name] = value
+                # Skip names too short to be real segments (e.g. "Other")
+                if not any(skip in name_lower for skip in _SEGMENT_SKIP_LABELS) and len(name) >= 3:
+                    segments[name] = value
             continue
 
         # --- Pattern 1: Simple two-column ---
@@ -2322,11 +2700,26 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
         deduped: dict[str, float] = {}
         for name, value in total_segments.items():
             # Extract base segment name (strip "from Group production" suffix)
-            base = re.sub(r"\s+from\s+Group\s+production\s*$", "", name, flags=re.IGNORECASE).strip()
+            base = re.sub(
+                r"\s+from\s+Group\s+production\s*$", "", name, flags=re.IGNORECASE
+            ).strip()
             # Keep the entry with the SHORTER name (inclusive total)
             # or if same base name, keep the one with higher revenue
             if base in deduped:
-                if len(name) < len(next(k for k, v in total_segments.items() if re.sub(r"\s+from\s+Group\s+production\s*$", "", k, flags=re.IGNORECASE).strip() == base)) or value > deduped[base]:
+                if (
+                    len(name)
+                    < len(
+                        next(
+                            k
+                            for k, v in total_segments.items()
+                            if re.sub(
+                                r"\s+from\s+Group\s+production\s*$", "", k, flags=re.IGNORECASE
+                            ).strip()
+                            == base
+                        )
+                    )
+                    or value > deduped[base]
+                ):
                     deduped[base] = value
             else:
                 deduped[base] = value
@@ -2341,14 +2734,21 @@ def _extract_segments_from_text(text: str) -> dict[str, float]:
 
 # Keywords that identify pages with segment description notes
 _PRODUCT_DESC_KEYWORDS = [
-    "ind as 108", "ifrs 8", "asc 280",
-    "operating segments", "segment information",
+    "ind as 108",
+    "ifrs 8",
+    "asc 280",
+    "operating segments",
+    "segment information",
     "notes to segment information",
-    "reportable segments", "basis of segmentation",
+    "reportable segments",
+    "basis of segmentation",
     "the company has reported",
-    "segment includes", "segment comprises",
-    "products and services", "nature of products",
-    "principal activities", "description of segments",
+    "segment includes",
+    "segment comprises",
+    "products and services",
+    "nature of products",
+    "principal activities",
+    "description of segments",
 ]
 
 _PRODUCT_DESC_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
@@ -2359,7 +2759,8 @@ _PRODUCT_DESC_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
         "the company has reported segment information",
     ],
     "au_asx": [
-        "operating segment information", "nature of segments",
+        "operating segment information",
+        "nature of segments",
         "identification of reportable operating segments",
         "from group production",  # BHP: sub-asset hierarchy pages (same as segment data pages)
         "underlying ebitda margin",  # Segment contribution pages
@@ -2368,17 +2769,22 @@ _PRODUCT_DESC_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
         "key asset metrics",  # BHP header on segment data pages
     ],
     "sg_sgx": [
-        "segment information", "business segment",
+        "segment information",
+        "business segment",
         "business segment reporting",  # DBS Note 44 heading
         "segment reporting",
         "total income",  # Key row in transposed segment table
-        "consumer banking", "institutional banking",  # DBS/OCBC/UOB segments
-        "wealth management", "markets trading",  # DBS segments
+        "consumer banking",
+        "institutional banking",  # DBS/OCBC/UOB segments
+        "wealth management",
+        "markets trading",  # DBS segments
         "diverse range of banking",  # DBS segment description phrases
         "financial services and products to institutional",
     ],
     "hk_hkex": [
-        "segment information", "分部资料", "业务分部",
+        "segment information",
+        "分部资料",
+        "业务分部",
         "reportable and operating segments",
         "sets forth revenues",  # Tencent: "The following table sets forth revenues"
         "revenues of the group",  # Tencent revenue table context
@@ -2389,36 +2795,58 @@ _PRODUCT_DESC_KEYWORDS_BY_MARKET: dict[str, list[str]] = {
         "marketing services",  # Tencent segment name
     ],
     "sa_tadawul": [
-        "segment information", "operating segments",
-        "description of segments", "معلومات القطاعات",
-        "reportable segments", "basis of segmentation",
-        "upstream", "downstream", "chemicals",  # Aramco/SABIC
-        "retail banking", "corporate banking",  # Saudi banks
+        "segment information",
+        "operating segments",
+        "description of segments",
+        "معلومات القطاعات",
+        "reportable segments",
+        "basis of segmentation",
+        "upstream",
+        "downstream",
+        "chemicals",  # Aramco/SABIC
+        "retail banking",
+        "corporate banking",  # Saudi banks
         "nature of products and services",  # IFRS 8 narrative
     ],
     "ca_sedar": [
-        "operating segments", "segmented information",
-        "description of segments", "nature of segments",
+        "operating segments",
+        "segmented information",
+        "description of segments",
+        "nature of segments",
         "results by business segment",
         "personal & commercial banking",  # Canadian bank segment names
-        "wealth management", "capital markets",
+        "wealth management",
+        "capital markets",
     ],
     "br_cvm": [
-        "informações por segmento", "segmentos operacionais",
-        "cpc 22", "ifrs 8", "notas explicativas",
-        "segmentos reportáveis", "descrição dos segmentos",
+        "informações por segmento",
+        "segmentos operacionais",
+        "cpc 22",
+        "ifrs 8",
+        "notas explicativas",
+        "segmentos reportáveis",
+        "descrição dos segmentos",
         "exploração e produção",  # Petrobras E&P
-        "refino", "gás e energia", "distribuição",
+        "refino",
+        "gás e energia",
+        "distribuição",
         "natureza dos produtos e serviços",
-        "segment includes", "segment comprises",
+        "segment includes",
+        "segment comprises",
     ],
     "ch_six": [
-        "segment information", "operating segments", "ifrs 8",
-        "reportable segments", "description of segments",
+        "segment information",
+        "operating segments",
+        "ifrs 8",
+        "reportable segments",
+        "description of segments",
         "nature of products and services",
-        "divisional results", "business area results",
-        "segment includes", "segment comprises",
-        "pharma", "diagnostics",  # Roche
+        "divisional results",
+        "business area results",
+        "segment includes",
+        "segment comprises",
+        "pharma",
+        "diagnostics",  # Roche
         "innovative medicines",  # Novartis
         "principal activities of each segment",
     ],
@@ -2498,7 +2926,8 @@ def extract_product_descriptions_from_pdf(
 
             logger.debug(
                 "Product description pages found: %d (top score: %d)",
-                len(desc_pages), desc_pages[0][1],
+                len(desc_pages),
+                desc_pages[0][1],
             )
 
             # SGX-specific: parse segment descriptions from Note 44 page ONLY.
@@ -2509,9 +2938,11 @@ def extract_product_descriptions_from_pdf(
                 for page_obj in doc.pages:
                     page_text = page_obj.extract_text() or ""
                     page_lower = page_text.lower()
-                    if ("business segment reporting" in page_lower
-                            or "44.1" in page_lower
-                            or ("segment reporting" in page_lower and "business segment" in page_lower)):
+                    if (
+                        "business segment reporting" in page_lower
+                        or "44.1" in page_lower
+                        or ("segment reporting" in page_lower and "business segment" in page_lower)
+                    ):
                         extracted = _parse_sgx_segment_descriptions(page_text)
                         if extracted and len(extracted) >= 2:
                             descriptions = extracted
@@ -2559,7 +2990,8 @@ def extract_product_descriptions_from_pdf(
     if descriptions:
         logger.info(
             "Fuzzy PDF product descriptions: %d segments from %s",
-            len(descriptions), market_id or "unknown",
+            len(descriptions),
+            market_id or "unknown",
         )
 
     return descriptions
@@ -2598,12 +3030,16 @@ def _parse_segment_descriptions(text: str) -> dict[str, str]:
         description = match.group(2).strip()
 
         # Clean up the description: remove trailing page footers, addresses
-        description = re.split(
-            r"(?:Registered\s+Offic|Corporate\s+Communications|Telephone|"
-            r"Page\s+\d+|CIN\s+L|www\.)",
-            description,
-            maxsplit=1,
-        )[0].strip().rstrip(".,;")
+        description = (
+            re.split(
+                r"(?:Registered\s+Offic|Corporate\s+Communications|Telephone|"
+                r"Page\s+\d+|CIN\s+L|www\.)",
+                description,
+                maxsplit=1,
+            )[0]
+            .strip()
+            .rstrip(".,;")
+        )
 
         if len(segment_name) >= 2 and len(description) >= 10:
             descriptions[segment_name] = description
@@ -2656,7 +3092,9 @@ def _parse_segment_subassets(text: str) -> dict[str, str]:
             # Clean: remove "from Group production", "statutory result" suffixes
             seg_name = re.sub(
                 r"\s*(?:from\s+Group\s+production|statutory\s+result)\s*$",
-                "", seg_name, flags=re.IGNORECASE,
+                "",
+                seg_name,
+                flags=re.IGNORECASE,
             ).strip()
 
             if seg_name and sub_assets:
@@ -2691,8 +3129,16 @@ def _parse_segment_subassets(text: str) -> dict[str, str]:
                 name = sub_match.group(1).strip()
                 # Skip "Other", "Third-party", totals, adjustments
                 name_lower = name.lower()
-                skip = {"other", "others", "third-party products", "adjustment",
-                        "inter-segment", "total", "net", "less"}
+                skip = {
+                    "other",
+                    "others",
+                    "third-party products",
+                    "adjustment",
+                    "inter-segment",
+                    "total",
+                    "net",
+                    "less",
+                }
                 if not any(s in name_lower for s in skip) and len(name) >= 3:
                     sub_assets.append(name)
 
@@ -2769,7 +3215,7 @@ def _parse_sgx_segment_descriptions(text: str) -> dict[str, str]:
             pos = stripped.find(seg_name)
             if pos >= 0:
                 # Prefer matches that are followed by description text
-                after = stripped[pos + len(seg_name):].strip()
+                after = stripped[pos + len(seg_name) :].strip()
                 if after and (after[0].isupper() or after.startswith(("provides", "reflects"))):
                     matched_segment = seg_name
                     match_pos = pos
@@ -2784,11 +3230,8 @@ def _parse_sgx_segment_descriptions(text: str) -> dict[str, str]:
             _save_sgx()
             current_segment = matched_segment
             # Extract text after the segment name on this same line
-            after_text = stripped[match_pos + len(matched_segment):].strip()
-            if after_text:
-                current_desc_lines = [after_text]
-            else:
-                current_desc_lines = []
+            after_text = stripped[match_pos + len(matched_segment) :].strip()
+            current_desc_lines = [after_text] if after_text else []
         elif current_segment:
             # Check section boundaries
             if stripped.startswith(("44.", "45.", "The Group", "The following table")):
@@ -2866,9 +3309,19 @@ def _parse_hkex_revenue_descriptions(text: str) -> dict[str, str]:
             current_segment = match.group(1).strip().rstrip(",.:;")
             current_desc_lines = [stripped]
         elif current_segment:
-            if stripped.startswith(("Cost of revenues", "Gross profit", "Selling and",
-                                    "General and admin", "Interest income", "Finance costs",
-                                    "Share of profit", "Income tax", "Profit attributable")) or (stripped.startswith(("-", "\u2013", "\u2014")) and "Revenue" not in stripped):
+            if stripped.startswith(
+                (
+                    "Cost of revenues",
+                    "Gross profit",
+                    "Selling and",
+                    "General and admin",
+                    "Interest income",
+                    "Finance costs",
+                    "Share of profit",
+                    "Income tax",
+                    "Profit attributable",
+                )
+            ) or (stripped.startswith(("-", "\u2013", "\u2014")) and "Revenue" not in stripped):
                 _save_current()
             else:
                 current_desc_lines.append(stripped)
@@ -2914,11 +3367,15 @@ def _parse_segment_paragraphs(text: str) -> dict[str, str]:
         name = re.sub(r"^\s*The\s+", "", name, flags=re.IGNORECASE).strip()
 
         # Clean description: trim at common footer patterns
-        desc = re.split(
-            r"(?:Registered\s+Offic|Corporate\s+Comm|Telephone|Page\s+\d+|CIN\s+L)",
-            desc,
-            maxsplit=1,
-        )[0].strip().rstrip(".,;")
+        desc = (
+            re.split(
+                r"(?:Registered\s+Offic|Corporate\s+Comm|Telephone|Page\s+\d+|CIN\s+L)",
+                desc,
+                maxsplit=1,
+            )[0]
+            .strip()
+            .rstrip(".,;")
+        )
 
         if len(name) >= 2 and len(name) <= 80 and len(desc) >= 10:
             descriptions[name] = desc
@@ -2959,12 +3416,16 @@ def extract_product_data_from_pdf(
         - ``n_segments``: int
     """
     segments = extract_segments_from_pdf(
-        pdf_bytes, filing_date=filing_date,
-        report_date=report_date, market_id=market_id,
+        pdf_bytes,
+        filing_date=filing_date,
+        report_date=report_date,
+        market_id=market_id,
     )
     descriptions = extract_product_descriptions_from_pdf(
-        pdf_bytes, filing_date=filing_date,
-        report_date=report_date, market_id=market_id,
+        pdf_bytes,
+        filing_date=filing_date,
+        report_date=report_date,
+        market_id=market_id,
     )
 
     # Try to align description keys with segment keys via fuzzy matching
@@ -3099,19 +3560,28 @@ def extract_shareholders_from_pdf(
 
                         # Skip section headers and totals
                         name_lower = name.lower()
-                        if any(w in name_lower for w in [
-                            "total", "grand total", "sub-total", "subtotal",
-                            "category", "particulars", "description",
-                            "sl. no", "sr. no", "s.no",
-                        ]):
+                        if any(
+                            w in name_lower
+                            for w in [
+                                "total",
+                                "grand total",
+                                "sub-total",
+                                "subtotal",
+                                "category",
+                                "particulars",
+                                "description",
+                                "sl. no",
+                                "sr. no",
+                                "s.no",
+                            ]
+                        ):
                             continue
 
                         # Check if this looks like a holder name
                         is_holder = any(w in name_lower for w in _HOLDER_ROW_INDICATORS)
                         # Also accept if the row has numeric values
                         has_numbers = any(
-                            _parse_indian_number(str(c).strip()) is not None
-                            for c in row[1:] if c
+                            _parse_indian_number(str(c).strip()) is not None for c in row[1:] if c
                         )
 
                         if not is_holder and not has_numbers:
@@ -3150,27 +3620,37 @@ def extract_shareholders_from_pdf(
                         if shares > 0 or pct > 0:
                             # Determine holder type from name
                             holder_type = "institutional"
-                            if any(w in name_lower for w in ["promoter", "director", "founder", "family"]):
+                            if any(
+                                w in name_lower
+                                for w in ["promoter", "director", "founder", "family"]
+                            ):
                                 holder_type = "promoter"
                             elif any(w in name_lower for w in ["public", "individual", "retail"]):
                                 holder_type = "retail"
-                            elif any(w in name_lower for w in ["fund", "mutual", "pension", "insurance"]):
+                            elif any(
+                                w in name_lower for w in ["fund", "mutual", "pension", "insurance"]
+                            ):
                                 holder_type = "fund"
 
-                            holders.append({
-                                "name": name,
-                                "shares": shares,
-                                "value": 0.0,
-                                "percentage": pct,
-                                "holder_type": holder_type,
-                                "date_reported": filing_date,
-                                "source": f"fuzzy_pdf_{market_id}" if market_id else "fuzzy_pdf",
-                            })
+                            holders.append(
+                                {
+                                    "name": name,
+                                    "shares": shares,
+                                    "value": 0.0,
+                                    "percentage": pct,
+                                    "holder_type": holder_type,
+                                    "date_reported": filing_date,
+                                    "source": f"fuzzy_pdf_{market_id}"
+                                    if market_id
+                                    else "fuzzy_pdf",
+                                }
+                            )
 
         if holders:
             logger.info(
                 "Fuzzy PDF shareholder extraction: %d holders from %d pages",
-                len(holders), len(sh_pages),
+                len(holders),
+                len(sh_pages),
             )
 
     except Exception as exc:

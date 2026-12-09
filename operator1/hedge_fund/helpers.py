@@ -24,16 +24,17 @@ _config_cache: dict[str, Any] | None = None
 # Config loader
 # ---------------------------------------------------------------------------
 
+
 def load_hf_config(*, reload: bool = False) -> dict[str, Any]:
     """Load hedge fund weights from config/hedge_fund_weights.yml."""
     global _config_cache
     if _config_cache is not None and not reload:
         return _config_cache
     try:
-        import yaml
         if _CONFIG_PATH.exists():
-            with open(_CONFIG_PATH, encoding="utf-8") as fh:
-                _config_cache = yaml.safe_load(fh) or {}
+            from operator1.config_loader import load_yaml_strict
+
+            _config_cache = load_yaml_strict(_CONFIG_PATH)
         else:
             logger.debug("HF config not found at %s, using defaults", _CONFIG_PATH)
             _config_cache = {}
@@ -59,6 +60,7 @@ def get_hf_weight(dotted_path: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 # Raw statement DataFrame extractors
 # ---------------------------------------------------------------------------
+
 
 def extract_quarterly_series(
     df: pd.DataFrame,
@@ -281,9 +283,7 @@ def assess_hf_readiness(
 
     # Min periods across non-empty DFs
     periods = []
-    for df in df_map.values():
-        if not df.empty:
-            periods.append(len(df))
+    periods.extend(len(df) for df in df_map.values() if not df.empty)
     min_periods = min(periods) if periods else 0
 
     # Sufficient = tier1 ready AND at least 1 other tier AND min 2 periods
@@ -292,9 +292,13 @@ def assess_hf_readiness(
 
     warnings: list[str] = []
     if not tier1_ready:
-        warnings.append("Tier 1 (earnings) missing: need revenue + net_income + operating_cash_flow + total_assets")
+        warnings.append(
+            "Tier 1 (earnings) missing: need revenue + net_income + operating_cash_flow + total_assets"
+        )
     if min_periods < 2:
-        warnings.append(f"Insufficient filing periods: {min_periods} (need >= 2 for trend analysis)")
+        warnings.append(
+            f"Insufficient filing periods: {min_periods} (need >= 2 for trend analysis)"
+        )
     for tier_name, info in tier_readiness.items():
         if not info["ready"]:
             warnings.append(f"{tier_name}: missing {', '.join(info['missing'])}")

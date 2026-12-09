@@ -158,10 +158,7 @@ def _tmx_graphql_profile(symbol: str) -> dict[str, Any] | None:
     """
     import requests
 
-    query = (
-        '{getQuoteBySymbol(symbol:"' + symbol + '")'
-        '{symbol name price sector industry}}'
-    )
+    query = '{getQuoteBySymbol(symbol:"' + symbol + '"){symbol name price sector industry}}'
     try:
         resp = requests.post(
             _TMX_GRAPHQL_URL,
@@ -203,7 +200,10 @@ class CASedarClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -295,6 +295,7 @@ class CASedarClient:
         # Try TMX GraphQL for rich profile data (full quote enrichment)
         try:
             from operator1.clients.ohlcv_tmx import tmx_enrich_profile
+
             tmx_enrich_profile(identifier.upper(), raw)
         except Exception as exc:
             logger.debug("TMX enrichment failed for %s: %s", identifier, exc)
@@ -314,14 +315,14 @@ class CASedarClient:
         if not raw.get("name") or raw["name"] == identifier.upper():
             directory = _get_tmx_directory()
             dir_matches = [
-                d for d in directory
-                if d.get("symbol", "").upper() == identifier.upper()
+                d for d in directory if d.get("symbol", "").upper() == identifier.upper()
             ]
             if dir_matches:
                 raw["name"] = dir_matches[0].get("name", "")
                 raw["exchange"] = dir_matches[0].get("_exchange", "TSX")
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -346,9 +347,12 @@ class CASedarClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
-                ticker=identifier, market_id=self.market_id,
-                statement_type=statement_type, llm_client=None,
+                ticker=identifier,
+                market_id=self.market_id,
+                statement_type=statement_type,
+                llm_client=None,
             )
             if df is not None and not df.empty:
                 return df
@@ -444,24 +448,28 @@ class CASedarClient:
                         agg["last_date"] = max(agg["last_date"], txn_date)
 
                     for name, agg in holder_agg.items():
-                        holders.append({
-                            "name": name,
-                            "shares": agg["shares"],
-                            "value": round(agg["value"], 2),
-                            "percentage": 0.0,
-                            "holder_type": "insider",
-                            "date_reported": agg["last_date"],
-                            "source": "tmx_graphql_sedi",
-                            "transactions": agg["txn_count"],
-                            "relationship": agg["relationship"],
-                        })
+                        holders.append(
+                            {
+                                "name": name,
+                                "shares": agg["shares"],
+                                "value": round(agg["value"], 2),
+                                "percentage": 0.0,
+                                "holder_type": "insider",
+                                "date_reported": agg["last_date"],
+                                "source": "tmx_graphql_sedi",
+                                "transactions": agg["txn_count"],
+                                "relationship": agg["relationship"],
+                            }
+                        )
 
                     # Sort by absolute value (most active insiders first)
                     holders.sort(key=lambda h: abs(h.get("value", 0)), reverse=True)
 
                     logger.info(
                         "CA holders for %s: %d unique insiders from %d TMX SEDI transactions",
-                        identifier, len(holders), len(txn_list),
+                        identifier,
+                        len(holders),
+                        len(txn_list),
                     )
         except Exception as exc:
             logger.debug("TMX GraphQL insider activity failed for %s: %s", identifier, exc)
@@ -470,19 +478,20 @@ class CASedarClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_shareholding_extraction
+
                 holders = try_shareholding_extraction(identifier, market_id=self.market_id)
                 if holders:
                     logger.info("SEDAR holders from PDF shareholding extraction: %d", len(holders))
             except Exception as exc:
                 logger.debug("SEDAR PDF shareholding fallback failed: %s", exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -493,7 +502,9 @@ class CASedarClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -504,6 +515,7 @@ class CASedarClient:
         """Return ownership metrics from TMX insider activity data."""
         try:
             from datetime import date as _date
+
             holders = self.get_holders(identifier)
             if not holders:
                 return pd.DataFrame()
@@ -516,13 +528,17 @@ class CASedarClient:
             )
             net_insider = total_buy_value - total_sell_value
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": 0.0,
-                "inst_top5_concentration": 0.0,
-                "inst_holder_count": len(holders),
-                "insider_net_value": round(net_insider, 2),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": 0.0,
+                        "inst_top5_concentration": 0.0,
+                        "inst_holder_count": len(holders),
+                        "insider_net_value": round(net_insider, 2),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("CA holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -569,23 +585,26 @@ class CASedarClient:
                     for txn in txn_list:
                         if not isinstance(txn, dict):
                             continue
-                        transactions.append({
-                            "insider_name": txn.get("registeredholder", ""),
-                            "position": txn.get("generalremarks", ""),
-                            "date": txn.get("date", ""),
-                            "transaction": txn.get("type", ""),
-                            "shares": int(txn.get("amount", 0) or 0),
-                            "value": float(txn.get("marketvalue", 0) or 0),
-                            "price": float(txn.get("pricefrom", 0) or 0),
-                            "security": txn.get("securitydesignation", ""),
-                            "filing_date": txn.get("filingdate", ""),
-                            "source": "tmx_graphql_sedi",
-                        })
+                        transactions.append(
+                            {
+                                "insider_name": txn.get("registeredholder", ""),
+                                "position": txn.get("generalremarks", ""),
+                                "date": txn.get("date", ""),
+                                "transaction": txn.get("type", ""),
+                                "shares": int(txn.get("amount", 0) or 0),
+                                "value": float(txn.get("marketvalue", 0) or 0),
+                                "price": float(txn.get("pricefrom", 0) or 0),
+                                "security": txn.get("securitydesignation", ""),
+                                "filing_date": txn.get("filingdate", ""),
+                                "source": "tmx_graphql_sedi",
+                            }
+                        )
 
                 if transactions:
                     logger.info(
                         "CA insider transactions for %s: %d from TMX GraphQL (SEDI)",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
         except Exception as exc:
             logger.debug("TMX GraphQL insider transactions failed for %s: %s", identifier, exc)
@@ -600,11 +619,14 @@ class CASedarClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "ca_sedar")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "CASedarClient segment extraction failed for %s: %s", identifier, exc,
+                "CASedarClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

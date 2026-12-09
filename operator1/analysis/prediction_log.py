@@ -69,9 +69,7 @@ def _load_log() -> list[dict]:
         logger.warning("Failed to load prediction log: %s", exc)
         return records
     if skipped:
-        logger.warning(
-            "Prediction log: skipped %d unreadable line(s) in %s", skipped, _LOG_PATH
-        )
+        logger.warning("Prediction log: skipped %d unreadable line(s) in %s", skipped, _LOG_PATH)
     return records
 
 
@@ -291,6 +289,7 @@ def fill_actuals(
 
         # Check if we have enough data to evaluate
         from datetime import timedelta
+
         target_date = rd + timedelta(days=int(h_days * 1.5))  # 1.5x for weekends
         if reference_date < target_date:
             continue  # not enough time has passed
@@ -315,7 +314,7 @@ def fill_actuals(
             if baseline is None:
                 baseline = _baseline_value(cache, variable, rd)
             rec["actual_direction"] = _direction_of(float(actual), baseline)
-            rec["hit"] = (rec["predicted_direction"] == rec["actual_direction"])
+            rec["hit"] = rec["predicted_direction"] == rec["actual_direction"]
             # Empirical coverage: did the realised value land inside the band?
             # This is the metric that exposes an interval which is always too
             # narrow (or artificially clamped) -- hit-rate cannot see that.
@@ -333,7 +332,8 @@ def fill_actuals(
 
     # Compute realized IC (Spearman correlation of predicted vs actual)
     filled = [
-        r for r in records
+        r
+        for r in records
         if r.get("ticker") == ticker
         and r.get("actual_value") is not None
         and r.get("predicted_value") is not None
@@ -341,6 +341,7 @@ def fill_actuals(
     realized_ic = 0.0
     if len(filled) >= 10:
         from scipy import stats
+
         predicted = [r["predicted_value"] for r in filled]
         actual = [r["actual_value"] for r in filled]
         ic, _ = stats.spearmanr(predicted, actual)
@@ -351,9 +352,7 @@ def fill_actuals(
     # with its own sample size, and as NaN-like 0.0 only when there is nothing
     # to measure -- a "0% coverage" from an empty set would be misleading.
     banded = [r for r in filled if r.get("in_bounds") is not None]
-    coverage = (
-        sum(1 for r in banded if r["in_bounds"]) / len(banded) if banded else 0.0
-    )
+    coverage = sum(1 for r in banded if r["in_bounds"]) / len(banded) if banded else 0.0
 
     summary = {
         "n_filled": n_filled,
@@ -368,7 +367,11 @@ def fill_actuals(
     if n_filled > 0:
         logger.info(
             "Prediction log: filled %d actuals, hit_rate=%.1f%%, IC=%.4f, coverage=%.1f%% (n=%d)",
-            n_filled, hit_rate * 100, realized_ic, coverage * 100, len(banded),
+            n_filled,
+            hit_rate * 100,
+            realized_ic,
+            coverage * 100,
+            len(banded),
         )
 
     return summary
@@ -407,7 +410,7 @@ def _compute_actual_return(cache: pd.DataFrame, run_date: date, h_days: int) -> 
     start_val = close[start_idx]
 
     # Find the value h_days later
-    target_ts = rd_ts + pd.Timedelta(days=int(h_days * 1.5))
+    rd_ts + pd.Timedelta(days=int(h_days * 1.5))
     end_mask = close.index >= start_idx + pd.Timedelta(days=h_days)
     if not end_mask.any():
         return None

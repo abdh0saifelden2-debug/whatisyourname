@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # 1. Purchasing Power filter
 # ---------------------------------------------------------------------------
 
+
 def compute_purchasing_power_filter(
     cache: pd.DataFrame,
 ) -> dict[str, Any]:
@@ -42,7 +43,7 @@ def compute_purchasing_power_filter(
     # (private company mode resolves equity_value into close, but
     # this fallback handles cases where resolution hasn't been called).
     close = cache.get("close")
-    if (close is None or close.dropna().empty or len(close.dropna()) < 2):
+    if close is None or close.dropna().empty or len(close.dropna()) < 2:
         close = cache.get("equity_value")
     if close is None or close.dropna().empty or len(close.dropna()) < 2:
         return {
@@ -92,6 +93,7 @@ def compute_purchasing_power_filter(
 # ---------------------------------------------------------------------------
 # 2. Solvency filter (Riba / debt-to-equity)
 # ---------------------------------------------------------------------------
+
 
 def compute_solvency_filter(
     cache: pd.DataFrame,
@@ -162,6 +164,7 @@ def compute_solvency_filter(
 # ---------------------------------------------------------------------------
 # 3. Gharar filter (volatility / speculation)
 # ---------------------------------------------------------------------------
+
 
 def compute_gharar_filter(
     cache: pd.DataFrame,
@@ -239,6 +242,7 @@ def compute_gharar_filter(
 # 4. Cash is King filter (FCF yield)
 # ---------------------------------------------------------------------------
 
+
 def compute_cash_is_king_filter(
     cache: pd.DataFrame,
 ) -> dict[str, Any]:
@@ -314,6 +318,7 @@ def compute_cash_is_king_filter(
 # Combined filter runner
 # ---------------------------------------------------------------------------
 
+
 def compute_all_ethical_filters(
     cache: pd.DataFrame,
 ) -> dict[str, Any]:
@@ -342,6 +347,7 @@ def compute_all_ethical_filters(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _safe(val: float | None) -> float | None:
     """Return None for NaN/Inf, else the float value."""

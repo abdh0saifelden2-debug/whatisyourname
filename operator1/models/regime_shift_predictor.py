@@ -39,10 +39,10 @@ class PredictedShift:
 
     from_regime: str
     to_regime: str
-    probability: float          # cumulative probability of this transition
-    expected_day: int           # trading days from now
-    expected_date: str          # approximate calendar date (ISO format)
-    confidence: float           # how reliable is this prediction (0-1)
+    probability: float  # cumulative probability of this transition
+    expected_day: int  # trading days from now
+    expected_date: str  # approximate calendar date (ISO format)
+    confidence: float  # how reliable is this prediction (0-1)
 
 
 @dataclass
@@ -169,9 +169,7 @@ def predict_regime_shifts(
 
         # Build or validate transition matrix
         if transition_matrix is None or regime_order is None:
-            transition_matrix, regime_order = _estimate_transition_matrix(
-                regime_labels.values
-            )
+            transition_matrix, regime_order = _estimate_transition_matrix(regime_labels.values)
 
         if transition_matrix is None or len(regime_order) < 2:
             result.error = "could not estimate transition matrix"
@@ -214,7 +212,7 @@ def predict_regime_shifts(
                 p_stay_n = float(T_n[current_idx, current_idx])
                 setattr(result, attr, round(1.0 - p_stay_n, 6))
             except Exception:
-                setattr(result, attr, 1.0 - p_stay ** horizon)
+                setattr(result, attr, 1.0 - p_stay**horizon)
 
         # Expected days to next regime change (geometric distribution)
         if p_exit_1d > 1e-8:
@@ -275,7 +273,9 @@ def predict_regime_shifts(
             expected_day = min(expected_day, 504)  # cap at 2 years
 
             # Calendar date
-            expected_date = reference_date + timedelta(days=int(expected_day * 1.4))  # trading -> calendar
+            expected_date = reference_date + timedelta(
+                days=int(expected_day * 1.4)
+            )  # trading -> calendar
             expected_date_str = expected_date.isoformat()
 
             # Confidence: higher when stability is low (regime already shaky)
@@ -286,14 +286,16 @@ def predict_regime_shifts(
             # Cumulative probability of this transition within 252 days
             cumulative_prob = result.prob_exit_252d * p_this_target
 
-            result.predicted_shifts.append(PredictedShift(
-                from_regime=current_regime,
-                to_regime=target_regime,
-                probability=cumulative_prob,
-                expected_day=expected_day,
-                expected_date=expected_date_str,
-                confidence=confidence,
-            ))
+            result.predicted_shifts.append(
+                PredictedShift(
+                    from_regime=current_regime,
+                    to_regime=target_regime,
+                    probability=cumulative_prob,
+                    expected_day=expected_day,
+                    expected_date=expected_date_str,
+                    confidence=confidence,
+                )
+            )
 
         # Sort by probability descending
         result.predicted_shifts.sort(key=lambda s: s.probability, reverse=True)

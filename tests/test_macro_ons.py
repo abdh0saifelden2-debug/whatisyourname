@@ -13,10 +13,12 @@ class TestMacroONS:
 
     def test_import(self):
         from operator1.clients.macro_ons import fetch_macro_ons
+
         assert callable(fetch_macro_ons)
 
     def test_series_ids_defined(self):
         from operator1.clients.macro_ons import _FRED_GB_SERIES
+
         assert "gdp_growth" in _FRED_GB_SERIES
         assert "inflation_rate_yoy" in _FRED_GB_SERIES
         assert "unemployment_rate" in _FRED_GB_SERIES

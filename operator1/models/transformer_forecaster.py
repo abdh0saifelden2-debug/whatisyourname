@@ -104,7 +104,7 @@ def _build_transformer_model(
             )
             pe[:, 0::2] = torch.sin(position * div_term)
             if d_model > 1:
-                pe[:, 1::2] = torch.cos(position * div_term[:d_model // 2])
+                pe[:, 1::2] = torch.cos(position * div_term[: d_model // 2])
             pe = pe.unsqueeze(0)  # (1, max_len, d_model)
             self.register_buffer("pe", pe)
 
@@ -136,7 +136,8 @@ def _build_transformer_model(
                 batch_first=True,
             )
             self.transformer_encoder = nn.TransformerEncoder(
-                encoder_layer, num_layers=n_layers,
+                encoder_layer,
+                num_layers=n_layers,
             )
 
             self.output_proj = nn.Linear(d_model, n_features)
@@ -215,6 +216,7 @@ def train_transformer(
             add_filing_timing_features,
             classify_column_frequency,
         )
+
         extra_timing = []
         for v in available[:10]:
             freq = classify_column_frequency(cache[v])
@@ -255,7 +257,7 @@ def train_transformer(
     # Create sequences: (X[t-lookback:t], y[t])
     X_list, y_list = [], []
     for i in range(lookback, len(scaled)):
-        X_list.append(scaled[i - lookback: i])
+        X_list.append(scaled[i - lookback : i])
         y_list.append(scaled[i])
 
     X = np.array(X_list)  # (N, lookback, n_features)
@@ -343,13 +345,18 @@ def train_transformer(
         if (epoch + 1) % 20 == 0:
             logger.debug(
                 "Transformer epoch %d/%d: train_loss=%.6f, val_loss=%.6f",
-                epoch + 1, epochs, avg_loss, val_loss if len(X_test) > 0 else float("nan"),
+                epoch + 1,
+                epochs,
+                avg_loss,
+                val_loss if len(X_test) > 0 else float("nan"),
             )
 
     # Generate forecasts (use last lookback window)
     model.eval()
     with torch.no_grad():
-        last_window = torch.FloatTensor(scaled[-lookback:]).unsqueeze(0)  # (1, lookback, n_features)
+        last_window = torch.FloatTensor(scaled[-lookback:]).unsqueeze(
+            0
+        )  # (1, lookback, n_features)
         forecast_scaled = model(last_window).numpy()[0]  # (n_features,)
 
     # Unscale
@@ -386,7 +393,9 @@ def train_transformer(
 
     logger.info(
         "Transformer trained: %d epochs, %d features, final_loss=%.6f",
-        result.n_epochs_trained, n_features, result.final_train_loss,
+        result.n_epochs_trained,
+        n_features,
+        result.final_train_loss,
     )
 
     return result
@@ -449,7 +458,9 @@ def predict_transformer_multihorizon(
                 # Scale 1-step change by sqrt(horizon) for random-walk-like behavior
                 one_step_change = base_forecasts[var_name] - current_vals[var_name]
                 horizon_change = one_step_change * np.sqrt(n_days)
-                extended_forecasts[f"{var_name}_{horizon_label}"] = current_vals[var_name] + horizon_change
+                extended_forecasts[f"{var_name}_{horizon_label}"] = (
+                    current_vals[var_name] + horizon_change
+                )
 
     result.forecasts.update(extended_forecasts)
     return result

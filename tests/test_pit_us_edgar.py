@@ -12,11 +12,13 @@ class TestUSEdgarClient:
 
     def test_import(self):
         from operator1.clients.us_edgar import USEdgarClient, USEdgarError
+
         assert USEdgarClient is not None
         assert USEdgarError is not None
 
     def test_instantiation(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(
             user_agent="Test/1.0 (test@example.com)",
             cache_dir=tmp_path / "cache",
@@ -26,6 +28,7 @@ class TestUSEdgarClient:
 
     def test_market_id(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         assert client.market_id == "us_sec_edgar"
 
@@ -50,6 +53,7 @@ class TestUSEdgarClient:
 
     def test_get_income_statement_returns_dataframe(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
             result = client.get_income_statement("AAPL")
@@ -57,6 +61,7 @@ class TestUSEdgarClient:
 
     def test_get_balance_sheet_returns_dataframe(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
             result = client.get_balance_sheet("AAPL")
@@ -64,6 +69,7 @@ class TestUSEdgarClient:
 
     def test_get_cashflow_statement_returns_dataframe(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
             result = client.get_cashflow_statement("AAPL")
@@ -72,12 +78,14 @@ class TestUSEdgarClient:
     def test_get_quotes_returns_empty_dataframe(self, tmp_path):
         """SEC EDGAR doesn't provide OHLCV data."""
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         result = client.get_quotes("AAPL")
         assert isinstance(result, pd.DataFrame)
 
     def test_get_executives_returns_list(self, tmp_path):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient(cache_dir=tmp_path / "cache")
         result = client.get_executives("AAPL")
         assert isinstance(result, list)
@@ -103,8 +111,8 @@ def _select_consolidated(entries):
 def test_segment_facts_excluded_when_consolidated_present():
     entries = [
         {"val": 383_285_000_000, "form": "10-K", "frame": "CY2023"},  # total
-        {"val": 200_583_000_000, "form": "10-K"},                      # segment
-        {"val": 85_200_000_000, "form": "10-K"},                       # segment
+        {"val": 200_583_000_000, "form": "10-K"},  # segment
+        {"val": 85_200_000_000, "form": "10-K"},  # segment
     ]
     assert [e["val"] for e in _select_consolidated(entries)] == [383_285_000_000]
 

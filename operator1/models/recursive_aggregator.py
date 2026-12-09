@@ -109,8 +109,7 @@ class RecursivePredictionResult:
                     for k, v in snap.predictions.items()
                 },
                 "uncertainty": {
-                    k: (round(lo, 6), round(hi, 6))
-                    for k, (lo, hi) in snap.uncertainty.items()
+                    k: (round(lo, 6), round(hi, 6)) for k, (lo, hi) in snap.uncertainty.items()
                 },
                 "regime": snap.regime,
                 "cumulative_confidence": round(snap.cumulative_confidence, 4),
@@ -118,9 +117,7 @@ class RecursivePredictionResult:
         if self.full_trajectory is not None:
             d["trajectory_variables"] = list(self.full_trajectory.keys())
             d["trajectory_length"] = (
-                len(next(iter(self.full_trajectory.values())))
-                if self.full_trajectory
-                else 0
+                len(next(iter(self.full_trajectory.values()))) if self.full_trajectory else 0
             )
         return d
 
@@ -193,14 +190,12 @@ def _build_synthetic_row(
     if "close" in extended_cache.columns and "close" in predicted_values:
         close_series = extended_cache["close"].dropna()
         if len(close_series) >= 5:
-            row["return_5d"] = (
-                (predicted_values["close"] - float(close_series.iloc[-5]))
-                / float(close_series.iloc[-5])
+            row["return_5d"] = (predicted_values["close"] - float(close_series.iloc[-5])) / float(
+                close_series.iloc[-5]
             )
         if len(close_series) >= 21:
-            row["return_21d"] = (
-                (predicted_values["close"] - float(close_series.iloc[-21]))
-                / float(close_series.iloc[-21])
+            row["return_21d"] = (predicted_values["close"] - float(close_series.iloc[-21])) / float(
+                close_series.iloc[-21]
             )
 
     row.name = next_date
@@ -511,9 +506,7 @@ def run_recursive_predictions(
         # Models retain their calibration from the real forward pass instead.
 
         # Step 4: Evolve regime
-        current_regime = _evolve_regime(
-            current_regime, transition_matrix, regime_order, rng
-        )
+        current_regime = _evolve_regime(current_regime, transition_matrix, regime_order, rng)
 
         # Step 5: Store trajectory
         step_date = current_date.strftime("%Y-%m-%d")
@@ -739,7 +732,10 @@ def run_recursive_from_forecasts(
 
         # Evolve regime
         current_regime = _evolve_regime(
-            current_regime, transition_matrix, regime_order, rng,
+            current_regime,
+            transition_matrix,
+            regime_order,
+            rng,
         )
 
         # Store trajectory
@@ -774,7 +770,9 @@ def run_recursive_from_forecasts(
                 )
                 logger.info(
                     "Forecast-recursive snapshot '%s' (day %d): confidence=%.3f",
-                    label, step, step_confidence,
+                    label,
+                    step,
+                    step_confidence,
                 )
 
     result = RecursivePredictionResult(
@@ -789,7 +787,8 @@ def run_recursive_from_forecasts(
 
     logger.info(
         "Forecast-recursive predictions: %d steps, %d snapshots",
-        result.total_steps, len(result.snapshots),
+        result.total_steps,
+        len(result.snapshots),
     )
 
     return result

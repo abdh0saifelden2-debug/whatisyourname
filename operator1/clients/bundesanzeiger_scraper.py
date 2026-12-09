@@ -34,6 +34,7 @@ Community references:
 
 No extra API keys required. No geo-blocking.
 """
+
 from __future__ import annotations
 
 import logging
@@ -175,12 +176,26 @@ _STATEMENT_MAPS: dict[str, dict[str, str]] = {
 
 # German section keywords for detecting statement type in tables
 _SECTION_KEYWORDS: dict[str, list[str]] = {
-    "balance": ["bilanz", "aktiva", "passiva", "vermögenswerte", "finanzlage",
-                "financial position", "balance sheet"],
-    "income": ["gewinn", "verlust", "ergebnis", "guv", "gesamtergebnis",
-               "income statement", "profit", "loss"],
-    "cashflow": ["kapitalfluss", "cashflow", "cash flow", "zahlungsmittel",
-                 "mittelverwendung"],
+    "balance": [
+        "bilanz",
+        "aktiva",
+        "passiva",
+        "vermögenswerte",
+        "finanzlage",
+        "financial position",
+        "balance sheet",
+    ],
+    "income": [
+        "gewinn",
+        "verlust",
+        "ergebnis",
+        "guv",
+        "gesamtergebnis",
+        "income statement",
+        "profit",
+        "loss",
+    ],
+    "cashflow": ["kapitalfluss", "cashflow", "cash flow", "zahlungsmittel", "mittelverwendung"],
 }
 
 
@@ -207,6 +222,7 @@ def _load_captcha_model():
 
     try:
         from onnxruntime import InferenceSession
+
         _onnx_model = InferenceSession(str(_MODEL_PATH))
         logger.info("Bundesanzeiger captcha model loaded: %s", _MODEL_PATH)
         return _onnx_model
@@ -254,28 +270,31 @@ def _solve_captcha(image_data: bytes) -> str:
 # Session helpers
 # ---------------------------------------------------------------------------
 
+
 def _create_session() -> requests.Session:
     """Create a requests session configured for Bundesanzeiger."""
     import requests as _requests
 
     sess = _requests.Session()
     sess.cookies["cc"] = _CONSENT_COOKIE
-    sess.headers.update({
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        ),
-        "Accept": (
-            "text/html,application/xhtml+xml,application/xml;q=0.9,"
-            "image/avif,image/webp,*/*;q=0.8"
-        ),
-        "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Referer": "https://www.bundesanzeiger.de/",
-        "DNT": "1",
-        "Sec-Fetch-Dest": "document",
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-Site": "same-origin",
-    })
+    sess.headers.update(
+        {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ),
+            "Accept": (
+                "text/html,application/xhtml+xml,application/xml;q=0.9,"
+                "image/avif,image/webp,*/*;q=0.8"
+            ),
+            "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
+            "Referer": "https://www.bundesanzeiger.de/",
+            "DNT": "1",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "same-origin",
+        }
+    )
 
     # Initialize session (required for Wicket state)
     try:
@@ -291,9 +310,11 @@ def _create_session() -> requests.Session:
 # Search
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class BundesanzeigerFiling:
     """A single filing from Bundesanzeiger search results."""
+
     company_name: str = ""
     title: str = ""
     publication_date: str = ""  # DD.MM.YYYY
@@ -403,19 +424,22 @@ def search_bundesanzeiger(
         ftype = _classify_filing(title)
 
         if ftype in ("jahresabschluss", "konzernabschluss", "halbjahresbericht"):
-            filings.append(BundesanzeigerFiling(
-                company_name=name,
-                title=title,
-                publication_date=pub_date,
-                document_url=href,
-                fiscal_year_start=fy_start,
-                fiscal_year_end=fy_end,
-                filing_type=ftype,
-            ))
+            filings.append(
+                BundesanzeigerFiling(
+                    company_name=name,
+                    title=title,
+                    publication_date=pub_date,
+                    document_url=href,
+                    fiscal_year_start=fy_start,
+                    fiscal_year_end=fy_end,
+                    filing_type=ftype,
+                )
+            )
 
     logger.info(
         "Bundesanzeiger search '%s': %d financial filings found",
-        company_name, len(filings),
+        company_name,
+        len(filings),
     )
     return filings
 
@@ -423,6 +447,7 @@ def search_bundesanzeiger(
 # ---------------------------------------------------------------------------
 # Document fetching (with captcha solving)
 # ---------------------------------------------------------------------------
+
 
 def fetch_document(
     filing: BundesanzeigerFiling,
@@ -494,13 +519,16 @@ def fetch_document(
             if pub:
                 logger.info(
                     "Bundesanzeiger captcha solved (attempt %d): %s",
-                    attempt, filing.title[:60],
+                    attempt,
+                    filing.title[:60],
                 )
                 return str(pub)
 
             logger.debug(
                 "Captcha solution '%s' rejected (attempt %d/%d)",
-                solution, attempt, _MAX_CAPTCHA_ATTEMPTS,
+                solution,
+                attempt,
+                _MAX_CAPTCHA_ATTEMPTS,
             )
             time.sleep(_REQUEST_DELAY_S)
 
@@ -509,7 +537,8 @@ def fetch_document(
 
     logger.warning(
         "Failed to solve captcha after %d attempts for: %s",
-        _MAX_CAPTCHA_ATTEMPTS, filing.title[:60],
+        _MAX_CAPTCHA_ATTEMPTS,
+        filing.title[:60],
     )
     return ""
 
@@ -517,6 +546,7 @@ def fetch_document(
 # ---------------------------------------------------------------------------
 # Financial data extraction from HTML tables
 # ---------------------------------------------------------------------------
+
 
 def _parse_german_number(text: str) -> float | None:
     """Parse a German-formatted number (e.g. '1.234.567,89' or '-123,45').
@@ -599,6 +629,7 @@ def _fuzzy_match_field(
     # Fuzzy match (simple ratio)
     try:
         from difflib import SequenceMatcher
+
         best_score = 0.0
         best_match = ""
         for key, canonical in field_map.items():
@@ -687,12 +718,14 @@ def extract_financials_from_html(
             for cell in cells[1:]:
                 value = _parse_german_number(cell.get_text(strip=True))
                 if value is not None:
-                    records.append({
-                        "canonical_name": canonical,
-                        "value": value * multiplier,
-                        "report_date": report_date,
-                        "filing_date": filing_date,
-                    })
+                    records.append(
+                        {
+                            "canonical_name": canonical,
+                            "value": value * multiplier,
+                            "report_date": report_date,
+                            "filing_date": filing_date,
+                        }
+                    )
                     break
 
     if not records:
@@ -712,6 +745,7 @@ def extract_financials_from_html(
 # ---------------------------------------------------------------------------
 # High-level API: search + fetch + extract
 # ---------------------------------------------------------------------------
+
 
 def fetch_german_financials(
     company_name: str,
@@ -750,10 +784,7 @@ def fetch_german_financials(
 
     # Filter to exact company name match (avoid Siemens Pensionsfonds etc.)
     target_lower = company_name.lower().strip()
-    exact = [
-        f for f in filings
-        if target_lower in f.company_name.lower()
-    ]
+    exact = [f for f in filings if target_lower in f.company_name.lower()]
     if exact:
         filings = exact
 
@@ -798,7 +829,8 @@ def fetch_german_financials(
     # Deduplicate: keep latest filing per (canonical_name, report_date)
     result = result.sort_values("filing_date", ascending=False)
     result = result.drop_duplicates(
-        subset=["canonical_name", "report_date"], keep="first",
+        subset=["canonical_name", "report_date"],
+        keep="first",
     )
 
     logger.info(

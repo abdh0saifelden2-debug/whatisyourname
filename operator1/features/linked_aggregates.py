@@ -184,7 +184,10 @@ def _aggregate_group(
     n_masked = sum(1 for s, e in masks if s is not None or e is not None)
     logger.info(
         "Group '%s': aggregated %d variables across %d entities (%d temporally masked)",
-        group_name, len(AGGREGATE_VARIABLES), len(entity_frames), n_masked,
+        group_name,
+        len(AGGREGATE_VARIABLES),
+        len(entity_frames),
+        n_masked,
     )
 
     return result
@@ -286,11 +289,7 @@ def compute_linked_aggregates(
 
     for group_name in RELATIONSHIP_GROUPS:
         member_isins = entity_groups.get(group_name, [])
-        member_frames = [
-            linked_daily[isin]
-            for isin in member_isins
-            if isin in linked_daily
-        ]
+        member_frames = [linked_daily[isin] for isin in member_isins if isin in linked_daily]
 
         # Build temporal ranges for this group
         temporal_ranges = None
@@ -300,15 +299,19 @@ def compute_linked_aggregates(
             for isin in member_isins:
                 if isin in linked_daily and isin in group_temporal:
                     start_str, end_str = group_temporal[isin]
-                    temporal_ranges.append((
-                        _parse_relationship_year(start_str),
-                        _parse_relationship_year(end_str),
-                    ))
+                    temporal_ranges.append(
+                        (
+                            _parse_relationship_year(start_str),
+                            _parse_relationship_year(end_str),
+                        )
+                    )
                 elif isin in linked_daily:
                     temporal_ranges.append((None, None))
 
         group_agg = _aggregate_group(
-            group_name, member_frames, daily_index,
+            group_name,
+            member_frames,
+            daily_index,
             temporal_ranges=temporal_ranges,
         )
         all_groups.append(group_agg)
@@ -322,7 +325,8 @@ def compute_linked_aggregates(
 
     logger.info(
         "Linked aggregates computed: %d columns across %d groups",
-        len(aggregates.columns), len(RELATIONSHIP_GROUPS),
+        len(aggregates.columns),
+        len(RELATIONSHIP_GROUPS),
     )
 
     return aggregates
@@ -353,7 +357,9 @@ def persist_linked_aggregates(
     aggregates.to_parquet(output_path)
     logger.info(
         "Linked aggregates saved: %s (%d rows, %d cols)",
-        output_path, len(aggregates), len(aggregates.columns),
+        output_path,
+        len(aggregates),
+        len(aggregates.columns),
     )
     return output_path
 
@@ -401,9 +407,7 @@ def compute_relative_metrics(
             peer_col = f"{prefix}volatility_21d"
             if peer_col in linked_agg_df.columns:
                 peer_vol = linked_agg_df[peer_col].replace(0, float("nan"))
-                result["rel_volatility_vs_sector"] = (
-                    target_cache["volatility_21d"] / peer_vol
-                )
+                result["rel_volatility_vs_sector"] = target_cache["volatility_21d"] / peer_vol
                 break
 
     n_cols = len([c for c in result.columns if result[c].notna().any()])

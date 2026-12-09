@@ -24,6 +24,7 @@ from operator1.clients.filing_discoverer import (
 # BSE filing date parsing tests
 # ---------------------------------------------------------------------------
 
+
 class TestBSEReportDateParsing:
     """Test parsing of fiscal period end dates from BSE subject lines."""
 
@@ -58,7 +59,9 @@ class TestBSEFilingTypeClassification:
         assert _classify_bse_filing_type("Results For The Quarter Ended June 2025") == "quarterly"
 
     def test_interim(self):
-        assert _classify_bse_filing_type("Results For The Half Year Ended September 2024") == "interim"
+        assert (
+            _classify_bse_filing_type("Results For The Half Year Ended September 2024") == "interim"
+        )
 
     def test_default_quarterly(self):
         assert _classify_bse_filing_type("Unaudited Financial Results") == "quarterly"
@@ -67,6 +70,7 @@ class TestBSEFilingTypeClassification:
 # ---------------------------------------------------------------------------
 # BSE Filing Discoverer tests
 # ---------------------------------------------------------------------------
+
 
 class TestBSEFilingDiscoverer:
     """Test BSE India filing discovery with mocked API."""
@@ -170,7 +174,8 @@ class TestBSEFilingDiscoverer:
 
         discoverer = BSEFilingDiscoverer()
         filing = FilingMetadata(
-            title="Test", document_url="https://example.com/test.pdf",
+            title="Test",
+            document_url="https://example.com/test.pdf",
         )
 
         with pytest.raises(ValueError, match="Expected PDF"):
@@ -180,6 +185,7 @@ class TestBSEFilingDiscoverer:
 # ---------------------------------------------------------------------------
 # ASX Filing Discoverer tests
 # ---------------------------------------------------------------------------
+
 
 class TestASXFilingDiscoverer:
     """Test ASX filing discovery with mocked MarkitDigital API."""
@@ -273,6 +279,7 @@ class TestASXFilingDiscoverer:
 # ---------------------------------------------------------------------------
 # Registry tests
 # ---------------------------------------------------------------------------
+
 
 class TestRegistry:
     """Test the discoverer registry."""

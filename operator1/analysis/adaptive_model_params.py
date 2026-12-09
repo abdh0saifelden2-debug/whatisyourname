@@ -135,12 +135,12 @@ def compute_effective_sample_size(
         return 0.0
 
     sum_w = np.sum(w)
-    sum_w2 = np.sum(w ** 2)
+    sum_w2 = np.sum(w**2)
 
     if sum_w2 < 1e-10:
         return 0.0
 
-    return float((sum_w ** 2) / sum_w2)
+    return float((sum_w**2) / sum_w2)
 
 
 def compute_adaptive_min_obs(
@@ -223,6 +223,7 @@ def compute_blend_weights(
     # Check if user disabled adaptive blend via dashboard toggle
     try:
         from operator1.scoring_weights import get_weight
+
         use_adaptive = get_weight("survival_blend.use_adaptive", True)
         if not use_adaptive:
             w_sig = float(get_weight("survival_blend.sigmoid_weight", 0.4))
@@ -314,7 +315,12 @@ def compute_pid_gains(
 
     logger.debug(
         "Lambda PID for %s: tau=%.2f, lambda=%.2f, Kp=%.3f, Ki=%.3f, Kd=%.3f",
-        variable_name, tau, lambda_target, kp, ki, kd,
+        variable_name,
+        tau,
+        lambda_target,
+        kp,
+        ki,
+        kd,
     )
 
     return round(kp, 4), round(ki, 4), round(kd, 4)
@@ -362,7 +368,8 @@ def compute_adaptive_contagion_prob(
     if probs:
         logger.info(
             "Copula-derived contagion: %d pairs, mean=%.3f",
-            len(probs), np.mean(list(probs.values())),
+            len(probs),
+            np.mean(list(probs.values())),
         )
 
     return probs
@@ -403,10 +410,12 @@ def compute_adaptive_participation_rate(
         return default
 
     # Align indices
-    aligned = pd.DataFrame({
-        "abs_ret": returns.abs(),
-        "dollar_vol": volume * cache.get("close", pd.Series(1.0, index=cache.index)),
-    }).dropna()
+    aligned = pd.DataFrame(
+        {
+            "abs_ret": returns.abs(),
+            "dollar_vol": volume * cache.get("close", pd.Series(1.0, index=cache.index)),
+        }
+    ).dropna()
 
     if len(aligned) < 20 or (aligned["dollar_vol"] < 1e-6).all():
         return default
@@ -458,10 +467,12 @@ def compute_regime_risk_multiplier(
     if "return_1d" not in cache.columns:
         return default
 
-    aligned = pd.DataFrame({
-        "ret": cache["return_1d"],
-        "regime": cache["regime_label"],
-    }).dropna()
+    aligned = pd.DataFrame(
+        {
+            "ret": cache["return_1d"],
+            "regime": cache["regime_label"],
+        }
+    ).dropna()
 
     if len(aligned) < 30:
         return default
@@ -484,7 +495,9 @@ def compute_regime_risk_multiplier(
 
     logger.debug(
         "Regime risk multiplier: sigma_max=%.4f, sigma_min=%.4f, mult=%.2f",
-        sigma_max, sigma_min, mult,
+        sigma_max,
+        sigma_min,
+        mult,
     )
     return round(mult, 2)
 
@@ -528,7 +541,7 @@ def compute_garman_klass_factor(
     log_hl = np.log(h / l.clip(lower=1e-10))
     log_co = np.log(c / o.clip(lower=1e-10))
 
-    gk_var = 0.5 * log_hl ** 2 - (2 * math.log(2) - 1) * log_co ** 2
+    gk_var = 0.5 * log_hl**2 - (2 * math.log(2) - 1) * log_co**2
     sigma_gk = float(np.sqrt(gk_var.mean()))
 
     # Close-to-close volatility
@@ -544,7 +557,9 @@ def compute_garman_klass_factor(
 
     logger.debug(
         "Garman-Klass factor: sigma_gk=%.4f, sigma_cc=%.4f, factor=%.2f",
-        sigma_gk, sigma_cc, factor,
+        sigma_gk,
+        sigma_cc,
+        factor,
     )
     return round(factor, 2)
 
@@ -605,7 +620,8 @@ def compute_transition_halflife(
 
     logger.debug(
         "Transition half-life: median_duration=%.1f, halflife=%d",
-        median_duration, halflife,
+        median_duration,
+        halflife,
     )
     return halflife
 
@@ -649,6 +665,7 @@ def compute_adaptive_mc_params(
     # Check if user disabled adaptive MC via dashboard toggle
     try:
         from operator1.scoring_weights import get_weight
+
         use_adaptive = get_weight("monte_carlo.use_adaptive", True)
         if not use_adaptive:
             n = int(get_weight("monte_carlo.n_paths", 10000))
@@ -668,7 +685,7 @@ def compute_adaptive_mc_params(
     p = max(0.01, min(0.99, preliminary_survival))
 
     # Precision-targeted path count: n = p*(1-p) / se^2
-    n_paths = int(p * (1 - p) / (target_se ** 2))
+    n_paths = int(p * (1 - p) / (target_se**2))
     n_paths = max(1000, min(50000, n_paths))
 
     # Adaptive IS tilt: -log(p_tail) / (sigma * sqrt(252))
@@ -680,6 +697,7 @@ def compute_adaptive_mc_params(
             vol = max(float(vol_series.iloc[-1]), 0.005)
 
     from operator1.freq_constants import get_vol_annualization as _gva
+
     annual_vol = vol * _gva()
     if p_tail > 0.01 and annual_vol > 0.01:
         is_tilt = min(-math.log(p_tail) / annual_vol, 5.0)
@@ -690,7 +708,10 @@ def compute_adaptive_mc_params(
 
     logger.debug(
         "Adaptive MC: p=%.3f, n_paths=%d, is_tilt=%.2f (vol=%.4f)",
-        p, n_paths, is_tilt, vol,
+        p,
+        n_paths,
+        is_tilt,
+        vol,
     )
     return n_paths, round(is_tilt, 2)
 
@@ -943,10 +964,10 @@ def compute_confidence_bounds(
 
     # Lower bound: depends on method type
     lower_map = {
-        "mar": 0.05,    # MICE/GP/Matrix completion have good priors
-        "mnar": 0.10,   # Heckman has structural model
-        "gain": 0.10,   # adversarial has distribution matching
-        "vae": 0.05,    # VAE reconstruction
+        "mar": 0.05,  # MICE/GP/Matrix completion have good priors
+        "mnar": 0.10,  # Heckman has structural model
+        "gain": 0.10,  # adversarial has distribution matching
+        "vae": 0.05,  # VAE reconstruction
     }
     lower = lower_map.get(method_type, 0.05)
 
@@ -1058,7 +1079,7 @@ def compute_ohlc_noise_factors(
 
     # Parkinson intraday volatility: var(log(high/low)) / (4*ln2)
     hl_ratio = np.log(h_a.values / np.maximum(l_a.values, 1e-10))
-    sigma_parkinson = max(float(np.sqrt(np.mean(hl_ratio ** 2) / (4 * math.log(2)))), 1e-10)
+    sigma_parkinson = max(float(np.sqrt(np.mean(hl_ratio**2) / (4 * math.log(2)))), 1e-10)
 
     gap_factor = round(sigma_overnight / sigma_cc, 4)
     high_low_factor = round(sigma_parkinson / sigma_cc * 0.5, 4)
@@ -1110,7 +1131,7 @@ def _compute_hurst_growth_rate(
     for lag in lags:
         rs_vals = []
         for start in range(0, n - lag, lag):
-            window = returns[start:start + lag]
+            window = returns[start : start + lag]
             if len(window) < lag:
                 continue
             mean_r = np.mean(window)

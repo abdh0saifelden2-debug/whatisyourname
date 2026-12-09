@@ -82,18 +82,24 @@ class _FakeApi:
     def build_kaggle_client(self):
         """Return a fake client for SSE streaming."""
         if self._sse_events is not None:
+
             class FakeClient:
                 def __enter__(self):
                     return self
+
                 def __exit__(self, *args):
                     pass
+
                 class _http:
                     _endpoint = "https://www.kaggle.com"
                     _env = None
+
                     class _session:
                         headers: ClassVar[dict] = {}
                         auth = None
+
                 _http_client = _http()
+
             return FakeClient()
         raise RuntimeError("SSE not available")
 
@@ -176,7 +182,7 @@ def test_push_phase_does_not_emit_run_done_at_queue():
     # push_job must hand off to the poller, not declare done at "queued".
     source = Path(kr.__file__).read_text(encoding="utf-8")
     assert "Kernel queued on Kaggle" in source
-    assert "run_done\",\n        message=f\"Kaggle kernel queued" not in source
+    assert 'run_done",\n        message=f"Kaggle kernel queued' not in source
     assert "_poll_kernel(" in source
 
 
@@ -278,7 +284,9 @@ def test_kernel_script_installs_the_kaggle_set_not_the_staged_pins():
 def test_kernel_slug_is_derived_per_market_and_company():
     """Different targets must not all push under one hardcoded name."""
     assert f"operator1-{kr._slug('ca_sedar')}-{kr._slug('AAPL')}" == "operator1-ca-sedar-aapl"
-    assert f"operator1-{kr._slug('us_sec_edgar')}-{kr._slug('MSFT')}" == "operator1-us-sec-edgar-msft"
+    assert (
+        f"operator1-{kr._slug('us_sec_edgar')}-{kr._slug('MSFT')}" == "operator1-us-sec-edgar-msft"
+    )
     # The old hardcoded literal produced different slugs for anything but AAPL,
     # so two distinct jobs collided on one kernel.
     assert kr._slug("us_sec_edgar") != kr._slug("ca_sedar")
@@ -406,7 +414,7 @@ def test_dataset_reuse_skips_upload_when_unchanged(tmp_path, monkeypatch):
     # repo, push_job must NOT call dataset_create_version/_new.
     source = Path(kr.__file__).read_text(encoding="utf-8")
     assert "repo_fingerprint()" in source
-    assert "previous.get(\"fingerprint\") == fingerprint" in source
+    assert 'previous.get("fingerprint") == fingerprint' in source
     assert "Reusing dataset (source unchanged)" in source
     # The fingerprint must be persisted for the next run to compare against.
     assert '"fingerprint": fingerprint' in source
@@ -460,12 +468,14 @@ def test_sse_streaming_emits_log_lines(monkeypatch):
         ["QUEUED", "RUNNING", "COMPLETE"],
         sse_events=sse_events,
     )
+
     # Monkeypatch the SSE streaming function to use our fake
     def fake_sse_stream(api_obj, kernel_ref, version=None):
         api_obj.sse_stream_calls += 1
         return iter(sse_events)
+
     monkeypatch.setattr(kr, "_stream_kernel_logs_sse", fake_sse_stream)
-    
+
     rc = kr._poll_kernel(api, "user/kernel", emit_done=True)
     assert rc == 0
     events = _events()
@@ -485,26 +495,27 @@ def test_sse_streaming_fallback_to_polling(monkeypatch):
         ["QUEUED", "RUNNING", "COMPLETE"],
         log="[1/3] Running sub-stage 1.1.1\nSub-stage 1.1.1 completed in 5.2s",
     )
+
     # Monkeypatch the SSE streaming function to simulate failure
     def fake_sse_stream_fail(api_obj, kernel_ref, version=None):
         api_obj.sse_stream_calls += 1
         raise RuntimeError("SSE not available")
+
     monkeypatch.setattr(kr, "_stream_kernel_logs_sse", fake_sse_stream_fail)
-    
+
     # Monkeypatch kernels_output to create a local log file
     from pathlib import Path
-    
+
     def fake_kernels_output(kernel, path, file_pattern, force, quiet):
         log_dir = Path(path)
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file = log_dir / "kernel_run.log"
         log_file.write_text(
-            "[1/3] Running sub-stage 1.1.1\nSub-stage 1.1.1 completed in 5.2s\n",
-            encoding="utf-8"
+            "[1/3] Running sub-stage 1.1.1\nSub-stage 1.1.1 completed in 5.2s\n", encoding="utf-8"
         )
-    
+
     api.kernels_output = fake_kernels_output
-    
+
     rc = kr._poll_kernel(api, "user/kernel", emit_done=True)
     assert rc == 0
     events = _events()

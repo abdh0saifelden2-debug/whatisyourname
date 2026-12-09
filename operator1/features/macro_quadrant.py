@@ -24,6 +24,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.features.macro_alignment import (
+    align_yearly_series_to_daily as _align_yearly_to_daily,
+)
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -110,11 +114,6 @@ def _extract_yearly_value(
     return result if not result.empty else None
 
 
-from operator1.features.macro_alignment import (
-    align_yearly_series_to_daily as _align_yearly_to_daily,
-)
-
-
 def _classify_quadrant(
     growth_vs_trend: float,
     inflation_vs_target: float,
@@ -183,7 +182,11 @@ def compute_macro_quadrant(
     daily_inflation = _align_yearly_to_daily(inflation, cache.index)
 
     # Compute deviations
-    growth_vs_trend = daily_gdp - growth_trend if not np.isnan(growth_trend) else pd.Series(np.nan, index=cache.index)
+    growth_vs_trend = (
+        daily_gdp - growth_trend
+        if not np.isnan(growth_trend)
+        else pd.Series(np.nan, index=cache.index)
+    )
     inflation_vs_target = daily_inflation - inflation_target
 
     cache["macro_growth_vs_trend"] = growth_vs_trend
@@ -192,14 +195,17 @@ def compute_macro_quadrant(
 
     # Classify each day
     quadrants = pd.Series(
-        [_classify_quadrant(g, i) for g, i in zip(growth_vs_trend, inflation_vs_target)],
+        [
+            _classify_quadrant(g, i)
+            for g, i in zip(growth_vs_trend, inflation_vs_target, strict=False)
+        ],
         index=cache.index,
     )
 
     cache["macro_quadrant"] = quadrants
-    cache["macro_quadrant_numeric"] = quadrants.map(
-        lambda q: QUADRANT_NUMERIC.get(q, -1)
-    ).astype(float)
+    cache["macro_quadrant_numeric"] = quadrants.map(lambda q: QUADRANT_NUMERIC.get(q, -1)).astype(
+        float
+    )
     cache["macro_quadrant_numeric"] = cache["macro_quadrant_numeric"].replace(-1, np.nan)
     result.columns_added.extend(["macro_quadrant", "macro_quadrant_numeric"])
 
@@ -208,10 +214,7 @@ def compute_macro_quadrant(
         """Count how many of the last `window` days share the current label."""
         stability = pd.Series(np.nan, index=series.index)
         for i in range(len(series)):
-            if i < window - 1:
-                w = series.iloc[:i + 1]
-            else:
-                w = series.iloc[i - window + 1:i + 1]
+            w = series.iloc[: i + 1] if i < window - 1 else series.iloc[i - window + 1 : i + 1]
             current = series.iloc[i]
             if current == "unknown":
                 stability.iloc[i] = np.nan

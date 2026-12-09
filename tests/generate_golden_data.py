@@ -31,9 +31,11 @@ def main() -> int:
     FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
 
     from operator1.secrets_loader import load_secrets
+
     secrets = load_secrets()
 
     from operator1.clients.equity_provider import create_pit_client
+
     pit_client = create_pit_client("us_sec_edgar", secrets)
 
     # Search and profile
@@ -65,6 +67,7 @@ def main() -> int:
     # OHLCV fallback
     if quotes_df.empty:
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         quotes_df = fetch_ohlcv("AAPL", market_id="us_sec_edgar")
 
     # Build cache (simplified version of main.py Step 4)
@@ -78,7 +81,11 @@ def main() -> int:
         cache = pd.DataFrame(index=pd.bdate_range("2023-01-01", periods=504, freq="B"))
 
     # Merge statements via ffill
-    for _label, stmt_df in [("income", income_df), ("balance", balance_df), ("cashflow", cashflow_df)]:
+    for _label, stmt_df in [
+        ("income", income_df),
+        ("balance", balance_df),
+        ("cashflow", cashflow_df),
+    ]:
         if stmt_df.empty:
             continue
         date_col = "report_date" if "report_date" in stmt_df.columns else "filing_date"
@@ -86,7 +93,9 @@ def main() -> int:
             continue
         stmt_df[date_col] = pd.to_datetime(stmt_df[date_col])
         stmt_df = stmt_df.sort_values(date_col).drop_duplicates(subset=[date_col], keep="last")
-        ncols = [c for c in stmt_df.select_dtypes(include=["number"]).columns if "date" not in c.lower()]
+        ncols = [
+            c for c in stmt_df.select_dtypes(include=["number"]).columns if "date" not in c.lower()
+        ]
         if ncols:
             si = stmt_df.set_index(date_col)[ncols]
             ci = cache.index.union(si.index).sort_values()
@@ -108,6 +117,7 @@ def main() -> int:
 
     # Run derived variables
     from operator1.features.derived_variables import compute_derived_variables
+
     cache = compute_derived_variables(cache)
 
     cache.to_parquet(FIXTURE_DIR / "aapl_cache.parquet")

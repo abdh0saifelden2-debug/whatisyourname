@@ -105,14 +105,16 @@ def compute_product_metrics(
     cannibalization = 0.0
     if prior_segment_data:
         cannibalization = _compute_cannibalization(
-            segments, prior_segment_data.get("segments", {}),
+            segments,
+            prior_segment_data.get("segments", {}),
         )
 
     # --- Net new revenue percentage ---
     net_new_pct = 0.0
     if prior_segment_data:
         net_new_pct = _compute_net_new_revenue_pct(
-            segments, prior_segment_data.get("segments", {}),
+            segments,
+            prior_segment_data.get("segments", {}),
         )
 
     # --- Network effect score ---
@@ -170,17 +172,26 @@ def compute_product_metrics(
     cache["maturity_concentration"] = maturity_conc
 
     n_valid = sum(
-        1 for c in [
-            "segment_hhi", "dominant_segment_growth", "estimated_market_share",
-            "cannibalization_rate", "net_new_revenue_pct", "network_effect_score",
-            "input_cost_pressure", "growth_runway_quarters", "maturity_concentration",
+        1
+        for c in [
+            "segment_hhi",
+            "dominant_segment_growth",
+            "estimated_market_share",
+            "cannibalization_rate",
+            "net_new_revenue_pct",
+            "network_effect_score",
+            "input_cost_pressure",
+            "growth_runway_quarters",
+            "maturity_concentration",
         ]
         if c in cache.columns and cache[c].notna().any()
     )
     logger.info(
-        "Product metrics: HHI=%.3f, segments=%d, dominant_share=%.1f%%, "
-        "%d columns with data",
-        hhi, seg_count, dominant_share * 100, n_valid,
+        "Product metrics: HHI=%.3f, segments=%d, dominant_share=%.1f%%, %d columns with data",
+        hhi,
+        seg_count,
+        dominant_share * 100,
+        n_valid,
     )
 
     return cache
@@ -189,6 +200,7 @@ def compute_product_metrics(
 # ---------------------------------------------------------------------------
 # Helper functions
 # ---------------------------------------------------------------------------
+
 
 def _compute_hhi(segments: dict[str, float]) -> float:
     """Compute Herfindahl-Hirschman Index from segment revenue dict.
@@ -202,7 +214,7 @@ def _compute_hhi(segments: dict[str, float]) -> float:
     if total < EPSILON:
         return 1.0
     shares = [abs(v) / total for v in segments.values()]
-    return float(sum(s ** 2 for s in shares))
+    return float(sum(s**2 for s in shares))
 
 
 def _compute_cannibalization(
@@ -257,10 +269,7 @@ def _compute_net_new_revenue_pct(
     if total_current < EPSILON:
         return 0.0
 
-    new_rev = sum(
-        abs(v) for name, v in current.items()
-        if name not in prior
-    )
+    new_rev = sum(abs(v) for name, v in current.items() if name not in prior)
     return float(new_rev / total_current)
 
 
@@ -282,6 +291,7 @@ def _compute_input_cost_pressure(cache: pd.DataFrame) -> float:
 
     # Drop NaN and compute slope over last 252 days
     from operator1.freq_constants import get_periods_per_year
+
     valid = ratio.dropna().tail(get_periods_per_year())
     if len(valid) < 20:
         return np.nan
@@ -295,6 +305,7 @@ def _compute_input_cost_pressure(cache: pd.DataFrame) -> float:
         slope = float(np.sum((x - x_mean) * (y - y_mean)) / max(np.sum((x - x_mean) ** 2), EPSILON))
         # Annualize: slope * 252
         from operator1.freq_constants import get_periods_per_year
+
         return float(slope * get_periods_per_year())
     except Exception:
         return np.nan
@@ -306,8 +317,14 @@ def _compute_input_cost_pressure(cache: pd.DataFrame) -> float:
 
 # Country name patterns that map to "China" for tariff exposure scoring.
 _CHINA_PATTERNS = [
-    "china", "prc", "greater china", "mainland china",
-    "people's republic", "hong kong", "macau", "macao",
+    "china",
+    "prc",
+    "greater china",
+    "mainland china",
+    "people's republic",
+    "hong kong",
+    "macau",
+    "macao",
 ]
 
 # Broader Asia-Pacific pattern (weighted 0.5 for china_revenue_pct since
@@ -347,6 +364,7 @@ def _estimate_china_pct(geo_segments: dict[str, float]) -> float:
     # Load configurable APAC-to-China weight from scoring_weights.yml
     try:
         from operator1.scoring_weights import get_weight as _sw_get
+
         _apac_weight = float(_sw_get("geographic_metrics.china_apac_weight", 0.5))
     except Exception:
         _apac_weight = 0.5
@@ -397,10 +415,7 @@ def fetch_trade_policy_uncertainty() -> float | None:
     Returns the latest monthly value, or None if unavailable.
     """
     try:
-        url = (
-            "https://www.policyuncertainty.com/media/"
-            "Trade_Policy_Uncertainty_Index.csv"
-        )
+        url = "https://www.policyuncertainty.com/media/Trade_Policy_Uncertainty_Index.csv"
         df = pd.read_csv(url, timeout=15)
 
         # The CSV has columns: Year, Month, TPU_Index (or similar)
@@ -488,8 +503,14 @@ def compute_geographic_metrics(
     cache["tariff_exposure_score"] = tariff_score
 
     n_computed = sum(
-        1 for col in ["geo_hhi", "china_revenue_pct", "supply_chain_geo_hhi",
-                       "trade_policy_uncertainty", "tariff_exposure_score"]
+        1
+        for col in [
+            "geo_hhi",
+            "china_revenue_pct",
+            "supply_chain_geo_hhi",
+            "trade_policy_uncertainty",
+            "tariff_exposure_score",
+        ]
         if col in cache.columns and cache[col].notna().any()
     )
     if n_computed > 0:
@@ -510,6 +531,7 @@ def compute_geographic_metrics(
 # ---------------------------------------------------------------------------
 # Operational Efficiency Features (Phase 5 enhancement)
 # ---------------------------------------------------------------------------
+
 
 def compute_operational_efficiency(cache: pd.DataFrame) -> pd.DataFrame:
     """Compute turnover ratios and operational efficiency metrics.
@@ -569,8 +591,14 @@ def compute_operational_efficiency(cache: pd.DataFrame) -> pd.DataFrame:
         result["capex_intensity"] = capex.astype(float).abs() / safe_rev
 
     n_new = sum(
-        1 for c in ("inventory_turnover", "receivables_turnover", "payables_turnover",
-                     "sga_efficiency", "capex_intensity")
+        1
+        for c in (
+            "inventory_turnover",
+            "receivables_turnover",
+            "payables_turnover",
+            "sga_efficiency",
+            "capex_intensity",
+        )
         if c in result.columns and c not in cache.columns
     )
     if n_new > 0:

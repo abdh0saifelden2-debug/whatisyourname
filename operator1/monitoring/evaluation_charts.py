@@ -97,6 +97,7 @@ def _sorted_dict(mapping: dict[str, Any]) -> list[tuple[str, Any]]:
     ``size_stratified_coverage`` keys look like ``"0-19 (too small...)"``. Sorted
     as strings, ``"100+"`` would come before ``"20-99"``.
     """
+
     def key(item: tuple[str, Any]) -> tuple[int, str]:
         label = str(item[0])
         head = label.split("-")[0].split("+")[0].strip()
@@ -133,8 +134,7 @@ def rangebreaks(index: Any) -> list[dict[str, Any]] | None:
             if gap > min_gap:
                 buckets.setdefault(gap - min_gap, []).append(start + min_gap)
         breaks = [
-            {"values": [d.isoformat() for d in dates],
-             "dvalue": int(delta.total_seconds() * 1000)}
+            {"values": [d.isoformat() for d in dates], "dvalue": int(delta.total_seconds() * 1000)}
             for delta, dates in buckets.items()
         ]
         return breaks or None
@@ -190,29 +190,35 @@ def coverage_vs_nominal(report: dict[str, Any]) -> go.Figure | None:
         return None
 
     fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=keep,
-        y=measured,
-        name="measured",
-        marker_color=_MEASURED,
-        text=[f"n={c}" for c in counts],
-        textposition="outside",
-        hovertemplate="%{x}<br>coverage %{y:.3f}<br>%{text}<extra></extra>",
-    ))
-    fig.add_trace(go.Scatter(
-        x=keep,
-        y=[NOMINAL_COVERAGE] * len(keep),
-        name=f"nominal {NOMINAL_COVERAGE:.0%}",
-        mode="lines+markers",
-        line={"color": _NOMINAL_REF, "dash": "dash"},
-        hovertemplate="nominal %{y:.2f}<extra></extra>",
-    ))
-    fig.update_layout(_layout(
-        "Interval coverage vs nominal",
-        yaxis={"title": "coverage", "range": [0, 1.05]},
-        barmode="group",
-        legend={"orientation": "h", "y": -0.2},
-    ))
+    fig.add_trace(
+        go.Bar(
+            x=keep,
+            y=measured,
+            name="measured",
+            marker_color=_MEASURED,
+            text=[f"n={c}" for c in counts],
+            textposition="outside",
+            hovertemplate="%{x}<br>coverage %{y:.3f}<br>%{text}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=keep,
+            y=[NOMINAL_COVERAGE] * len(keep),
+            name=f"nominal {NOMINAL_COVERAGE:.0%}",
+            mode="lines+markers",
+            line={"color": _NOMINAL_REF, "dash": "dash"},
+            hovertemplate="nominal %{y:.2f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        _layout(
+            "Interval coverage vs nominal",
+            yaxis={"title": "coverage", "range": [0, 1.05]},
+            barmode="group",
+            legend={"orientation": "h", "y": -0.2},
+        )
+    )
     return fig
 
 
@@ -233,10 +239,14 @@ def width_by_horizon(report: dict[str, Any]) -> go.Figure | None:
             widths.append(w)
     if not widths:
         return None
-    fig = go.Figure(go.Bar(
-        x=keep, y=widths, marker_color=_MEASURED,
-        hovertemplate="%{x}<br>width %{y:.4f}<extra></extra>",
-    ))
+    fig = go.Figure(
+        go.Bar(
+            x=keep,
+            y=widths,
+            marker_color=_MEASURED,
+            hovertemplate="%{x}<br>width %{y:.4f}<extra></extra>",
+        )
+    )
     fig.update_layout(_layout("Mean interval width", yaxis={"title": "width"}))
     return fig
 
@@ -265,18 +275,25 @@ def coverage_width_scatter(report: dict[str, Any]) -> go.Figure | None:
     if not xs:
         return None
     fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=xs, y=ys, mode="markers+text", text=labels,
-        textposition="top center",
-        marker={"size": 12, "color": _MEASURED},
-        hovertemplate="%{text}<br>width %{x:.4f}<br>coverage %{y:.3f}<extra></extra>",
-    ))
+    fig.add_trace(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="markers+text",
+            text=labels,
+            textposition="top center",
+            marker={"size": 12, "color": _MEASURED},
+            hovertemplate="%{text}<br>width %{x:.4f}<br>coverage %{y:.3f}<extra></extra>",
+        )
+    )
     fig.add_hline(y=NOMINAL_COVERAGE, line={"color": _NOMINAL_REF, "dash": "dash"})
-    fig.update_layout(_layout(
-        "Calibration plane (coverage vs width)",
-        xaxis={"title": "mean width"},
-        yaxis={"title": "coverage", "range": [0, 1.05]},
-    ))
+    fig.update_layout(
+        _layout(
+            "Calibration plane (coverage vs width)",
+            xaxis={"title": "mean width"},
+            yaxis={"title": "coverage", "range": [0, 1.05]},
+        )
+    )
     return fig
 
 
@@ -297,12 +314,15 @@ def cwc_series(report: dict[str, Any]) -> go.Figure | None:
             vals.append(v)
     if not vals:
         return None
-    fig = go.Figure(go.Bar(
-        x=keep, y=vals, marker_color=_NOMINAL_REF,
-        hovertemplate="%{x}<br>CWC %{y:.4f}<extra></extra>",
-    ))
-    fig.update_layout(_layout("Coverage-width criterion (lower is better)",
-                              yaxis={"title": "CWC"}))
+    fig = go.Figure(
+        go.Bar(
+            x=keep,
+            y=vals,
+            marker_color=_NOMINAL_REF,
+            hovertemplate="%{x}<br>CWC %{y:.4f}<extra></extra>",
+        )
+    )
+    fig.update_layout(_layout("Coverage-width criterion (lower is better)", yaxis={"title": "CWC"}))
     return fig
 
 
@@ -324,15 +344,21 @@ def winkler_series(report: dict[str, Any]) -> go.Figure | None:
             vals.append(v)
     if not vals:
         return None
-    fig = go.Figure(go.Scatter(
-        x=keep, y=vals, mode="lines+markers",
-        marker={"size": 10, "color": _MEASURED},
-        hovertemplate="%{x}<br>winkler %{y:.4f}<extra></extra>",
-    ))
-    fig.update_layout(_layout(
-        "Winkler interval score (no natural zero)",
-        yaxis={"title": "score"},
-    ))
+    fig = go.Figure(
+        go.Scatter(
+            x=keep,
+            y=vals,
+            mode="lines+markers",
+            marker={"size": 10, "color": _MEASURED},
+            hovertemplate="%{x}<br>winkler %{y:.4f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        _layout(
+            "Winkler interval score (no natural zero)",
+            yaxis={"title": "score"},
+        )
+    )
     return fig
 
 
@@ -355,19 +381,30 @@ def size_stratified_coverage_chart(report: dict[str, Any]) -> go.Figure | None:
     if not vals:
         return None
     fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=keep, y=vals, marker_color=_MEASURED,
-        hovertemplate="%{x}<br>coverage %{y:.3f}<extra></extra>",
-    ))
-    fig.add_trace(go.Scatter(
-        x=keep, y=[NOMINAL_COVERAGE] * len(keep), name="nominal",
-        mode="lines", line={"color": _NOMINAL_REF, "dash": "dash"},
-    ))
-    fig.update_layout(_layout(
-        "Coverage by interval width (size-stratified)",
-        yaxis={"title": "coverage", "range": [0, 1.05]},
-        legend={"orientation": "h", "y": -0.2},
-    ))
+    fig.add_trace(
+        go.Bar(
+            x=keep,
+            y=vals,
+            marker_color=_MEASURED,
+            hovertemplate="%{x}<br>coverage %{y:.3f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=keep,
+            y=[NOMINAL_COVERAGE] * len(keep),
+            name="nominal",
+            mode="lines",
+            line={"color": _NOMINAL_REF, "dash": "dash"},
+        )
+    )
+    fig.update_layout(
+        _layout(
+            "Coverage by interval width (size-stratified)",
+            yaxis={"title": "coverage", "range": [0, 1.05]},
+            legend={"orientation": "h", "y": -0.2},
+        )
+    )
     return fig
 
 
@@ -385,18 +422,31 @@ def hit_rate_series(report: dict[str, Any]) -> go.Figure | None:
     if not vals:
         return None
     fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=keep, y=vals, marker_color=_MEASURED, name="hit rate",
-        hovertemplate="%{x}<br>hit rate %{y:.3f}<extra></extra>",
-    ))
-    fig.add_trace(go.Scatter(
-        x=keep, y=[0.5] * len(keep), name="coin flip",
-        mode="lines", line={"color": _WARN, "dash": "dot"},
-    ))
-    fig.update_layout(_layout(
-        "Directional hit rate", yaxis={"title": "hit rate", "range": [0, 1.05]},
-        legend={"orientation": "h", "y": -0.2},
-    ))
+    fig.add_trace(
+        go.Bar(
+            x=keep,
+            y=vals,
+            marker_color=_MEASURED,
+            name="hit rate",
+            hovertemplate="%{x}<br>hit rate %{y:.3f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=keep,
+            y=[0.5] * len(keep),
+            name="coin flip",
+            mode="lines",
+            line={"color": _WARN, "dash": "dot"},
+        )
+    )
+    fig.update_layout(
+        _layout(
+            "Directional hit rate",
+            yaxis={"title": "hit rate", "range": [0, 1.05]},
+            legend={"orientation": "h", "y": -0.2},
+        )
+    )
     return fig
 
 
@@ -405,7 +455,9 @@ def hit_rate_series(report: dict[str, Any]) -> go.Figure | None:
 # ---------------------------------------------------------------------------
 
 
-def _ic_block(report: dict[str, Any], horizon: str | None = None) -> tuple[str, dict[str, Any]] | None:
+def _ic_block(
+    report: dict[str, Any], horizon: str | None = None
+) -> tuple[str, dict[str, Any]] | None:
     """Pick a usable ``cross_sectional`` block, preferring *horizon*.
 
     Each horizon has its own target date, so a cross-section must be built from
@@ -444,17 +496,23 @@ def rank_ic_series(report: dict[str, Any], horizon: str | None = None) -> go.Fig
     if not xs:
         return None
 
-    fig = go.Figure(go.Scatter(
-        x=xs, y=ys, mode="lines+markers",
-        marker={"size": 7, "color": _MEASURED},
-        hovertemplate="%{x}<br>rank IC %{y:.4f}<extra></extra>",
-    ))
+    fig = go.Figure(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="lines+markers",
+            marker={"size": 7, "color": _MEASURED},
+            hovertemplate="%{x}<br>rank IC %{y:.4f}<extra></extra>",
+        )
+    )
     fig.add_hline(y=0.0, line={"color": "#666", "width": 1})
-    fig.update_layout(_layout(
-        f"Cross-sectional rank IC ({h})",
-        xaxis={"title": "target date", "rangebreaks": rangebreaks(xs)},
-        yaxis={"title": "rank IC"},
-    ))
+    fig.update_layout(
+        _layout(
+            f"Cross-sectional rank IC ({h})",
+            xaxis={"title": "target date", "rangebreaks": rangebreaks(xs)},
+            yaxis={"title": "rank IC"},
+        )
+    )
     return fig
 
 
@@ -482,14 +540,20 @@ def quantile_spread(report: dict[str, Any], horizon: str | None = None) -> go.Fi
         return None
     mono = block.get("monotonic")
     suffix = "" if mono is None else f" -- monotonic: {bool(mono)}"
-    fig = go.Figure(go.Bar(
-        x=keep, y=vals,
-        marker_color=[_MEASURED if (mono in (None, True)) else _WARN] * len(keep),
-        hovertemplate="bucket %{x}<br>mean realised %{y:.5f}<extra></extra>",
-    ))
-    fig.update_layout(_layout(
-        f"Quantile spread ({h}){suffix}", yaxis={"title": "mean realised"},
-    ))
+    fig = go.Figure(
+        go.Bar(
+            x=keep,
+            y=vals,
+            marker_color=[_MEASURED if (mono in (None, True)) else _WARN] * len(keep),
+            hovertemplate="bucket %{x}<br>mean realised %{y:.5f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        _layout(
+            f"Quantile spread ({h}){suffix}",
+            yaxis={"title": "mean realised"},
+        )
+    )
     return fig
 
 
@@ -516,23 +580,33 @@ def coverage_history(history: list[dict[str, Any]]) -> go.Figure | None:
             ys.append(v)
         if xs:
             added = True
-            fig.add_trace(go.Scatter(
-                x=xs, y=ys, mode="lines+markers", name=h,
-                hovertemplate="%{x}<br>" + h + " %{y:.3f}<extra></extra>",
-            ))
+            fig.add_trace(
+                go.Scatter(
+                    x=xs,
+                    y=ys,
+                    mode="lines+markers",
+                    name=h,
+                    hovertemplate="%{x}<br>" + h + " %{y:.3f}<extra></extra>",
+                )
+            )
     if not added:
         return None
-    fig.add_trace(go.Scatter(
-        x=[str(history[0].get("generated_at", "")), str(history[-1].get("generated_at", ""))],
-        y=[NOMINAL_COVERAGE, NOMINAL_COVERAGE],
-        name="nominal", mode="lines",
-        line={"color": _NOMINAL_REF, "dash": "dash"},
-    ))
-    fig.update_layout(_layout(
-        "Coverage over successive scoring runs",
-        yaxis={"title": "coverage", "range": [0, 1.05]},
-        legend={"orientation": "h", "y": -0.2},
-    ))
+    fig.add_trace(
+        go.Scatter(
+            x=[str(history[0].get("generated_at", "")), str(history[-1].get("generated_at", ""))],
+            y=[NOMINAL_COVERAGE, NOMINAL_COVERAGE],
+            name="nominal",
+            mode="lines",
+            line={"color": _NOMINAL_REF, "dash": "dash"},
+        )
+    )
+    fig.update_layout(
+        _layout(
+            "Coverage over successive scoring runs",
+            yaxis={"title": "coverage", "range": [0, 1.05]},
+            legend={"orientation": "h", "y": -0.2},
+        )
+    )
     return fig
 
 
@@ -544,23 +618,23 @@ def coverage_history(history: list[dict[str, Any]]) -> go.Figure | None:
 # in the KeyError message, so an unknown name tells the caller what does exist.
 CHART_FUNCTIONS: dict[str, tuple[Callable[..., go.Figure | None], str]] = {
     "coverage_vs_nominal": (
-        coverage_vs_nominal, "Measured coverage per horizon against the 90% target"),
+        coverage_vs_nominal,
+        "Measured coverage per horizon against the 90% target",
+    ),
     "coverage_width_scatter": (
-        coverage_width_scatter, "Calibration plane: coverage against interval width"),
-    "width_by_horizon": (
-        width_by_horizon, "Mean interval width per horizon"),
-    "cwc_series": (
-        cwc_series, "Coverage-width criterion per horizon (lower is better)"),
-    "winkler_series": (
-        winkler_series, "Winkler interval score per horizon"),
+        coverage_width_scatter,
+        "Calibration plane: coverage against interval width",
+    ),
+    "width_by_horizon": (width_by_horizon, "Mean interval width per horizon"),
+    "cwc_series": (cwc_series, "Coverage-width criterion per horizon (lower is better)"),
+    "winkler_series": (winkler_series, "Winkler interval score per horizon"),
     "size_stratified_coverage": (
-        size_stratified_coverage_chart, "Coverage within interval-width strata"),
-    "hit_rate_series": (
-        hit_rate_series, "Directional hit rate per horizon"),
-    "rank_ic_series": (
-        rank_ic_series, "Cross-sectional rank IC over time"),
-    "quantile_spread": (
-        quantile_spread, "Mean realised return per quantile bucket"),
+        size_stratified_coverage_chart,
+        "Coverage within interval-width strata",
+    ),
+    "hit_rate_series": (hit_rate_series, "Directional hit rate per horizon"),
+    "rank_ic_series": (rank_ic_series, "Cross-sectional rank IC over time"),
+    "quantile_spread": (quantile_spread, "Mean realised return per quantile bucket"),
 }
 
 # Charts shown by default. ``coverage_history`` is deliberately absent: it needs
@@ -596,10 +670,7 @@ def build_charts(
         names = DEFAULT_CHARTS
     unknown = [n for n in names if n not in CHART_FUNCTIONS]
     if unknown:
-        raise KeyError(
-            f"unknown chart(s) {sorted(unknown)}; "
-            f"known: {sorted(CHART_FUNCTIONS)}"
-        )
+        raise KeyError(f"unknown chart(s) {sorted(unknown)}; known: {sorted(CHART_FUNCTIONS)}")
 
     out: dict[str, go.Figure] = {}
     for name in names:
@@ -610,7 +681,9 @@ def build_charts(
             import logging
 
             logging.getLogger(__name__).warning(
-                "chart %s failed to build: %s", name, exc,
+                "chart %s failed to build: %s",
+                name,
+                exc,
             )
             continue
         if fig is not None:

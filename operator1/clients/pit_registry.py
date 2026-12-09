@@ -34,24 +34,25 @@ logger = logging.getLogger(__name__)
 # Data classes
 # ---------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class MarketInfo:
     """Metadata for a single supported market / exchange."""
 
-    market_id: str          # unique key, e.g. "us_sec_edgar"
-    country: str            # display name, e.g. "United States"
-    country_code: str       # ISO-2, e.g. "US"
-    region: str             # continent/group, e.g. "North America"
-    exchange: str           # exchange name(s), e.g. "NYSE / NASDAQ"
-    market_cap: str         # human-readable, e.g. "$50T"
-    pit_api_name: str       # data source label, e.g. "SEC EDGAR"
-    pit_api_url: str        # base URL of the PIT API
+    market_id: str  # unique key, e.g. "us_sec_edgar"
+    country: str  # display name, e.g. "United States"
+    country_code: str  # ISO-2, e.g. "US"
+    region: str  # continent/group, e.g. "North America"
+    exchange: str  # exchange name(s), e.g. "NYSE / NASDAQ"
+    market_cap: str  # human-readable, e.g. "$50T"
+    pit_api_name: str  # data source label, e.g. "SEC EDGAR"
+    pit_api_url: str  # base URL of the PIT API
     requires_api_key: bool  # whether an API key is needed
-    tier: int = 1           # 1 = launch, 2 = stretch
-    phase: int = 1          # implementation phase (1 or 2)
-    client_module: str = "" # dotted path to the client class module
+    tier: int = 1  # 1 = launch, 2 = stretch
+    phase: int = 1  # implementation phase (1 or 2)
+    client_module: str = ""  # dotted path to the client class module
     personal_data_level: str = "none"  # none | low | medium | high
-    input_requirements: str = ""       # human-readable API registration requirements
+    input_requirements: str = ""  # human-readable API registration requirements
 
 
 @dataclass
@@ -60,13 +61,13 @@ class CompanyListing:
 
     ticker: str
     name: str
-    cik: str = ""           # SEC CIK or equivalent filing ID
+    cik: str = ""  # SEC CIK or equivalent filing ID
     isin: str = ""
     exchange: str = ""
     sector: str = ""
     industry: str = ""
     country: str = ""
-    market_id: str = ""     # back-reference to MarketInfo.market_id
+    market_id: str = ""  # back-reference to MarketInfo.market_id
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +92,6 @@ MARKETS: dict[str, MarketInfo] = {
         personal_data_level="low",
         input_requirements="Email address (as User-Agent header)",
     ),
-
     # --- Europe ---
     "uk_companies_house": MarketInfo(
         market_id="uk_companies_house",
@@ -151,7 +151,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=1,
         client_module="operator1.clients.eu_esef_wrapper",
     ),
-
     # --- Asia ---
     "jp_jquants": MarketInfo(
         market_id="jp_jquants",
@@ -199,7 +198,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.tw_mops_wrapper",
     ),
-
     # --- South America ---
     "br_cvm": MarketInfo(
         market_id="br_cvm",
@@ -229,9 +227,7 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.cl_cmf_wrapper",
     ),
-
     # --- Phase 2: New markets (Tier 2) ---
-
     # North America
     "ca_sedar": MarketInfo(
         market_id="ca_sedar",
@@ -247,7 +243,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.ca_sedar",
     ),
-
     # Oceania
     "au_asx": MarketInfo(
         market_id="au_asx",
@@ -263,7 +258,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.au_asx",
     ),
-
     # Asia (additional)
     "in_bse": MarketInfo(
         market_id="in_bse",
@@ -321,7 +315,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.sg_sgx",
     ),
-
     # Latin America (additional)
     "mx_bmv": MarketInfo(
         market_id="mx_bmv",
@@ -337,7 +330,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.mx_bmv",
     ),
-
     # Africa
     "za_jse": MarketInfo(
         market_id="za_jse",
@@ -353,7 +345,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.za_jse",
     ),
-
     # Europe (additional -- non-ESEF)
     "ch_six": MarketInfo(
         market_id="ch_six",
@@ -369,7 +360,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.ch_six",
     ),
-
     # Europe (ESEF-based -- reuse eu_esef_wrapper with country filter)
     "nl_esef": MarketInfo(
         market_id="nl_esef",
@@ -427,7 +417,6 @@ MARKETS: dict[str, MarketInfo] = {
         phase=2,
         client_module="operator1.clients.eu_esef_wrapper",
     ),
-
     # Middle East
     "sa_tadawul": MarketInfo(
         market_id="sa_tadawul",
@@ -464,30 +453,30 @@ MARKETS: dict[str, MarketInfo] = {
 # Macro economic data API registry (free, per-region)
 # ---------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class MacroAPIInfo:
     """Metadata for a free macroeconomic data API."""
 
-    macro_id: str           # unique key, e.g. "us_fred"
-    country: str            # display name
-    country_code: str       # ISO-2
-    region: str             # continent/group
-    api_name: str           # e.g. "FRED"
-    api_url: str            # base URL
+    macro_id: str  # unique key, e.g. "us_fred"
+    country: str  # display name
+    country_code: str  # ISO-2
+    region: str  # continent/group
+    api_name: str  # e.g. "FRED"
+    api_url: str  # base URL
     requires_api_key: bool
-    description: str        # what it provides
+    description: str  # what it provides
     # Key series IDs for survival mode analysis
-    series_gdp: str = ""           # GDP series ID
-    series_inflation: str = ""     # CPI / inflation rate
-    series_interest_rate: str = "" # policy / benchmark rate
+    series_gdp: str = ""  # GDP series ID
+    series_inflation: str = ""  # CPI / inflation rate
+    series_interest_rate: str = ""  # policy / benchmark rate
     series_unemployment: str = ""  # unemployment rate
-    series_currency: str = ""      # exchange rate vs USD
+    series_currency: str = ""  # exchange rate vs USD
 
 
 # Maps each market's country_code to its macro data source.
 # Every region gets at least one free macro API for survival analysis.
 MACRO_APIS: dict[str, MacroAPIInfo] = {
-
     # --- North America ---
     "us_fred": MacroAPIInfo(
         macro_id="us_fred",
@@ -504,7 +493,6 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
         series_unemployment="UNRATE",
         series_currency="DTWEXBGS",
     ),
-
     # --- Europe ---
     "eu_ecb": MacroAPIInfo(
         macro_id="eu_ecb",
@@ -566,7 +554,6 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
         series_unemployment="001688527",
         series_currency="",  # uses ECB EUR/USD
     ),
-
     # --- Asia ---
     "jp_estat": MacroAPIInfo(
         macro_id="jp_estat",
@@ -613,7 +600,6 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
         series_unemployment="LF01A1S",
         series_currency="",  # use FRED
     ),
-
     # --- South America ---
     "br_bcb": MacroAPIInfo(
         macro_id="br_bcb",
@@ -645,7 +631,6 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
         series_unemployment="TASA_DESOCUPACION",
         series_currency="TCO_DOLAR",
     ),
-
     # --- Latin America (additional) ---
     "mx_banxico": MacroAPIInfo(
         macro_id="mx_banxico",
@@ -656,7 +641,7 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
         api_url="https://www.banxico.org.mx/SieAPIRest/",
         requires_api_key=True,  # free registration at banxico.org.mx
         description="Banxico central bank: interest rate, inflation, FX; wbgapi fallback for GDP/unemployment",
-        series_gdp="",           # GDP from wbgapi fallback
+        series_gdp="",  # GDP from wbgapi fallback
         series_inflation="SP74665",
         series_interest_rate="SF61745",
         series_unemployment="",  # unemployment from wbgapi fallback
@@ -665,10 +650,7 @@ MACRO_APIS: dict[str, MacroAPIInfo] = {
 }
 
 # Map country_code -> macro_id for quick lookup from market selection
-_COUNTRY_TO_MACRO: dict[str, str] = {
-    api.country_code: api.macro_id
-    for api in MACRO_APIS.values()
-}
+_COUNTRY_TO_MACRO: dict[str, str] = {api.country_code: api.macro_id for api in MACRO_APIS.values()}
 # EU markets (FR, DE) should also map to eu_ecb as a fallback
 _COUNTRY_TO_MACRO.setdefault("FR", "eu_ecb")
 _COUNTRY_TO_MACRO.setdefault("DE", "eu_ecb")
@@ -712,6 +694,7 @@ def get_all_macro_apis() -> list[MacroAPIInfo]:
 # Lookup helpers
 # ---------------------------------------------------------------------------
 
+
 def get_regions() -> list[str]:
     """Return a sorted list of unique region names."""
     regions = sorted({m.region for m in MARKETS.values()})
@@ -750,8 +733,10 @@ def get_market_summary_for_llm() -> str:
     call (no brute-force cross-region search needed).
     """
     lines = []
-    for m in sorted(MARKETS.values(), key=lambda x: (x.tier, x.market_id)):
-        lines.append(f"  {m.market_id}: {m.country} ({m.exchange})")
+    lines.extend(
+        f"  {m.market_id}: {m.country} ({m.exchange})"
+        for m in sorted(MARKETS.values(), key=lambda x: (x.tier, x.market_id))
+    )
     return "\n".join(lines)
 
 
@@ -761,9 +746,10 @@ def format_region_menu() -> str:
     for idx, region in enumerate(get_regions(), 1):
         markets = get_markets_by_region(region)
         total_markets = len(markets)
-        lines.append(f"  {idx}. {region} ({total_markets} market{'s' if total_markets != 1 else ''})")
-        for m in markets:
-            lines.append(f"       - {m.country} ({m.exchange}) -- {m.pit_api_name}")
+        lines.append(
+            f"  {idx}. {region} ({total_markets} market{'s' if total_markets != 1 else ''})"
+        )
+        lines.extend(f"       - {m.country} ({m.exchange}) -- {m.pit_api_name}" for m in markets)
     lines.append("")
     return "\n".join(lines)
 

@@ -39,6 +39,7 @@ class HTTPError(Exception):
 # Cache helpers
 # ---------------------------------------------------------------------------
 
+
 def _cache_key(url: str, params: dict[str, Any] | None) -> str:
     """Deterministic hash for a request (URL + sorted params)."""
     raw = url + json.dumps(params or {}, sort_keys=True)
@@ -83,6 +84,7 @@ def _write_cache(cache_dir: str, key: str, data: Any) -> None:
 # API key injection
 # ---------------------------------------------------------------------------
 
+
 def inject_api_key(url: str, api_key: str) -> str:
     """Append ``apikey=<key>`` to *url* using the correct separator.
 
@@ -101,19 +103,18 @@ _last_request_time_by_host: dict[str, float] = {}
 # Per-host rate limits (calls per second). APIs with known limits get
 # specific values; others fall back to the global config default.
 _HOST_RATE_LIMITS: dict[str, float] = {
-    "data.sec.gov": 10.0,            # SEC allows 10/s with User-Agent
+    "data.sec.gov": 10.0,  # SEC allows 10/s with User-Agent
     "efts.sec.gov": 10.0,
     "www.sec.gov": 10.0,
     "api.company-information.service.gov.uk": 2.0,  # Companies House: 600/5min
     "filings.xbrl.org": 2.0,
     "api.edinet-fsa.go.jp": 2.0,
-    "opendart.fss.or.kr": 1.0,       # DART: 1000/day, be conservative
-    "mops.twse.com.tw": 1.0,         # TWSE: no documented limit, be polite
+    "opendart.fss.or.kr": 1.0,  # DART: 1000/day, be conservative
+    "mops.twse.com.tw": 1.0,  # TWSE: no documented limit, be polite
     "www.twse.com.tw": 1.0,
     "dados.cvm.gov.br": 2.0,
     "www.cmfchile.cl": 1.0,
-
-    "api.openfigi.com": 0.4,          # OpenFIGI: 25/min without key
+    "api.openfigi.com": 0.4,  # OpenFIGI: 25/min without key
 }
 
 
@@ -121,6 +122,7 @@ def _extract_host(url: str) -> str:
     """Extract the hostname from a URL for per-host rate limiting."""
     try:
         from urllib.parse import urlparse
+
         return urlparse(url).hostname or "unknown"
     except Exception:
         return "unknown"
@@ -155,6 +157,7 @@ def _rate_limit_sleep(calls_per_second: float, host: str = "") -> None:
 # ---------------------------------------------------------------------------
 # Core GET with retries + caching
 # ---------------------------------------------------------------------------
+
 
 def cached_get(
     url: str,
@@ -215,18 +218,23 @@ def cached_get(
         t0 = time.time()
         try:
             resp = requests.get(
-                url, params=params, headers=headers, timeout=timeout,
+                url,
+                params=params,
+                headers=headers,
+                timeout=timeout,
             )
             elapsed = time.time() - t0
 
             # Log the request
-            _request_log.append({
-                "url": _sanitise_url(url),
-                "status": resp.status_code,
-                "elapsed_s": round(elapsed, 3),
-                "attempt": attempt,
-                "cached": False,
-            })
+            _request_log.append(
+                {
+                    "url": _sanitise_url(url),
+                    "status": resp.status_code,
+                    "elapsed_s": round(elapsed, 3),
+                    "attempt": attempt,
+                    "cached": False,
+                }
+            )
 
             if resp.status_code == 200:
                 data = resp.json()
@@ -239,38 +247,45 @@ def cached_get(
 
             # Respect Retry-After header
             retry_after = resp.headers.get("Retry-After")
-            if retry_after:
-                wait = float(retry_after)
-            else:
-                wait = backoff ** attempt
+            wait = float(retry_after) if retry_after else backoff**attempt
 
             logger.warning(
                 "HTTP %d on attempt %d/%d for %s -- retrying in %.1fs",
-                resp.status_code, attempt, max_retries, _sanitise_url(url), wait,
+                resp.status_code,
+                attempt,
+                max_retries,
+                _sanitise_url(url),
+                wait,
             )
             last_exc = HTTPError(url, resp.status_code, resp.text[:200])
             time.sleep(wait)
 
         except requests.RequestException as exc:
             elapsed = time.time() - t0
-            _request_log.append({
-                "url": _sanitise_url(url),
-                "status": None,
-                "elapsed_s": round(elapsed, 3),
-                "attempt": attempt,
-                "cached": False,
-                "error": str(exc),
-            })
+            _request_log.append(
+                {
+                    "url": _sanitise_url(url),
+                    "status": None,
+                    "elapsed_s": round(elapsed, 3),
+                    "attempt": attempt,
+                    "cached": False,
+                    "error": str(exc),
+                }
+            )
             last_exc = exc
-            wait = backoff ** attempt
+            wait = backoff**attempt
             logger.warning(
                 "Request error on attempt %d/%d: %s -- retrying in %.1fs",
-                attempt, max_retries, exc, wait,
+                attempt,
+                max_retries,
+                exc,
+                wait,
             )
             time.sleep(wait)
 
     raise HTTPError(
-        url, getattr(last_exc, "status_code", 0),
+        url,
+        getattr(last_exc, "status_code", 0),
         f"All {max_retries} retries exhausted: {last_exc}",
     )
 
@@ -278,6 +293,7 @@ def cached_get(
 # ---------------------------------------------------------------------------
 # Core POST with retries + caching
 # ---------------------------------------------------------------------------
+
 
 def cached_post(
     url: str,
@@ -350,22 +366,30 @@ def cached_post(
         try:
             if json_data is not None:
                 resp = requests.post(
-                    url, json=json_data, headers=headers, timeout=timeout,
+                    url,
+                    json=json_data,
+                    headers=headers,
+                    timeout=timeout,
                 )
             else:
                 resp = requests.post(
-                    url, data=form_data, headers=headers, timeout=timeout,
+                    url,
+                    data=form_data,
+                    headers=headers,
+                    timeout=timeout,
                 )
             elapsed = time.time() - t0
 
-            _request_log.append({
-                "url": _sanitise_url(url),
-                "method": "POST",
-                "status": resp.status_code,
-                "elapsed_s": round(elapsed, 3),
-                "attempt": attempt,
-                "cached": False,
-            })
+            _request_log.append(
+                {
+                    "url": _sanitise_url(url),
+                    "method": "POST",
+                    "status": resp.status_code,
+                    "elapsed_s": round(elapsed, 3),
+                    "attempt": attempt,
+                    "cached": False,
+                }
+            )
 
             if resp.status_code == 200:
                 try:
@@ -380,36 +404,46 @@ def cached_post(
                 raise HTTPError(url, resp.status_code, resp.text[:200])
 
             retry_after = resp.headers.get("Retry-After")
-            wait = float(retry_after) if retry_after else backoff ** attempt
+            wait = float(retry_after) if retry_after else backoff**attempt
 
             logger.warning(
                 "HTTP %d (POST) on attempt %d/%d for %s -- retrying in %.1fs",
-                resp.status_code, attempt, max_retries, _sanitise_url(url), wait,
+                resp.status_code,
+                attempt,
+                max_retries,
+                _sanitise_url(url),
+                wait,
             )
             last_exc = HTTPError(url, resp.status_code, resp.text[:200])
             time.sleep(wait)
 
         except requests.RequestException as exc:
             elapsed = time.time() - t0
-            _request_log.append({
-                "url": _sanitise_url(url),
-                "method": "POST",
-                "status": None,
-                "elapsed_s": round(elapsed, 3),
-                "attempt": attempt,
-                "cached": False,
-                "error": str(exc),
-            })
+            _request_log.append(
+                {
+                    "url": _sanitise_url(url),
+                    "method": "POST",
+                    "status": None,
+                    "elapsed_s": round(elapsed, 3),
+                    "attempt": attempt,
+                    "cached": False,
+                    "error": str(exc),
+                }
+            )
             last_exc = exc
-            wait = backoff ** attempt
+            wait = backoff**attempt
             logger.warning(
                 "POST error on attempt %d/%d: %s -- retrying in %.1fs",
-                attempt, max_retries, exc, wait,
+                attempt,
+                max_retries,
+                exc,
+                wait,
             )
             time.sleep(wait)
 
     raise HTTPError(
-        url, getattr(last_exc, "status_code", 0),
+        url,
+        getattr(last_exc, "status_code", 0),
         f"All {max_retries} retries exhausted: {last_exc}",
     )
 
@@ -417,6 +451,7 @@ def cached_post(
 # ---------------------------------------------------------------------------
 # Request log accessors
 # ---------------------------------------------------------------------------
+
 
 def get_request_log() -> list[dict[str, Any]]:
     """Return the accumulated request log for metadata.json."""
@@ -459,8 +494,10 @@ def flush_request_log(path: str = "cache/request_log.jsonl") -> None:
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _sanitise_url(url: str) -> str:
     """Strip API keys from a URL before logging."""
     # Remove apikey=... parameter value
     import re
+
     return re.sub(r"(apikey=)[^&]+", r"\1***", url)

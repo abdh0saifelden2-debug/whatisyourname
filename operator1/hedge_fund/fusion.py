@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 # Result container
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class FusionResult:
     """Output of the cross-pipeline fusion layer."""
@@ -38,15 +39,15 @@ class FusionResult:
 
     # Final fused signal (-1 to +1)
     fused_signal: float = 0.0
-    fused_label: str = "hold"          # strong_buy/buy/hold/sell/strong_sell
-    fused_conviction: float = 0.0      # 0-1
+    fused_label: str = "hold"  # strong_buy/buy/hold/sell/strong_sell
+    fused_conviction: float = 0.0  # 0-1
 
     # Method outputs
     anomaly_overrides: list[dict] = field(default_factory=list)
-    anomaly_frozen: bool = False       # True if anomaly override freezes signal
-    freq_disagreement_score: float = 0.0   # 0-1 (0 = full agreement)
+    anomaly_frozen: bool = False  # True if anomaly override freezes signal
+    freq_disagreement_score: float = 0.0  # 0-1 (0 = full agreement)
     regime_adjusted_weights: dict = field(default_factory=dict)
-    meta_ensemble_agreement: float = 0.0   # -1 to +1 (positive = agree)
+    meta_ensemble_agreement: float = 0.0  # -1 to +1 (positive = agree)
     catalyst_proximity_days: int | None = None
     catalyst_weight_regime: str = "normal"  # pre_catalyst/catalyst_zone/post_catalyst/normal
     early_warnings: list[str] = field(default_factory=list)
@@ -62,9 +63,9 @@ class FusionResult:
     calibration_reliability: float | None = None
 
     # Action summary
-    action: str = ""                   # human-readable action sentence
-    primary_risk: str = ""             # top risk factor
-    next_catalyst: str = ""            # next expected event
+    action: str = ""  # human-readable action sentence
+    primary_risk: str = ""  # top risk factor
+    next_catalyst: str = ""  # next expected event
 
 
 # ---------------------------------------------------------------------------
@@ -73,12 +74,33 @@ class FusionResult:
 
 _ANOMALY_RULES = [
     # (check_key, check_path, threshold, comparison, override_action, severity)
-    ("covenant_breach", "leverage_stress.base_case.covenant_breach", True, "eq", "set_sell", "critical"),
-    ("covenant_breach_stress", "leverage_stress.revenue_miss.covenant_breach", True, "eq", "cap_hold", "high"),
+    (
+        "covenant_breach",
+        "leverage_stress.base_case.covenant_breach",
+        True,
+        "eq",
+        "set_sell",
+        "critical",
+    ),
+    (
+        "covenant_breach_stress",
+        "leverage_stress.revenue_miss.covenant_breach",
+        True,
+        "eq",
+        "cap_hold",
+        "high",
+    ),
     ("forensic_cf_flags", "forensic_cashflow.risk_score", 60, "gt", "freeze_signal", "high"),
     ("torpedo_risk", "earnings_torpedo.torpedo_risk", 75, "gt", "cap_hold", "high"),
     ("vol_inverted", "garch_vol_term_structure.inverted", True, "eq", "widen_stops", "medium"),
-    ("negative_ebitda", "leverage_stress.base_case.debt_to_ebitda", None, "is_none_breach", "set_sell", "critical"),
+    (
+        "negative_ebitda",
+        "leverage_stress.base_case.debt_to_ebitda",
+        None,
+        "is_none_breach",
+        "set_sell",
+        "critical",
+    ),
     ("dividend_burn_extreme", "dividend_burn.risk_score", 85, "gt", "flag_risk", "medium"),
     ("fcf_quality_critical", "fcf_quality.score", 20, "lt", "flag_risk", "medium"),
 ]
@@ -108,7 +130,21 @@ def compute_anomaly_routing(hf_profile: dict) -> tuple[list[dict], bool]:
         value = _get_nested(hf_profile, path)
         triggered = False
 
-        if (comparison == "eq" and value == threshold) or (comparison == "gt" and value is not None and isinstance(value, (int, float)) and value > threshold) or (comparison == "lt" and value is not None and isinstance(value, (int, float)) and value < threshold):
+        if (
+            (comparison == "eq" and value == threshold)
+            or (
+                comparison == "gt"
+                and value is not None
+                and isinstance(value, (int, float))
+                and value > threshold
+            )
+            or (
+                comparison == "lt"
+                and value is not None
+                and isinstance(value, (int, float))
+                and value < threshold
+            )
+        ):
             triggered = True
         elif comparison == "is_none_breach" and value is None:
             # debt_to_ebitda = None means negative EBITDA = breach
@@ -117,12 +153,14 @@ def compute_anomaly_routing(hf_profile: dict) -> tuple[list[dict], bool]:
                 triggered = True
 
         if triggered:
-            overrides.append({
-                "rule": rule_name,
-                "action": action,
-                "severity": severity,
-                "value": str(value)[:50] if value is not None else "N/A",
-            })
+            overrides.append(
+                {
+                    "rule": rule_name,
+                    "action": action,
+                    "severity": severity,
+                    "value": str(value)[:50] if value is not None else "N/A",
+                }
+            )
             if action == "freeze_signal":
                 frozen = True
 
@@ -132,6 +170,7 @@ def compute_anomaly_routing(hf_profile: dict) -> tuple[list[dict], bool]:
 # ---------------------------------------------------------------------------
 # Method 2: Cross-Frequency Disagreement Signals
 # ---------------------------------------------------------------------------
+
 
 def compute_freq_disagreement(
     multi_frequency_result: Any = None,
@@ -181,21 +220,87 @@ def compute_freq_disagreement(
 
 # Default IC estimates per metric per regime (empirical priors)
 _REGIME_IC_TABLE: dict[str, dict[str, float]] = {
-    "fcf_quality":        {"bull": 0.06, "bear": 0.12, "high_vol": 0.05, "low_vol": 0.08, "survival": 0.15},
-    "accruals_forensic":  {"bull": 0.04, "bear": 0.09, "high_vol": 0.03, "low_vol": 0.05, "survival": 0.11},
-    "smoothing":          {"bull": 0.03, "bear": 0.08, "high_vol": 0.04, "low_vol": 0.04, "survival": 0.09},
-    "dividend_burn":      {"bull": 0.02, "bear": 0.10, "high_vol": 0.06, "low_vol": 0.03, "survival": 0.13},
-    "return_spread":      {"bull": 0.05, "bear": 0.07, "high_vol": 0.04, "low_vol": 0.06, "survival": 0.08},
-    "operating_leverage":  {"bull": 0.07, "bear": 0.11, "high_vol": 0.09, "low_vol": 0.05, "survival": 0.06},
-    "obs_risk":           {"bull": 0.02, "bear": 0.06, "high_vol": 0.04, "low_vol": 0.03, "survival": 0.08},
-    "asset_quality":      {"bull": 0.03, "bear": 0.08, "high_vol": 0.05, "low_vol": 0.04, "survival": 0.10},
-    "leverage_stress":    {"bull": 0.02, "bear": 0.12, "high_vol": 0.08, "low_vol": 0.03, "survival": 0.15},
-    "momentum":           {"bull": 0.11, "bear": 0.03, "high_vol": 0.02, "low_vol": 0.10, "survival": 0.01},
-    "growth_quality":     {"bull": 0.08, "bear": 0.05, "high_vol": 0.03, "low_vol": 0.07, "survival": 0.02},
-    "earnings_surprise":  {"bull": 0.09, "bear": 0.06, "high_vol": 0.04, "low_vol": 0.08, "survival": 0.03},
-    "dcf":                {"bull": 0.05, "bear": 0.09, "high_vol": 0.04, "low_vol": 0.07, "survival": 0.06},
-    "valuation_quality":  {"bull": 0.06, "bear": 0.10, "high_vol": 0.05, "low_vol": 0.08, "survival": 0.07},
-    "peg_composite":      {"bull": 0.04, "bear": 0.07, "high_vol": 0.03, "low_vol": 0.06, "survival": 0.04},
+    "fcf_quality": {
+        "bull": 0.06,
+        "bear": 0.12,
+        "high_vol": 0.05,
+        "low_vol": 0.08,
+        "survival": 0.15,
+    },
+    "accruals_forensic": {
+        "bull": 0.04,
+        "bear": 0.09,
+        "high_vol": 0.03,
+        "low_vol": 0.05,
+        "survival": 0.11,
+    },
+    "smoothing": {"bull": 0.03, "bear": 0.08, "high_vol": 0.04, "low_vol": 0.04, "survival": 0.09},
+    "dividend_burn": {
+        "bull": 0.02,
+        "bear": 0.10,
+        "high_vol": 0.06,
+        "low_vol": 0.03,
+        "survival": 0.13,
+    },
+    "return_spread": {
+        "bull": 0.05,
+        "bear": 0.07,
+        "high_vol": 0.04,
+        "low_vol": 0.06,
+        "survival": 0.08,
+    },
+    "operating_leverage": {
+        "bull": 0.07,
+        "bear": 0.11,
+        "high_vol": 0.09,
+        "low_vol": 0.05,
+        "survival": 0.06,
+    },
+    "obs_risk": {"bull": 0.02, "bear": 0.06, "high_vol": 0.04, "low_vol": 0.03, "survival": 0.08},
+    "asset_quality": {
+        "bull": 0.03,
+        "bear": 0.08,
+        "high_vol": 0.05,
+        "low_vol": 0.04,
+        "survival": 0.10,
+    },
+    "leverage_stress": {
+        "bull": 0.02,
+        "bear": 0.12,
+        "high_vol": 0.08,
+        "low_vol": 0.03,
+        "survival": 0.15,
+    },
+    "momentum": {"bull": 0.11, "bear": 0.03, "high_vol": 0.02, "low_vol": 0.10, "survival": 0.01},
+    "growth_quality": {
+        "bull": 0.08,
+        "bear": 0.05,
+        "high_vol": 0.03,
+        "low_vol": 0.07,
+        "survival": 0.02,
+    },
+    "earnings_surprise": {
+        "bull": 0.09,
+        "bear": 0.06,
+        "high_vol": 0.04,
+        "low_vol": 0.08,
+        "survival": 0.03,
+    },
+    "dcf": {"bull": 0.05, "bear": 0.09, "high_vol": 0.04, "low_vol": 0.07, "survival": 0.06},
+    "valuation_quality": {
+        "bull": 0.06,
+        "bear": 0.10,
+        "high_vol": 0.05,
+        "low_vol": 0.08,
+        "survival": 0.07,
+    },
+    "peg_composite": {
+        "bull": 0.04,
+        "bear": 0.07,
+        "high_vol": 0.03,
+        "low_vol": 0.06,
+        "survival": 0.04,
+    },
 }
 
 
@@ -207,10 +312,15 @@ def compute_regime_weights(current_regime: str) -> dict[str, float]:
     regime_key = current_regime.lower().replace(" ", "_")
     # Map regime labels to our table keys
     regime_map = {
-        "bull": "bull", "bear": "bear", "high_vol": "high_vol",
-        "high_volatility": "high_vol", "low_vol": "low_vol",
-        "low_volatility": "low_vol", "company_survival": "survival",
-        "extreme_survival": "survival", "modified_survival": "survival",
+        "bull": "bull",
+        "bear": "bear",
+        "high_vol": "high_vol",
+        "high_volatility": "high_vol",
+        "low_vol": "low_vol",
+        "low_volatility": "low_vol",
+        "company_survival": "survival",
+        "extreme_survival": "survival",
+        "modified_survival": "survival",
         "normal": "low_vol",  # normal ~ low_vol regime
     }
     mapped = regime_map.get(regime_key, "low_vol")
@@ -232,6 +342,7 @@ def compute_regime_weights(current_regime: str) -> dict[str, float]:
 # ---------------------------------------------------------------------------
 # Method 4: Meta-Ensemble Stacking
 # ---------------------------------------------------------------------------
+
 
 def compute_meta_ensemble(
     main_signal: float,
@@ -272,6 +383,7 @@ def compute_meta_ensemble(
 # Method 5: Catalyst-Driven Temporal Weighting
 # ---------------------------------------------------------------------------
 
+
 def compute_catalyst_weight_regime(
     days_to_catalyst: int | None,
     days_since_last_catalyst: int | None = None,
@@ -282,17 +394,17 @@ def compute_catalyst_weight_regime(
     """
     if days_to_catalyst is not None:
         if days_to_catalyst <= 10:
-            return "catalyst_zone"     # imminent: vol + positioning dominate
+            return "catalyst_zone"  # imminent: vol + positioning dominate
         elif days_to_catalyst <= 30:
-            return "pre_catalyst"      # approaching: momentum + drift dominate
+            return "pre_catalyst"  # approaching: momentum + drift dominate
     if days_since_last_catalyst is not None and days_since_last_catalyst <= 5:
-        return "post_catalyst"     # PEAD + surprise reaction dominate
-    return "normal"                    # fundamentals dominate
+        return "post_catalyst"  # PEAD + surprise reaction dominate
+    return "normal"  # fundamentals dominate
 
 
 _CATALYST_TIER_WEIGHTS = {
-    "normal":        {"T1": 0.25, "T2": 0.20, "T3": 0.20, "T4": 0.20, "T5": 0.15},
-    "pre_catalyst":  {"T1": 0.15, "T2": 0.15, "T3": 0.15, "T4": 0.35, "T5": 0.20},
+    "normal": {"T1": 0.25, "T2": 0.20, "T3": 0.20, "T4": 0.20, "T5": 0.15},
+    "pre_catalyst": {"T1": 0.15, "T2": 0.15, "T3": 0.15, "T4": 0.35, "T5": 0.20},
     "catalyst_zone": {"T1": 0.10, "T2": 0.10, "T3": 0.10, "T4": 0.30, "T5": 0.40},
     "post_catalyst": {"T1": 0.10, "T2": 0.15, "T3": 0.10, "T4": 0.45, "T5": 0.20},
 }
@@ -306,6 +418,7 @@ def get_catalyst_tier_weights(regime: str) -> dict[str, float]:
 # ---------------------------------------------------------------------------
 # Method 6: Bottom-Up Early Warning Propagation
 # ---------------------------------------------------------------------------
+
 
 def compute_early_warnings(
     hf_profile: dict,
@@ -323,7 +436,9 @@ def compute_early_warnings(
     # Vol term structure inverted (daily signal)
     vol_ts = adv.get("garch_vol_term_structure", {})
     if vol_ts.get("inverted"):
-        warnings.append("Vol term structure INVERTED -- large move imminent (daily signal overrides weekly calm)")
+        warnings.append(
+            "Vol term structure INVERTED -- large move imminent (daily signal overrides weekly calm)"
+        )
 
     # OU reversion break (daily signal)
     ou = adv.get("ou_mean_reversion", {})
@@ -331,7 +446,9 @@ def compute_early_warnings(
         dev = ou.get("current_deviation_pct", 0)
         hl = ou.get("half_life_days", 999)
         if abs(dev) > 15 and hl < 10:
-            warnings.append(f"OU reversion: {dev:+.1f}% deviation, half-life {hl:.0f}d -- snap-back expected")
+            warnings.append(
+                f"OU reversion: {dev:+.1f}% deviation, half-life {hl:.0f}d -- snap-back expected"
+            )
 
     # VRP tail event (daily signal)
     vrp = adv.get("vrp_proxy", {})
@@ -341,7 +458,9 @@ def compute_early_warnings(
     # Torpedo risk (weekly signal)
     torpedo = adv.get("earnings_torpedo", {})
     if torpedo.get("torpedo_risk", 0) > 50:
-        warnings.append(f"Earnings torpedo: {torpedo['torpedo_risk']}% risk -- high PE + deceleration")
+        warnings.append(
+            f"Earnings torpedo: {torpedo['torpedo_risk']}% risk -- high PE + deceleration"
+        )
 
     # Forensic CF flags (quarterly signal but high urgency)
     forensic = hf_profile.get("forensic_cashflow", adv.get("forensic_cashflow", {}))
@@ -419,6 +538,7 @@ def compute_freq_ic_attribution(
 # Method 8: Simplified Bayesian Belief Network
 # ---------------------------------------------------------------------------
 
+
 def compute_belief_posterior(
     hf_profile: dict,
     regime: str = "normal",
@@ -432,8 +552,12 @@ def compute_belief_posterior(
     try:
         # Prior based on regime
         regime_priors = {
-            "bull": 0.60, "bear": 0.35, "high_vol": 0.45,
-            "low_vol": 0.55, "survival": 0.25, "normal": 0.52,
+            "bull": 0.60,
+            "bear": 0.35,
+            "high_vol": 0.45,
+            "low_vol": 0.55,
+            "survival": 0.25,
+            "normal": 0.52,
         }
         regime_key = regime.lower().replace(" ", "_")
         prior = regime_priors.get(regime_key, 0.50)
@@ -445,8 +569,16 @@ def compute_belief_posterior(
         # Scorecard grade
         sc = hf_profile.get("scorecard", {})
         grade = sc.get("investment_grade", "C")
-        grade_lr = {"A+": 0.8, "A": 0.6, "B+": 0.3, "B": 0.1,
-                     "C+": -0.05, "C": -0.15, "D": -0.5, "F": -0.8}
+        grade_lr = {
+            "A+": 0.8,
+            "A": 0.6,
+            "B+": 0.3,
+            "B": 0.1,
+            "C+": -0.05,
+            "C": -0.15,
+            "D": -0.5,
+            "F": -0.8,
+        }
         log_lr += grade_lr.get(grade, 0.0)
 
         # Position signal direction
@@ -486,6 +618,7 @@ def compute_belief_posterior(
 # Phase 9: HRP Signal Combination (Lopez de Prado 2016)
 # ---------------------------------------------------------------------------
 
+
 def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
     """Hierarchical Risk Parity on HF metric scores.
 
@@ -498,16 +631,24 @@ def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
         # Extract all available metric scores
         scores = {}
         _metric_paths = [
-            ("fcf_quality", "score"), ("accruals_forensic", "red_flag_score"),
-            ("smoothing", "smoothing_index"), ("dividend_burn", "risk_score"),
-            ("return_spread", "spread_bps"), ("obs_risk", "risk_score"),
-            ("asset_quality", "deterioration_score"), ("momentum", "score"),
-            ("growth_quality", "score"), ("dcf", "upside_pct"),
-            ("valuation_quality", "quality_score"), ("peg_composite", "peg_adjusted"),
+            ("fcf_quality", "score"),
+            ("accruals_forensic", "red_flag_score"),
+            ("smoothing", "smoothing_index"),
+            ("dividend_burn", "risk_score"),
+            ("return_spread", "spread_bps"),
+            ("obs_risk", "risk_score"),
+            ("asset_quality", "deterioration_score"),
+            ("momentum", "score"),
+            ("growth_quality", "score"),
+            ("dcf", "upside_pct"),
+            ("valuation_quality", "quality_score"),
+            ("peg_composite", "peg_adjusted"),
         ]
         for metric, field_name in _metric_paths:
             val = hf_profile.get(metric, {}).get(field_name)
-            if val is not None and not (isinstance(val, float) and (np.isnan(val) or np.isinf(val))):
+            if val is not None and not (
+                isinstance(val, float) and (np.isnan(val) or np.isinf(val))
+            ):
                 scores[metric] = float(val)
 
         if len(scores) < 3:
@@ -531,13 +672,14 @@ def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
         dist = ((1 - corr) / 2.0) ** 0.5
         # Condensed distance matrix for linkage
         from scipy.spatial.distance import squareform
+
         condensed = squareform(dist, checks=False)
         condensed = np.clip(condensed, 0, None)
         link = linkage(condensed, method="single")
         sort_ix = list(to_tree(link).pre_order())
 
         # Inverse-variance portfolio within clusters
-        cov = np.diag(np.ones(n))  # identity (equal variance assumption)
+        np.diag(np.ones(n))  # identity (equal variance assumption)
 
         # Recursive bisection
         w = np.ones(n)
@@ -557,7 +699,7 @@ def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
                     for i in c0:
                         w[i] *= alpha
                     for i in c1:
-                        w[i] *= (1 - alpha)
+                        w[i] *= 1 - alpha
             clusters = [c for c in new_clusters if len(c) > 1]
 
         # Normalize
@@ -578,6 +720,7 @@ def compute_hrp_signal_weights(hf_profile: dict) -> tuple[dict, dict]:
 # ---------------------------------------------------------------------------
 # Phase 9: Brier Score Calibration (Brier 1950)
 # ---------------------------------------------------------------------------
+
 
 def compute_brier_calibration(
     prediction_log_summary: dict | None = None,
@@ -628,6 +771,7 @@ def compute_brier_calibration(
 # Master fusion function
 # ---------------------------------------------------------------------------
 
+
 def run_fusion(
     hf_profile: dict,
     main_position_signal: float = 0.0,
@@ -670,7 +814,9 @@ def run_fusion(
         if filing_calendar_result is not None:
             filing_age = getattr(filing_calendar_result, "latest_filing_age_days", 0)
         result.freq_disagreement_score = compute_freq_disagreement(
-            multi_frequency_result, hf_profile, filing_age,
+            multi_frequency_result,
+            hf_profile,
+            filing_age,
         )
 
         # Method 3: Regime-conditioned weighting
@@ -687,7 +833,10 @@ def run_fusion(
             hf_ic = max(0.01, main_ic * 0.8)  # HF IC estimated as ~80% of best signal IC
 
         fused_signal, agreement = compute_meta_ensemble(
-            main_position_signal, hf_signal, main_ic, hf_ic,
+            main_position_signal,
+            hf_signal,
+            main_ic,
+            hf_ic,
         )
         result.meta_ensemble_agreement = agreement
 
@@ -702,7 +851,7 @@ def run_fusion(
 
         result.catalyst_proximity_days = days_to
         result.catalyst_weight_regime = compute_catalyst_weight_regime(days_to, days_since)
-        catalyst_weights = get_catalyst_tier_weights(result.catalyst_weight_regime)
+        get_catalyst_tier_weights(result.catalyst_weight_regime)
 
         # Method 6: Early warnings
         result.early_warnings = compute_early_warnings(hf_profile)
@@ -712,7 +861,9 @@ def run_fusion(
 
         # Method 8: Bayesian posterior
         result.belief_network_posterior = compute_belief_posterior(
-            hf_profile, current_regime, result.freq_disagreement_score,
+            hf_profile,
+            current_regime,
+            result.freq_disagreement_score,
         )
 
         # Method 9: HRP signal combination (Phase 9)
@@ -722,9 +873,11 @@ def run_fusion(
         # Method 10: Brier calibration (Phase 9)
         try:
             hf_conviction = abs(hf_profile.get("position", {}).get("conviction", 0.5))
-            result.calibrated_conviction, result.overconfidence_flag, result.calibration_reliability = (
-                compute_brier_calibration(prediction_log_summary, hf_conviction)
-            )
+            (
+                result.calibrated_conviction,
+                result.overconfidence_flag,
+                result.calibration_reliability,
+            ) = compute_brier_calibration(prediction_log_summary, hf_conviction)
         except Exception:
             pass
 
@@ -735,10 +888,10 @@ def run_fusion(
 
         # Apply Bayesian posterior as conviction modifier
         bayesian_conviction = abs(result.belief_network_posterior - 0.5) * 2  # 0-1 range
-        final *= (0.5 + 0.5 * bayesian_conviction)  # scale signal by Bayesian confidence
+        final *= 0.5 + 0.5 * bayesian_conviction  # scale signal by Bayesian confidence
 
         # Apply frequency disagreement penalty
-        final *= (1.0 - result.freq_disagreement_score * 0.5)
+        final *= 1.0 - result.freq_disagreement_score * 0.5
 
         # Apply anomaly overrides
         for override in result.anomaly_overrides:
@@ -768,12 +921,16 @@ def run_fusion(
             result.fused_label = "strong_sell"
 
         # Conviction (0-1): driven by agreement + Bayesian + IC
-        result.fused_conviction = min(1.0, max(0.0,
-            0.3 * bayesian_conviction
-            + 0.3 * (1.0 - result.freq_disagreement_score)
-            + 0.2 * abs(agreement)
-            + 0.2 * abs(final)
-        ))
+        result.fused_conviction = min(
+            1.0,
+            max(
+                0.0,
+                0.3 * bayesian_conviction
+                + 0.3 * (1.0 - result.freq_disagreement_score)
+                + 0.2 * abs(agreement)
+                + 0.2 * abs(final),
+            ),
+        )
 
         # Action sentence
         sc = hf_profile.get("scorecard", {})

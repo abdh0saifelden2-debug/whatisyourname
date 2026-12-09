@@ -19,18 +19,19 @@ class TestCacheStructureOnSynthetic:
 
     def test_derived_variables_adds_columns(self, synthetic_cache):
         from operator1.features.derived_variables import compute_derived_variables
+
         before = len(synthetic_cache.columns)
         result = compute_derived_variables(synthetic_cache.copy())
         after = len(result.columns)
-        assert after > before, (
-            f"derived_variables added 0 columns ({before} -> {after})"
-        )
+        assert after > before, f"derived_variables added 0 columns ({before} -> {after})"
 
     def test_no_all_nan_columns_after_derivation(self, synthetic_cache):
         from operator1.features.derived_variables import compute_derived_variables
+
         result = compute_derived_variables(synthetic_cache.copy())
         all_nan_cols = [
-            c for c in result.columns
+            c
+            for c in result.columns
             if result[c].isna().all() and result[c].dtype in ("float64", "float32")
         ]
         # Some companion flags may be all-NaN for synthetic data; allow up to 30%
@@ -63,30 +64,26 @@ class TestCacheStructureOnGolden:
 
     def test_core_columns_exist(self, aapl_cache):
         required = [
-            "close", "return_1d", "volume",
-            "current_ratio", "gross_margin",
+            "close",
+            "return_1d",
+            "volume",
+            "current_ratio",
+            "gross_margin",
         ]
         missing = [c for c in required if c not in aapl_cache.columns]
         assert len(missing) == 0, f"Required columns missing: {missing}"
 
     def test_no_inf_in_numeric_columns(self, aapl_cache):
         numeric = aapl_cache.select_dtypes(include=[np.number])
-        inf_cols = [
-            col for col in numeric.columns
-            if np.isinf(numeric[col].dropna()).any()
-        ]
+        inf_cols = [col for col in numeric.columns if np.isinf(numeric[col].dropna()).any()]
         assert len(inf_cols) == 0, f"Inf values found in: {inf_cols}"
 
     def test_close_price_positive(self, aapl_cache):
         if "close" in aapl_cache.columns:
             close = aapl_cache["close"].dropna()
-            assert (close > 0).all(), (
-                f"Negative/zero close prices found: min={close.min()}"
-            )
+            assert (close > 0).all(), f"Negative/zero close prices found: min={close.min()}"
 
     def test_volume_non_negative(self, aapl_cache):
         if "volume" in aapl_cache.columns:
             vol = aapl_cache["volume"].dropna()
-            assert (vol >= 0).all(), (
-                f"Negative volume found: min={vol.min()}"
-            )
+            assert (vol >= 0).all(), f"Negative volume found: min={vol.min()}"

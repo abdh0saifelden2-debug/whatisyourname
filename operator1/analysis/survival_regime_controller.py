@@ -131,6 +131,7 @@ def triage_variables(regime: str, all_variables: list[str]) -> VariableTriageRes
 # Dimension 2: Model Switching
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ModelConfig:
     """Regime-specific model parameters for downstream wrappers."""
@@ -293,6 +294,7 @@ def get_primary_horizon(regime: str) -> str:
 # Dimension 4: Correlation Switching
 # ---------------------------------------------------------------------------
 
+
 def get_crisis_correlation_override(regime: str) -> float | None:
     """Return correlation override for crisis regimes.
 
@@ -328,6 +330,7 @@ def get_copula_type_override(regime: str) -> str | None:
 # ---------------------------------------------------------------------------
 # Dimension 5: Forecast Bounding
 # ---------------------------------------------------------------------------
+
 
 def bound_survival_forecast(
     variable: str,
@@ -426,7 +429,10 @@ def bound_forecast_dict(
             for h, val in horizons.items():
                 try:
                     bounded[var][h] = bound_survival_forecast(
-                        var, float(val), cache, regime,
+                        var,
+                        float(val),
+                        cache,
+                        regime,
                     )
                 except (TypeError, ValueError):
                     bounded[var][h] = val
@@ -438,6 +444,7 @@ def bound_forecast_dict(
 # ---------------------------------------------------------------------------
 # Early Warning System (Transition Zone)
 # ---------------------------------------------------------------------------
+
 
 def compute_early_warning_score(cache: pd.DataFrame) -> pd.Series:
     """Compute continuous early warning score (0-1) for proximity to survival triggers.
@@ -491,6 +498,7 @@ def compute_early_warning_score(cache: pd.DataFrame) -> pd.Series:
 # SurvivalRegimeController -- central orchestrator
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class SurvivalRegimeController:
     """Central controller that determines the current regime and configures
@@ -527,7 +535,9 @@ class SurvivalRegimeController:
     early_warning: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
     triage: VariableTriageResult = field(default_factory=VariableTriageResult)
     model_config: ModelConfig = field(default_factory=ModelConfig)
-    horizons: dict[str, int] = field(default_factory=lambda: {"1d": 1, "5d": 5, "21d": 21, "252d": 252})
+    horizons: dict[str, int] = field(
+        default_factory=lambda: {"1d": 1, "5d": 5, "21d": 21, "252d": 252}
+    )
     primary_horizon: str = "252d"
     correlation_override: float | None = None
     copula_override: str | None = None
@@ -558,11 +568,14 @@ class SurvivalRegimeController:
         # Compute regime timeline
         try:
             from operator1.analysis.hierarchy_weights import select_regime_series
+
             controller.regime_timeline = select_regime_series(cache)
         except Exception as exc:
             logger.warning("Regime timeline computation failed: %s", exc)
             controller.regime_timeline = pd.Series(
-                "normal", index=cache.index, name="survival_regime",
+                "normal",
+                index=cache.index,
+                name="survival_regime",
             )
 
         # Current regime = latest non-null value
@@ -577,9 +590,7 @@ class SurvivalRegimeController:
         # Count regime switches
         if len(controller.regime_timeline) > 1:
             shifted = controller.regime_timeline.shift(1)
-            controller.regime_switches = int(
-                (controller.regime_timeline != shifted).sum() - 1
-            )
+            controller.regime_switches = int((controller.regime_timeline != shifted).sum() - 1)
 
         # Compute early warning
         controller.early_warning = compute_early_warning_score(cache)
@@ -597,12 +608,18 @@ class SurvivalRegimeController:
             switch_mask = tl != shifted
             if switch_mask.any():
                 last_switch_idx = switch_mask[switch_mask].index[-1]
-                _days_since = int((tl.index[-1] - last_switch_idx).days) if hasattr(tl.index[-1], 'days') else len(tl) - tl.index.get_loc(last_switch_idx)
+                _days_since = (
+                    int((tl.index[-1] - last_switch_idx).days)
+                    if hasattr(tl.index[-1], "days")
+                    else len(tl) - tl.index.get_loc(last_switch_idx)
+                )
                 prev_vals = tl[tl.index < last_switch_idx]
                 if not prev_vals.empty:
                     _prev_regime = str(prev_vals.iloc[-1])
         controller.model_config = get_soft_transition_config(
-            controller.current_regime, _prev_regime, _days_since,
+            controller.current_regime,
+            _prev_regime,
+            _days_since,
         )
         controller.horizons = get_active_horizons(controller.current_regime)
         controller.primary_horizon = get_primary_horizon(controller.current_regime)
@@ -675,7 +692,10 @@ class SurvivalRegimeController:
     ) -> float:
         """Apply survival-mode bounds to a single forecast."""
         return bound_survival_forecast(
-            variable, forecast, cache, self.current_regime,
+            variable,
+            forecast,
+            cache,
+            self.current_regime,
         )
 
     def bound_all_forecasts(
@@ -743,6 +763,7 @@ class SurvivalRegimeController:
                 # Strongest signal: 0-30 days post-recovery
                 # Decays with half-life of 63 days
                 import math
+
                 decay = math.exp(-0.693 * days_since / 63)
                 conviction = min(1.0, decay)
 

@@ -76,9 +76,19 @@ _COPY_FILES = ("main.py", "requirements.txt", "requirements-kaggle.txt", "README
 # executes -- something an API push cannot arrange.
 SECRETS_FILE = "kaggle.env"
 _IGNORE_DIRS = {
-    ".git", ".venv", "venv", "cache", "__pycache__", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", "whatisyourname-main", "Pipeline runs",
-    "tests", "plans", "notebooks",
+    ".git",
+    ".venv",
+    "venv",
+    "cache",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "whatisyourname-main",
+    "Pipeline runs",
+    "tests",
+    "plans",
+    "notebooks",
 }
 _IGNORE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp"}
 
@@ -105,7 +115,6 @@ def _is_ignored(rel: Path) -> bool:
     if any(part in _IGNORE_DIRS for part in rel.parts):
         return True
     return rel.suffix in _IGNORE_SUFFIXES
-
 
 
 def _slug(value: str, limit: int = 40) -> str:
@@ -270,9 +279,7 @@ def _write_key_files(dataset_dir: Path, market: str = "") -> list[str]:
     return names
 
 
-def required_secret_names(
-    market: str, main_args: list[str]
-) -> list[str]:
+def required_secret_names(market: str, main_args: list[str]) -> list[str]:
     """Return the secret names *main.py* will need for *market* and *args*."""
     from operator1.secrets_loader import _LLM_KEYS, _MARKET_KEYS
 
@@ -284,7 +291,7 @@ def required_secret_names(
 
     # Get market-specific keys
     keys = list(_MARKET_KEYS.get(market, []))
-    
+
     # Handle LLM keys
     llm_key = None
     if "any_llm" in keys:
@@ -304,11 +311,11 @@ def required_secret_names(
         else:
             # No provider specified - need at least one, include all
             keys.extend(_LLM_KEYS)
-    
+
     # Prepend LLM key if specific provider was requested
     if llm_key:
         keys.insert(0, llm_key)
-    
+
     # Deduplicate while preserving order
     seen = set()
     result = []
@@ -541,9 +548,9 @@ if __name__ == "__main__":
     raise SystemExit(main())
 '''
     # Replace placeholders
-    script = script.replace('SECRETS_JSON_PLACEHOLDER', secrets_json)
-    script = script.replace('ARGS_JSON_PLACEHOLDER', args_json)
-    script = script.replace('PROBE_MODE_PLACEHOLDER', "True" if probe_mode else "False")
+    script = script.replace("SECRETS_JSON_PLACEHOLDER", secrets_json)
+    script = script.replace("ARGS_JSON_PLACEHOLDER", args_json)
+    script = script.replace("PROBE_MODE_PLACEHOLDER", "True" if probe_mode else "False")
     return script
 
 
@@ -557,9 +564,7 @@ def _write_dataset_metadata(folder: Path, username: str) -> None:
             "Contains source code and credentials for a single run."
         ),
     }
-    (folder / "dataset-metadata.json").write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    (folder / "dataset-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
 
 def build_repo_zip(dest: Path) -> None:
@@ -639,9 +644,7 @@ def _write_kernel_metadata(
         "kernel_sources": [],
         "model_sources": [],
     }
-    (folder / "kernel-metadata.json").write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    (folder / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     (folder / "run.py").write_text(
         _kernel_script(main_args, secret_names, probe_mode=probe_mode), encoding="utf-8"
     )
@@ -697,9 +700,7 @@ def _wait_dataset_ready(api: Any, ref: str) -> bool:
     return False
 
 
-def _dataset_has_key_file(
-    api: Any, ref: str, *, timeout_s: int = _DATASET_READY_TIMEOUT_S
-) -> bool:
+def _dataset_has_key_file(api: Any, ref: str, *, timeout_s: int = _DATASET_READY_TIMEOUT_S) -> bool:
     """True once the uploaded ``kaggle.env`` is actually listed on *ref*.
 
     ``dataset_status`` only ever returns the string ``"ready"`` -- it carries no
@@ -715,9 +716,7 @@ def _dataset_has_key_file(
             files = api.dataset_list_files(ref).files or []
         except Exception:
             files = []
-        if any(
-            f.name in (SECRETS_FILE, f"*/{SECRETS_FILE}") for f in files
-        ):
+        if any(f.name in (SECRETS_FILE, f"*/{SECRETS_FILE}") for f in files):
             return True
         time.sleep(5)
     return False
@@ -777,14 +776,17 @@ def _stream_kernel_logs_sse(
     with api.build_kaggle_client() as kaggle:
         http = kaggle._http_client
         http._init_session()
-        base = http._endpoint if http._env == KaggleApi.kaggle_client.KaggleEnv.PROD else f"{http._endpoint}/api"
+        base = (
+            http._endpoint
+            if http._env == KaggleApi.kaggle_client.KaggleEnv.PROD
+            else f"{http._endpoint}/api"
+        )
         url = f"{base}/v1/kernels/logs/stream/{owner_slug}/{kernel_slug}"
         headers = dict(http._session.headers)
         headers["Accept"] = "text/event-stream, */*"
         headers.pop("Content-Type", None)
 
         params = {"versionLabel": version_label} if version_label else None
-
 
         try:
             response = http._session.get(
@@ -813,6 +815,7 @@ def _stream_kernel_logs_sse(
                     break
                 try:
                     import json
+
                     event = json.loads(payload)
                 except json.JSONDecodeError:
                     event = {"data": payload}
@@ -821,6 +824,7 @@ def _stream_kernel_logs_sse(
             # Completed session - fallback returns JSON array of events
             try:
                 import json
+
                 body = response.text
                 payload = json.loads(body)
                 events = payload if isinstance(payload, list) else [payload]
@@ -845,30 +849,39 @@ def _parse_log_line(line: str) -> tuple[str, dict] | None:
     # Check sub-stage start: [i/total] Running sub-stage X.Y.Z
     m = _SUBSTAGE_START.search(line)
     if m:
-        return ("substage_start", {
-            "stage": m.group(3),
-            "index": int(m.group(1)),
-            "total": int(m.group(2)),
-            "message": line.strip(),
-        })
+        return (
+            "substage_start",
+            {
+                "stage": m.group(3),
+                "index": int(m.group(1)),
+                "total": int(m.group(2)),
+                "message": line.strip(),
+            },
+        )
 
     # Check sub-stage done: Sub-stage X.Y.Z completed in N.Ns
     m = _SUBSTAGE_DONE.search(line)
     if m:
-        return ("substage_done", {
-            "stage": m.group(1),
-            "elapsed": float(m.group(2)),
-            "message": line.strip(),
-        })
+        return (
+            "substage_done",
+            {
+                "stage": m.group(1),
+                "elapsed": float(m.group(2)),
+                "message": line.strip(),
+            },
+        )
 
     # Check step start: Step N: label
     m = _STEP_START.search(line)
     if m:
-        return ("step_start", {
-            "step": m.group(1),
-            "label": m.group(2),
-            "message": line.strip(),
-        })
+        return (
+            "step_start",
+            {
+                "step": m.group(1),
+                "label": m.group(2),
+                "message": line.strip(),
+            },
+        )
 
     return None
 
@@ -895,12 +908,10 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
     last_status_check = 0
     last_log_check = 0
     STATUS_INTERVAL = 10  # seconds
-    LOG_INTERVAL = 2      # seconds
+    LOG_INTERVAL = 2  # seconds
 
     if emit_done:
-        telemetry.emit(
-            "kaggle_status", stage="Kaggle", label="Queued on Kaggle..."
-        )
+        telemetry.emit("kaggle_status", stage="Kaggle", label="Queued on Kaggle...")
 
     deadline = time.time() + KERNEL_TIMEOUT_S
     failures = 0
@@ -1094,8 +1105,7 @@ def push_job(job_path: Path) -> dict[str, Any]:
     # ignored. For ca_sedar/AAPL the result is byte-identical to that literal.
     # An explicit job["kernel_slug"] overrides it.
     kernel_slug = (
-        str(job.get("kernel_slug") or "").strip()
-        or f"operator1-{_slug(market)}-{_slug(company)}"
+        str(job.get("kernel_slug") or "").strip() or f"operator1-{_slug(market)}-{_slug(company)}"
     )
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -1118,9 +1128,7 @@ def push_job(job_path: Path) -> dict[str, Any]:
             # needs no API keys. Requiring them made the first probe attempt fail
             # with "MISSING SECRET: ANTHROPIC_API_KEY" before running a single
             # model -- the secret gate exists for the pipeline, not for this.
-            []
-            if probe_mode
-            else required_secret_names(market, main_args)
+            [] if probe_mode else required_secret_names(market, main_args)
         )
         kfp = kernel_fingerprint(main_args, secret_names, probe_mode=probe_mode)
 
@@ -1171,17 +1179,13 @@ def push_job(job_path: Path) -> dict[str, Any]:
         # the dataset reports ready before queueing the kernel.
         _emit_stage(2, 4, "Waiting for dataset to be ready")
         if not _wait_dataset_ready(api, dataset_ref):
-            raise RuntimeError(
-                f"Dataset {dataset_ref} did not become ready in time"
-            )
+            raise RuntimeError(f"Dataset {dataset_ref} did not become ready in time")
 
         # When we actually uploaded and shipped keys, also verify the key file
         # is visible on the dataset.  A stale mount wastes a full round trip,
         # so this gates the kernel push until the new version is actually live.
         if shipped_keys and not _dataset_has_key_file(api, dataset_ref):
-            raise RuntimeError(
-                f"{SECRETS_FILE} not visible on {dataset_ref} within timeout"
-            )
+            raise RuntimeError(f"{SECRETS_FILE} not visible on {dataset_ref} within timeout")
 
         _emit_stage(3, 4, "Pushing kernel")
         _write_kernel_metadata(
@@ -1203,9 +1207,7 @@ def push_job(job_path: Path) -> dict[str, Any]:
             "shipped_keys": shipped_keys,
         }
         KAGGLE_DIR.mkdir(parents=True, exist_ok=True)
-        (KAGGLE_DIR / "last_push.json").write_text(
-            json.dumps(result, indent=2), encoding="utf-8"
-        )
+        (KAGGLE_DIR / "last_push.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         # Do NOT emit run_done here: the kernel is only *queued*.  Hand off to
         # the poller, which keeps the run "running" in telemetry and emits the
         # single terminal event once Kaggle actually finishes the kernel.
@@ -1216,9 +1218,7 @@ def push_job(job_path: Path) -> dict[str, Any]:
                 stage="Kaggle",
                 label="Keys shipped with dataset: " + ", ".join(shipped_keys),
             )
-        result["_poll_rc"] = _poll_kernel(
-            api, result["kernel"], emit_done=True
-        )
+        result["_poll_rc"] = _poll_kernel(api, result["kernel"], emit_done=True)
         return result
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

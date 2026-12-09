@@ -35,25 +35,48 @@ logger = logging.getLogger(__name__)
 
 # Income statement canonical names
 CANONICAL_INCOME = {
-    "revenue", "gross_profit", "operating_income", "ebit", "ebitda",
-    "net_income", "taxes", "interest_expense", "cost_of_revenue",
-    "rd_expenses", "sga_expenses", "eps_basic", "eps_diluted",
+    "revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "taxes",
+    "interest_expense",
+    "cost_of_revenue",
+    "rd_expenses",
+    "sga_expenses",
+    "eps_basic",
+    "eps_diluted",
     # CAS (China) reports admin and selling expense separately; both are SG&A
     # components and were previously unmapped targets.
-    "sga_admin", "sga_selling",
+    "sga_admin",
+    "sga_selling",
 }
 
 # Balance sheet canonical names
 CANONICAL_BALANCE = {
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities", "cash_and_equivalents",
-    "short_term_debt", "long_term_debt", "total_debt",
-    "retained_earnings", "goodwill", "intangible_assets",
-    "receivables", "inventory", "payables",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
+    "total_debt",
+    "retained_earnings",
+    "goodwill",
+    "intangible_assets",
+    "receivables",
+    "inventory",
+    "payables",
     # Decomposition fields. These were previously mapping targets with no
     # canonical home, so the values were produced under names no consumer read
     # and were silently discarded (DART: 비유동자산/비유동부채/유형자산).
-    "non_current_assets", "non_current_liabilities", "ppe_net",
+    "non_current_assets",
+    "non_current_liabilities",
+    "ppe_net",
     "common_stock",
     # DART 단기금융상품 (short-term financial instruments) is a liquid asset
     # sitting between cash and receivables; it feeds the quick-ratio numerator.
@@ -62,8 +85,12 @@ CANONICAL_BALANCE = {
 
 # Cash flow canonical names
 CANONICAL_CASHFLOW = {
-    "operating_cash_flow", "investing_cf", "financing_cf",
-    "capex", "free_cash_flow", "dividends_paid",
+    "operating_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "capex",
+    "free_cash_flow",
+    "dividends_paid",
     # Share repurchases. `stock_buybacks` is the name every producer emits
     # (cache_builder, frequency_interpolator, tw_mops_wrapper, and this module);
     # it was missing here, so US GAAP buybacks landed in a field no consumer
@@ -77,9 +104,19 @@ CANONICAL_CASHFLOW = {
 
 # Profile canonical field names
 CANONICAL_PROFILE = {
-    "name", "ticker", "isin", "country", "sector", "industry",
-    "sub_industry", "exchange", "currency", "market_cap",
-    "shares_outstanding", "lei", "cik",
+    "name",
+    "ticker",
+    "isin",
+    "country",
+    "sector",
+    "industry",
+    "sub_industry",
+    "exchange",
+    "currency",
+    "market_cap",
+    "shares_outstanding",
+    "lei",
+    "cik",
 }
 
 
@@ -240,13 +277,13 @@ _CVM_ACCOUNT_MAP: dict[str, str] = {
     "6.03": "financing_cf",
     "6.02.01": "capex",
     # Missing canonical fields -- added for full coverage
-    "6.03.04": "dividends_paid",        # Dividends paid to shareholders
-    "3.09": "ebitda",                    # EBITDA (some CVM filers report this)
-    "3.11.01": "eps_basic",             # Earnings per share (basic)
-    "3.11.02": "eps_diluted",           # Earnings per share (diluted)
-    "3.04": "sga_expenses",             # Selling, general & administrative
-    "3.04.01": "rd_expenses",           # R&D expenses (subset of SGA in CVM)
-    "2.01.04+2.02.01": "total_debt",    # Not a real code; handled via computation
+    "6.03.04": "dividends_paid",  # Dividends paid to shareholders
+    "3.09": "ebitda",  # EBITDA (some CVM filers report this)
+    "3.11.01": "eps_basic",  # Earnings per share (basic)
+    "3.11.02": "eps_diluted",  # Earnings per share (diluted)
+    "3.04": "sga_expenses",  # Selling, general & administrative
+    "3.04.01": "rd_expenses",  # R&D expenses (subset of SGA in CVM)
+    "2.01.04+2.02.01": "total_debt",  # Not a real code; handled via computation
     # free_cash_flow: computed downstream (operating_cash_flow - capex)
 }
 
@@ -457,8 +494,8 @@ _CAS_MAP: dict[str, str] = {
     "所得税费用": "taxes",
     "利息支出": "interest_expense",
     "财务费用": "interest_expense",
-    "销售费用": "sga_selling",       # selling expenses (component of SGA)
-    "管理费用": "sga_admin",         # admin expenses (component of SGA)
+    "销售费用": "sga_selling",  # selling expenses (component of SGA)
+    "管理费用": "sga_admin",  # admin expenses (component of SGA)
     "研发费用": "rd_expenses",
     "毛利润": "gross_profit",
     # Balance sheet (资产负债表)
@@ -622,34 +659,35 @@ _MARKET_CONCEPT_MAPS: dict[str, dict[str, str]] = {
     "eu_esef": _IFRS_MAP,
     "fr_esef": _IFRS_MAP,
     "de_esef": _IFRS_MAP,
-    "jp_jquants": {**_JPPFS_MAP, **_IFRS_MAP},    # Japan: JPPFS + IFRS adopters
-    "tw_mops": {**_TIFRS_MAP, **_IFRS_MAP},      # Taiwan: TIFRS + IFRS
+    "jp_jquants": {**_JPPFS_MAP, **_IFRS_MAP},  # Japan: JPPFS + IFRS adopters
+    "tw_mops": {**_TIFRS_MAP, **_IFRS_MAP},  # Taiwan: TIFRS + IFRS
     "br_cvm": _CVM_ACCOUNT_MAP,
-    "cl_cmf": {**_CMF_MAP, **_IFRS_MAP},          # Chile: FECU (IFRS) + IFRS
-    "kr_dart": {**_DART_MAP, **_IFRS_MAP},         # Korea: K-IFRS + IFRS
+    "cl_cmf": {**_CMF_MAP, **_IFRS_MAP},  # Chile: FECU (IFRS) + IFRS
+    "kr_dart": {**_DART_MAP, **_IFRS_MAP},  # Korea: K-IFRS + IFRS
     # Phase 2 -- ESEF-based markets (all use IFRS)
     "nl_esef": _IFRS_MAP,
     "es_esef": _IFRS_MAP,
     "it_esef": _IFRS_MAP,
     "se_esef": _IFRS_MAP,
     # Phase 2 -- non-ESEF markets (IFRS adopters or close equivalents)
-    "ca_sedar": {**_IFRS_MAP, **_USGAAP_MAP},     # Canada: IFRS + some US GAAP filers
-    "au_asx": _IFRS_MAP,                           # Australia: AASB (IFRS-based)
-    "in_bse": _IFRS_MAP,                           # India: Ind AS (IFRS-converged)
-    "cn_sse": {**_CAS_MAP, **_IFRS_MAP},             # China: CAS (Simplified Chinese) + IFRS fallback
-    "hk_hkex": _IFRS_MAP,                          # Hong Kong: HKFRS (IFRS-identical)
-    "sg_sgx": _IFRS_MAP,                           # Singapore: SFRS(I) (IFRS-identical)
-    "mx_bmv": _IFRS_MAP,                           # Mexico: IFRS mandatory
-    "za_jse": _IFRS_MAP,                           # South Africa: IFRS mandatory
-    "ch_six": _IFRS_MAP,                           # Switzerland: IFRS or Swiss GAAP
-    "sa_tadawul": _IFRS_MAP,                       # Saudi Arabia: IFRS mandatory
-    "ae_dfm": _IFRS_MAP,                           # UAE: IFRS mandatory
+    "ca_sedar": {**_IFRS_MAP, **_USGAAP_MAP},  # Canada: IFRS + some US GAAP filers
+    "au_asx": _IFRS_MAP,  # Australia: AASB (IFRS-based)
+    "in_bse": _IFRS_MAP,  # India: Ind AS (IFRS-converged)
+    "cn_sse": {**_CAS_MAP, **_IFRS_MAP},  # China: CAS (Simplified Chinese) + IFRS fallback
+    "hk_hkex": _IFRS_MAP,  # Hong Kong: HKFRS (IFRS-identical)
+    "sg_sgx": _IFRS_MAP,  # Singapore: SFRS(I) (IFRS-identical)
+    "mx_bmv": _IFRS_MAP,  # Mexico: IFRS mandatory
+    "za_jse": _IFRS_MAP,  # South Africa: IFRS mandatory
+    "ch_six": _IFRS_MAP,  # Switzerland: IFRS or Swiss GAAP
+    "sa_tadawul": _IFRS_MAP,  # Saudi Arabia: IFRS mandatory
+    "ae_dfm": _IFRS_MAP,  # UAE: IFRS mandatory
 }
 
 
 # ---------------------------------------------------------------------------
 # Date normalization
 # ---------------------------------------------------------------------------
+
 
 def _normalize_roc_date(date_str: str) -> str:
     """Convert ROC (Taiwan) date format to ISO format.
@@ -702,6 +740,7 @@ _DATE_NORMALIZERS: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 # Numeric normalization
 # ---------------------------------------------------------------------------
+
 
 def _normalize_numeric(value: Any) -> float | None:
     """Convert various numeric representations to float.
@@ -800,6 +839,7 @@ _MARKET_CURRENCIES: dict[str, str] = {
 # Public API: translate financial statements
 # ---------------------------------------------------------------------------
 
+
 def translate_financials(
     df: pd.DataFrame,
     market_id: str,
@@ -835,9 +875,7 @@ def translate_financials(
     # 1. Map concept names to canonical
     concept_map = _MARKET_CONCEPT_MAPS.get(market_id, {})
     if concept_map and "concept" in result.columns:
-        result["canonical_name"] = result["concept"].map(
-            lambda c: _map_concept(c, concept_map)
-        )
+        result["canonical_name"] = result["concept"].map(lambda c: _map_concept(c, concept_map))
         # For CVM: also try account_code mapping
         if market_id == "br_cvm" and "account_code" in result.columns:
             result["canonical_name"] = result.apply(
@@ -879,7 +917,9 @@ def translate_financials(
             _unmapped = result.loc[_mask_empty, "concept"].unique().tolist()
             logger.debug(
                 "Unmapped concepts dropped (%s, %s): %s",
-                market_id, statement_type, _unmapped[:20],
+                market_id,
+                statement_type,
+                _unmapped[:20],
             )
         result = result[~_mask_empty]
 
@@ -949,6 +989,7 @@ def translate_profile(
 # Pivot to wide format (one row per period, columns = canonical fields)
 # ---------------------------------------------------------------------------
 
+
 def pivot_to_canonical_wide(
     df: pd.DataFrame,
     date_col: str = "report_date",
@@ -981,12 +1022,20 @@ def pivot_to_canonical_wide(
     _sort_cols = []
     if "period_type" in valid.columns:
         # Priority: quarterly=0, semiannual=1, annual=2 (lower = preferred)
-        _pt_priority = {"quarterly": 0, "10-q": 0, "q": 0,
-                        "semiannual": 1, "semi-annual": 1, "h": 1,
-                        "annual": 2, "10-k": 2, "a": 2, "fy": 2}
+        _pt_priority = {
+            "quarterly": 0,
+            "10-q": 0,
+            "q": 0,
+            "semiannual": 1,
+            "semi-annual": 1,
+            "h": 1,
+            "annual": 2,
+            "10-k": 2,
+            "a": 2,
+            "fy": 2,
+        }
         valid["_pt_sort"] = (
-            valid["period_type"].astype(str).str.lower().str.strip()
-            .map(_pt_priority).fillna(2)
+            valid["period_type"].astype(str).str.lower().str.strip().map(_pt_priority).fillna(2)
         )
         _sort_cols.append("_pt_sort")  # ascending: quarterly first
     if "filing_date" in valid.columns:
@@ -1086,9 +1135,7 @@ def _map_concept(concept: str, concept_map: dict[str, str]) -> str:
 
     # Try case-insensitive match on the concept value itself
     # (handles cases where the concept IS already the canonical name)
-    all_canonical = (
-        CANONICAL_INCOME | CANONICAL_BALANCE | CANONICAL_CASHFLOW
-    )
+    all_canonical = CANONICAL_INCOME | CANONICAL_BALANCE | CANONICAL_CASHFLOW
     if concept_lower in all_canonical:
         return concept_lower
 
@@ -1112,9 +1159,7 @@ _LLM_CONCEPT_CACHE: dict[str, str] = {}
 _LLM_CACHE_PATH = "cache/llm_concept_map.json"
 
 # Target canonical fields that the LLM should try to resolve unmapped concepts to
-_TARGET_CANONICAL_FIELDS = sorted(
-    CANONICAL_INCOME | CANONICAL_BALANCE | CANONICAL_CASHFLOW
-)
+_TARGET_CANONICAL_FIELDS = sorted(CANONICAL_INCOME | CANONICAL_BALANCE | CANONICAL_CASHFLOW)
 
 
 def _load_llm_cache() -> None:
@@ -1125,6 +1170,7 @@ def _load_llm_cache() -> None:
     try:
         import json
         from pathlib import Path
+
         cache_path = Path(_LLM_CACHE_PATH)
         if cache_path.exists():
             _LLM_CONCEPT_CACHE = json.loads(cache_path.read_text())
@@ -1138,6 +1184,7 @@ def _save_llm_cache() -> None:
     try:
         import json
         from pathlib import Path
+
         cache_path = Path(_LLM_CACHE_PATH)
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(_LLM_CONCEPT_CACHE, indent=2))
@@ -1201,7 +1248,9 @@ def resolve_unmapped_concepts_llm(
     if resolved:
         logger.info(
             "LLM resolved %d/%d unmapped concepts for %s",
-            len(resolved), len(unmapped_concepts), market_id,
+            len(resolved),
+            len(unmapped_concepts),
+            market_id,
         )
     return resolved
 
@@ -1223,7 +1272,7 @@ def _ask_llm_for_concepts(
     canonical_list = ", ".join(_TARGET_CANONICAL_FIELDS)
     concept_list = "\n".join(f"  - {c}" for c in concepts)
 
-    prompt = f"""You are a financial data expert. I have XBRL/API concept names from {market_id or 'a financial API'} that I need to map to canonical field names.
+    prompt = f"""You are a financial data expert. I have XBRL/API concept names from {market_id or "a financial API"} that I need to map to canonical field names.
 
 The canonical fields are:
 {canonical_list}
@@ -1250,6 +1299,7 @@ Respond with ONLY valid JSON, no markdown formatting."""
 
         # Parse JSON from response
         import json
+
         # Strip markdown code fences if present
         text = response.strip()
         if text.startswith("```"):
@@ -1317,9 +1367,7 @@ def translate_with_llm_fallback(
         return result  # everything mapped, no LLM needed
 
     # Step 3: Check which important fields are missing
-    mapped_fields = set(
-        result.loc[~unmapped_mask, "canonical_name"].unique()
-    )
+    mapped_fields = set(result.loc[~unmapped_mask, "canonical_name"].unique())
     important_missing = set(_TARGET_CANONICAL_FIELDS) - mapped_fields
     if not important_missing:
         return result  # all canonical fields covered

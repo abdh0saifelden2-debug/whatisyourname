@@ -88,7 +88,6 @@ def classify_fundamental_regime(
     """
     t = thresholds if thresholds is not None else _FUND_THRESHOLDS
 
-    n = len(cache)
     labels = pd.Series("healthy", index=cache.index, dtype="object")
     probs = pd.DataFrame(
         {"healthy": 1.0, "stressed": 0.0, "distress": 0.0},
@@ -105,8 +104,7 @@ def classify_fundamental_regime(
         cr = cache["current_ratio"]
         distress_score += (cr < t["distress"]["current_ratio"]).astype(float)
         stress_score += (
-            (cr >= t["distress"]["current_ratio"])
-            & (cr < t["stressed"]["current_ratio"])
+            (cr >= t["distress"]["current_ratio"]) & (cr < t["stressed"]["current_ratio"])
         ).astype(float) * 0.5
         n_indicators += 1
 
@@ -116,8 +114,7 @@ def classify_fundamental_regime(
             de = cache[de_col].abs()
             distress_score += (de > t["distress"]["debt_to_equity"]).astype(float)
             stress_score += (
-                (de > t["stressed"]["debt_to_equity"])
-                & (de <= t["distress"]["debt_to_equity"])
+                (de > t["stressed"]["debt_to_equity"]) & (de <= t["distress"]["debt_to_equity"])
             ).astype(float) * 0.5
             n_indicators += 1
             break
@@ -127,8 +124,7 @@ def classify_fundamental_regime(
         dd = cache["drawdown_252d"]
         distress_score += (dd < t["distress"]["drawdown_252d"]).astype(float)
         stress_score += (
-            (dd >= t["distress"]["drawdown_252d"])
-            & (dd < t["stressed"]["drawdown_252d"])
+            (dd >= t["distress"]["drawdown_252d"]) & (dd < t["stressed"]["drawdown_252d"])
         ).astype(float) * 0.5
         n_indicators += 1
 
@@ -216,12 +212,13 @@ def compute_dual_regimes(
         elif result.market_regime_labels is not None:
             # Convert hard labels to one-hot probabilities
             result.market_regime_probs = pd.get_dummies(
-                result.market_regime_labels, dtype=float,
+                result.market_regime_labels,
+                dtype=float,
             )
 
         # Fundamental regime
-        result.fund_regime_labels, result.fund_regime_probs = (
-            classify_fundamental_regime(cache, thresholds=thresholds)
+        result.fund_regime_labels, result.fund_regime_probs = classify_fundamental_regime(
+            cache, thresholds=thresholds
         )
 
         # Store in cache for downstream use
@@ -237,7 +234,8 @@ def compute_dual_regimes(
         logger.info(
             "Dual regime classification complete: market=%s, fundamental=%s",
             result.market_regime_labels.value_counts().to_dict()
-            if result.market_regime_labels is not None else "N/A",
+            if result.market_regime_labels is not None
+            else "N/A",
             result.fund_regime_labels.value_counts().to_dict(),
         )
 
@@ -369,7 +367,7 @@ def compute_regime_training_weights(
             regimes = cache[regime_col].iloc[:n]
             similarity = (regimes == current_regime).astype(float)
             # Same regime gets 2x weight, different regime gets 1x
-            weights *= (1.0 + similarity)
+            weights *= 1.0 + similarity
 
     # Also check fundamental regime if available
     fund_col = "regime_fundamental"
@@ -378,7 +376,7 @@ def compute_regime_training_weights(
         if pd.notna(current_fund):
             fund_regimes = cache[fund_col].iloc[:n]
             fund_similarity = (fund_regimes == current_fund).astype(float)
-            weights *= (1.0 + 0.5 * fund_similarity)
+            weights *= 1.0 + 0.5 * fund_similarity
 
     # Normalize
     total = weights.sum()

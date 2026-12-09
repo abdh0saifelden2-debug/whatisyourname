@@ -12,6 +12,7 @@ class TestMacroBCB:
 
     def test_import(self):
         from operator1.clients.macro_bcb import fetch_macro_bcb
+
         assert callable(fetch_macro_bcb)
 
     def test_fetch_with_mock(self):

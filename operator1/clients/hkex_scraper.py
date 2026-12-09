@@ -81,22 +81,25 @@ _REQUEST_DELAY_S = 0.5
 # Data classes
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class HKEXFiling:
     """A single filing extracted from HKEX search results."""
+
     title: str = ""
     stock_code: str = ""
     stock_name: str = ""
-    release_date: str = ""      # YYYY-MM-DD
+    release_date: str = ""  # YYYY-MM-DD
     document_url: str = ""
     document_format: str = "pdf"
-    filing_type: str = ""       # annual, interim, quarterly
-    report_date: str = ""       # fiscal period end date (parsed from title)
+    filing_type: str = ""  # annual, interim, quarterly
+    report_date: str = ""  # fiscal period end date (parsed from title)
 
 
 # ---------------------------------------------------------------------------
 # Title parsing helpers
 # ---------------------------------------------------------------------------
+
 
 def _parse_report_date(title: str) -> str:
     """Extract fiscal period end date from filing title.
@@ -111,9 +114,18 @@ def _parse_report_date(title: str) -> str:
         r"[Ee]nded\s+(\w+)\s+(\d{1,2}),?\s+(\d{4})",
     ]
     months = {
-        "january": "01", "february": "02", "march": "03", "april": "04",
-        "may": "05", "june": "06", "july": "07", "august": "08",
-        "september": "09", "october": "10", "november": "11", "december": "12",
+        "january": "01",
+        "february": "02",
+        "march": "03",
+        "april": "04",
+        "may": "05",
+        "june": "06",
+        "july": "07",
+        "august": "08",
+        "september": "09",
+        "october": "10",
+        "november": "11",
+        "december": "12",
     }
     for pattern in patterns:
         match = re.search(pattern, title, re.IGNORECASE)
@@ -205,10 +217,12 @@ def _is_financial_filing(record: dict, filing: HKEXFiling) -> bool:
     long_text = record.get("LONG_TEXT", "").lower()
     title_lower = filing.title.lower()
     return bool(
-        ("result" in title_lower
-         or "financial" in title_lower
-         or "annual report" in title_lower
-         or "[results]" in long_text)
+        (
+            "result" in title_lower
+            or "financial" in title_lower
+            or "annual report" in title_lower
+            or "[results]" in long_text
+        )
         and filing.document_url
     )
 
@@ -216,6 +230,7 @@ def _is_financial_filing(record: dict, filing: HKEXFiling) -> bool:
 # ---------------------------------------------------------------------------
 # Main scraper class
 # ---------------------------------------------------------------------------
+
 
 class HKEXScraper:
     """Scrapes HKEX filing search results using date-windowed API queries.
@@ -303,7 +318,9 @@ class HKEXScraper:
         except Exception as exc:
             logger.debug(
                 "HKEX API query failed for %s-%s: %s",
-                from_yyyymmdd, to_yyyymmdd, exc,
+                from_yyyymmdd,
+                to_yyyymmdd,
+                exc,
             )
             return []
 
@@ -397,7 +414,10 @@ class HKEXScraper:
         logger.info(
             "HKEX search for %s: %d financial result filings "
             "(%d API requests across %d-year window)",
-            code, len(unique), request_count, years,
+            code,
+            len(unique),
+            request_count,
+            years,
         )
         return unique
 
@@ -427,8 +447,6 @@ class HKEXScraper:
         resp.raise_for_status()
 
         if resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}"
-            )
+            raise ValueError(f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}")
 
         return resp.content

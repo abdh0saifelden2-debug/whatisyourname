@@ -216,8 +216,13 @@ class TestTierScoring:
 
     def test_empty_cache_returns_nan(self):
         empty = pd.DataFrame(index=pd.bdate_range("2023-01-02", periods=10))
-        for scorer in (_score_liquidity, _score_solvency, _score_stability,
-                       _score_profitability, _score_growth):
+        for scorer in (
+            _score_liquidity,
+            _score_solvency,
+            _score_stability,
+            _score_profitability,
+            _score_growth,
+        ):
             result = scorer(empty)
             assert result.isna().all()
 
@@ -275,7 +280,13 @@ class TestComputeFinancialHealth:
         _, result_equal = compute_financial_health(cache.copy())
         _, result_survival = compute_financial_health(
             cache.copy(),
-            hierarchy_weights={"tier1": 0.50, "tier2": 0.30, "tier3": 0.15, "tier4": 0.04, "tier5": 0.01},
+            hierarchy_weights={
+                "tier1": 0.50,
+                "tier2": 0.30,
+                "tier3": 0.15,
+                "tier4": 0.04,
+                "tier5": 0.01,
+            },
         )
         # The composites should differ since weights differ
         assert result_equal.mean_composite != result_survival.mean_composite
@@ -341,6 +352,7 @@ class TestProfileBuilderIntegration:
 
         result_cache, result = compute_financial_health(cache)
         from dataclasses import asdict
+
         fh_dict = asdict(result)
 
         section = _build_financial_health_section(result_cache, fh_dict)

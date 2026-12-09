@@ -29,6 +29,7 @@ import pandas as pd
 
 from operator1.constants import CACHE_DIR
 from operator1.features.derived_variables import DERIVED_VARIABLES
+from operator1.types import LookAheadError
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +37,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Exceptions
 # ---------------------------------------------------------------------------
-
-
-from operator1.types import LookAheadError
 
 
 class LookAheadBatchError(LookAheadError):
@@ -78,9 +76,7 @@ class QualityReport:
             "total_columns": self.total_columns,
             "overall_coverage_pct": round(self.overall_coverage_pct, 4),
             "passed": self.passed,
-            "coverage_per_variable": {
-                k: round(v, 4) for k, v in self.coverage.items()
-            },
+            "coverage_per_variable": {k: round(v, 4) for k, v in self.coverage.items()},
             "missing_flag_issues": self.missing_flag_issues,
             "invalid_math_issues": self.invalid_math_issues,
             "look_ahead_violations": self.look_ahead_violations,
@@ -122,15 +118,17 @@ def check_look_ahead(
         idx_dates = pd.to_datetime(df.index)
         bad_mask = series.notna() & (series > idx_dates)
         if bad_mask.any():
-            for ts in df.index[bad_mask]:
-                violations.append({
+            violations.extend(
+                {
                     "entity": entity_id,
                     "column": col,
                     "day": str(ts.date()) if hasattr(ts, "date") else str(ts),
                     "report_date": str(series.loc[ts].date())
                     if hasattr(series.loc[ts], "date")
                     else str(series.loc[ts]),
-                })
+                }
+                for ts in df.index[bad_mask]
+            )
 
     return violations
 
@@ -173,12 +171,14 @@ def audit_missing_flags(
         false_positives = (~actual_missing & (flag_values == 1)).sum()
 
         if false_negatives > 0 or false_positives > 0:
-            issues.append({
-                "column": col,
-                "false_negatives": int(false_negatives),
-                "false_positives": int(false_positives),
-                "total_rows": len(df),
-            })
+            issues.append(
+                {
+                    "column": col,
+                    "false_negatives": int(false_negatives),
+                    "false_positives": int(false_positives),
+                    "total_rows": len(df),
+                }
+            )
 
     return issues
 
@@ -204,7 +204,7 @@ def audit_invalid_math_flags(
         if not col.startswith("invalid_math_"):
             continue
 
-        base_col = col[len("invalid_math_"):]
+        base_col = col[len("invalid_math_") :]
         if base_col not in df.columns:
             continue
 
@@ -214,11 +214,13 @@ def audit_invalid_math_flags(
         inconsistent = (flagged & value_present).sum()
 
         if inconsistent > 0:
-            issues.append({
-                "column": base_col,
-                "invalid_math_flagged_but_value_present": int(inconsistent),
-                "total_flagged": int(flagged.sum()),
-            })
+            issues.append(
+                {
+                    "column": base_col,
+                    "invalid_math_flagged_but_value_present": int(inconsistent),
+                    "total_flagged": int(flagged.sum()),
+                }
+            )
 
     return issues
 
@@ -249,7 +251,8 @@ def compute_coverage(
     """
     if variable_list is None:
         variable_list = [
-            c for c in df.columns
+            c
+            for c in df.columns
             if not c.startswith("is_missing_")
             and not c.startswith("invalid_math_")
             and df[c].dtype in ("float64", "float32", "int64", "int32", "Int64")
@@ -314,7 +317,8 @@ def run_quality_checks(
         report.passed = False
         logger.error(
             "LOOK-AHEAD VIOLATIONS found for %s: %d violations",
-            entity_id, len(violations),
+            entity_id,
+            len(violations),
         )
         if fail_on_look_ahead:
             raise LookAheadBatchError(violations)
@@ -325,7 +329,8 @@ def run_quality_checks(
     if report.missing_flag_issues:
         logger.warning(
             "Missing-flag issues for %s: %d columns with mismatches",
-            entity_id, len(report.missing_flag_issues),
+            entity_id,
+            len(report.missing_flag_issues),
         )
 
     # 3. Invalid-math flag audit
@@ -334,7 +339,8 @@ def run_quality_checks(
     if report.invalid_math_issues:
         logger.warning(
             "Invalid-math flag issues for %s: %d columns",
-            entity_id, len(report.invalid_math_issues),
+            entity_id,
+            len(report.invalid_math_issues),
         )
 
     # 4. Coverage
@@ -342,13 +348,13 @@ def run_quality_checks(
     derived_vars = list(DERIVED_VARIABLES)
     report.coverage = compute_coverage(df, derived_vars)
     if report.coverage:
-        report.overall_coverage_pct = (
-            sum(report.coverage.values()) / len(report.coverage) * 100
-        )
+        report.overall_coverage_pct = sum(report.coverage.values()) / len(report.coverage) * 100
 
     logger.info(
         "Quality check complete for %s: passed=%s, coverage=%.1f%%",
-        entity_id, report.passed, report.overall_coverage_pct,
+        entity_id,
+        report.passed,
+        report.overall_coverage_pct,
     )
 
     return report
@@ -379,7 +385,9 @@ def run_full_quality_audit(
 
     # Target
     reports["target"] = run_quality_checks(
-        target_daily, "target", fail_on_look_ahead,
+        target_daily,
+        "target",
+        fail_on_look_ahead,
     )
 
     # Linked entities
@@ -387,7 +395,9 @@ def run_full_quality_audit(
         for isin, daily_df in linked_daily.items():
             try:
                 reports[isin] = run_quality_checks(
-                    daily_df, isin, fail_on_look_ahead,
+                    daily_df,
+                    isin,
+                    fail_on_look_ahead,
                 )
             except LookAheadError:
                 raise

@@ -51,6 +51,7 @@ _TMX_HEADERS = {
 # GraphQL helpers
 # ---------------------------------------------------------------------------
 
+
 def _gql_query(query: str, timeout: int = 15) -> dict | None:
     """Execute a TMX GraphQL query and return the parsed data dict."""
     try:
@@ -103,7 +104,7 @@ def tmx_get_quote(symbol: str) -> dict[str, Any] | None:
     -------
     Dict of all available TMX quote fields, or None on failure.
     """
-    query = '{getQuoteBySymbol(symbol:"' + symbol.upper() + '"){' + _QUOTE_FIELDS + '}}'
+    query = '{getQuoteBySymbol(symbol:"' + symbol.upper() + '"){' + _QUOTE_FIELDS + "}}"
     data = _gql_query(query)
     if data and data.get("getQuoteBySymbol"):
         return data["getQuoteBySymbol"]
@@ -222,6 +223,7 @@ def tmx_enrich_profile(
 # OHLCV data (minute-level, last ~8 trading days)
 # ---------------------------------------------------------------------------
 
+
 def fetch_ohlcv_tmx(
     symbol: str,
     interval: int = 1440,
@@ -245,8 +247,8 @@ def fetch_ohlcv_tmx(
     """
     query = (
         '{getChartDataBySymbol(symbol:"' + symbol.upper() + '"'
-        ',interval:' + str(interval) + ')'
-        '{open high low close volume dateTime}}'
+        ",interval:" + str(interval) + ")"
+        "{open high low close volume dateTime}}"
     )
     data = _gql_query(query)
     if not data or not data.get("getChartDataBySymbol"):
@@ -262,13 +264,17 @@ def fetch_ohlcv_tmx(
     if interval < 1440:
         # Aggregate intraday bars to daily OHLCV
         df["trade_date"] = df["date"].dt.date
-        daily = df.groupby("trade_date").agg(
-            open=("open", "first"),
-            high=("high", "max"),
-            low=("low", "min"),
-            close=("close", "last"),
-            volume=("volume", "sum"),
-        ).reset_index()
+        daily = (
+            df.groupby("trade_date")
+            .agg(
+                open=("open", "first"),
+                high=("high", "max"),
+                low=("low", "min"),
+                close=("close", "last"),
+                volume=("volume", "sum"),
+            )
+            .reset_index()
+        )
         daily = daily.rename(columns={"trade_date": "date"})
         daily["date"] = pd.to_datetime(daily["date"])
     else:

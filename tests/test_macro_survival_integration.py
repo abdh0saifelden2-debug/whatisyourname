@@ -51,42 +51,52 @@ def _make_macro_dataset(
     years = [2021, 2022, 2023, 2024]
 
     if gdp_growth is not None:
-        ds.indicators["gdp_growth"] = pd.DataFrame({
-            "year": years[: len(gdp_growth)],
-            "value": gdp_growth,
-        })
+        ds.indicators["gdp_growth"] = pd.DataFrame(
+            {
+                "year": years[: len(gdp_growth)],
+                "value": gdp_growth,
+            }
+        )
     else:
         ds.missing.append("gdp_growth")
 
     if inflation is not None:
-        ds.indicators["inflation_rate_yoy"] = pd.DataFrame({
-            "year": years[: len(inflation)],
-            "value": inflation,
-        })
+        ds.indicators["inflation_rate_yoy"] = pd.DataFrame(
+            {
+                "year": years[: len(inflation)],
+                "value": inflation,
+            }
+        )
     else:
         ds.missing.append("inflation_rate_yoy")
 
     if unemployment is not None:
-        ds.indicators["unemployment_rate"] = pd.DataFrame({
-            "year": years[: len(unemployment)],
-            "value": unemployment,
-        })
+        ds.indicators["unemployment_rate"] = pd.DataFrame(
+            {
+                "year": years[: len(unemployment)],
+                "value": unemployment,
+            }
+        )
     else:
         ds.missing.append("unemployment_rate")
 
     if interest_rate is not None:
-        ds.indicators["real_interest_rate"] = pd.DataFrame({
-            "year": years[: len(interest_rate)],
-            "value": interest_rate,
-        })
+        ds.indicators["real_interest_rate"] = pd.DataFrame(
+            {
+                "year": years[: len(interest_rate)],
+                "value": interest_rate,
+            }
+        )
     else:
         ds.missing.append("real_interest_rate")
 
     if exchange_rate is not None:
-        ds.indicators["official_exchange_rate_lcu_per_usd"] = pd.DataFrame({
-            "year": years[: len(exchange_rate)],
-            "value": exchange_rate,
-        })
+        ds.indicators["official_exchange_rate_lcu_per_usd"] = pd.DataFrame(
+            {
+                "year": years[: len(exchange_rate)],
+                "value": exchange_rate,
+            }
+        )
     else:
         ds.missing.append("official_exchange_rate_lcu_per_usd")
 
@@ -150,11 +160,12 @@ def _make_2yr_cache_with_macro(
         # Surge from 4% to 8% over ~126 days (6 months)
         crisis_len = min(126, days - unemployment_crisis_start)
         surge = np.linspace(4.0, 8.0, crisis_len)
-        unemployment_rate[unemployment_crisis_start:
-                          unemployment_crisis_start + crisis_len] = surge
+        unemployment_rate[unemployment_crisis_start : unemployment_crisis_start + crisis_len] = (
+            surge
+        )
         # Keep high after surge
         if unemployment_crisis_start + crisis_len < days:
-            unemployment_rate[unemployment_crisis_start + crisis_len:] = 8.0
+            unemployment_rate[unemployment_crisis_start + crisis_len :] = 8.0
 
     if credit_spread_crisis_start is not None:
         credit_spread[credit_spread_crisis_start:] = 7.0  # > 5% threshold
@@ -165,28 +176,31 @@ def _make_2yr_cache_with_macro(
     if fx_vol_crisis_start is not None:
         fx_volatility[fx_vol_crisis_start:] = 25.0  # > 20% threshold
 
-    return pd.DataFrame({
-        "close": close,
-        "current_ratio": current_ratio,
-        "debt_to_equity_abs": debt_to_equity_abs,
-        "fcf_yield": fcf_yield,
-        "drawdown_252d": drawdown_252d,
-        "volatility_21d": volatility_21d,
-        "market_cap": market_cap,
-        # Macro indicators
-        "gdp_growth": gdp_growth,
-        "gdp_current_usd": gdp_current_usd,
-        "inflation_rate_yoy": inflation_rate_yoy,
-        "inflation_rate_daily_equivalent": inflation_daily_eq,
-        "real_interest_rate": real_interest_rate,
-        "lending_interest_rate": lending_interest_rate,
-        "unemployment_rate": unemployment_rate,
-        "official_exchange_rate_lcu_per_usd": exchange_rate,
-        "credit_spread": credit_spread,
-        "yield_curve_slope": yield_curve_slope,
-        "fx_volatility": fx_volatility,
-        "real_return_1d": real_return_1d,
-    }, index=idx)
+    return pd.DataFrame(
+        {
+            "close": close,
+            "current_ratio": current_ratio,
+            "debt_to_equity_abs": debt_to_equity_abs,
+            "fcf_yield": fcf_yield,
+            "drawdown_252d": drawdown_252d,
+            "volatility_21d": volatility_21d,
+            "market_cap": market_cap,
+            # Macro indicators
+            "gdp_growth": gdp_growth,
+            "gdp_current_usd": gdp_current_usd,
+            "inflation_rate_yoy": inflation_rate_yoy,
+            "inflation_rate_daily_equivalent": inflation_daily_eq,
+            "real_interest_rate": real_interest_rate,
+            "lending_interest_rate": lending_interest_rate,
+            "unemployment_rate": unemployment_rate,
+            "official_exchange_rate_lcu_per_usd": exchange_rate,
+            "credit_spread": credit_spread,
+            "yield_curve_slope": yield_curve_slope,
+            "fx_volatility": fx_volatility,
+            "real_return_1d": real_return_1d,
+        },
+        index=idx,
+    )
 
 
 # ===========================================================================
@@ -215,7 +229,8 @@ class TestMacroAlignmentToTwoYearCache(unittest.TestCase):
         for col in ["gdp_growth", "inflation_rate_yoy", "unemployment_rate"]:
             non_null = result[col].notna().sum()
             self.assertEqual(
-                non_null, _TWO_YEARS_BDAYS,
+                non_null,
+                _TWO_YEARS_BDAYS,
                 f"{col} has {_TWO_YEARS_BDAYS - non_null} missing days",
             )
 
@@ -280,7 +295,8 @@ class TestMacroAlignmentToTwoYearCache(unittest.TestCase):
         expected = 3.0 / 365.0
         self.assertAlmostEqual(
             result["inflation_rate_daily_equivalent"].iloc[0],
-            expected, places=8,
+            expected,
+            places=8,
         )
 
 
@@ -298,7 +314,8 @@ class TestCountrySurvivalFlagMacroTriggers(unittest.TestCase):
         from operator1.analysis.survival_mode import compute_country_survival_flag
 
         cache = _make_2yr_cache_with_macro(
-            100, credit_spread_crisis_start=50,
+            100,
+            credit_spread_crisis_start=50,
         )
         flag = compute_country_survival_flag(cache)
 
@@ -313,7 +330,8 @@ class TestCountrySurvivalFlagMacroTriggers(unittest.TestCase):
 
         # Need enough days for the lookback window (6 months ~ 126 bdays)
         cache = _make_2yr_cache_with_macro(
-            400, unemployment_crisis_start=150,
+            400,
+            unemployment_crisis_start=150,
         )
         flag = compute_country_survival_flag(cache)
 
@@ -325,7 +343,8 @@ class TestCountrySurvivalFlagMacroTriggers(unittest.TestCase):
         from operator1.analysis.survival_mode import compute_country_survival_flag
 
         cache = _make_2yr_cache_with_macro(
-            100, yield_curve_inversion_start=50,
+            100,
+            yield_curve_inversion_start=50,
         )
         flag = compute_country_survival_flag(cache)
 
@@ -337,7 +356,8 @@ class TestCountrySurvivalFlagMacroTriggers(unittest.TestCase):
         from operator1.analysis.survival_mode import compute_country_survival_flag
 
         cache = _make_2yr_cache_with_macro(
-            100, fx_vol_crisis_start=50,
+            100,
+            fx_vol_crisis_start=50,
         )
         flag = compute_country_survival_flag(cache)
 
@@ -450,37 +470,51 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
         from operator1.steps.cache_builder import enrich_cache_with_indicators
 
         idx = _make_daily_index(100)
-        cache = pd.DataFrame({
-            "close": np.random.randn(100) + 100,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "close": np.random.randn(100) + 100,
+            },
+            index=idx,
+        )
 
-        macro = pd.DataFrame({
-            "gdp_growth": np.full(100, 2.5),
-            "inflation_rate_yoy": np.full(100, 3.0),
-            "unemployment_rate": np.full(100, 4.2),
-            "credit_spread": np.full(100, 2.0),
-            "yield_curve_slope": np.full(100, 1.0),
-            "fx_volatility": np.full(100, 8.0),
-        }, index=idx)
+        macro = pd.DataFrame(
+            {
+                "gdp_growth": np.full(100, 2.5),
+                "inflation_rate_yoy": np.full(100, 3.0),
+                "unemployment_rate": np.full(100, 4.2),
+                "credit_spread": np.full(100, 2.0),
+                "yield_curve_slope": np.full(100, 1.0),
+                "fx_volatility": np.full(100, 8.0),
+            },
+            index=idx,
+        )
 
         enriched = enrich_cache_with_indicators(cache, macro_aligned=macro)
 
-        for col in ["gdp_growth", "inflation_rate_yoy", "unemployment_rate",
-                     "credit_spread", "yield_curve_slope", "fx_volatility"]:
+        for col in [
+            "gdp_growth",
+            "inflation_rate_yoy",
+            "unemployment_rate",
+            "credit_spread",
+            "yield_curve_slope",
+            "fx_volatility",
+        ]:
             self.assertIn(col, enriched.columns)
-            self.assertFalse(enriched[col].isna().all(),
-                             f"{col} is all NaN after enrichment")
+            self.assertFalse(enriched[col].isna().all(), f"{col} is all NaN after enrichment")
 
     def test_survival_flags_merged(self):
         from operator1.steps.cache_builder import enrich_cache_with_indicators
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
-        flags = pd.DataFrame({
-            "company_survival_mode_flag": np.zeros(50),
-            "country_survival_mode_flag": np.ones(50),
-            "country_protected_flag": np.ones(50),
-        }, index=idx)
+        flags = pd.DataFrame(
+            {
+                "company_survival_mode_flag": np.zeros(50),
+                "country_survival_mode_flag": np.ones(50),
+                "country_protected_flag": np.ones(50),
+            },
+            index=idx,
+        )
 
         enriched = enrich_cache_with_indicators(cache, survival_flags=flags)
 
@@ -492,17 +526,21 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
-        fuzzy = pd.DataFrame({
-            "fuzzy_protection_degree": np.full(50, 0.65),
-            "fuzzy_sector_score": np.full(50, 0.8),
-            "fuzzy_economic_score": np.full(50, 0.4),
-            "fuzzy_policy_score": np.full(50, 0.2),
-        }, index=idx)
+        fuzzy = pd.DataFrame(
+            {
+                "fuzzy_protection_degree": np.full(50, 0.65),
+                "fuzzy_sector_score": np.full(50, 0.8),
+                "fuzzy_economic_score": np.full(50, 0.4),
+                "fuzzy_policy_score": np.full(50, 0.2),
+            },
+            index=idx,
+        )
 
         enriched = enrich_cache_with_indicators(cache, fuzzy_result_series=fuzzy)
 
         self.assertAlmostEqual(
-            float(enriched["fuzzy_protection_degree"].iloc[0]), 0.65,
+            float(enriched["fuzzy_protection_degree"].iloc[0]),
+            0.65,
         )
 
     def test_combined_enrichment(self):
@@ -511,21 +549,32 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
-        macro = pd.DataFrame({
-            "gdp_growth": np.full(50, 2.0),
-            "inflation_rate_yoy": np.full(50, 3.0),
-        }, index=idx)
-        flags = pd.DataFrame({
-            "company_survival_mode_flag": np.zeros(50),
-            "country_survival_mode_flag": np.zeros(50),
-            "country_protected_flag": np.zeros(50),
-        }, index=idx)
-        fuzzy = pd.DataFrame({
-            "fuzzy_protection_degree": np.full(50, 0.3),
-        }, index=idx)
+        macro = pd.DataFrame(
+            {
+                "gdp_growth": np.full(50, 2.0),
+                "inflation_rate_yoy": np.full(50, 3.0),
+            },
+            index=idx,
+        )
+        flags = pd.DataFrame(
+            {
+                "company_survival_mode_flag": np.zeros(50),
+                "country_survival_mode_flag": np.zeros(50),
+                "country_protected_flag": np.zeros(50),
+            },
+            index=idx,
+        )
+        fuzzy = pd.DataFrame(
+            {
+                "fuzzy_protection_degree": np.full(50, 0.3),
+            },
+            index=idx,
+        )
 
         enriched = enrich_cache_with_indicators(
-            cache, macro_aligned=macro, survival_flags=flags,
+            cache,
+            macro_aligned=macro,
+            survival_flags=flags,
             fuzzy_result_series=fuzzy,
         )
 
@@ -633,16 +682,10 @@ class TestSurvivalTimelineWithMacro(unittest.TestCase):
 
         self.assertGreater(result.n_switches, 0)
         # There should be a switch near day 250
-        switch_dates = [
-            pd.Timestamp(sp["date"])
-            for sp in result.switch_points
-        ]
+        switch_dates = [pd.Timestamp(sp["date"]) for sp in result.switch_points]
         crisis_onset = cache.index[250]
         # At least one switch within 5 days of crisis onset
-        near_onset = any(
-            abs((sd - crisis_onset).days) <= 5
-            for sd in switch_dates
-        )
+        near_onset = any(abs((sd - crisis_onset).days) <= 5 for sd in switch_dates)
         self.assertTrue(near_onset, "Expected switch point near crisis onset")
 
     def test_mode_distribution_sums_to_one(self):
@@ -690,7 +733,8 @@ class TestWalkForwardWithMacro(unittest.TestCase):
         from operator1.models.walk_forward import run_walk_forward
 
         cache = _make_2yr_cache_with_macro(
-            250, credit_spread_crisis_start=150,
+            250,
+            credit_spread_crisis_start=150,
         )
         cache = compute_survival_flags(cache, target_sector="Retail")
         tl = compute_survival_timeline(cache)
@@ -712,7 +756,8 @@ class TestWalkForwardWithMacro(unittest.TestCase):
         from operator1.models.walk_forward import run_walk_forward
 
         cache = _make_2yr_cache_with_macro(
-            300, credit_spread_crisis_start=150,
+            300,
+            credit_spread_crisis_start=150,
         )
         cache = compute_survival_flags(cache, target_sector="Retail")
         tl = compute_survival_timeline(cache)
@@ -731,9 +776,9 @@ class TestWalkForwardWithMacro(unittest.TestCase):
         # At least some observed modes should have scores
         overlap = observed_modes & scored_modes
         self.assertGreater(
-            len(overlap), 0,
-            f"No overlap between observed modes {observed_modes} "
-            f"and scored modes {scored_modes}",
+            len(overlap),
+            0,
+            f"No overlap between observed modes {observed_modes} and scored modes {scored_modes}",
         )
 
 
@@ -759,7 +804,8 @@ class TestSurvivalAwareWeightsWithMacro(unittest.TestCase):
 
         # Build 2yr cache with macro crisis at day 200
         cache = _make_2yr_cache_with_macro(
-            400, credit_spread_crisis_start=200,
+            400,
+            credit_spread_crisis_start=200,
         )
         cache = compute_survival_flags(cache, target_sector="Technology")
         tl = compute_survival_timeline(cache)
@@ -778,15 +824,24 @@ class TestSurvivalAwareWeightsWithMacro(unittest.TestCase):
 
         # Get context from the enriched timeline
         ctx = get_survival_context_from_cache(tl.timeline)
-        self.assertIn(ctx["current_mode"], [
-            "normal", "company_only", "country_protected",
-            "country_exposed", "both_unprotected", "both_protected",
-        ])
+        self.assertIn(
+            ctx["current_mode"],
+            [
+                "normal",
+                "company_only",
+                "country_protected",
+                "country_exposed",
+                "both_unprotected",
+                "both_protected",
+            ],
+        )
 
         # Compute final weights
         base_weights = {
-            "baseline_last": 0.25, "ema_21": 0.25,
-            "linear_trend": 0.25, "mean_reversion": 0.25,
+            "baseline_last": 0.25,
+            "ema_21": 0.25,
+            "linear_trend": 0.25,
+            "mean_reversion": 0.25,
         }
         final_weights = compute_survival_aware_weights(
             base_weights=base_weights,
@@ -820,17 +875,20 @@ class TestMacroToSurvivalPipeline(unittest.TestCase):
 
         # Build target cache with financial data
         np.random.seed(42)
-        target = pd.DataFrame({
-            "close": 100 + np.cumsum(np.random.randn(250) * 0.5),
-            "return_1d": np.concatenate(
-                [[np.nan], np.random.randn(249) * 0.02],
-            ),
-            "current_ratio": np.full(250, 1.8),
-            "debt_to_equity_abs": np.full(250, 1.2),
-            "fcf_yield": np.full(250, 0.04),
-            "drawdown_252d": np.full(250, -0.08),
-            "market_cap": np.full(250, 5_000_000.0),
-        }, index=daily_index)
+        target = pd.DataFrame(
+            {
+                "close": 100 + np.cumsum(np.random.randn(250) * 0.5),
+                "return_1d": np.concatenate(
+                    [[np.nan], np.random.randn(249) * 0.02],
+                ),
+                "current_ratio": np.full(250, 1.8),
+                "debt_to_equity_abs": np.full(250, 1.2),
+                "fcf_yield": np.full(250, 0.04),
+                "drawdown_252d": np.full(250, -0.08),
+                "market_cap": np.full(250, 5_000_000.0),
+            },
+            index=daily_index,
+        )
 
         # Build macro dataset with crisis-level values
         ds = _make_macro_dataset(
@@ -870,13 +928,16 @@ class TestMacroToSurvivalPipeline(unittest.TestCase):
         from operator1.steps.macro_mapping import MacroDataset
 
         daily_index = _make_daily_index(100)
-        target = pd.DataFrame({
-            "close": np.random.randn(100) + 100,
-            "current_ratio": np.full(100, 1.5),
-            "debt_to_equity_abs": np.full(100, 1.0),
-            "fcf_yield": np.full(100, 0.04),
-            "drawdown_252d": np.full(100, -0.1),
-        }, index=daily_index)
+        target = pd.DataFrame(
+            {
+                "close": np.random.randn(100) + 100,
+                "current_ratio": np.full(100, 1.5),
+                "debt_to_equity_abs": np.full(100, 1.0),
+                "fcf_yield": np.full(100, 0.04),
+                "drawdown_252d": np.full(100, -0.1),
+            },
+            index=daily_index,
+        )
 
         # Empty macro dataset
         ds = MacroDataset(country_iso3="UNKNOWN")
@@ -908,13 +969,16 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
 
         # Columns the country survival flag checks for
         needed = {
-            "credit_spread", "unemployment_rate",
-            "yield_curve_slope", "fx_volatility",
+            "credit_spread",
+            "unemployment_rate",
+            "yield_curve_slope",
+            "fx_volatility",
         }
         available = set(MACRO_INDICATOR_FIELDS)
         missing = needed - available
         self.assertEqual(
-            missing, set(),
+            missing,
+            set(),
             f"MACRO_INDICATOR_FIELDS is missing columns needed by "
             f"compute_country_survival_flag: {missing}",
         )
@@ -927,7 +991,8 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
         available = set(MACRO_INDICATOR_FIELDS)
         missing = needed - available
         self.assertEqual(
-            missing, set(),
+            missing,
+            set(),
             f"MACRO_INDICATOR_FIELDS missing for protection check: {missing}",
         )
 
@@ -942,7 +1007,8 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
         available = set(PROTECTION_SCORE_FIELDS)
         missing = needed - available
         self.assertEqual(
-            missing, set(),
+            missing,
+            set(),
             f"PROTECTION_SCORE_FIELDS missing survival flags: {missing}",
         )
 
@@ -952,6 +1018,7 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
             MACRO_INDICATOR_FIELDS,
             PROTECTION_SCORE_FIELDS,
         )
+
         # Just verify the tuples exist and are non-empty
         self.assertGreater(len(MACRO_INDICATOR_FIELDS), 0)
         self.assertGreater(len(PROTECTION_SCORE_FIELDS), 0)

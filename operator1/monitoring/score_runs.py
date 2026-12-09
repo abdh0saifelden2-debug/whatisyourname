@@ -71,9 +71,31 @@ _TICKER_SUFFIX: dict[str, str] = {
 }
 
 # Already-qualified tickers must not get a second suffix appended.
-_QUALIFIED_SUFFIXES = (".T", ".KS", ".TW", ".SA", ".L", ".TO", ".AX", ".HK",
-                       ".SS", ".NS", ".SI", ".SR", ".SW", ".JO", ".MX", ".AE",
-                       ".PA", ".DE", ".AS", ".MC", ".MI", ".ST", ".SN")
+_QUALIFIED_SUFFIXES = (
+    ".T",
+    ".KS",
+    ".TW",
+    ".SA",
+    ".L",
+    ".TO",
+    ".AX",
+    ".HK",
+    ".SS",
+    ".NS",
+    ".SI",
+    ".SR",
+    ".SW",
+    ".JO",
+    ".MX",
+    ".AE",
+    ".PA",
+    ".DE",
+    ".AS",
+    ".MC",
+    ".MI",
+    ".ST",
+    ".SN",
+)
 
 
 def _ticker_for(company: str, market_id: str) -> str:
@@ -126,7 +148,11 @@ def _fetch_ohlcv(ticker: str, start: str, end: str) -> pd.DataFrame | None:
         return None
     try:
         df = yf.download(
-            ticker, start=start, end=end, progress=False, auto_adjust=False,
+            ticker,
+            start=start,
+            end=end,
+            progress=False,
+            auto_adjust=False,
         )
     except Exception as exc:
         logger.warning("Fetch failed for %s: %s", ticker, exc)
@@ -155,7 +181,8 @@ def _fetch_closes(ticker: str, start: str, end: str) -> pd.Series | None:
 
 
 def _realised_series(
-    ohlcv: pd.DataFrame | None, variable: str,
+    ohlcv: pd.DataFrame | None,
+    variable: str,
 ) -> pd.Series | None:
     """The series whose value at the target date realises *variable*.
 
@@ -277,9 +304,9 @@ def score_due(
 
         ticker = _ticker_for(company, market_id)
         ohlcv = _fetch_ohlcv(ticker, earliest, end)
-        closes = ohlcv["close"].dropna() if (
-            ohlcv is not None and "close" in ohlcv.columns
-        ) else None
+        closes = (
+            ohlcv["close"].dropna() if (ohlcv is not None and "close" in ohlcv.columns) else None
+        )
         now = datetime.now(UTC).isoformat()
 
         for rec in recs:
@@ -306,9 +333,11 @@ def score_due(
             realised, matched = _match_close(series, target)
 
             as_of_ts = rec.get("as_of")
-            prior = closes[closes.index <= pd.Timestamp(as_of_ts)] if (
-                closes is not None and as_of_ts
-            ) else None
+            prior = (
+                closes[closes.index <= pd.Timestamp(as_of_ts)]
+                if (closes is not None and as_of_ts)
+                else None
+            )
             baseline = float(prior.iloc[-1]) if (prior is not None and not prior.empty) else None
 
             if realised is None:
@@ -349,9 +378,7 @@ def score_due(
             time.sleep(_FETCH_SLEEP_S)
 
     pl.rewrite_ledger(records, path)
-    logger.info(
-        "Scored %d record(s); %d still pending", counts["scored"], counts["pending"]
-    )
+    logger.info("Scored %d record(s); %d still pending", counts["scored"], counts["pending"])
     return counts
 
 
@@ -372,9 +399,7 @@ def write_report(path: Path | str | None = None) -> dict:
     metrics_json = target_dir / METRICS_JSON.name
     metrics_md = target_dir / METRICS_MD.name
 
-    metrics_json.write_text(
-        json.dumps(report, indent=2, default=str), encoding="utf-8"
-    )
+    metrics_json.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     metrics_md.write_text(pl.render_report_markdown(report), encoding="utf-8")
 
     # Append to the history so coverage can be tracked across scoring runs. A

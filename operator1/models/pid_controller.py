@@ -40,9 +40,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 # Default PID gains (tuned for financial time-series error correction).
-DEFAULT_KP: float = 0.5    # proportional gain
-DEFAULT_KI: float = 0.1    # integral gain
-DEFAULT_KD: float = 0.2    # derivative gain
+DEFAULT_KP: float = 0.5  # proportional gain
+DEFAULT_KI: float = 0.1  # integral gain
+DEFAULT_KD: float = 0.2  # derivative gain
 
 # Clamp the output multiplier to prevent runaway corrections.
 MIN_MULTIPLIER: float = 0.1
@@ -65,7 +65,7 @@ class PIDState:
     proportional: float = 0.0
     integral: float = 0.0
     derivative: float = 0.0
-    output: float = 1.0           # learning rate multiplier
+    output: float = 1.0  # learning rate multiplier
     error_history: list[float] = field(default_factory=list)
     n_updates: int = 0
 
@@ -219,7 +219,8 @@ class PIDController:
             variable=self.variable,
             proportional=self.kp * e,
             integral=self.ki * self._integral,
-            derivative=self.kd * (e - abs(self._error_history[-2]) if len(self._error_history) >= 2 else 0.0),
+            derivative=self.kd
+            * (e - abs(self._error_history[-2]) if len(self._error_history) >= 2 else 0.0),
             output=self.update(self._prev_error) if self._n_updates > 0 else 1.0,
             error_history=list(self._error_history[-50:]),  # last 50 for memory
             n_updates=self._n_updates,

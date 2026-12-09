@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 # Helper
 # ---------------------------------------------------------------------------
 
+
 def _non_empty_df(df: pd.DataFrame, label: str, min_rows: int = 1) -> None:
     """Assert a DataFrame has at least min_rows rows and print summary."""
     assert isinstance(df, pd.DataFrame), f"{label}: expected DataFrame, got {type(df)}"
@@ -31,6 +32,7 @@ def _non_empty_df(df: pd.DataFrame, label: str, min_rows: int = 1) -> None:
 # ===========================================================================
 # SECTION 1: NO-KEY OHLCV WRAPPERS
 # ===========================================================================
+
 
 # These probe LIVE exchange/macro endpoints. They are marked `network` so a
 # plain `pytest tests/` does not depend on third-party availability, and
@@ -44,18 +46,21 @@ class TestOHLCVNoKey:
     def test_yfinance_apple(self):
         """yfinance: fetch AAPL (US)."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance("AAPL", market_id="us_sec_edgar", years=1)
         _non_empty_df(df, "yfinance/AAPL", min_rows=50)
 
     def test_yfinance_toyota_jp(self):
         """yfinance: fetch Toyota (JP)."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance("7203", market_id="jp_jquants", years=1)
         _non_empty_df(df, "yfinance/Toyota-JP", min_rows=50)
 
     def test_yfinance_hsbc_uk(self):
         """yfinance: fetch HSBC (UK)."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance("HSBA", market_id="uk_companies_house", years=1)
         _non_empty_df(df, "yfinance/HSBC-UK", min_rows=50)
 
@@ -63,6 +68,7 @@ class TestOHLCVNoKey:
         pytest.importorskip("pykrx", reason="pykrx not installed (optional wrapper dependency)")
         """pykrx: fetch Samsung Electronics (KR)."""
         from operator1.clients.ohlcv_pykrx import fetch_ohlcv_pykrx
+
         df = fetch_ohlcv_pykrx("005930", years=1)
         _non_empty_df(df, "pykrx/Samsung", min_rows=50)
 
@@ -70,6 +76,7 @@ class TestOHLCVNoKey:
         pytest.importorskip("twstock", reason="twstock not installed (optional wrapper dependency)")
         """twstock: fetch TSMC (TW)."""
         from operator1.clients.ohlcv_twstock import fetch_ohlcv_twstock
+
         df = fetch_ohlcv_twstock("2330", years=1)
         _non_empty_df(df, "twstock/TSMC", min_rows=10)
 
@@ -77,24 +84,28 @@ class TestOHLCVNoKey:
         pytest.importorskip("nselib", reason="nselib not installed (optional wrapper dependency)")
         """nselib: fetch Reliance Industries (IN) -- regional primary."""
         from operator1.clients.ohlcv_nselib import fetch_ohlcv_nselib
+
         df = fetch_ohlcv_nselib("RELIANCE", years=1)
         _non_empty_df(df, "nselib/Reliance-IN", min_rows=10)
 
     def test_yfinance_reliance_india(self):
         """yfinance: fetch Reliance (IN) via .NS suffix -- fallback."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance("RELIANCE", market_id="in_bse", years=1)
         _non_empty_df(df, "yfinance/Reliance-IN", min_rows=50)
 
     def test_ohlcv_provider_india(self):
         """ohlcv_provider: India dispatch (nselib primary -> yfinance fallback)."""
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         df = fetch_ohlcv("RELIANCE", market_id="in_bse", years=1)
         _non_empty_df(df, "ohlcv_provider/Reliance-IN", min_rows=10)
 
     def test_ohlcv_provider_dispatch(self):
         """ohlcv_provider: dispatch test with AAPL via yfinance fallback."""
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         df = fetch_ohlcv("AAPL", market_id="us_sec_edgar", years=1)
         _non_empty_df(df, "ohlcv_provider/AAPL", min_rows=50)
 
@@ -102,6 +113,7 @@ class TestOHLCVNoKey:
 # ===========================================================================
 # SECTION 2: NO-KEY MACRO WRAPPERS
 # ===========================================================================
+
 
 # These probe LIVE exchange/macro endpoints. They are marked `network` so a
 # plain `pytest tests/` does not depend on third-party availability, and
@@ -116,6 +128,7 @@ class TestMacroNoKey:
         pytest.importorskip("wbgapi", reason="wbgapi not installed (optional wrapper dependency)")
         """wbgapi: fetch US GDP, inflation, unemployment."""
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
         data = fetch_macro_wbgapi("US", years=5)
         assert isinstance(data, dict), f"Expected dict, got {type(data)}"
         logger.info(f"wbgapi/US: keys={list(data.keys())}")
@@ -125,6 +138,7 @@ class TestMacroNoKey:
         pytest.importorskip("wbgapi", reason="wbgapi not installed (optional wrapper dependency)")
         """wbgapi: fetch Brazil macro data."""
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
         data = fetch_macro_wbgapi("BR", years=5)
         assert isinstance(data, dict)
         logger.info(f"wbgapi/BR: keys={list(data.keys())}")
@@ -133,6 +147,7 @@ class TestMacroNoKey:
     def test_sdmx_ecb(self):
         """sdmx1: fetch EU/ECB macro data."""
         from operator1.clients.macro_sdmx import fetch_macro_ecb
+
         data = fetch_macro_ecb(years=5)
         assert isinstance(data, dict)
         logger.info(f"sdmx/EU: keys={list(data.keys())}")
@@ -141,6 +156,7 @@ class TestMacroNoKey:
         pytest.importorskip("bcb", reason="bcb not installed (optional wrapper dependency)")
         """python-bcb: fetch Brazil central bank data."""
         from operator1.clients.macro_bcb import fetch_macro_bcb
+
         data = fetch_macro_bcb(years=5)
         assert isinstance(data, dict)
         logger.info(f"bcb/BR: keys={list(data.keys())}")
@@ -149,6 +165,7 @@ class TestMacroNoKey:
     def test_ons_uk(self):
         """ONS: fetch UK macro data (no key)."""
         from operator1.clients.macro_ons import fetch_macro_ons
+
         data = fetch_macro_ons(years=5)
         assert isinstance(data, dict)
         logger.info(f"ons/GB: keys={list(data.keys())}")
@@ -156,6 +173,7 @@ class TestMacroNoKey:
     def test_estat_japan(self):
         """e-Stat: fetch Japan macro data (no key)."""
         from operator1.clients.macro_estat import fetch_macro_estat
+
         data = fetch_macro_estat(years=5)
         assert isinstance(data, dict)
         logger.info(f"estat/JP: keys={list(data.keys())}")
@@ -163,6 +181,7 @@ class TestMacroNoKey:
     def test_kosis_korea(self):
         """KOSIS: fetch Korea macro data (no key)."""
         from operator1.clients.macro_kosis import fetch_macro_kosis
+
         data = fetch_macro_kosis(years=5)
         assert isinstance(data, dict)
         logger.info(f"kosis/KR: keys={list(data.keys())}")
@@ -170,6 +189,7 @@ class TestMacroNoKey:
     def test_dgbas_taiwan(self):
         """DGBAS: fetch Taiwan macro data (no key)."""
         from operator1.clients.macro_dgbas import fetch_macro_dgbas
+
         data = fetch_macro_dgbas(years=5)
         assert isinstance(data, dict)
         logger.info(f"dgbas/TW: keys={list(data.keys())}")
@@ -177,6 +197,7 @@ class TestMacroNoKey:
     def test_bcch_chile(self):
         """BCCh: fetch Chile macro data (no key)."""
         from operator1.clients.macro_bcch import fetch_macro_bcch
+
         data = fetch_macro_bcch(years=5)
         assert isinstance(data, dict)
         logger.info(f"bcch/CL: keys={list(data.keys())}")
@@ -184,6 +205,7 @@ class TestMacroNoKey:
     def test_macro_provider_dispatch(self):
         """macro_provider: dispatch test with US (should use wbgapi fallback without FRED key)."""
         from operator1.clients.macro_provider import fetch_macro
+
         data = fetch_macro("US", market_id="us_sec_edgar", years=5)
         assert isinstance(data, dict)
         logger.info(f"macro_provider/US: keys={list(data.keys())}")
@@ -192,6 +214,7 @@ class TestMacroNoKey:
 # ===========================================================================
 # SECTION 3: NO-KEY PIT WRAPPERS
 # ===========================================================================
+
 
 # These probe LIVE exchange/macro endpoints. They are marked `network` so a
 # plain `pytest tests/` does not depend on third-party availability, and
@@ -203,15 +226,19 @@ class TestPITNoKey:
     """Point-in-time data wrappers that need no API key."""
 
     def test_ixbrl_parse_import(self):
-        pytest.importorskip("ixbrl_parse", reason="ixbrl_parse not installed (optional wrapper dependency)")
+        pytest.importorskip(
+            "ixbrl_parse", reason="ixbrl_parse not installed (optional wrapper dependency)"
+        )
         """ixbrl-parse: verify the library imports."""
         import ixbrl_parse
+
         logger.info(f"ixbrl-parse import OK: {dir(ixbrl_parse)[:5]}")
 
     def test_tw_mops_tsmc(self):
         """Taiwan MOPS: fetch TSMC profile (no key needed)."""
         try:
             from operator1.clients.tw_mops_wrapper import TWMopsClient
+
             client = TWMopsClient()
             result = client.get_profile("2330")
             assert isinstance(result, dict)
@@ -228,6 +255,7 @@ class TestPITNoKey:
         a reachability probe: an unreachable source is a skip, not a regression.
         """
         from operator1.clients.br_cvm_wrapper import BRCvmClient
+
         try:
             client = BRCvmClient()
             result = client.get_profile("PETR4")
@@ -240,6 +268,7 @@ class TestPITNoKey:
     def test_cl_cmf_sqm(self):
         """Chile CMF: fetch SQM profile (yfinance fallback since CMF API is down)."""
         from operator1.clients.cl_cmf_wrapper import CLCmfClient
+
         client = CLCmfClient()
         result = client.get_profile("SQM")
         assert isinstance(result, dict)
@@ -249,6 +278,7 @@ class TestPITNoKey:
     def test_eu_esef_sap(self):
         """EU ESEF: fetch SAP SE profile via xbrl.org entity search."""
         from operator1.clients.eu_esef_wrapper import EUEsefClient
+
         client = EUEsefClient()
         result = client.get_profile("SAP SE")
         assert isinstance(result, dict)
@@ -259,6 +289,7 @@ class TestPITNoKey:
 # ===========================================================================
 # SECTION 4: KEY-DEPENDENT WRAPPERS (run last)
 # ===========================================================================
+
 
 # These probe LIVE exchange/macro endpoints. They are marked `network` so a
 # plain `pytest tests/` does not depend on third-party availability, and
@@ -276,6 +307,7 @@ class TestKeyDependentWrappers:
         if not key:
             pytest.skip("FRED_API_KEY not set")
         from operator1.clients.macro_fredapi import fetch_macro_fred
+
         data = fetch_macro_fred(api_key=key, years=5)
         assert isinstance(data, dict)
         logger.info(f"fred/US: keys={list(data.keys())}")
@@ -287,6 +319,7 @@ class TestKeyDependentWrappers:
         if not token:
             pytest.skip("BANXICO_TOKEN not set")
         from operator1.clients.macro_banxico import fetch_macro_banxico
+
         data = fetch_macro_banxico(api_token=token, years=5)
         assert isinstance(data, dict)
         logger.info(f"banxico/MX: keys={list(data.keys())}")
@@ -297,6 +330,7 @@ class TestKeyDependentWrappers:
         if not key:
             pytest.skip("DART_API_KEY not set")
         from operator1.clients.kr_dart_wrapper import KRDartClient
+
         client = KRDartClient(api_key=key)
         result = client.get_profile("005930")
         assert isinstance(result, dict)
@@ -308,6 +342,7 @@ class TestKeyDependentWrappers:
         if not token:
             pytest.skip("JQUANTS_REFRESH_TOKEN not set")
         from operator1.clients.jp_jquants_wrapper import JPJquantsClient
+
         client = JPJquantsClient()
         result = client.get_profile("7203")
         assert isinstance(result, dict)
@@ -319,6 +354,7 @@ class TestKeyDependentWrappers:
         if not key:
             pytest.skip("COMPANIES_HOUSE_API_KEY not set")
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(api_key=key)
         result = client.get_profile("00014259")  # HSBC Holdings company number
         assert isinstance(result, dict)
@@ -331,6 +367,7 @@ class TestKeyDependentWrappers:
 # SECTION 5: FREE REGIONAL PIT WRAPPERS (no key needed)
 # ===========================================================================
 
+
 class TestRegionalPIT:
     """Free PIT clients for specific markets -- all use public APIs."""
 
@@ -338,6 +375,7 @@ class TestRegionalPIT:
         """Australia ASX: fetch BHP profile."""
         try:
             from operator1.clients.au_asx import AUAsxClient
+
             client = AUAsxClient()
             result = client.get_profile("BHP")
             assert isinstance(result, dict)
@@ -350,6 +388,7 @@ class TestRegionalPIT:
         """Canada SEDAR: fetch Shopify profile."""
         try:
             from operator1.clients.ca_sedar import CASedarClient
+
             client = CASedarClient()
             result = client.get_profile("SHOP")
             assert isinstance(result, dict)
@@ -362,6 +401,7 @@ class TestRegionalPIT:
         """Switzerland SIX: fetch Nestle profile."""
         try:
             from operator1.clients.ch_six import CHSixClient
+
             client = CHSixClient()
             result = client.get_profile("NESN")
             assert isinstance(result, dict)
@@ -374,6 +414,7 @@ class TestRegionalPIT:
         """China SSE: fetch Kweichow Moutai profile."""
         try:
             from operator1.clients.cn_sse import CNSseClient
+
             client = CNSseClient()
             result = client.get_profile("600519")
             assert isinstance(result, dict)
@@ -386,6 +427,7 @@ class TestRegionalPIT:
         """Hong Kong HKEX: fetch Tencent profile."""
         try:
             from operator1.clients.hk_hkex import HKHkexClient
+
             client = HKHkexClient()
             result = client.get_profile("0700")
             assert isinstance(result, dict)
@@ -397,12 +439,15 @@ class TestRegionalPIT:
     def test_in_bse_reliance(self):
         """India BSE: fetch Reliance Industries profile (may hang from non-IN IPs)."""
         import signal
+
         def _timeout(signum, frame):
             raise TimeoutError("BSE/NSE API timed out (geo-blocked)")
+
         old = signal.signal(signal.SIGALRM, _timeout)
         signal.alarm(30)
         try:
             from operator1.clients.in_bse import INBseClient
+
             client = INBseClient()
             result = client.get_profile("RELIANCE")
             assert isinstance(result, dict)
@@ -421,6 +466,7 @@ class TestRegionalPIT:
         """Mexico BMV: fetch Walmart Mexico profile."""
         try:
             from operator1.clients.mx_bmv import MXBmvClient
+
             client = MXBmvClient()
             result = client.get_profile("WALMEX")
             assert isinstance(result, dict)
@@ -433,6 +479,7 @@ class TestRegionalPIT:
         """Saudi Tadawul: fetch Saudi Aramco profile."""
         try:
             from operator1.clients.sa_tadawul import SATadawulClient
+
             client = SATadawulClient()
             result = client.get_profile("2222")
             assert isinstance(result, dict)
@@ -445,6 +492,7 @@ class TestRegionalPIT:
         """Singapore SGX: fetch DBS Group profile."""
         try:
             from operator1.clients.sg_sgx import SGSgxClient
+
             client = SGSgxClient()
             result = client.get_profile("D05")
             assert isinstance(result, dict)
@@ -457,6 +505,7 @@ class TestRegionalPIT:
         """UAE DFM: fetch Emaar Properties profile."""
         try:
             from operator1.clients.ae_dfm import AEDfmClient
+
             client = AEDfmClient()
             result = client.get_profile("EMAAR")
             assert isinstance(result, dict)
@@ -469,6 +518,7 @@ class TestRegionalPIT:
         """South Africa JSE: fetch Naspers profile."""
         try:
             from operator1.clients.za_jse import ZAJseClient
+
             client = ZAJseClient()
             result = client.get_profile("NPN")
             assert isinstance(result, dict)
@@ -482,6 +532,7 @@ class TestRegionalPIT:
 # SECTION 6: CHINA OHLCV (BAOSTOCK) + ORCHESTRATION LAYERS
 # ===========================================================================
 
+
 # These probe LIVE exchange/macro endpoints. They are marked `network` so a
 # plain `pytest tests/` does not depend on third-party availability, and
 # each test guards its optional package with pytest.importorskip so a
@@ -492,23 +543,32 @@ class TestOtherFreeWrappers:
     """baostock OHLCV, pit_registry, equity_provider, canonical_translator, supplement."""
 
     def test_baostock_moutai(self):
-        pytest.importorskip("baostock", reason="baostock not installed (optional wrapper dependency)")
+        pytest.importorskip(
+            "baostock", reason="baostock not installed (optional wrapper dependency)"
+        )
         """baostock: fetch Kweichow Moutai OHLCV (CN, no key, works globally)."""
         from operator1.clients.ohlcv_baostock import fetch_ohlcv_baostock
+
         df = fetch_ohlcv_baostock("600519", years=1)
         _non_empty_df(df, "baostock/600519-Moutai", min_rows=50)
 
     def test_baostock_ping_an(self):
-        pytest.importorskip("baostock", reason="baostock not installed (optional wrapper dependency)")
+        pytest.importorskip(
+            "baostock", reason="baostock not installed (optional wrapper dependency)"
+        )
         """baostock: fetch Ping An Bank OHLCV (Shenzhen, sz.000001)."""
         from operator1.clients.ohlcv_baostock import fetch_ohlcv_baostock
+
         df = fetch_ohlcv_baostock("000001", years=1)
         _non_empty_df(df, "baostock/000001-PingAn", min_rows=50)
 
     def test_baostock_bonus_columns(self):
-        pytest.importorskip("baostock", reason="baostock not installed (optional wrapper dependency)")
+        pytest.importorskip(
+            "baostock", reason="baostock not installed (optional wrapper dependency)"
+        )
         """baostock: verify bonus columns (turn, pct_chg, amount) are present."""
         from operator1.clients.ohlcv_baostock import fetch_ohlcv_baostock
+
         df = fetch_ohlcv_baostock("600519", years=1)
         _non_empty_df(df, "baostock/bonus-cols", min_rows=50)
         for col in ["amount", "turn", "pct_chg"]:
@@ -517,20 +577,25 @@ class TestOtherFreeWrappers:
     def test_ohlcv_provider_china(self):
         """ohlcv_provider: China dispatch (baostock primary -> yfinance fallback)."""
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         df = fetch_ohlcv("600519", market_id="cn_sse", years=1)
         _non_empty_df(df, "ohlcv_provider/600519-CN", min_rows=50)
 
     def test_pit_registry_list_markets(self):
         """pit_registry: verify market listing works."""
         from operator1.clients.pit_registry import MarketInfo
+
         # Just verify import and basic structure
-        logger.info(f"pit_registry MarketInfo fields: {[f for f in dir(MarketInfo) if not f.startswith('_')][:8]}")
+        logger.info(
+            f"pit_registry MarketInfo fields: {[f for f in dir(MarketInfo) if not f.startswith('_')][:8]}"
+        )
 
     def test_canonical_translator_import(self):
         """canonical_translator: verify import and field mappings exist."""
         from operator1.clients.canonical_translator import (
             get_concept_map,
         )
+
         # Verify we can get a concept map for a known market
         cmap = get_concept_map("us_sec_edgar")
         logger.info(f"canonical_translator: us_sec_edgar concept_map has {len(cmap)} entries")
@@ -538,6 +603,7 @@ class TestOtherFreeWrappers:
     def test_supplement_openfigi(self):
         """supplement: OpenFIGI search for AAPL (free, no key)."""
         from operator1.clients.supplement import openfigi_search
+
         try:
             results = openfigi_search("AAPL", exchange_code="US")
             assert isinstance(results, list)
@@ -549,6 +615,7 @@ class TestOtherFreeWrappers:
     def test_supplement_jpx_enrich(self):
         """supplement: JPX enrich for Toyota 7203 (free, no key)."""
         from operator1.clients.supplement import jpx_enrich
+
         try:
             result = jpx_enrich("7203")
             assert isinstance(result, dict)
@@ -560,6 +627,7 @@ class TestOtherFreeWrappers:
     def test_supplement_twse_enrich(self):
         """supplement: TWSE enrich for TSMC 2330 (free, no key)."""
         from operator1.clients.supplement import twse_enrich
+
         try:
             result = twse_enrich("2330")
             assert isinstance(result, dict)
@@ -571,6 +639,7 @@ class TestOtherFreeWrappers:
     def test_equity_provider_au(self):
         """equity_provider: create AU ASX PIT client (free, no key)."""
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client("au_asx")
         assert client is not None
         logger.info(f"equity_provider/au_asx: {type(client).__name__}")
@@ -578,6 +647,7 @@ class TestOtherFreeWrappers:
     def test_equity_provider_br(self):
         """equity_provider: create BR CVM PIT client (free, no key)."""
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client("br_cvm")
         assert client is not None
         logger.info(f"equity_provider/br_cvm: {type(client).__name__}")

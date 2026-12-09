@@ -51,6 +51,7 @@ class TestCLFullPipeline(unittest.TestCase):
     def test_01_micro_cmf_profile(self):
         try:
             from operator1.clients.cl_cmf_wrapper import CLCmfClient
+
             client = CLCmfClient()
             profile = client.get_profile(TICKER)
             self.assertIsInstance(profile, dict)
@@ -71,7 +72,9 @@ class TestCLFullPipeline(unittest.TestCase):
 
     def test_04_build_cache(self):
         cache = build_minimal_cache(
-            self.__class__._ohlcv, self.__class__._macro, self.__class__._profile,
+            self.__class__._ohlcv,
+            self.__class__._macro,
+            self.__class__._profile,
         )
         self.assertGreater(len(cache), 0)
         self.__class__._cache = cache
@@ -84,7 +87,9 @@ class TestCLFullPipeline(unittest.TestCase):
     def test_06_forecasting(self):
         if len(self.__class__._cache) == 0:
             self.skipTest("No cache")
-        self.__class__._cache, self.__class__._forecast = run_forecasting_safe(self.__class__._cache)
+        self.__class__._cache, self.__class__._forecast = run_forecasting_safe(
+            self.__class__._cache
+        )
 
     def test_07_monte_carlo(self):
         if len(self.__class__._cache) == 0:
@@ -95,19 +100,21 @@ class TestCLFullPipeline(unittest.TestCase):
         if self.__class__._forecast is None:
             self.skipTest("No forecast")
         self.__class__._result = run_aggregation_safe(
-            self.__class__._cache, self.__class__._forecast, self.__class__._mc,
+            self.__class__._cache,
+            self.__class__._forecast,
+            self.__class__._mc,
             cache_dir=self.__class__._cache_dir,
         )
         self.assertIsNotNone(self.__class__._result)
 
     def test_09_summary(self):
         r = self.__class__._result
-        print(f"\n{'='*60}\nCL SQM Pipeline Summary\n{'='*60}")
+        print(f"\n{'=' * 60}\nCL SQM Pipeline Summary\n{'=' * 60}")
         print(f"Cache: {len(self.__class__._cache)} rows, OHLCV: {len(self.__class__._ohlcv)}")
         print(f"Macro: {len(self.__class__._macro)} indicators")
         if r:
             print(f"Predictions: {len(r.predictions)}, Fitted: {r.fitted}, Error: {r.error}")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
 
 if __name__ == "__main__":

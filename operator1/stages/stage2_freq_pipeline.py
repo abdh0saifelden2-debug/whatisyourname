@@ -85,12 +85,14 @@ def run_2_0_resample_prep(state: PipelineState) -> None:
     """
     logger.info("Stage 2.0: Resample prep (frequency-first)")
     from operator1.stages.stage7_integration import run_7_4_0_resample_prep
+
     run_7_4_0_resample_prep(state)
 
 
 # ---------------------------------------------------------------------------
 # Internal: run one frequency in an isolated thread
 # ---------------------------------------------------------------------------
+
 
 def _run_freq_isolated(state: PipelineState, freq: str, prior_context_freq: str | None) -> str:
     """Run a single frequency pipeline in an isolated thread.
@@ -144,7 +146,10 @@ def _run_freq_isolated(state: PipelineState, freq: str, prior_context_freq: str 
     state.save_mf_context(freq, result.context_for_next)
     logger.info(
         "[%s] Pipeline complete: %d periods, survival=%.3f (%.1fs)",
-        freq, result.n_periods, result.survival_probability, result.elapsed_seconds,
+        freq,
+        result.n_periods,
+        result.survival_probability,
+        result.elapsed_seconds,
     )
     return freq
 
@@ -152,6 +157,7 @@ def _run_freq_isolated(state: PipelineState, freq: str, prior_context_freq: str 
 # ---------------------------------------------------------------------------
 # Sequential mode: one frequency at a time with checkpoint resume
 # ---------------------------------------------------------------------------
+
 
 def _run_freq_sequential(state: PipelineState, freq: str, prior_context_freq: str | None) -> None:
     """Run one frequency pipeline sequentially with checkpoint resume + memory cleanup.
@@ -225,6 +231,7 @@ def run_2_seq_daily(state: PipelineState) -> None:
 # Wave 1: Native filing frequencies in parallel (A + Q + S)
 # ---------------------------------------------------------------------------
 
+
 def run_2_wave1_native(state: PipelineState) -> None:
     """2.W1: Run A/Q/S pipelines in parallel (native filing frequencies).
 
@@ -250,8 +257,7 @@ def run_2_wave1_native(state: PipelineState) -> None:
 
     with ThreadPoolExecutor(max_workers=len(native_freqs)) as pool:
         futures = {
-            pool.submit(_run_freq_isolated, state, freq, None): freq
-            for freq in native_freqs
+            pool.submit(_run_freq_isolated, state, freq, None): freq for freq in native_freqs
         }
 
         for future in as_completed(futures):
@@ -264,13 +270,15 @@ def run_2_wave1_native(state: PipelineState) -> None:
     elapsed = time.time() - t0
     logger.info(
         "Wave 1 complete: %d native frequencies in %.1fs (parallel)",
-        len(native_freqs), elapsed,
+        len(native_freqs),
+        elapsed,
     )
 
 
 # ---------------------------------------------------------------------------
 # Wave 2: Interpolated frequencies in parallel (M + W + D)
 # ---------------------------------------------------------------------------
+
 
 def run_2_wave2_interpolated(state: PipelineState) -> None:
     """2.W2: Run M/W/D pipelines in parallel (interpolated frequencies).
@@ -300,7 +308,9 @@ def run_2_wave2_interpolated(state: PipelineState) -> None:
             break
 
     if prior_context_freq:
-        logger.info("Wave 2 using %s context as prior for all interpolated freqs", prior_context_freq)
+        logger.info(
+            "Wave 2 using %s context as prior for all interpolated freqs", prior_context_freq
+        )
 
     t0 = time.time()
 
@@ -320,7 +330,8 @@ def run_2_wave2_interpolated(state: PipelineState) -> None:
     elapsed = time.time() - t0
     logger.info(
         "Wave 2 complete: %d interpolated frequencies in %.1fs (parallel)",
-        len(interp_freqs), elapsed,
+        len(interp_freqs),
+        elapsed,
     )
 
 
@@ -336,6 +347,7 @@ def run_2_F_fusion(state: PipelineState) -> None:
 
     # Step 1: Run existing fusion
     from operator1.stages.stage7_integration import run_7_4_6_fusion
+
     run_7_4_6_fusion(state)
 
     # Step 2: Forward-fill Q/A-computed ratios into the daily cache.
@@ -377,9 +389,11 @@ def run_2_F_fusion(state: PipelineState) -> None:
         # Forward-fill Q/A values onto the daily index
         # This replaces the distorted daily-interpolated values with correct
         # filing-frequency values, forward-filled between filings.
-        aligned = q_series.reindex(
-            cache.index.union(q_series.index).sort_values()
-        ).ffill().reindex(cache.index)
+        aligned = (
+            q_series.reindex(cache.index.union(q_series.index).sort_values())
+            .ffill()
+            .reindex(cache.index)
+        )
 
         if aligned.notna().any():
             cache[ratio_col] = aligned
@@ -388,7 +402,8 @@ def run_2_F_fusion(state: PipelineState) -> None:
     state.cache = cache
     logger.info(
         "Forward-filled %d/%d Q/A ratios into daily cache",
-        n_filled, len(RATIOS_FROM_NATIVE_FREQ),
+        n_filled,
+        len(RATIOS_FROM_NATIVE_FREQ),
     )
 
     # Step 3: Re-run survival on daily cache with correct Q/A ratios.
@@ -406,7 +421,8 @@ def run_2_F_fusion(state: PipelineState) -> None:
 
             # Use "Q" trigger set since ratios are now at Q-quality
             cache["company_survival_mode_flag"] = compute_company_survival_flag(
-                cache, freq="Q",
+                cache,
+                freq="Q",
                 sector=state.target_profile.get("sector", ""),
             )
             cache["survival_probability"] = compute_survival_probability(cache)
@@ -415,7 +431,8 @@ def run_2_F_fusion(state: PipelineState) -> None:
             logger.info(
                 "Post-fusion survival re-run (Q triggers): prob=%.3f, regime=%s",
                 float(cache["survival_probability"].dropna().iloc[-1])
-                if cache["survival_probability"].notna().any() else 0.0,
+                if cache["survival_probability"].notna().any()
+                else 0.0,
                 str(cache["survival_regime"].dropna().iloc[-1])
                 if "survival_regime" in cache.columns and cache["survival_regime"].notna().any()
                 else "unknown",
@@ -423,12 +440,16 @@ def run_2_F_fusion(state: PipelineState) -> None:
             # Also re-run financial health with correct Q/A ratios
             try:
                 from operator1.models.financial_health import compute_financial_health
+
                 _sector = state.target_profile.get("sector", "") if state.target_profile else ""
                 cache, _fh = compute_financial_health(cache, freq="Q", sector=_sector)
                 state.fh_result = _fh
                 state.cache = cache
-                logger.info("Post-fusion FH re-run: composite=%.1f (%s)",
-                            _fh.latest_composite, _fh.latest_label)
+                logger.info(
+                    "Post-fusion FH re-run: composite=%.1f (%s)",
+                    _fh.latest_composite,
+                    _fh.latest_label,
+                )
             except Exception as fh_exc:
                 logger.debug("Post-fusion FH re-run failed: %s", fh_exc)
         except Exception as exc:
@@ -438,6 +459,7 @@ def run_2_F_fusion(state: PipelineState) -> None:
 # ---------------------------------------------------------------------------
 # Dynamic registry builder: parallel or sequential based on config
 # ---------------------------------------------------------------------------
+
 
 def build_freq_substages() -> list[tuple[str, Callable[[PipelineState], None]]]:
     """Build frequency pipeline sub-stages based on config mode.
@@ -454,6 +476,7 @@ def build_freq_substages() -> list[tuple[str, Callable[[PipelineState], None]]]:
     """
     try:
         from operator1.config_loader import get_global_config
+
         cfg = get_global_config().get("frequency_pipeline", {})
     except Exception:
         cfg = {}
@@ -474,8 +497,8 @@ def build_freq_substages() -> list[tuple[str, Callable[[PipelineState], None]]]:
     else:  # parallel (default)
         return [
             ("2.0", run_2_0_resample_prep),
-            ("2.W1", run_2_wave1_native),         # A + Q + S in parallel
-            ("2.W2", run_2_wave2_interpolated),    # M + W + D in parallel
+            ("2.W1", run_2_wave1_native),  # A + Q + S in parallel
+            ("2.W2", run_2_wave2_interpolated),  # M + W + D in parallel
             ("2.F", run_2_F_fusion),
         ]
 

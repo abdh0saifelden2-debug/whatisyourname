@@ -85,12 +85,14 @@ def snapshot(
         "generated_at": report.get("generated_at") or _utcnow(),
         "n_scored": report.get("n_scored", 0),
         "overall": {
-            k: v for k, v in (report.get("overall") or {}).items()
+            k: v
+            for k, v in (report.get("overall") or {}).items()
             if k in ("mae", "coverage", "mean_width", "coverage_width_criterion", "hit_rate")
         },
         "by_horizon": {
             h: {
-                k: v for k, v in (b or {}).items()
+                k: v
+                for k, v in (b or {}).items()
                 if k in ("n_scored", "coverage", "mean_width", "coverage_width_criterion")
             }
             for h, b in (report.get("by_horizon") or {}).items()
@@ -231,6 +233,8 @@ def read_ledger(path: Path | str | None = None) -> list[dict[str, Any]]:
     if skipped:
         logger.warning("Ledger: skipped %d unreadable/unknown record(s)", skipped)
     return records
+
+
 def append_predictions(
     records: Iterable[dict[str, Any]],
     path: Path | str | None = None,
@@ -272,9 +276,7 @@ def append_predictions(
         to_write.append(rec)
 
     if not to_write:
-        logger.info(
-            "Ledger: nothing new to append (%d candidate records)", len(incoming)
-        )
+        logger.info("Ledger: nothing new to append (%d candidate records)", len(incoming))
         return 0
 
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -463,7 +465,8 @@ def mean_interval_width(scored: Iterable[dict[str, Any]]) -> tuple[float, int]:
 
 
 def winkler_interval_score(
-    scored: Iterable[dict[str, Any]], alpha: float = 0.10,
+    scored: Iterable[dict[str, Any]],
+    alpha: float = 0.10,
 ) -> tuple[float, int]:
     """MAPIE "Mean Winkler Interval Score": width + non-coverage penalty.
 
@@ -502,7 +505,8 @@ def _ordered_horizons(mapping: dict[str, Any]) -> list[tuple[str, Any]]:
 
 
 def coverage_vs_nominal_gap(
-    coverage: float, nominal: float = 0.90,
+    coverage: float,
+    nominal: float = 0.90,
 ) -> float:
     """Absolute distance between measured coverage and its nominal target.
 
@@ -518,7 +522,10 @@ def coverage_vs_nominal_gap(
 
 
 def coverage_width_criterion(
-    coverage: float, mean_width: float, target: float = 0.90, eta: float = 50.0,
+    coverage: float,
+    mean_width: float,
+    target: float = 0.90,
+    eta: float = 50.0,
     width_scale: float | None = None,
 ) -> float:
     """Coverage Width-Based Criterion: one number to compare runs.
@@ -552,7 +559,8 @@ def coverage_width_criterion(
 
 
 def size_stratified_coverage(
-    scored: Iterable[dict[str, Any]], n_buckets: int = 3,
+    scored: Iterable[dict[str, Any]],
+    n_buckets: int = 3,
 ) -> dict[str, float]:
     """MAPIE "Size-Stratified Coverage": coverage within width strata.
 
@@ -561,7 +569,8 @@ def size_stratified_coverage(
     that. Returned as ``{bucket_label: coverage}``.
     """
     rows = [
-        r for r in (scored or [])
+        r
+        for r in (scored or [])
         if _finite(r.get("realised")) is not None
         and _finite(r.get("lower")) is not None
         and _finite(r.get("upper")) is not None
@@ -570,8 +579,12 @@ def size_stratified_coverage(
         return {}
 
     entries = [
-        (_finite(r["upper"]) - _finite(r["lower"]), float(r["realised"]),
-         _finite(r["lower"]), _finite(r["upper"]))
+        (
+            _finite(r["upper"]) - _finite(r["lower"]),
+            float(r["realised"]),
+            _finite(r["lower"]),
+            _finite(r["upper"]),
+        )
         for r in rows
     ]
     widths = sorted(e[0] for e in entries)
@@ -675,7 +688,8 @@ def cross_sectional_ic(
         ``horizon`` / ``n_instruments_total``.
     """
     rows = [
-        r for r in (scored or [])
+        r
+        for r in (scored or [])
         if isinstance(r, dict)
         and _finite(r.get("point")) is not None
         and _finite(r.get("realised")) is not None
@@ -801,14 +815,13 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # same date? Reported per horizon because each horizon has its own target
     # date, so a mixed set would not be a single cross-section.
     horizons_seen = sorted({str(r.get("horizon", "")) for r in rows} - {""})
-    report["cross_sectional"] = {
-        h: cross_sectional_ic(rows, horizon=h) for h in horizons_seen
-    }
+    report["cross_sectional"] = {h: cross_sectional_ic(rows, horizon=h) for h in horizons_seen}
     return report
 
 
 def render_report_markdown(report: dict[str, Any]) -> str:
     """Human-readable view of :func:`summarise`."""
+
     def _fmt(value: Any, digits: int = 4) -> str:
         try:
             f = float(value)
@@ -860,10 +873,14 @@ def render_report_markdown(report: dict[str, Any]) -> str:
     # reader to know the target is 0.90 and do the subtraction; the Accuracy page
     # plots this, so the text should agree with the picture.
     _bh = report.get("by_horizon") or {}
-    _gaps = [
-        (h, _fmt(b.get("coverage")), coverage_vs_nominal_gap(b.get("coverage")))
-        for h, b in _ordered_horizons(_bh)
-    ] if _bh else []
+    _gaps = (
+        [
+            (h, _fmt(b.get("coverage")), coverage_vs_nominal_gap(b.get("coverage")))
+            for h, b in _ordered_horizons(_bh)
+        ]
+        if _bh
+        else []
+    )
     _gaps = [(h, cov, g) for h, cov, g in _gaps if not math.isnan(g)]
     if _gaps:
         lines += [
@@ -900,8 +917,7 @@ def render_report_markdown(report: dict[str, Any]) -> str:
             "correlate with a company's own later return (time-series IC) and "
             "still carry no cross-sectional information.*",
             "",
-            "| horizon | cross-sections | instruments | mean rank IC | median | "
-            "monotonic |",
+            "| horizon | cross-sections | instruments | mean rank IC | median | monotonic |",
             "|---|---|---|---|---|---|",
         ]
         for h, v in sorted(xs_any.items()):
@@ -916,8 +932,7 @@ def render_report_markdown(report: dict[str, Any]) -> str:
             if spreads:
                 lines.append(f"Mean realised return by forecast quintile ({h}):")
                 lines.append("")
-                lines += ["| " + " | ".join(spreads) + " |",
-                          "|" + "---|" * len(spreads)]
+                lines += ["| " + " | ".join(spreads) + " |", "|" + "---|" * len(spreads)]
                 lines.append("| " + " | ".join(_fmt(x) for x in spreads.values()) + " |")
                 lines.append("")
     return "\n".join(lines)

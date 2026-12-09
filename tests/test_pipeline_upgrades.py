@@ -19,6 +19,7 @@ import pytest
 # Upgrade 2: Profile Schema Validation
 # ---------------------------------------------------------------------------
 
+
 class TestProfileSchema:
     """Test profile schema validation."""
 
@@ -79,6 +80,7 @@ class TestProfileSchema:
 # ---------------------------------------------------------------------------
 # Upgrade 3: Historical Conflict Time-Varying
 # ---------------------------------------------------------------------------
+
 
 class TestHistoricalConflictTimeVarying:
     """Test time-varying conflict flags."""
@@ -145,6 +147,7 @@ class TestHistoricalConflictTimeVarying:
 # Upgrade 4: Cache Column Namespacing
 # ---------------------------------------------------------------------------
 
+
 class TestCacheColumnNamespacing:
     """Test cache column namespace validation."""
 
@@ -152,14 +155,16 @@ class TestCacheColumnNamespacing:
         """Test that registered columns are accepted."""
         from operator1.steps.cache_builder import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "close": [100],
-            "revenue": [1000],
-            "fh_composite_score": [75],
-            "regime_label": ["bull"],
-            "country_conflict_flag": [0],
-            "is_missing_revenue": [0],
-        })
+        cache = pd.DataFrame(
+            {
+                "close": [100],
+                "revenue": [1000],
+                "fh_composite_score": [75],
+                "regime_label": ["bull"],
+                "country_conflict_flag": [0],
+                "is_missing_revenue": [0],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
@@ -168,11 +173,13 @@ class TestCacheColumnNamespacing:
         """Test that unregistered columns are flagged."""
         from operator1.steps.cache_builder import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "close": [100],
-            "mystery_column": [42],
-            "xyz_unknown_prefix": [0],
-        })
+        cache = pd.DataFrame(
+            {
+                "close": [100],
+                "mystery_column": [42],
+                "xyz_unknown_prefix": [0],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert "mystery_column" in unknown
@@ -182,12 +189,14 @@ class TestCacheColumnNamespacing:
         """Test that derived variable columns are accepted."""
         from operator1.steps.cache_builder import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "return_1d": [0.01],
-            "volatility_21d": [0.15],
-            "current_ratio": [1.5],
-            "debt_to_equity_abs": [0.8],
-        })
+        cache = pd.DataFrame(
+            {
+                "return_1d": [0.01],
+                "volatility_21d": [0.15],
+                "current_ratio": [1.5],
+                "debt_to_equity_abs": [0.8],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
@@ -196,15 +205,17 @@ class TestCacheColumnNamespacing:
         """Test that columns matching registered prefixes are accepted."""
         from operator1.steps.cache_builder import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "is_missing_net_income": [0],
-            "invalid_math_pe_ratio": [0],
-            "fh_liquidity_score": [80],
-            "peer_return_rank": [0.75],
-            "sentiment_momentum_21d": [0.3],
-            "vanity_score": [60],
-            "competitors_avg_return_1d": [0.005],
-        })
+        cache = pd.DataFrame(
+            {
+                "is_missing_net_income": [0],
+                "invalid_math_pe_ratio": [0],
+                "fh_liquidity_score": [80],
+                "peer_return_rank": [0.75],
+                "sentiment_momentum_21d": [0.3],
+                "vanity_score": [60],
+                "competitors_avg_return_1d": [0.005],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
@@ -213,6 +224,7 @@ class TestCacheColumnNamespacing:
 # ---------------------------------------------------------------------------
 # Upgrade 5: Estimation-Conflict Integration (placeholder)
 # ---------------------------------------------------------------------------
+
 
 class TestEstimationConflictIntegration:
     """Placeholder tests for estimation-conflict integration.
@@ -230,10 +242,13 @@ class TestEstimationConflictIntegration:
         )
 
         dates = pd.bdate_range("2025-01-01", periods=50)
-        cache = pd.DataFrame({
-            "close": [100] * 50,
-            "revenue": [np.nan] * 20 + [1000] * 30,
-        }, index=dates)
+        cache = pd.DataFrame(
+            {
+                "close": [100] * 50,
+                "revenue": [np.nan] * 20 + [1000] * 30,
+            },
+            index=dates,
+        )
 
         result = assess_conflict_risk("UA", skip_ucdp=True, skip_gdelt=True)
         cache = inject_conflict_risk_into_cache(cache, result)

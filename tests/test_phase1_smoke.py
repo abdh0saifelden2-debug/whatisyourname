@@ -12,10 +12,12 @@ class TestImports(unittest.TestCase):
 
     def test_package_import(self):
         import operator1
+
         self.assertTrue(hasattr(operator1, "__version__"))
 
     def test_constants_import(self):
         from operator1.constants import DATE_END, DATE_START, EPSILON
+
         self.assertIsInstance(DATE_START, date)
         self.assertIsInstance(DATE_END, date)
         self.assertGreater(DATE_END, DATE_START)
@@ -23,6 +25,7 @@ class TestImports(unittest.TestCase):
 
     def test_config_loader_import(self):
         from operator1.config_loader import get_global_config, load_config
+
         self.assertTrue(callable(load_config))
         self.assertTrue(callable(get_global_config))
 
@@ -31,32 +34,39 @@ class TestImports(unittest.TestCase):
             cached_get,
             inject_api_key,
         )
+
         self.assertTrue(callable(cached_get))
         self.assertTrue(callable(inject_api_key))
 
     def test_pit_registry_import(self):
         from operator1.clients.pit_registry import MARKETS, get_regions
+
         self.assertTrue(callable(get_regions))
         self.assertGreater(len(MARKETS), 0)
 
     def test_pit_base_import(self):
         from operator1.clients.pit_base import PITClientError
+
         self.assertTrue(callable(PITClientError))
 
     def test_us_edgar_wrapper_import(self):
         from operator1.clients.us_edgar import USEdgarClient
+
         self.assertTrue(callable(USEdgarClient))
 
     def test_eu_esef_wrapper_import(self):
         from operator1.clients.eu_esef_wrapper import EUEsefClient
+
         self.assertTrue(callable(EUEsefClient))
 
     def test_equity_provider_import(self):
         from operator1.clients.equity_provider import create_pit_client
+
         self.assertTrue(callable(create_pit_client))
 
     def test_gemini_client_import(self):
         from operator1.clients.gemini import GeminiClient
+
         self.assertTrue(callable(GeminiClient))
 
     def test_subpackage_imports(self):
@@ -68,6 +78,7 @@ class TestConfigs(unittest.TestCase):
 
     def test_global_config(self):
         from operator1.config_loader import load_config
+
         cfg = load_config("global_config")
         self.assertIn("timeout_s", cfg)
         self.assertIn("max_retries", cfg)
@@ -75,6 +86,7 @@ class TestConfigs(unittest.TestCase):
 
     def test_pit_registry_regions(self):
         from operator1.clients.pit_registry import get_regions
+
         regions = get_regions()
         self.assertIn("North America", regions)
         self.assertIn("Europe", regions)
@@ -82,6 +94,7 @@ class TestConfigs(unittest.TestCase):
 
     def test_country_protection_rules(self):
         from operator1.config_loader import load_config
+
         cfg = load_config("country_protection_rules")
         self.assertIn("strategic_sectors", cfg)
         self.assertIsInstance(cfg["strategic_sectors"], list)
@@ -89,6 +102,7 @@ class TestConfigs(unittest.TestCase):
 
     def test_survival_hierarchy(self):
         from operator1.config_loader import load_config
+
         cfg = load_config("survival_hierarchy")
         self.assertIn("tiers", cfg)
         self.assertIn("regimes", cfg)
@@ -96,11 +110,13 @@ class TestConfigs(unittest.TestCase):
         # Verify weights sum to 1.0
         for regime_name, regime in cfg["regimes"].items():
             total = sum(regime["weights"])
-            self.assertAlmostEqual(total, 1.0, places=5,
-                                   msg=f"Weights for {regime_name} sum to {total}")
+            self.assertAlmostEqual(
+                total, 1.0, places=5, msg=f"Weights for {regime_name} sum to {total}"
+            )
 
     def test_missing_config_raises(self):
         from operator1.config_loader import load_config
+
         with self.assertRaises(FileNotFoundError):
             load_config("nonexistent_config")
 
@@ -110,11 +126,13 @@ class TestAPIKeyInjection(unittest.TestCase):
 
     def test_inject_to_url_without_params(self):
         from operator1.http_utils import inject_api_key
+
         result = inject_api_key("https://api.example.com/data", "MYKEY")
         self.assertEqual(result, "https://api.example.com/data?apikey=MYKEY")
 
     def test_inject_to_url_with_params(self):
         from operator1.http_utils import inject_api_key
+
         result = inject_api_key("https://api.example.com/data?symbol=AAPL", "MYKEY")
         self.assertEqual(result, "https://api.example.com/data?symbol=AAPL&apikey=MYKEY")
 
@@ -122,31 +140,43 @@ class TestAPIKeyInjection(unittest.TestCase):
 class TestSecretsLoader(unittest.TestCase):
     """Verify secrets loading logic."""
 
-    @patch.dict("os.environ", {
-        "GEMINI_API_KEY": "test_gemini",
-    })
+    @patch.dict(
+        "os.environ",
+        {
+            "GEMINI_API_KEY": "test_gemini",
+        },
+    )
     def test_load_from_env(self):
         from operator1.secrets_loader import load_secrets
+
         secrets = load_secrets()
         self.assertEqual(secrets["GEMINI_API_KEY"], "test_gemini")
 
-    @patch.dict("os.environ", {
-        "GEMINI_API_KEY": "test_gemini",
-        "DART_API_KEY": "test_dart",
-    })
+    @patch.dict(
+        "os.environ",
+        {
+            "GEMINI_API_KEY": "test_gemini",
+            "DART_API_KEY": "test_dart",
+        },
+    )
     def test_load_market_keys_from_env(self):
         """Market API keys should be loaded when present."""
         from operator1.secrets_loader import load_secrets
+
         secrets = load_secrets()
         self.assertEqual(secrets["GEMINI_API_KEY"], "test_gemini")
         self.assertEqual(secrets["DART_API_KEY"], "test_dart")
 
-    @patch.dict("os.environ", {
-        "GEMINI_API_KEY": "test_gemini",
-    })
+    @patch.dict(
+        "os.environ",
+        {
+            "GEMINI_API_KEY": "test_gemini",
+        },
+    )
     def test_no_required_keys(self):
         """Pipeline should not fail -- no keys are strictly required."""
         from operator1.secrets_loader import load_secrets
+
         secrets = load_secrets()
         # Should succeed -- only GEMINI_API_KEY is optional
         self.assertIn("GEMINI_API_KEY", secrets)

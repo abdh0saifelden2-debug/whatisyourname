@@ -77,11 +77,9 @@ def compute_fcf_quality(
 
                 # B1 FIX: Handle negative NI separately
                 if mean_ni < 0:
-                    # Loss-making: OCF/NI ratio is meaningless (neg/neg = pos)
-                    if mean_ocf > 0:
-                        ocf_ni_score = 35.0  # losing money but generating cash
-                    else:
-                        ocf_ni_score = 5.0   # losing money AND burning cash
+                    # Loss-making: OCF/NI ratio is meaningless (neg/neg = pos).
+                    # Generating cash scores better than burning it.
+                    ocf_ni_score = 35.0 if mean_ocf > 0 else 5.0
                     result.ocf_ni_ratio_8q = None  # ratio not meaningful
                 else:
                     # Normal path: positive NI
@@ -113,7 +111,9 @@ def compute_fcf_quality(
             if balance_df is not None and not balance_df.empty:
                 ta_series = extract_quarterly_series(balance_df, "total_assets", n_periods)
             if not ta_series.empty:
-                common_all = ocf_series.index.intersection(ni_series.index).intersection(ta_series.index)
+                common_all = ocf_series.index.intersection(ni_series.index).intersection(
+                    ta_series.index
+                )
                 if len(common_all) >= 1:
                     ni_last = float(ni_series.loc[common_all].iloc[-1])
                     ocf_last = float(ocf_series.loc[common_all].iloc[-1])
@@ -166,10 +166,13 @@ def compute_fcf_quality(
         result.label = _score_label(result.score)
 
         # Degradation flag: compare current to 2Q ago
-        if len(ocf_series) >= 6:
-            # Rough check: if OCF/NI trend is declining
-            if result.fcf_trend_slope is not None and result.fcf_trend_slope < 0:
-                result.degradation_flag = True
+        # Rough check: if OCF/NI trend is declining
+        if (
+            len(ocf_series) >= 6
+            and result.fcf_trend_slope is not None
+            and result.fcf_trend_slope < 0
+        ):
+            result.degradation_flag = True
 
         # Narrative
         parts = []
@@ -183,7 +186,9 @@ def compute_fcf_quality(
                 parts.append(f"{ratio_str} (healthy)")
         if result.degradation_flag:
             parts.append("FCF quality degrading over recent quarters")
-        result.narrative = "; ".join(parts) if parts else "Insufficient data for FCF quality assessment"
+        result.narrative = (
+            "; ".join(parts) if parts else "Insufficient data for FCF quality assessment"
+        )
 
         result.available = True
 

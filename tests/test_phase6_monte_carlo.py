@@ -38,35 +38,45 @@ def _make_mc_cache(days: int = 250, *, seed: int = 42) -> pd.DataFrame:
     idx = _make_daily_index(days)
     mid = days // 2
 
-    returns = np.concatenate([
-        np.random.randn(mid) * 0.005 + 0.001,   # bull regime
-        np.random.randn(days - mid) * 0.03 - 0.002,  # bear regime
-    ])
+    returns = np.concatenate(
+        [
+            np.random.randn(mid) * 0.005 + 0.001,  # bull regime
+            np.random.randn(days - mid) * 0.03 - 0.002,  # bear regime
+        ]
+    )
 
     close = 100 + np.cumsum(returns * 100)
-    vol = np.concatenate([
-        np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
-        np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
-    ])
+    vol = np.concatenate(
+        [
+            np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
+            np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
+        ]
+    )
 
-    regime_labels = np.concatenate([
-        np.full(mid, "bull"),
-        np.full(days - mid, "bear"),
-    ])
+    regime_labels = np.concatenate(
+        [
+            np.full(mid, "bull"),
+            np.full(days - mid, "bear"),
+        ]
+    )
 
-    df = pd.DataFrame({
-        "close": close,
-        "return_1d": returns,
-        "volatility_21d": vol,
-        "regime_label": regime_labels,
-        "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
-        "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
-        "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
-        "drawdown_252d": np.minimum(
-            np.cumsum(np.random.randn(days) * 0.005),
-            0.0,
-        ) - 0.10,
-    }, index=idx)
+    df = pd.DataFrame(
+        {
+            "close": close,
+            "return_1d": returns,
+            "volatility_21d": vol,
+            "regime_label": regime_labels,
+            "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
+            "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
+            "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
+            "drawdown_252d": np.minimum(
+                np.cumsum(np.random.randn(days) * 0.005),
+                0.0,
+            )
+            - 0.10,
+        },
+        index=idx,
+    )
 
     return df
 
@@ -76,14 +86,17 @@ def _make_stressed_cache(days: int = 100, *, seed: int = 42) -> pd.DataFrame:
     np.random.seed(seed)
     idx = _make_daily_index(days)
 
-    df = pd.DataFrame({
-        "return_1d": np.random.randn(days) * 0.02,
-        "regime_label": np.full(days, "bear"),
-        "current_ratio": np.full(days, 1.05),  # close to 1.0 trigger
-        "debt_to_equity_abs": np.full(days, 2.8),  # close to 3.0 trigger
-        "fcf_yield": np.full(days, 0.01),  # close to 0.0 trigger
-        "drawdown_252d": np.full(days, -0.35),  # close to -0.40 trigger
-    }, index=idx)
+    df = pd.DataFrame(
+        {
+            "return_1d": np.random.randn(days) * 0.02,
+            "regime_label": np.full(days, "bear"),
+            "current_ratio": np.full(days, 1.05),  # close to 1.0 trigger
+            "debt_to_equity_abs": np.full(days, 2.8),  # close to 3.0 trigger
+            "fcf_yield": np.full(days, 0.01),  # close to 0.0 trigger
+            "drawdown_252d": np.full(days, -0.35),  # close to -0.40 trigger
+        },
+        index=idx,
+    )
 
     return df
 
@@ -100,10 +113,12 @@ class TestEstimateRegimeDistributions(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_regime_distributions
 
         np.random.seed(42)
-        returns = np.concatenate([
-            np.random.randn(100) * 0.005 + 0.001,  # bull
-            np.random.randn(100) * 0.03 - 0.002,    # bear
-        ])
+        returns = np.concatenate(
+            [
+                np.random.randn(100) * 0.005 + 0.001,  # bull
+                np.random.randn(100) * 0.03 - 0.002,  # bear
+            ]
+        )
         labels = np.array(["bull"] * 100 + ["bear"] * 100)
 
         dists = estimate_regime_distributions(returns, labels)
@@ -129,7 +144,9 @@ class TestEstimateRegimeDistributions(unittest.TestCase):
         labels = np.array(["a"] * 50)
 
         dists = estimate_regime_distributions(
-            returns, labels, unique_regimes=["a", "b"],
+            returns,
+            labels,
+            unique_regimes=["a", "b"],
         )
 
         self.assertIn("a", dists)
@@ -367,7 +384,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         paths, lw = simulate_return_paths(
-            n_paths=50, n_steps=10,
+            n_paths=50,
+            n_steps=10,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -389,7 +407,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         _, lw = simulate_return_paths(
-            n_paths=100, n_steps=5,
+            n_paths=100,
+            n_steps=5,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -411,7 +430,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         _, lw = simulate_return_paths(
-            n_paths=100, n_steps=10,
+            n_paths=100,
+            n_steps=10,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -434,12 +454,22 @@ class TestSimulateReturnPaths(unittest.TestCase):
 
         rng1 = np.random.default_rng(123)
         paths1, _ = simulate_return_paths(
-            50, 10, 0, tm, dist, rng1,
+            50,
+            10,
+            0,
+            tm,
+            dist,
+            rng1,
         )
 
         rng2 = np.random.default_rng(123)
         paths2, _ = simulate_return_paths(
-            50, 10, 0, tm, dist, rng2,
+            50,
+            10,
+            0,
+            tm,
+            dist,
+            rng2,
         )
 
         np.testing.assert_array_equal(paths1, paths2)
@@ -461,7 +491,12 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[0.5, 0.5], [0.5, 0.5]])
 
         paths, _ = simulate_return_paths(
-            1000, 20, 0, tm, dists, rng,
+            1000,
+            20,
+            0,
+            tm,
+            dists,
+            rng,
         )
 
         # With equal transitions, average return should be ~0.
@@ -752,7 +787,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
         survival_small = np.array([1.0] * 7 + [0.0] * 3)
         weights_small = np.ones(10) / 10
         stats_small = bootstrap_survival_probability(
-            survival_small, weights_small, 1000, rng,
+            survival_small,
+            weights_small,
+            1000,
+            rng,
         )
         width_small = stats_small["p95"] - stats_small["p5"]
 
@@ -761,7 +799,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
         survival_large = np.array([1.0] * 700 + [0.0] * 300)
         weights_large = np.ones(1000) / 1000
         stats_large = bootstrap_survival_probability(
-            survival_large, weights_large, 1000, rng,
+            survival_large,
+            weights_large,
+            1000,
+            rng,
         )
         width_large = stats_large["p95"] - stats_large["p5"]
 
@@ -773,7 +814,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
 
         rng = np.random.default_rng(42)
         stats = bootstrap_survival_probability(
-            np.array([]), np.array([]), 100, rng,
+            np.array([]),
+            np.array([]),
+            100,
+            rng,
         )
         self.assertTrue(np.isnan(stats["mean"]))
 
@@ -859,9 +903,12 @@ class TestDetectCurrentRegime(unittest.TestCase):
         from operator1.models.monte_carlo import detect_current_regime
 
         idx = pd.bdate_range("2024-01-02", periods=10)
-        cache = pd.DataFrame({
-            "regime_label": [np.nan] * 10,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "regime_label": [np.nan] * 10,
+            },
+            index=idx,
+        )
 
         regime = detect_current_regime(cache)
         self.assertEqual(regime, "unknown")
@@ -1037,7 +1084,10 @@ class TestRunMonteCarlo(unittest.TestCase):
         custom = {"3d": 3, "10d": 10}
 
         result = run_monte_carlo(
-            cache, n_paths=50, horizons=custom, n_bootstrap=50,
+            cache,
+            n_paths=50,
+            horizons=custom,
+            n_bootstrap=50,
         )
 
         self.assertIn("3d", result.survival_probability)
@@ -1061,13 +1111,16 @@ class TestRunMonteCarlo(unittest.TestCase):
 
         idx = pd.bdate_range("2024-01-02", periods=100)
         np.random.seed(42)
-        cache = pd.DataFrame({
-            "return_1d": np.random.randn(100) * 0.01,
-            "current_ratio": np.full(100, 1.5),
-            "debt_to_equity_abs": np.full(100, 1.0),
-            "fcf_yield": np.full(100, 0.05),
-            "drawdown_252d": np.full(100, -0.10),
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "return_1d": np.random.randn(100) * 0.01,
+                "current_ratio": np.full(100, 1.5),
+                "debt_to_equity_abs": np.full(100, 1.0),
+                "fcf_yield": np.full(100, 0.05),
+                "drawdown_252d": np.full(100, -0.10),
+            },
+            index=idx,
+        )
 
         result = run_monte_carlo(cache, n_paths=100, n_bootstrap=50)
 
@@ -1184,15 +1237,18 @@ class TestConstants(unittest.TestCase):
 
     def test_default_n_paths(self):
         from operator1.models.monte_carlo import DEFAULT_N_PATHS
+
         self.assertEqual(DEFAULT_N_PATHS, 10_000)
 
     def test_default_horizons(self):
         from operator1.models.monte_carlo import DEFAULT_HORIZONS
+
         self.assertIn("1d", DEFAULT_HORIZONS)
         self.assertIn("252d", DEFAULT_HORIZONS)
 
     def test_default_survival_thresholds(self):
         from operator1.models.monte_carlo import DEFAULT_SURVIVAL_THRESHOLDS
+
         self.assertIn("current_ratio", DEFAULT_SURVIVAL_THRESHOLDS)
         self.assertIn("debt_to_equity_abs", DEFAULT_SURVIVAL_THRESHOLDS)
         self.assertIn("fcf_yield", DEFAULT_SURVIVAL_THRESHOLDS)

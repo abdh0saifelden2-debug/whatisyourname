@@ -91,6 +91,7 @@ def _get_scrip_directory() -> list[dict[str, Any]]:
     The directory is cached in-memory for 24 hours.
     """
     import time
+
     global _scrip_directory, _scrip_directory_fetched_at
 
     now = time.time()
@@ -102,6 +103,7 @@ def _get_scrip_directory() -> list[dict[str, Any]]:
 
     try:
         import requests
+
         resp = requests.get(
             f"{_BSE_BASE}/ListofScripData/w",
             params={
@@ -148,18 +150,12 @@ def _search_scrip_directory(
     q_stripped = query.strip()
 
     # Phase 1: Exact scrip_id match (highest priority)
-    exact_id = [
-        d for d in directory
-        if d.get("scrip_id", "").lower() == q_lower
-    ]
+    exact_id = [d for d in directory if d.get("scrip_id", "").lower() == q_lower]
     if exact_id:
         return exact_id[:max_results]
 
     # Phase 2: Exact scrip code match
-    exact_code = [
-        d for d in directory
-        if d.get("SCRIP_CD", "") == q_stripped
-    ]
+    exact_code = [d for d in directory if d.get("SCRIP_CD", "") == q_stripped]
     if exact_code:
         return exact_code[:max_results]
 
@@ -242,10 +238,7 @@ def _resolve_scrip_code(identifier: str) -> str:
         return stripped
 
     directory = _get_scrip_directory()
-    matches = [
-        d for d in directory
-        if d.get("scrip_id", "").lower() == stripped.lower()
-    ]
+    matches = [d for d in directory if d.get("scrip_id", "").lower() == stripped.lower()]
     if matches:
         return str(matches[0].get("SCRIP_CD", ""))
     return stripped
@@ -331,7 +324,8 @@ def _fetch_bse_sast_disclosures(
         table = data.get("Table", [])
         logger.info(
             "BSE SAST disclosures for %s: %d filings (2yr window)",
-            scrip_code, len(table),
+            scrip_code,
+            len(table),
         )
         return table
     except Exception as exc:
@@ -421,15 +415,17 @@ def _extract_holders_from_sast(
             elif "31(2)" in subcatname:
                 regulation = "Reg. 31(2) - Aggregate Shareholding"
 
-            holders.append({
-                "name": shareholder_name,
-                "shares": 0,
-                "percentage": 0.0,
-                "holder_type": "substantial",
-                "date_reported": news_dt,
-                "source": "bse_sast_headline",
-                "regulation": regulation,
-            })
+            holders.append(
+                {
+                    "name": shareholder_name,
+                    "shares": 0,
+                    "percentage": 0.0,
+                    "holder_type": "substantial",
+                    "date_reported": news_dt,
+                    "source": "bse_sast_headline",
+                    "regulation": regulation,
+                }
+            )
 
         # Strategy 2: Try downloading the SAST PDF for detailed data
         # SAST PDFs use AttachHis (not AttachLive)
@@ -454,7 +450,10 @@ def _extract_holders_from_sast(
 
                         if text.strip():
                             _parse_sast_pdf_text(
-                                text, holders, shareholder_name, news_dt,
+                                text,
+                                holders,
+                                shareholder_name,
+                                news_dt,
                             )
                     except ImportError:
                         pass
@@ -503,10 +502,7 @@ def _parse_sast_pdf_text(
                 if 0.01 < pct < 100:
                     # Update the existing holder entry if we have a name match
                     for h in holders:
-                        if (
-                            h["name"].lower() == shareholder_name.lower()
-                            and h["percentage"] == 0.0
-                        ):
+                        if h["name"].lower() == shareholder_name.lower() and h["percentage"] == 0.0:
                             h["percentage"] = round(pct, 2)
                             h["source"] = "bse_sast_pdf"
                             break
@@ -526,10 +522,7 @@ def _parse_sast_pdf_text(
             try:
                 shares = int(match.group(1).replace(",", ""))
                 for h in holders:
-                    if (
-                        h["name"].lower() == shareholder_name.lower()
-                        and h["shares"] == 0
-                    ):
+                    if h["name"].lower() == shareholder_name.lower() and h["shares"] == 0:
                         h["shares"] = shares
                         break
                 break
@@ -614,15 +607,30 @@ def _parse_shareholding_text(
     - Custodians (for GDR/ADR)
     """
     patterns = [
-        (r"(?:Promoter\s*(?:&|and)\s*Promoter\s*Group)[^\d]*([\d.]+)\s*%?", "Promoter & Promoter Group"),
+        (
+            r"(?:Promoter\s*(?:&|and)\s*Promoter\s*Group)[^\d]*([\d.]+)\s*%?",
+            "Promoter & Promoter Group",
+        ),
         (r"(?:Total\s+)?Public\s+Shareholding[^\d]*([\d.]+)\s*%?", "Public Shareholding"),
-        (r"(?:Foreign\s+)?(?:Institutional\s+Investor|FII|FPI)[^\d]*([\d.]+)\s*%?", "Foreign Institutional Investors"),
-        (r"(?:Domestic\s+)?(?:Institutional\s+Investor|DII)[^\d]*([\d.]+)\s*%?", "Domestic Institutional Investors"),
+        (
+            r"(?:Foreign\s+)?(?:Institutional\s+Investor|FII|FPI)[^\d]*([\d.]+)\s*%?",
+            "Foreign Institutional Investors",
+        ),
+        (
+            r"(?:Domestic\s+)?(?:Institutional\s+Investor|DII)[^\d]*([\d.]+)\s*%?",
+            "Domestic Institutional Investors",
+        ),
         (r"Mutual\s+Fund[s]?[^\d]*([\d.]+)\s*%?", "Mutual Funds"),
         (r"Insurance\s+Compan(?:y|ies)[^\d]*([\d.]+)\s*%?", "Insurance Companies"),
-        (r"Bank[s]?\s*[,/&]\s*Financial\s+Institution[s]?[^\d]*([\d.]+)\s*%?", "Banks & Financial Institutions"),
+        (
+            r"Bank[s]?\s*[,/&]\s*Financial\s+Institution[s]?[^\d]*([\d.]+)\s*%?",
+            "Banks & Financial Institutions",
+        ),
         (r"(?:Non[- ]?Resident\s+Indian|NRI)[^\d]*([\d.]+)\s*%?", "Non-Resident Indians"),
-        (r"Custodian[s]?\s*(?:for|of)?\s*(?:GDR|ADR|DR)[^\d]*([\d.]+)\s*%?", "Custodians (GDR/ADR)"),
+        (
+            r"Custodian[s]?\s*(?:for|of)?\s*(?:GDR|ADR|DR)[^\d]*([\d.]+)\s*%?",
+            "Custodians (GDR/ADR)",
+        ),
     ]
 
     fin_year = meeting.get("Fin_Year", "")
@@ -632,16 +640,17 @@ def _parse_shareholding_text(
         if match:
             try:
                 pct = float(match.group(1))
-                if 0.01 < pct < 100:
-                    if not any(h["name"] == category for h in holders):
-                        holders.append({
+                if (0.01 < pct < 100) and (not any(h["name"] == category for h in holders)):
+                    holders.append(
+                        {
                             "name": category,
                             "shares": 0,
                             "percentage": round(pct, 2),
                             "holder_type": "category",
                             "date_reported": fin_year,
                             "source": "bse_sast_pdf",
-                        })
+                        }
+                    )
             except ValueError:
                 pass
 
@@ -675,7 +684,10 @@ class INBseClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -767,6 +779,7 @@ class INBseClient:
         self._enrich_from_bse(identifier, raw)
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -787,10 +800,7 @@ class INBseClient:
         # If identifier looks like a ticker (non-numeric), resolve via directory
         if not scrip_code.isdigit():
             directory = _get_scrip_directory()
-            matches = [
-                d for d in directory
-                if d.get("scrip_id", "").lower() == scrip_code.lower()
-            ]
+            matches = [d for d in directory if d.get("scrip_id", "").lower() == scrip_code.lower()]
             if matches:
                 scrip_code = str(matches[0].get("SCRIP_CD", ""))
                 raw["name"] = matches[0].get("Scrip_Name", "")
@@ -816,6 +826,7 @@ class INBseClient:
         # Fetch detailed info from ComHeadernew (works globally)
         try:
             import requests
+
             resp = requests.get(
                 f"{_BSE_BASE}/ComHeadernew/w",
                 params={"quotession": "", "scripcode": scrip_code},
@@ -835,7 +846,10 @@ class INBseClient:
                 raw["cik"] = str(info.get("SecurityCode", scrip_code))
                 logger.info(
                     "BSE ComHeadernew enriched %s: %s (%s / %s)",
-                    scrip_code, raw["name"], raw["sector"], raw["industry"],
+                    scrip_code,
+                    raw["name"],
+                    raw["sector"],
+                    raw["industry"],
                 )
         except Exception as exc:
             logger.debug("BSE ComHeadernew failed for %s: %s", scrip_code, exc)
@@ -872,6 +886,7 @@ class INBseClient:
         # Path 1: Filing discoverer + LLM extraction (best quality)
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -880,7 +895,9 @@ class INBseClient:
             if df is not None and not df.empty:
                 logger.info(
                     "BSE %s/%s: %d rows from filing discoverer + LLM",
-                    identifier, statement_type, len(df),
+                    identifier,
+                    statement_type,
+                    len(df),
                 )
                 return df
         except Exception as exc:
@@ -889,7 +906,8 @@ class INBseClient:
         # Path 2: Fuzzy PDF parser fallback (no LLM needed)
         logger.info(
             "BSE %s/%s: LLM unavailable, trying fuzzy PDF parser",
-            identifier, statement_type,
+            identifier,
+            statement_type,
         )
         return self._fetch_financials_fuzzy(identifier, statement_type)
 
@@ -910,6 +928,7 @@ class INBseClient:
         # Discover filings via BSE announcements API
         try:
             from operator1.clients.filing_discoverer import BSEFilingDiscoverer
+
             discoverer = BSEFilingDiscoverer()
             discovery = discoverer.discover_filings(identifier, years=2)
             if not discovery.has_filings:
@@ -949,11 +968,14 @@ class INBseClient:
             return pd.DataFrame()
 
         from operator1.clients.canonical_translator import translate_financials
+
         result = translate_financials(df, self.market_id, statement_type)
         if not result.empty:
             logger.info(
                 "BSE %s/%s: %d rows from fuzzy PDF parser (no LLM)",
-                identifier, statement_type, len(result),
+                identifier,
+                statement_type,
+                len(result),
             )
         return result
 
@@ -1008,7 +1030,9 @@ class INBseClient:
             sast_filings = _fetch_bse_sast_disclosures(scrip_code, bse_session)
             if sast_filings:
                 sast_holders = _extract_holders_from_sast(
-                    sast_filings, scrip_code, bse_session,
+                    sast_filings,
+                    scrip_code,
+                    bse_session,
                 )
                 if sast_holders:
                     existing_names = {h["name"].lower() for h in holders}
@@ -1018,7 +1042,8 @@ class INBseClient:
                             existing_names.add(sh["name"].lower())
                     logger.info(
                         "BSE SAST disclosures for %s: %d substantial shareholders",
-                        identifier, len(sast_holders),
+                        identifier,
+                        len(sast_holders),
                     )
         except Exception as exc:
             logger.debug("BSE SAST scraping failed for %s: %s", identifier, exc)
@@ -1033,6 +1058,7 @@ class INBseClient:
             try:
                 from operator1.clients.filing_discoverer import BSEFilingDiscoverer
                 from operator1.clients.fuzzy_pdf_parser import extract_financials_from_pdf
+
                 discoverer = BSEFilingDiscoverer()
                 discovery = discoverer.discover_filings(scrip_code, years=1)
 
@@ -1044,7 +1070,7 @@ class INBseClient:
                                 continue
 
                             # Use the fuzzy parser for structured extraction
-                            rows = extract_financials_from_pdf(
+                            extract_financials_from_pdf(
                                 pdf_bytes,
                                 filing_date=filing.filing_date or "",
                                 report_date=filing.report_date or "",
@@ -1056,33 +1082,40 @@ class INBseClient:
                             # handles SEBI-mandated category breakdowns)
                             try:
                                 from operator1.clients.fuzzy_pdf_parser import _extract_tables_text
+
                                 text = _extract_tables_text(pdf_bytes)
                             except (ImportError, AttributeError):
                                 import io as _io
 
                                 import pdfplumber as _pdfp
-                                with _pdfp.open(_io.BytesIO(pdf_bytes)) as pdf:
-                                    text = "\n".join(
-                                        (p.extract_text() or "") for p in pdf.pages
-                                    )
 
-                            if text and ("promoter" in text.lower() or "category of shareholder" in text.lower()):
+                                with _pdfp.open(_io.BytesIO(pdf_bytes)) as pdf:
+                                    text = "\n".join((p.extract_text() or "") for p in pdf.pages)
+
+                            if text and (
+                                "promoter" in text.lower()
+                                or "category of shareholder" in text.lower()
+                            ):
                                 _parse_shareholding_text(
-                                    text, holders,
+                                    text,
+                                    holders,
                                     {"Fin_Year": filing.filing_date or filing.report_date or ""},
                                 )
 
                             if any(h.get("holder_type") == "category" for h in holders):
                                 logger.info(
                                     "BSE shareholding pattern for %s: extracted via fuzzy parser (%s)",
-                                    identifier, filing.filing_date,
+                                    identifier,
+                                    filing.filing_date,
                                 )
                                 break
                         except Exception as exc:
                             logger.debug("BSE fuzzy shareholding extraction failed: %s", exc)
                             continue
             except Exception as exc:
-                logger.debug("BSE filing discoverer for shareholding failed for %s: %s", identifier, exc)
+                logger.debug(
+                    "BSE filing discoverer for shareholding failed for %s: %s", identifier, exc
+                )
 
         # No yfinance fallback -- native BSE SAST + fuzzy PDF extraction only.
         # Probing confirmed: ShareHoldPat/w and InsiderTrading/w are blocked
@@ -1090,13 +1123,13 @@ class INBseClient:
         # announcements via AnnSubCategoryGetData + fuzzy PDF extraction are
         # the only working native paths for holder data.
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -1107,7 +1140,9 @@ class INBseClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -1129,8 +1164,7 @@ class INBseClient:
 
             # Compute aggregate metrics from native holder data
             inst_holders = [
-                h for h in holders
-                if h.get("holder_type") in ("institutional", "substantial")
+                h for h in holders if h.get("holder_type") in ("institutional", "substantial")
             ]
             cat_holders = [h for h in holders if h.get("holder_type") == "category"]
 
@@ -1138,7 +1172,10 @@ class INBseClient:
             # If we have category breakdowns (from SEBI shareholding pattern),
             # use those for more accurate institutional percentage
             for ch in cat_holders:
-                if "fii" in ch.get("name", "").lower() or "institutional" in ch.get("name", "").lower():
+                if (
+                    "fii" in ch.get("name", "").lower()
+                    or "institutional" in ch.get("name", "").lower()
+                ):
                     inst_pct = max(inst_pct, ch.get("percentage", 0))
 
             hhi = 0.0
@@ -1147,16 +1184,18 @@ class INBseClient:
                 top5 = holders[:5]
             total_pct = sum(h.get("percentage", 0) for h in top5)
             if total_pct > 0:
-                hhi = sum(
-                    (h.get("percentage", 0) / total_pct) ** 2 for h in top5
-                )
+                hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(inst_holders) or len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(inst_holders) or len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("BSE holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -1192,19 +1231,22 @@ class INBseClient:
                         txn_type = "Acquisition"
                     elif "disposal" in headline.lower() or "sale" in headline.lower():
                         txn_type = "Disposal"
-                    transactions.append({
-                        "insider_name": insider_name,
-                        "position": "",
-                        "date": date_str,
-                        "transaction": txn_type,
-                        "shares": 0,
-                        "value": 0.0,
-                        "source": "bse_sast_announcement",
-                    })
+                    transactions.append(
+                        {
+                            "insider_name": insider_name,
+                            "position": "",
+                            "date": date_str,
+                            "transaction": txn_type,
+                            "shares": 0,
+                            "value": 0.0,
+                            "source": "bse_sast_announcement",
+                        }
+                    )
                 if transactions:
                     logger.info(
                         "BSE insider transactions for %s: %d from SAST announcements",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
         except Exception as exc:
             logger.debug("BSE SAST insider transactions failed for %s: %s", identifier, exc)
@@ -1218,11 +1260,14 @@ class INBseClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "in_bse")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "INBseClient segment extraction failed for %s: %s", identifier, exc,
+                "INBseClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

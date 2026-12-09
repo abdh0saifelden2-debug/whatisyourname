@@ -28,6 +28,7 @@ from operator1.analysis.vanity import (
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 def _make_cache(days: int = 100, **overrides) -> pd.DataFrame:
     """Build a minimal daily cache DataFrame for testing."""
     idx = pd.date_range("2024-01-01", periods=days, freq="B")
@@ -57,6 +58,7 @@ def _make_cache(days: int = 100, **overrides) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Component tests
 # ---------------------------------------------------------------------------
+
 
 class TestRnDGrowthMismatch:
     """Tests for _rnd_growth_mismatch component."""
@@ -258,6 +260,7 @@ class TestSentimentRealityGap:
 # Label and trend tests
 # ---------------------------------------------------------------------------
 
+
 class TestLabelAssignment:
     """Tests for _assign_label."""
 
@@ -318,6 +321,7 @@ class TestComputeTrend:
 # ---------------------------------------------------------------------------
 # Composite score tests
 # ---------------------------------------------------------------------------
+
 
 class TestComputeVanityScore:
     """Tests for compute_vanity_score (main entry point)."""
@@ -401,6 +405,7 @@ class TestComputeVanityScore:
 # Legacy backward compatibility
 # ---------------------------------------------------------------------------
 
+
 class TestLegacyVanityPercentage:
     """Tests for compute_vanity_percentage (legacy API)."""
 
@@ -423,11 +428,13 @@ class TestLegacyVanityPercentage:
 # Integration: profile_builder
 # ---------------------------------------------------------------------------
 
+
 class TestProfileBuilderVanitySection:
     """Test that profile_builder handles v2 vanity data."""
 
     def test_v2_section_populated(self):
         from operator1.report.profile_builder import _build_vanity_section
+
         cache = _make_cache(days=100)
         cache = compute_vanity_score(cache)
         section = _build_vanity_section(cache)
@@ -439,6 +446,7 @@ class TestProfileBuilderVanitySection:
 
     def test_v2_breakdown_has_components(self):
         from operator1.report.profile_builder import _build_vanity_section
+
         cache = _make_cache(days=100)
         cache = compute_vanity_score(cache)
         section = _build_vanity_section(cache)
@@ -448,6 +456,7 @@ class TestProfileBuilderVanitySection:
 
     def test_legacy_only_cache(self):
         from operator1.report.profile_builder import _build_vanity_section
+
         cache = _make_cache(days=50)
         cache = compute_vanity_percentage(cache)
         section = _build_vanity_section(cache)
@@ -456,5 +465,6 @@ class TestProfileBuilderVanitySection:
 
     def test_empty_cache(self):
         from operator1.report.profile_builder import _build_vanity_section
+
         section = _build_vanity_section(None)
         assert section.get("available") is False

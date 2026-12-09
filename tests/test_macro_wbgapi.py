@@ -12,10 +12,12 @@ class TestMacroWbgapi:
 
     def test_import(self):
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
         assert callable(fetch_macro_wbgapi)
 
     def test_country_mapping(self):
         from operator1.clients.macro_wbgapi import _COUNTRY_TO_WB
+
         assert _COUNTRY_TO_WB["US"] == "USA"
         assert _COUNTRY_TO_WB["BR"] == "BRA"
         assert _COUNTRY_TO_WB["JP"] == "JPN"
@@ -23,6 +25,7 @@ class TestMacroWbgapi:
 
     def test_indicator_mapping(self):
         from operator1.clients.macro_wbgapi import _WB_INDICATORS
+
         assert "gdp_growth" in _WB_INDICATORS
         assert "inflation_rate_yoy" in _WB_INDICATORS
         assert "unemployment_rate" in _WB_INDICATORS

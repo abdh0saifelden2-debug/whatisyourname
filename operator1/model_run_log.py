@@ -110,8 +110,13 @@ def record_failure(
 ) -> dict[str, Any]:
     """Convenience wrapper for the failure case, so call sites stay short."""
     return record_run(
-        model=model, variable=variable, frequency=frequency,
-        ok=False, error=error, seconds=seconds, path=path,
+        model=model,
+        variable=variable,
+        frequency=frequency,
+        ok=False,
+        error=error,
+        seconds=seconds,
+        path=path,
     )
 
 
@@ -169,10 +174,16 @@ def summarise(runs: Iterable[dict[str, Any]] | None = None) -> dict[str, Any]:
     by_model: dict[str, dict[str, Any]] = {}
     for r in rows:
         name = str(r.get("model", "unknown"))
-        b = by_model.setdefault(name, {
-            "attempts": 0, "failures": 0, "seconds_total": 0.0,
-            "seconds_n": 0, "errors": [],
-        })
+        b = by_model.setdefault(
+            name,
+            {
+                "attempts": 0,
+                "failures": 0,
+                "seconds_total": 0.0,
+                "seconds_n": 0,
+                "errors": [],
+            },
+        )
         b["attempts"] += 1
         if not r.get("ok", True):
             b["failures"] += 1

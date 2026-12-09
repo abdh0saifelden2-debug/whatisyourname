@@ -65,14 +65,12 @@ def test_bounds_contain_point(h_label: str) -> None:
     """The point forecast must lie inside its own interval."""
     cache = _make_cache(100)
     fr = _make_forecast_result(["current_ratio"])
-    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(),
-                                        save_to_cache=False)
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
     pred = _preds(result).get(h_label)
     if pred is None:
         pytest.skip(f"no prediction for {h_label}")
     assert pred.lower_ci <= pred.point_forecast <= pred.upper_ci, (
-        f"{h_label}: point {pred.point_forecast} outside "
-        f"[{pred.lower_ci}, {pred.upper_ci}]"
+        f"{h_label}: point {pred.point_forecast} outside [{pred.lower_ci}, {pred.upper_ci}]"
     )
 
 
@@ -80,8 +78,7 @@ def test_bounds_finite_and_ordered_everywhere() -> None:
     """No NaN, no inverted interval, across every variable and horizon."""
     cache = _make_cache(120)
     fr = _make_forecast_result()
-    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(),
-                                        save_to_cache=False)
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
 
     checked = 0
     for var, horizons in result.predictions.items():
@@ -91,8 +88,7 @@ def test_bounds_finite_and_ordered_everywhere() -> None:
             assert math.isfinite(pred.lower_ci), f"{var}/{h_label}: lower is NaN"
             assert math.isfinite(pred.upper_ci), f"{var}/{h_label}: upper is NaN"
             assert pred.lower_ci <= pred.upper_ci, (
-                f"{var}/{h_label}: inverted interval "
-                f"[{pred.lower_ci}, {pred.upper_ci}]"
+                f"{var}/{h_label}: inverted interval [{pred.lower_ci}, {pred.upper_ci}]"
             )
             checked += 1
     assert checked > 0, "no predictions were produced"
@@ -119,16 +115,21 @@ def test_width_cap_scales_with_variable_magnitude() -> None:
     large = pd.DataFrame({"current_ratio": 150.0 + np.random.randn(200) * 0.5})
 
     cap_small, _ = _interval_width_cap(
-        var_name="current_ratio", point=point, base_hw=0.10, cache=small,
+        var_name="current_ratio",
+        point=point,
+        base_hw=0.10,
+        cache=small,
     )
     cap_large, _ = _interval_width_cap(
-        var_name="current_ratio", point=point, base_hw=10.0, cache=large,
+        var_name="current_ratio",
+        point=point,
+        base_hw=10.0,
+        cache=large,
     )
 
     assert cap_small is not None and cap_large is not None
     assert cap_large > cap_small * 10, (
-        f"cap did not scale with the base interval "
-        f"({cap_small:.6f} -> {cap_large:.6f})"
+        f"cap did not scale with the base interval ({cap_small:.6f} -> {cap_large:.6f})"
     )
 
 
@@ -165,8 +166,7 @@ def test_width_is_not_a_constant_fraction_of_point() -> None:
     """
     cache = _make_cache(120)
     fr = _make_forecast_result()
-    result = run_prediction_aggregation(cache, fr, mc_result=None,
-                                        save_to_cache=False)
+    result = run_prediction_aggregation(cache, fr, mc_result=None, save_to_cache=False)
 
     ratios = {}
     for var in ("current_ratio", "debt_to_equity_abs"):
@@ -195,10 +195,10 @@ def test_low_survival_widens_bands() -> None:
     cache = _make_cache(100)
     fr = _make_forecast_result(["current_ratio"])
 
-    no_mc = run_prediction_aggregation(cache, fr, mc_result=None,
-                                       save_to_cache=False)
-    with_mc = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(),
-                                         save_to_cache=False)
+    no_mc = run_prediction_aggregation(cache, fr, mc_result=None, save_to_cache=False)
+    with_mc = run_prediction_aggregation(
+        cache, fr, mc_result=_make_mc_result(), save_to_cache=False
+    )
 
     for h_label in _HORIZON_LABELS:
         a = _preds(no_mc).get(h_label)
@@ -218,14 +218,15 @@ def test_uncertainty_bands_widen_monotonically_with_survival_shortfall() -> None
     widths = []
     for surv in (1.0, 0.8, 0.6, 0.4, 0.2):
         lo, hi = compute_uncertainty_bands(
-            100.0, 0.05, 21, survival_probability=surv,
+            100.0,
+            0.05,
+            21,
+            survival_probability=surv,
         )
         widths.append((hi - lo) / 2.0)
 
     for i in range(1, len(widths)):
-        assert widths[i] >= widths[i - 1] - 1e-12, (
-            f"width decreased as survival fell: {widths}"
-        )
+        assert widths[i] >= widths[i - 1] - 1e-12, f"width decreased as survival fell: {widths}"
     assert widths[-1] > widths[0], "survival had no effect on width at all"
 
 
@@ -262,8 +263,7 @@ def test_interval_source_records_survival_and_caps() -> None:
     """`interval_source` must be auditable: a clamped interval says so."""
     cache = _make_cache(100)
     fr = _make_forecast_result(["current_ratio"])
-    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(),
-                                        save_to_cache=False)
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
 
     sources = {
         pred.interval_source

@@ -43,6 +43,7 @@ def _merge_env_file(env_path: Path) -> None:
     """Load KEY=VALUE pairs from *env_path*, without overriding existing vars."""
     try:
         from dotenv import load_dotenv  # type: ignore[import-untyped]
+
         load_dotenv(env_path)
         logger.info("Loaded environment from %s", env_path)
         return
@@ -90,25 +91,25 @@ def _load_dotenv() -> None:
 # Each key maps to a human-readable description for error messages.
 _ALL_KEYS: dict[str, str] = {
     # LLM provider (at least one required for report generation)
-    "GEMINI_API_KEY":          "LLM report generation (Google Gemini) -- https://aistudio.google.com/app/apikey",
-    "ANTHROPIC_API_KEY":       "LLM report generation (Anthropic Claude) -- https://console.anthropic.com/",
-    "OPENROUTER_API_KEY":      "LLM report generation (OpenRouter, 200+ models) -- https://openrouter.ai/",
+    "GEMINI_API_KEY": "LLM report generation (Google Gemini) -- https://aistudio.google.com/app/apikey",
+    "ANTHROPIC_API_KEY": "LLM report generation (Anthropic Claude) -- https://console.anthropic.com/",
+    "OPENROUTER_API_KEY": "LLM report generation (OpenRouter, 200+ models) -- https://openrouter.ai/",
     # Kaggle API (for dataset mirrors like BR CVM)
-    "KAGGLE_USERNAME":         "Kaggle username (for dataset downloads) -- https://www.kaggle.com/settings",
-    "KAGGLE_KEY":              "Kaggle API key (for dataset downloads) -- https://www.kaggle.com/settings",
+    "KAGGLE_USERNAME": "Kaggle username (for dataset downloads) -- https://www.kaggle.com/settings",
+    "KAGGLE_KEY": "Kaggle API key (for dataset downloads) -- https://www.kaggle.com/settings",
     # US market
-    "EDGAR_IDENTITY":          "US SEC EDGAR email identity (required by SEC regulation) -- any valid email",
+    "EDGAR_IDENTITY": "US SEC EDGAR email identity (required by SEC regulation) -- any valid email",
     # UK market
     "COMPANIES_HOUSE_API_KEY": "UK Companies House -- https://developer.company-information.service.gov.uk/",
     # Japan market
-    "JQUANTS_API_KEY":         "Japan J-Quants (free email registration) -- https://jpx-jquants.com/login",
+    "JQUANTS_API_KEY": "Japan J-Quants (free email registration) -- https://jpx-jquants.com/login",
     # South Korea market
-    "DART_API_KEY":            "South Korea DART -- https://opendart.fss.or.kr/",
+    "DART_API_KEY": "South Korea DART -- https://opendart.fss.or.kr/",
     # Macro data
-    "FRED_API_KEY":            "US FRED macro data -- https://fred.stlouisfed.org/docs/api/api_key.html",
-    "BANXICO_TOKEN":           "Mexico Banxico macro data -- https://www.banxico.org.mx/SieAPIRest/",
+    "FRED_API_KEY": "US FRED macro data -- https://fred.stlouisfed.org/docs/api/api_key.html",
+    "BANXICO_TOKEN": "Mexico Banxico macro data -- https://www.banxico.org.mx/SieAPIRest/",
     # Identifier resolution
-    "openfigi_key":            "OpenFIGI identifier resolution -- https://www.openfigi.com/api",
+    "openfigi_key": "OpenFIGI identifier resolution -- https://www.openfigi.com/api",
 }
 
 # Backward compat alias
@@ -117,27 +118,27 @@ _REQUIRED_KEYS = _ALL_KEYS
 # Which keys are needed per market region.
 # LLM keys use "any_llm" sentinel -- at least one LLM provider is required.
 _MARKET_KEYS: dict[str, list[str]] = {
-    "us_sec_edgar":       ["EDGAR_IDENTITY", "any_llm"],
+    "us_sec_edgar": ["EDGAR_IDENTITY", "any_llm"],
     "uk_companies_house": ["COMPANIES_HOUSE_API_KEY", "any_llm"],
-    "eu_esef":            ["any_llm"],
-    "fr_esef":            ["any_llm"],
-    "de_esef":            ["any_llm"],
-    "jp_jquants":         ["JQUANTS_API_KEY", "any_llm"],
-    "kr_dart":            ["DART_API_KEY", "any_llm"],
-    "tw_mops":            ["any_llm"],
-    "br_cvm":             ["any_llm"],
-    "cl_cmf":             ["any_llm"],
-    "cn_sse":             ["any_llm"],
-    "in_bse":             ["any_llm"],
-    "ca_sedar":           ["any_llm"],
-    "hk_hkex":            ["any_llm"],
-    "sg_sgx":             ["any_llm"],
-    "au_asx":             ["any_llm"],
-    "za_jse":             ["any_llm"],
-    "ae_dfm":             ["any_llm"],
-    "sa_tadawul":         ["any_llm"],
-    "mx_bmv":             ["BANXICO_TOKEN", "any_llm"],
-    "ch_six":             ["any_llm"],
+    "eu_esef": ["any_llm"],
+    "fr_esef": ["any_llm"],
+    "de_esef": ["any_llm"],
+    "jp_jquants": ["JQUANTS_API_KEY", "any_llm"],
+    "kr_dart": ["DART_API_KEY", "any_llm"],
+    "tw_mops": ["any_llm"],
+    "br_cvm": ["any_llm"],
+    "cl_cmf": ["any_llm"],
+    "cn_sse": ["any_llm"],
+    "in_bse": ["any_llm"],
+    "ca_sedar": ["any_llm"],
+    "hk_hkex": ["any_llm"],
+    "sg_sgx": ["any_llm"],
+    "au_asx": ["any_llm"],
+    "za_jse": ["any_llm"],
+    "ae_dfm": ["any_llm"],
+    "sa_tadawul": ["any_llm"],
+    "mx_bmv": ["BANXICO_TOKEN", "any_llm"],
+    "ch_six": ["any_llm"],
 }
 
 # LLM provider key names (at least one must be present)
@@ -148,6 +149,7 @@ def _load_from_kaggle() -> dict[str, str]:
     """Attempt to read secrets via Kaggle UserSecretsClient."""
     try:
         from kaggle_secrets import UserSecretsClient  # type: ignore[import-untyped]
+
         client = UserSecretsClient()
         secrets: dict[str, str] = {}
         for key in _ALL_KEYS:
@@ -197,7 +199,13 @@ def load_secrets() -> dict[str, str]:
         secrets = _load_from_env()
 
     # Also collect numbered key variants (e.g. GEMINI_API_KEY_1, _2, _3)
-    for provider_key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "KAGGLE_USERNAME", "KAGGLE_KEY"):
+    for provider_key in (
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY",
+        "KAGGLE_USERNAME",
+        "KAGGLE_KEY",
+    ):
         extra_keys = []
         for i in range(1, 10):
             numbered = os.environ.get(f"{provider_key}_{i}", "").strip()
@@ -265,11 +273,7 @@ def validate_secrets(secrets: dict[str, str], market_id: str = "") -> None:
                 missing.append(f"  - {key}: {desc}")
     else:
         # Legacy: require everything
-        missing = [
-            f"  - {key}: {desc}"
-            for key, desc in _ALL_KEYS.items()
-            if not secrets.get(key)
-        ]
+        missing = [f"  - {key}: {desc}" for key, desc in _ALL_KEYS.items() if not secrets.get(key)]
 
     if missing:
         market_hint = f" for market '{market_id}'" if market_id else ""

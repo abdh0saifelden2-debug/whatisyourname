@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check OCR cache state and show scored pages."""
+
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 with open("cache/unilever_test.pdf", "rb") as f:
@@ -16,8 +18,15 @@ total = cached.get("n_pages", 0)
 print(f"Cache: {n} pages with OCR text, last_page_processed={last}, total_pages={total}")
 
 keywords = [
-    "segment", "revenue", "operating profit", "turnover",
-    "beauty", "personal care", "home care", "nutrition", "ice cream",
+    "segment",
+    "revenue",
+    "operating profit",
+    "turnover",
+    "beauty",
+    "personal care",
+    "home care",
+    "nutrition",
+    "ice cream",
 ]
 
 scored = []

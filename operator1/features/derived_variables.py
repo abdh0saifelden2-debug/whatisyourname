@@ -39,6 +39,7 @@ def _get_freq() -> str:
     """Get the current frequency from thread-local context (default: D)."""
     return getattr(_freq_context, "freq", "D")
 
+
 # Number of days in one period at each frequency (for DSO/DIO/DPO etc.)
 _PERIOD_DAYS: dict[str, int] = {
     "D": 1,
@@ -56,12 +57,12 @@ _PERIOD_DAYS: dict[str, int] = {
 # quarterly values from CompanyFacts).  Correct ratios come from Q/A
 # pipeline results forward-filled by Stage 2.F fusion.
 _ANNUALIZE_MULT: dict[str, float] = {
-    "D": 1.0,    # no annualization -- mixed scale on daily cache
-    "W": 1.0,    # no annualization -- interpolated from Q/A
-    "M": 1.0,    # no annualization -- interpolated from Q/A
-    "Q": 4.0,    # quarterly -> annual
-    "S": 2.0,    # semi-annual -> annual
-    "A": 1.0,    # already annual
+    "D": 1.0,  # no annualization -- mixed scale on daily cache
+    "W": 1.0,  # no annualization -- interpolated from Q/A
+    "M": 1.0,  # no annualization -- interpolated from Q/A
+    "Q": 4.0,  # quarterly -> annual
+    "S": 2.0,  # semi-annual -> annual
+    "A": 1.0,  # already annual
 }
 
 # Frequencies where flow/stock and market/flow ratios are VALID
@@ -106,10 +107,7 @@ def _rolling_4q_ttm(series: pd.Series) -> pd.Series:
 
     # Detect transitions: where the value changes (new quarter reported)
     shifted = series.shift(1)
-    is_new_quarter = (
-        series.notna()
-        & ((shifted.isna()) | (series != shifted))
-    )
+    is_new_quarter = series.notna() & ((shifted.isna()) | (series != shifted))
 
     # Extract quarterly values at transition points
     quarterly_vals = series[is_new_quarter].copy()
@@ -165,11 +163,7 @@ def safe_ratio(
         ``is_missing`` is 1 where result is null.
         ``invalid_math`` is 1 where denominator was 0/tiny/null.
     """
-    denom_bad = (
-        denominator.isna()
-        | (denominator == 0)
-        | (denominator.abs() < epsilon)
-    )
+    denom_bad = denominator.isna() | (denominator == 0) | (denominator.abs() < epsilon)
     result = numerator / denominator
     result = result.where(~denom_bad, other=np.nan)
 
@@ -469,7 +463,10 @@ def _compute_profitability(df: pd.DataFrame) -> pd.DataFrame:
                 logger.warning(
                     "F5 plausibility: %d/%d days of %s exceed +/-%.0f%% "
                     "(likely statement frequency mismatch), setting to NaN",
-                    int(_impossible.sum()), len(df), _m_name, _m_cap * 100,
+                    int(_impossible.sum()),
+                    len(df),
+                    _m_name,
+                    _m_cap * 100,
                 )
                 df.loc[_impossible, _m_name] = np.nan
                 df.loc[_impossible, f"is_missing_{_m_name}"] = 1
@@ -548,8 +545,10 @@ def _compute_valuation(df: pd.DataFrame) -> pd.DataFrame:
                 df["pe_ratio_calc"] = _synth_pe
                 df["is_missing_pe_ratio_calc"] = _synth_ism
                 df["invalid_math_pe_ratio_calc"] = _synth_inv
-                logger.info("Synthetic PE from operating_income: %.1f (latest)",
-                           float(_synth_pe.dropna().iloc[-1]) if _synth_pe.notna().any() else 0)
+                logger.info(
+                    "Synthetic PE from operating_income: %.1f (latest)",
+                    float(_synth_pe.dropna().iloc[-1]) if _synth_pe.notna().any() else 0,
+                )
 
     # ---- Earnings yield = annualized_EPS / close ----
     result, ism, inv = safe_ratio(eps_calc, close, "earnings_yield_calc")
@@ -849,6 +848,7 @@ def _compute_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # ADX (Average Directional Index) via ta library when available
     try:
         import ta
+
         high = df.get("high")
         low = df.get("low")
         if high is not None and low is not None and close.notna().sum() > 30:
@@ -1060,9 +1060,7 @@ def _compute_earnings_quality_signals(df: pd.DataFrame) -> pd.DataFrame:
         revenue = df.get("revenue")
         if revenue is not None:
             filing_change = (revenue.diff().abs() > eps).astype(int)
-            days_since_filing = filing_change.groupby(
-                filing_change.cumsum()
-            ).cumcount()
+            days_since_filing = filing_change.groupby(filing_change.cumsum()).cumcount()
         else:
             days_since_filing = pd.Series(30, index=df.index)  # default 30 days
 
@@ -1085,6 +1083,7 @@ def _compute_earnings_quality_signals(df: pd.DataFrame) -> pd.DataFrame:
 # Separates "normal" diffusion vol from sudden shock (jump) events.
 # ---------------------------------------------------------------------------
 
+
 def _compute_realized_vol_decomposition(df: pd.DataFrame) -> pd.DataFrame:
     """Decompose realized volatility into continuous and jump components.
 
@@ -1102,7 +1101,7 @@ def _compute_realized_vol_decomposition(df: pd.DataFrame) -> pd.DataFrame:
         return df
 
     # Realized variance: rolling sum of squared returns (21-day window)
-    rv_21d = (returns ** 2).rolling(21, min_periods=10).sum()
+    rv_21d = (returns**2).rolling(21, min_periods=10).sum()
 
     # Bipower variation: rolling sum of |r_t| * |r_{t-1}| * pi/2
     abs_ret = returns.abs()
@@ -1142,6 +1141,7 @@ def _compute_realized_vol_decomposition(df: pd.DataFrame) -> pd.DataFrame:
 # Low DD = close to default boundary = equity vol will increase.
 # ---------------------------------------------------------------------------
 
+
 def _compute_merton_distance_to_default(df: pd.DataFrame) -> pd.DataFrame:
     """Compute Merton (1974) distance-to-default from equity and debt data.
 
@@ -1150,10 +1150,7 @@ def _compute_merton_distance_to_default(df: pd.DataFrame) -> pd.DataFrame:
     Where V = equity + debt (proxy for asset value), D = total debt,
     sigma_V is estimated from equity volatility via leverage adjustment.
     """
-    has_required = all(
-        c in df.columns and df[c].notna().any()
-        for c in ("close", "volatility_21d")
-    )
+    has_required = all(c in df.columns and df[c].notna().any() for c in ("close", "volatility_21d"))
     has_debt = "total_debt" in df.columns or "total_debt_asof" in df.columns
 
     if not has_required or not has_debt:
@@ -1184,7 +1181,7 @@ def _compute_merton_distance_to_default(df: pd.DataFrame) -> pd.DataFrame:
     _T = 1.0
     _safe_debt = debt.clip(lower=1.0)
     _safe_vol = asset_vol.clip(lower=0.001)
-    dd = (np.log(asset_value / _safe_debt) + (-0.5 * _safe_vol ** 2) * _T) / (_safe_vol * np.sqrt(_T))
+    dd = (np.log(asset_value / _safe_debt) + (-0.5 * _safe_vol**2) * _T) / (_safe_vol * np.sqrt(_T))
 
     # Clip extreme values
     df["merton_dd"] = dd.clip(-10.0, 20.0)
@@ -1203,7 +1200,7 @@ def _compute_merton_distance_to_default(df: pd.DataFrame) -> pd.DataFrame:
 # Jensenberg/volatility-and-option, scikit-portfolio.
 # ---------------------------------------------------------------------------
 
-_CS_DENOM = 3 - 2 * (2 ** 0.5)  # Corwin-Schultz constant
+_CS_DENOM = 3 - 2 * (2**0.5)  # Corwin-Schultz constant
 
 
 def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
@@ -1235,7 +1232,7 @@ def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
     h2 = high.rolling(2).max()
     l2 = low.rolling(2).min()
     cs_gamma = np.log(h2 / l2.clip(lower=eps)) ** 2
-    cs_t1 = (2 ** 0.5 - 1) * np.sqrt(cs_beta.clip(lower=0)) / _CS_DENOM
+    cs_t1 = (2**0.5 - 1) * np.sqrt(cs_beta.clip(lower=0)) / _CS_DENOM
     cs_t2 = np.sqrt((cs_gamma / _CS_DENOM).clip(lower=0))
     cs_alpha = (cs_t1 - cs_t2).clip(lower=0)
     df["corwin_schultz_spread"] = 2 * (np.exp(cs_alpha) - 1) / (1 + np.exp(cs_alpha))
@@ -1252,8 +1249,7 @@ def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
     # --- Parkinson volatility (scikit-portfolio pattern) ---
     log_hl = np.log(high / low.clip(lower=eps))
     df["parkinson_vol_21d"] = np.sqrt(
-        (log_hl ** 2).rolling(21, min_periods=10).sum()
-        / (4 * 21 * np.log(2))
+        (log_hl**2).rolling(21, min_periods=10).sum() / (4 * 21 * np.log(2))
     )
 
     # --- Yang-Zhang volatility (Jensenberg pattern) ---
@@ -1267,9 +1263,13 @@ def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
     co_var = ((co - co_mean) ** 2).rolling(21, min_periods=10).mean()
     # Rogers-Satchell component
     rs = (
-        np.log(high / close.clip(lower=eps)) * np.log(high / opn.clip(lower=eps))
-        + np.log(low / close.clip(lower=eps)) * np.log(low / opn.clip(lower=eps))
-    ).rolling(21, min_periods=10).mean()
+        (
+            np.log(high / close.clip(lower=eps)) * np.log(high / opn.clip(lower=eps))
+            + np.log(low / close.clip(lower=eps)) * np.log(low / opn.clip(lower=eps))
+        )
+        .rolling(21, min_periods=10)
+        .mean()
+    )
     # Optimal blend factor (from Yang-Zhang 2000 paper)
     n = 21
     k = 0.34 / (1.34 + (n + 1) / max(n - 1, 1))
@@ -1279,9 +1279,7 @@ def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
     # --- Volume clock intensity (z-scored volume anomaly) ---
     if "volume_avg_21d" in df.columns:
         vol_std = volume.rolling(21, min_periods=5).std().clip(lower=eps)
-        df["volume_clock_intensity"] = (
-            (volume - df["volume_avg_21d"]) / vol_std
-        )
+        df["volume_clock_intensity"] = (volume - df["volume_avg_21d"]) / vol_std
 
     return df
 
@@ -1292,6 +1290,7 @@ def _compute_microstructure_signals(df: pd.DataFrame) -> pd.DataFrame:
 # autocorrelation at lag 1 and 5 (Lo & MacKinlay 1988).
 # Ref implementations: OmniQuant/advanced_features.py, Nixtla/tsfeatures.
 # ---------------------------------------------------------------------------
+
 
 def _frac_diff_weights(d: float, max_window: int = 100) -> np.ndarray:
     """Compute fractional differentiation weights (Lopez de Prado AFML Ch.5).
@@ -1314,12 +1313,8 @@ def _hurst_rs(x: np.ndarray) -> float:
     t = np.arange(1, n + 1)
     y = x.cumsum()
     mean_t = y / t
-    s_t = np.sqrt(
-        np.array([np.mean((x[: i + 1] - mean_t[i]) ** 2) for i in range(n)])
-    )
-    r_t = np.array(
-        [np.ptp(y[: i + 1] - t[: i + 1] * mean_t[i]) for i in range(n)]
-    )
+    s_t = np.sqrt(np.array([np.mean((x[: i + 1] - mean_t[i]) ** 2) for i in range(n)]))
+    r_t = np.array([np.ptp(y[: i + 1] - t[: i + 1] * mean_t[i]) for i in range(n)])
     with np.errstate(invalid="ignore", divide="ignore"):
         r_s = np.log(r_t / np.where(s_t > 0, s_t, np.nan))[1:]
     n_log = np.log(t)[1:]
@@ -1347,7 +1342,7 @@ def _compute_stationarity_features(df: pd.DataFrame) -> pd.DataFrame:
         vals = close.values.astype(float)
         fd = np.full(len(vals), np.nan)
         for i in range(w_len, len(vals)):
-            window = vals[i - w_len + 1: i + 1]
+            window = vals[i - w_len + 1 : i + 1]
             if not np.any(np.isnan(window)):
                 fd[i] = np.dot(weights, window)
         df["close_frac_diff"] = fd
@@ -1359,7 +1354,7 @@ def _compute_stationarity_features(df: pd.DataFrame) -> pd.DataFrame:
         hurst_vals = np.full(len(df), np.nan)
         ret_arr = ret.fillna(0).values
         for i in range(_window, len(ret_arr)):
-            hurst_vals[i] = _hurst_rs(ret_arr[i - _window: i])
+            hurst_vals[i] = _hurst_rs(ret_arr[i - _window : i])
         df["hurst_exponent_rolling"] = hurst_vals
 
     # --- Autocorrelation at lag 1 and 5 ---
@@ -1404,6 +1399,7 @@ def _compute_stationarity_features(df: pd.DataFrame) -> pd.DataFrame:
 # Altman Z momentum, covenant proximity score.
 # ---------------------------------------------------------------------------
 
+
 def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
     """Credit risk and distress early-warning features.
 
@@ -1420,10 +1416,10 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
     # Monthly burn = -OCF / months_in_period.
     # At Q: -OCF_q / 3.  At A: -OCF_a / 12.  At D: -OCF_daily * 30 (scale up).
     freq = _get_freq()
-    _months_in_period = {"A": 12, "S": 6, "Q": 3, "M": 1, "W": 7/30, "D": 1/30}
+    _months_in_period = {"A": 12, "S": 6, "Q": 3, "M": 1, "W": 7 / 30, "D": 1 / 30}
     ocf = df.get("operating_cash_flow")
     if ocf is not None:
-        _mip = _months_in_period.get(freq, 1/30)
+        _mip = _months_in_period.get(freq, 1 / 30)
         if freq in _NATIVE_RATIO_FREQS:
             # At Q/A/S: OCF is period total, divide by months in period
             df["cash_burn_rate_monthly"] = np.maximum(0.0, -ocf.astype(float)) / max(_mip, 0.01)
@@ -1452,9 +1448,10 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
     payables = df.get("payables")
     gp = df.get("gross_profit")  # needed by COGS TTM derivation below
     cogs = df.get("cost_of_revenue")
-    if cogs is None or (cogs is not None and cogs.isna().all()):
-        if revenue is not None and gp is not None:
-            cogs = (revenue.astype(float) - gp.astype(float)).clip(lower=eps)
+    if (cogs is None or (cogs is not None and cogs.isna().all())) and (
+        revenue is not None and gp is not None
+    ):
+        cogs = (revenue.astype(float) - gp.astype(float)).clip(lower=eps)
 
     # At daily/weekly/monthly freq, revenue is interpolated (not period totals).
     # Use TTM revenue (4Q sum = annual total) / 365 for correct DSO/DIO/DPO.
@@ -1473,7 +1470,12 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
             _ccc_period = 1.0
         # COGS_ttm via gross margin ratio: COGS = Rev * (1 - GM%)
         # Simpler and more robust than scaling daily GP by TTM/daily ratio
-        if _ttm_rev is not None and _ttm_rev.notna().any() and revenue is not None and gp is not None:
+        if (
+            _ttm_rev is not None
+            and _ttm_rev.notna().any()
+            and revenue is not None
+            and gp is not None
+        ):
             _gm = (gp.astype(float) / revenue.astype(float).where(revenue.abs() > eps)).fillna(0.5)
             _gm_smooth = _gm.rolling(63, min_periods=1).median()  # smooth quarterly jumps
             _cogs_for_ccc = (_ttm_rev.astype(float) * (1.0 - _gm_smooth)).clip(lower=eps)
@@ -1519,11 +1521,20 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
     ]
     try:
         from operator1.scoring_weights import get_weight
+
         _triggers = [
             ("current_ratio", float(get_weight("survival_thresholds.current_ratio", 1.0)), "below"),
-            ("debt_to_equity_abs", float(get_weight("survival_thresholds.debt_to_equity", 3.0)), "above"),
+            (
+                "debt_to_equity_abs",
+                float(get_weight("survival_thresholds.debt_to_equity", 3.0)),
+                "above",
+            ),
             ("fcf_yield", float(get_weight("survival_thresholds.fcf_yield", 0.0)), "below"),
-            ("drawdown_252d", float(get_weight("survival_thresholds.drawdown_252d", -0.40)), "below"),
+            (
+                "drawdown_252d",
+                float(get_weight("survival_thresholds.drawdown_252d", -0.40)),
+                "below",
+            ),
         ]
     except Exception:
         pass  # use defaults
@@ -1536,10 +1547,14 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
         s = series.astype(float)
         if direction == "below":
             # Score = how close actual is to falling below threshold (0=safe, 1=at threshold)
-            prox = ((threshold - s) / abs(threshold) if abs(threshold) > eps else (threshold - s)).clip(0, 1)
+            prox = (
+                (threshold - s) / abs(threshold) if abs(threshold) > eps else (threshold - s)
+            ).clip(0, 1)
         else:
             # Score = how close actual is to exceeding threshold
-            prox = ((s - threshold) / abs(threshold) if abs(threshold) > eps else (s - threshold)).clip(0, 1)
+            prox = (
+                (s - threshold) / abs(threshold) if abs(threshold) > eps else (s - threshold)
+            ).clip(0, 1)
         proximity_parts.append(prox)
 
     if proximity_parts:
@@ -1554,6 +1569,7 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
 # Skewness, kurtosis, tail ratio, max daily loss, vol-of-vol.
 # Ref: Harvey & Siddique 2000, Dittmar 2002, quantstats/empyrical.
 # ---------------------------------------------------------------------------
+
 
 def _compute_tail_risk_features(df: pd.DataFrame) -> pd.DataFrame:
     """Higher-moment and tail-risk features from return distribution.
@@ -1593,6 +1609,7 @@ def _compute_tail_risk_features(df: pd.DataFrame) -> pd.DataFrame:
 # ratio (Sloan 1996), soft asset ratio (Barton & Simko 2002), OCF ratio
 # (Dechow & Dichev 2002).
 # ---------------------------------------------------------------------------
+
 
 def _compute_forensic_signals(df: pd.DataFrame) -> pd.DataFrame:
     """Forensic accounting red-flag signals from financial statements.
@@ -1664,64 +1681,112 @@ _COMPUTE_STAGES = (
     _compute_earnings_quality_signals,
     _compute_realized_vol_decomposition,  # A2: vol decomposition
     _compute_merton_distance_to_default,  # G2: Merton DD
-    _compute_microstructure_signals,      # Stage 18: market microstructure
-    _compute_stationarity_features,       # Stage 19: stationarity + factor
-    _compute_credit_signals,              # Stage 20: credit risk
-    _compute_tail_risk_features,          # Stage 22: tail risk
-    _compute_forensic_signals,            # Stage 24: forensic accounting
+    _compute_microstructure_signals,  # Stage 18: market microstructure
+    _compute_stationarity_features,  # Stage 19: stationarity + factor
+    _compute_credit_signals,  # Stage 20: credit risk
+    _compute_tail_risk_features,  # Stage 22: tail risk
+    _compute_forensic_signals,  # Stage 24: forensic accounting
 )
 
 # All derived variable names (for inspection / downstream reference)
 DERIVED_VARIABLES: tuple[str, ...] = (
     # Returns / risk
-    "return_1d", "log_return_1d", "volatility_21d", "drawdown_252d",
+    "return_1d",
+    "log_return_1d",
+    "volatility_21d",
+    "drawdown_252d",
     # Solvency
-    "total_debt_asof", "debt_to_equity_signed", "debt_to_equity_abs",
-    "net_debt", "net_debt_to_ebitda",
+    "total_debt_asof",
+    "debt_to_equity_signed",
+    "debt_to_equity_abs",
+    "net_debt",
+    "net_debt_to_ebitda",
     # Interest coverage
     "interest_coverage",
     # Liquidity
-    "current_ratio", "quick_ratio", "cash_ratio",
+    "current_ratio",
+    "quick_ratio",
+    "cash_ratio",
     # Cash reality
-    "free_cash_flow", "free_cash_flow_ttm_asof", "fcf_yield",
+    "free_cash_flow",
+    "free_cash_flow_ttm_asof",
+    "fcf_yield",
     # Profitability
-    "gross_margin", "operating_margin", "net_margin", "roe", "roa",
+    "gross_margin",
+    "operating_margin",
+    "net_margin",
+    "roe",
+    "roa",
     # Valuation
-    "pe_ratio_calc", "earnings_yield_calc", "ps_ratio_calc",
-    "enterprise_value", "ev_to_ebitda", "pb_ratio",
+    "pe_ratio_calc",
+    "earnings_yield_calc",
+    "ps_ratio_calc",
+    "enterprise_value",
+    "ev_to_ebitda",
+    "pb_ratio",
     # TTM & growth
-    "revenue_ttm_asof", "net_income_ttm_asof", "ebitda_ttm_asof",
-    "revenue_growth_yoy", "earnings_growth_yoy",
+    "revenue_ttm_asof",
+    "net_income_ttm_asof",
+    "ebitda_ttm_asof",
+    "revenue_growth_yoy",
+    "earnings_growth_yoy",
     # Volume
     "volume_avg_21d",
     # Per-share
-    "eps_calc", "book_value_per_share", "revenue_per_share",
+    "eps_calc",
+    "book_value_per_share",
+    "revenue_per_share",
     # Technical indicators
-    "sma_50", "sma_200", "rsi_14", "macd", "macd_signal",
-    "bollinger_upper", "bollinger_lower",
+    "sma_50",
+    "sma_200",
+    "rsi_14",
+    "macd",
+    "macd_signal",
+    "bollinger_upper",
+    "bollinger_lower",
     # Beta
     "beta_252d",
     # Recovery time
-    "recovery_time_avg", "recovery_time_max", "n_recovery_episodes",
+    "recovery_time_avg",
+    "recovery_time_max",
+    "n_recovery_episodes",
     # Earnings quality & alpha signals
-    "accruals", "accruals_signal", "eps_surprise_proxy", "sue_score", "pead_signal",
+    "accruals",
+    "accruals_signal",
+    "eps_surprise_proxy",
+    "sue_score",
+    "pead_signal",
     # Stage 18: Microstructure signals
-    "corwin_schultz_spread", "kyle_lambda",
-    "parkinson_vol_21d", "yang_zhang_vol_21d", "volume_clock_intensity",
+    "corwin_schultz_spread",
+    "kyle_lambda",
+    "parkinson_vol_21d",
+    "yang_zhang_vol_21d",
+    "volume_clock_intensity",
     # Stage 19: Stationarity & factor features
-    "close_frac_diff", "hurst_exponent_rolling", "autocorr_lag1", "autocorr_lag5",
-    "momentum_12_1", "earnings_revision_proxy",
+    "close_frac_diff",
+    "hurst_exponent_rolling",
+    "autocorr_lag1",
+    "autocorr_lag5",
+    "momentum_12_1",
+    "earnings_revision_proxy",
     # idiosyncratic_vol_63d: conditionally produced (needs benchmark_return_1d)
     # Stage 20: Credit signals
-    "cash_burn_rate_monthly", "debt_maturity_pressure",
-    "cash_conversion_cycle", "covenant_proximity_score",
+    "cash_burn_rate_monthly",
+    "debt_maturity_pressure",
+    "cash_conversion_cycle",
+    "covenant_proximity_score",
     # altman_z_momentum_63d: conditionally produced (needs fh_altman_z_score from Step 5d)
     # Stage 22: Tail risk
-    "skewness_63d", "kurtosis_63d", "tail_ratio_63d",
-    "max_daily_loss_63d", "vol_of_vol_21d",
+    "skewness_63d",
+    "kurtosis_63d",
+    "tail_ratio_63d",
+    "max_daily_loss_63d",
+    "vol_of_vol_21d",
     # Stage 24: Forensic accounting
-    "revenue_receivables_divergence", "capex_depreciation_ratio",
-    "soft_asset_ratio", "ocf_ratio",
+    "revenue_receivables_divergence",
+    "capex_depreciation_ratio",
+    "soft_asset_ratio",
+    "ocf_ratio",
 )
 
 
@@ -1762,7 +1827,9 @@ def compute_derived_variables(df: pd.DataFrame, freq: str = "D") -> pd.DataFrame
             result = stage(result)
         except Exception as exc:
             logger.warning(
-                "Derived variable stage %s failed: %s", stage.__name__, exc,
+                "Derived variable stage %s failed: %s",
+                stage.__name__,
+                exc,
             )
     # Defragment after adding ~39 columns one-by-one across stages.
     # Without this, downstream consumers trigger PerformanceWarning from
@@ -1795,7 +1862,8 @@ def compute_derived_variables(df: pd.DataFrame, freq: str = "D") -> pd.DataFrame
     if _n_vars_added > 0 or _n_flags_added > 0:
         logger.debug(
             "Sweep: added %d missing var columns + %d is_missing_* flags",
-            _n_vars_added, _n_flags_added,
+            _n_vars_added,
+            _n_flags_added,
         )
 
     logger.info(

@@ -27,6 +27,7 @@ from operator1.analysis.survival_timeline import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_cache(
     n_days: int = 100,
     company_flag_days: list[int] | None = None,
@@ -75,6 +76,7 @@ def _make_cache(
 # Tests: classify_survival_mode (unit)
 # ---------------------------------------------------------------------------
 
+
 class TestClassifySurvivalMode:
     def test_normal(self):
         assert classify_survival_mode(0, 0, 0) == "normal"
@@ -98,6 +100,7 @@ class TestClassifySurvivalMode:
 # ---------------------------------------------------------------------------
 # Tests: _map_combined_state
 # ---------------------------------------------------------------------------
+
 
 class TestCombinedStateMapping:
     def test_all_survival_modes_covered(self):
@@ -135,6 +138,7 @@ class TestCombinedStateMapping:
 # ---------------------------------------------------------------------------
 # Tests: compute_survival_timeline (base)
 # ---------------------------------------------------------------------------
+
 
 class TestBaseSurvivalTimeline:
     def test_normal_cache(self):
@@ -177,6 +181,7 @@ class TestBaseSurvivalTimeline:
 # Tests: compute_enriched_survival_timeline
 # ---------------------------------------------------------------------------
 
+
 class TestEnrichedSurvivalTimeline:
     def test_without_regime_data(self):
         """Enriched timeline should work without HMM regime data."""
@@ -198,9 +203,7 @@ class TestEnrichedSurvivalTimeline:
         cache = _make_cache(80)
         # Simulate HMM regime labels.
         regime_labels = pd.Series(
-            np.random.default_rng(42).choice(
-                ["bull", "bear", "high_vol", "low_vol"], size=80
-            ),
+            np.random.default_rng(42).choice(["bull", "bear", "high_vol", "low_vol"], size=80),
             index=cache.index,
         )
         regime_confidence = pd.Series(
@@ -225,7 +228,8 @@ class TestEnrichedSurvivalTimeline:
         cache = _make_cache(80, company_flag_days=list(range(30, 50)))
         regime_labels = pd.Series("bear", index=cache.index)
         result = compute_enriched_survival_timeline(
-            cache, regime_labels=regime_labels,
+            cache,
+            regime_labels=regime_labels,
         )
         assert result.fitted
         # Days 30-49 are company_only + bear = company_distress_severe (0.70).
@@ -264,25 +268,23 @@ class TestEnrichedSurvivalTimeline:
             country_flag_days=list(range(50, 70)),
         )
         regime_labels = pd.Series(
-            np.random.default_rng(99).choice(
-                ["bull", "bear", "high_vol", "low_vol"], size=100
-            ),
+            np.random.default_rng(99).choice(["bull", "bear", "high_vol", "low_vol"], size=100),
             index=cache.index,
         )
         result = compute_enriched_survival_timeline(
-            cache, regime_labels=regime_labels,
+            cache,
+            regime_labels=regime_labels,
         )
         assert result.fitted
         unique_states = set(result.timeline["regime_state"].unique())
         allowed = set(COMBINED_STATES) | {"unknown"}
-        assert unique_states.issubset(allowed), (
-            f"Unexpected states: {unique_states - allowed}"
-        )
+        assert unique_states.issubset(allowed), f"Unexpected states: {unique_states - allowed}"
 
 
 # ---------------------------------------------------------------------------
 # Tests: run_early_regime_detection
 # ---------------------------------------------------------------------------
+
 
 class TestEarlyRegimeDetection:
     def test_basic_run(self):

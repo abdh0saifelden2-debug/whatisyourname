@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 # Cascading context: what flows from slower to faster pipelines
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class FrequencyContext:
     """Summary context passed from a slower frequency to the next faster one.
@@ -54,13 +55,13 @@ class FrequencyContext:
     """
 
     frequency: str = ""
-    trend_direction: str = "flat"         # "up", "down", "flat"
-    secular_regime: str = "unknown"       # "bull", "bear", "sideways", "recovery"
+    trend_direction: str = "flat"  # "up", "down", "flat"
+    secular_regime: str = "unknown"  # "bull", "bear", "sideways", "recovery"
     survival_probability_latest: float = 1.0
     survival_regime: str = "normal"
     forecast_bounds: dict[str, tuple[float, float]] = field(default_factory=dict)
     # Bounds format: {"close": (min, max), "revenue": (min, max), ...}
-    confidence: float = 0.5              # overall confidence from this frequency
+    confidence: float = 0.5  # overall confidence from this frequency
 
 
 @dataclass
@@ -100,6 +101,7 @@ class MultiFrequencyResult:
 # Single-frequency pipeline execution
 # ---------------------------------------------------------------------------
 
+
 def _extract_trend_direction(cache: pd.DataFrame) -> str:
     """Determine overall trend direction from a cache."""
     if cache.empty or "close" not in cache.columns:
@@ -107,8 +109,8 @@ def _extract_trend_direction(cache: pd.DataFrame) -> str:
     closes = cache["close"].dropna()
     if len(closes) < 3:
         return "flat"
-    first_third = closes.iloc[:len(closes) // 3].mean()
-    last_third = closes.iloc[-len(closes) // 3:].mean()
+    first_third = closes.iloc[: len(closes) // 3].mean()
+    last_third = closes.iloc[-len(closes) // 3 :].mean()
     if last_third > first_third * 1.05:
         return "up"
     elif last_third < first_third * 0.95:
@@ -144,8 +146,14 @@ def _extract_forecast_bounds(cache: pd.DataFrame) -> dict[str, tuple[float, floa
     slower frequency.
     """
     bounds = {}
-    for col in ("close", "revenue", "total_assets", "net_income",
-                "operating_cash_flow", "free_cash_flow"):
+    for col in (
+        "close",
+        "revenue",
+        "total_assets",
+        "net_income",
+        "operating_cash_flow",
+        "free_cash_flow",
+    ):
         if col in cache.columns:
             series = cache[col].dropna()
             if len(series) >= 3:
@@ -191,6 +199,7 @@ def run_single_frequency_pipeline(
     # (via get_periods_per_year(), get_vol_annualization(), etc.) use
     # the correct frequency-specific constants automatically.
     from operator1.freq_constants import set_freq as _set_freq
+
     _set_freq(freq)
 
     _data_source = getattr(resampled, "data_source", "unknown")
@@ -198,19 +207,24 @@ def run_single_frequency_pipeline(
 
     if cache.empty:
         return FrequencyResult(
-            frequency=freq, label=freq_label,
-            n_periods=0, elapsed_seconds=0,
+            frequency=freq,
+            label=freq_label,
+            n_periods=0,
+            elapsed_seconds=0,
             data_source=_data_source,
         )
 
     logger.info(
         "--- %s Pipeline (%dyr, %d periods) ---",
-        freq_label, resampled.lookback_years, resampled.n_periods,
+        freq_label,
+        resampled.lookback_years,
+        resampled.n_periods,
     )
 
     # Step 1: Derived variables (frequency-aware)
     try:
         from operator1.features.derived_variables import compute_derived_variables
+
         cache = compute_derived_variables(cache, freq=freq)
         logger.info("[%s] Derived variables: %d columns", freq, len(cache.columns))
     except Exception as exc:
@@ -227,7 +241,8 @@ def run_single_frequency_pipeline(
     if _is_degraded:
         logger.info(
             "[%s] Skipping survival mode (degraded: resampled daily cache, "
-            "financial ratios are interpolated, not actual filings)", freq,
+            "financial ratios are interpolated, not actual filings)",
+            freq,
         )
     else:
         try:
@@ -236,6 +251,7 @@ def run_single_frequency_pipeline(
                 compute_company_survival_flag,
                 compute_survival_probability,
             )
+
             cache["company_survival_mode_flag"] = compute_company_survival_flag(cache, freq=freq)
             cache["survival_probability"] = compute_survival_probability(cache)
             # At Q/A/S frequencies, use discrete-time survival instead of Cox PH
@@ -243,6 +259,7 @@ def run_single_frequency_pipeline(
             if freq in ("Q", "A", "S"):
                 try:
                     from operator1.analysis.survival_mode import compute_discrete_time_survival
+
                     _dts = compute_discrete_time_survival(cache, freq=freq)
                     if _dts.notna().any():
                         cache["discrete_survival_score"] = _dts
@@ -270,10 +287,12 @@ def run_single_frequency_pipeline(
     if resampled.n_periods >= 10 and not skip_models:
         try:
             from operator1.models.regime_detector import run_early_regime_detection
+
             target_var = "return_1d" if "return_1d" in cache.columns else None
             if target_var and cache[target_var].notna().sum() >= 10:
                 cache, regime_result = run_early_regime_detection(
-                    cache, target_variable=target_var,
+                    cache,
+                    target_variable=target_var,
                 )
                 if regime_result and regime_result.fitted:
                     if "regime_label" in cache.columns:
@@ -290,6 +309,7 @@ def run_single_frequency_pipeline(
     if resampled.n_periods >= 20 and not skip_models:
         try:
             from operator1.models.forecasting import run_forecasting
+
             cache, forecast_result = run_forecasting(cache)
             if forecast_result and forecast_result.forecasts:
                 for var, horizons in forecast_result.forecasts.items():
@@ -305,6 +325,7 @@ def run_single_frequency_pipeline(
         try:
             from operator1.analysis.survival_timeline import compute_survival_timeline
             from operator1.models.walk_forward import run_walk_forward
+
             _wf_tl = compute_survival_timeline(cache)
             _wf_modes = (
                 _wf_tl.timeline["survival_mode"]
@@ -332,6 +353,7 @@ def run_single_frequency_pipeline(
     if resampled.n_periods >= 15 and not skip_models:
         try:
             from operator1.models.monte_carlo import run_monte_carlo
+
             ret_col = "return_1d" if "return_1d" in cache.columns else None
             if ret_col and cache[ret_col].notna().sum() >= 10:
                 mc_result = run_monte_carlo(cache, returns_col=ret_col)
@@ -343,6 +365,7 @@ def run_single_frequency_pipeline(
                 if mc_result is not None:
                     try:
                         from operator1.models.monte_carlo import anchor_mc_survival
+
                         _mcap = None
                         if "market_cap" in cache.columns and cache["market_cap"].notna().any():
                             _mcap = float(cache["market_cap"].dropna().iloc[-1])
@@ -362,7 +385,11 @@ def run_single_frequency_pipeline(
                             for k, v in list(mc_survival.items())[:4]
                         )
                     else:
-                        preview = f"{mc_survival:.4f}" if isinstance(mc_survival, (int, float)) else str(mc_survival)
+                        preview = (
+                            f"{mc_survival:.4f}"
+                            if isinstance(mc_survival, (int, float))
+                            else str(mc_survival)
+                        )
                     logger.info("[%s] Monte Carlo: survival=%s", freq, preview or "n/a")
         except Exception as exc:
             logger.debug("[%s] Monte Carlo skipped: %s", freq, exc)
@@ -411,7 +438,12 @@ def run_single_frequency_pipeline(
 
     logger.info(
         "[%s] Complete: %d periods, trend=%s, regime=%s, survival=%.3f (%.1fs)",
-        freq, resampled.n_periods, trend, regime_label, survival_prob, elapsed,
+        freq,
+        resampled.n_periods,
+        trend,
+        regime_label,
+        survival_prob,
+        elapsed,
     )
 
     return result
@@ -433,14 +465,17 @@ def _log_prior_context_disagreements(
             logger.warning(
                 "[%s] Frequency disagreement: %s says survival_prob=%.2f but "
                 "%s shows no survival flag",
-                current_freq, ctx.frequency,
-                ctx.survival_probability_latest, current_freq,
+                current_freq,
+                ctx.frequency,
+                ctx.survival_probability_latest,
+                current_freq,
             )
 
 
 # ---------------------------------------------------------------------------
 # Main sequential runner
 # ---------------------------------------------------------------------------
+
 
 def run_multi_frequency_pipeline(
     daily_cache: pd.DataFrame,
@@ -499,8 +534,7 @@ def run_multi_frequency_pipeline(
 
     # Check if raw statement data is available for Q/A direct construction
     _has_raw_statements = any(
-        df is not None and not df.empty
-        for df in [income_df, balance_df, cashflow_df]
+        df is not None and not df.empty for df in [income_df, balance_df, cashflow_df]
     )
 
     _is_annual_only = is_annual_only_market(market_id)
@@ -526,9 +560,7 @@ def run_multi_frequency_pipeline(
             # Only semi-annual filings exist, no quarterly.
             # Replace Q with S in the frequency list.
             frequencies = [("S" if f == "Q" else f) for f in frequencies]
-            logger.info(
-                "Auto-switch: Q -> S (semi-annual filings only, median gap 120-250d)"
-            )
+            logger.info("Auto-switch: Q -> S (semi-annual filings only, median gap 120-250d)")
         elif _native_freq == "A" and not _is_annual_only:
             # Data is annual but market is not in the annual-only registry.
             # This can happen when a company only files annually even though
@@ -549,6 +581,7 @@ def run_multi_frequency_pipeline(
     if market_id == "ch_six" and _has_raw_statements:
         try:
             from operator1.features.six_derived_proxies import generate_synthetic_financials
+
             # Get the profile from the raw statement metadata
             _six_profile_cache = Path("cache/ch_six")
             _six_ticker = ticker or ""
@@ -556,6 +589,7 @@ def run_multi_frequency_pipeline(
             _profile_path = _six_profile_cache / _six_ticker.upper() / "profile.json"
             if _profile_path.exists():
                 import json as _json
+
                 _six_profile = _json.loads(_profile_path.read_text(encoding="utf-8"))
             if _six_profile:
                 _six_q = generate_synthetic_financials(_six_profile, target_frequency="Q")
@@ -563,7 +597,8 @@ def run_multi_frequency_pipeline(
                 _six_q_balance = _six_q.get("balance")
                 _six_q_cashflow = _six_q.get("cashflow")
                 _n_q = sum(
-                    len(df) for df in [_six_q_income, _six_q_balance, _six_q_cashflow]
+                    len(df)
+                    for df in [_six_q_income, _six_q_balance, _six_q_cashflow]
                     if df is not None and not df.empty
                 )
                 if _n_q > 0:
@@ -623,17 +658,22 @@ def run_multi_frequency_pipeline(
                 _method = "native interpolation"
             logger.info(
                 "[%s] Using %s: %d periods",
-                freq, _method, resampled.n_periods,
+                freq,
+                _method,
+                resampled.n_periods,
             )
         else:
             resampled = resample_cache_to_frequency(
-                daily_cache, frequency=freq, reference_date=reference_date,
+                daily_cache,
+                frequency=freq,
+                reference_date=reference_date,
             )
 
         if resampled.n_periods < 3:
             logger.info(
                 "[%s] Skipping -- only %d periods (need at least 3)",
-                freq, resampled.n_periods,
+                freq,
+                resampled.n_periods,
             )
             continue
 
@@ -657,14 +697,19 @@ def run_multi_frequency_pipeline(
     logger.info("=" * 60)
     logger.info(
         "MULTI-FREQUENCY COMPLETE: %d/%d frequencies in %.1fs",
-        len(results), len(frequencies), total_elapsed,
+        len(results),
+        len(frequencies),
+        total_elapsed,
     )
     # result.label carries the frequency name, so the dict key is not needed here.
     for result in results.values():
         logger.info(
             "  %s: %d periods, trend=%s, survival=%.3f (%.1fs)",
-            result.label, result.n_periods, result.trend_direction,
-            result.survival_probability, result.elapsed_seconds,
+            result.label,
+            result.n_periods,
+            result.trend_direction,
+            result.survival_probability,
+            result.elapsed_seconds,
         )
     logger.info("=" * 60)
 

@@ -116,8 +116,10 @@ def cross_sectional_report() -> dict:
                 "mean_rank_ic": 0.12,
                 "median_rank_ic": 0.10,
                 "rank_ic_by_date": {
-                    "2026-01-05": 0.15, "2026-01-12": 0.08,
-                    "2026-01-19": 0.20, "2026-01-26": 0.05,
+                    "2026-01-05": 0.15,
+                    "2026-01-12": 0.08,
+                    "2026-01-19": 0.20,
+                    "2026-01-26": 0.05,
                 },
                 "quantile_spreads": {"0": -0.01, "1": 0.0, "2": 0.01, "3": 0.02, "4": 0.04},
                 "monotonic": True,
@@ -168,8 +170,14 @@ def test_nan_metrics_are_treated_as_absent():
 
 def test_healthy_report_builds_expected_charts(healthy_report):
     built = ec.build_charts(healthy_report)
-    for name in ("coverage_vs_nominal", "coverage_width_scatter", "width_by_horizon",
-                 "cwc_series", "size_stratified_coverage", "hit_rate_series"):
+    for name in (
+        "coverage_vs_nominal",
+        "coverage_width_scatter",
+        "width_by_horizon",
+        "cwc_series",
+        "size_stratified_coverage",
+        "hit_rate_series",
+    ):
         assert name in built, f"{name} missing"
         assert isinstance(built[name], go.Figure)
 
@@ -252,6 +260,7 @@ def test_default_charts_are_all_registered():
 
 def test_a_failing_chart_is_skipped_not_fatal(monkeypatch, healthy_report):
     """One bad chart must not blank the page."""
+
     def boom(_report):
         raise RuntimeError("synthetic failure")
 
@@ -424,8 +433,9 @@ def test_return_is_derived_from_close():
     assert len(series) == 4  # pct_change drops the first observation
 
 
-@pytest.mark.parametrize("variable", ["market_cap", "volume", "current_ratio",
-                                     "gross_margin", "beta_252d"])
+@pytest.mark.parametrize(
+    "variable", ["market_cap", "volume", "current_ratio", "gross_margin", "beta_252d"]
+)
 def test_non_price_variables_are_not_scored_against_price(variable):
     """The bug in one assertion: these must be unscoreable, not 'realised' at Close."""
     from operator1.monitoring.score_runs import _realised_series
@@ -445,8 +455,7 @@ def test_unscoreable_variables_get_an_explicit_reason_not_a_silent_skip():
     if not rows:
         pytest.skip("no ledger in this workspace")
     unaccounted = [
-        r for r in rows
-        if r.get("realised") is None and not r.get("score_skipped_reason")
+        r for r in rows if r.get("realised") is None and not r.get("score_skipped_reason")
     ]
     assert not unaccounted, f"{len(unaccounted)} record(s) neither scored nor explained"
 

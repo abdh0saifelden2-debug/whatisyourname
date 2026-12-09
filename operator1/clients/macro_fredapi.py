@@ -29,14 +29,14 @@ _FRED_SERIES: dict[str, str] = {
 # FRED series IDs for other countries (monthly/quarterly where available)
 _FRED_COUNTRY_SERIES: dict[str, dict[str, str]] = {
     "CA": {
-        "gdp_growth": "NAEXKP01CAQ189S",   # Canada GDP growth (quarterly)
+        "gdp_growth": "NAEXKP01CAQ189S",  # Canada GDP growth (quarterly)
         "inflation_rate_yoy": "CPALCY01CAM661N",  # Canada CPI YoY
         "unemployment_rate": "LRUNTTTTCAM156S",  # Canada unemployment
         "interest_rate": "IR3TIB01CAM156N",  # Canada 3-month interbank rate
         "exchange_rate": "DEXCAUS",  # USD/CAD exchange rate
     },
     "AU": {
-        "gdp_growth": "NAEXKP01AUQ189S",   # Australia GDP growth
+        "gdp_growth": "NAEXKP01AUQ189S",  # Australia GDP growth
         "inflation_rate_yoy": "CPALCY01AUQ657N",  # Australia CPI YoY (quarterly)
         "unemployment_rate": "LRUNTTTTAUM156S",  # Australia unemployment
         "interest_rate": "IR3TIB01AUM156N",  # Australia 3-month rate
@@ -50,28 +50,28 @@ _FRED_COUNTRY_SERIES: dict[str, dict[str, str]] = {
         "exchange_rate": "DEXHKUS",  # USD/HKD exchange rate
     },
     "SG": {
-        "gdp_growth": "NAEXKP01SGQ189S",   # Singapore GDP growth
+        "gdp_growth": "NAEXKP01SGQ189S",  # Singapore GDP growth
         "inflation_rate_yoy": "CPALCY01SGM661N",  # Singapore CPI YoY
         "unemployment_rate": "LRUNTTTTSGQ156S",  # Singapore unemployment (quarterly)
         "interest_rate": "IR3TIB01SGM156N",  # Singapore 3-month rate
         "exchange_rate": "DEXSIUS",  # USD/SGD exchange rate
     },
     "ZA": {
-        "gdp_growth": "NAEXKP01ZAQ189S",   # South Africa GDP growth
+        "gdp_growth": "NAEXKP01ZAQ189S",  # South Africa GDP growth
         "inflation_rate_yoy": "CPALCY01ZAM661N",  # South Africa CPI YoY
         "unemployment_rate": "LRUNTTTTNAM156S",  # South Africa unemployment proxy
         "interest_rate": "IR3TIB01ZAM156N",  # South Africa 3-month rate
         "exchange_rate": "DEXSFUS",  # USD/ZAR exchange rate
     },
     "CN": {
-        "gdp_growth": "NAEXKP01CNQ189S",   # China GDP growth
+        "gdp_growth": "NAEXKP01CNQ189S",  # China GDP growth
         "inflation_rate_yoy": "CPALCY01CNM661N",  # China CPI YoY
         "unemployment_rate": "LRUNTTTTCNM156S",  # China unemployment
         "interest_rate": "IR3TIB01CNM156N",  # China 3-month rate
         "exchange_rate": "DEXCHUS",  # USD/CNY exchange rate
     },
     "IN": {
-        "gdp_growth": "NAEXKP01INQ189S",   # India GDP growth
+        "gdp_growth": "NAEXKP01INQ189S",  # India GDP growth
         "inflation_rate_yoy": "CPALCY01INM661N",  # India CPI YoY
         "unemployment_rate": "LRUNTTTTINM156S",  # India unemployment
         "interest_rate": "IR3TIB01INM156N",  # India 3-month rate
@@ -115,6 +115,7 @@ def fetch_macro_fred(
         return {}
 
     from datetime import date, timedelta
+
     # For index series that need YoY % change (e.g. CPI), we need 12+
     # extra months of history so the pct_change(12) covers the actual
     # requested period.  Always fetch at least 2 extra years of padding.
@@ -136,7 +137,9 @@ def fetch_macro_fred(
                     yoy = yoy.dropna()
                     if not yoy.empty:
                         series = yoy
-                        logger.debug("FRED %s: converted index to YoY rate (%d obs)", series_id, len(series))
+                        logger.debug(
+                            "FRED %s: converted index to YoY rate (%d obs)", series_id, len(series)
+                        )
                 series.name = canonical_name
                 results[canonical_name] = series
                 logger.debug("FRED %s: %d observations", series_id, len(series))
@@ -195,6 +198,7 @@ def fetch_macro_fred_country(
         return {}
 
     from datetime import date, timedelta
+
     start = date.today() - timedelta(days=365 * years)
     results: dict[str, pd.Series] = {}
 
@@ -206,7 +210,9 @@ def fetch_macro_fred_country(
                 results[canonical_name] = series
                 logger.debug("FRED-%s %s: %d observations", cc, series_id, len(series))
         except Exception as exc:
-            logger.warning("FRED-%s fetch failed for %s (%s): %s", cc, canonical_name, series_id, exc)
+            logger.warning(
+                "FRED-%s fetch failed for %s (%s): %s", cc, canonical_name, series_id, exc
+            )
 
     logger.info("FRED-%s fetched %d/%d indicators", cc, len(results), len(series_map))
     return results

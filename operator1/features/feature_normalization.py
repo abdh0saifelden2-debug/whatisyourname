@@ -78,6 +78,7 @@ def compute_feature_normalization(cache: pd.DataFrame) -> pd.DataFrame:
 
         # 1. Rolling z-score (1-quarter window, freq-adaptive)
         from operator1.freq_constants import get_periods_per_year, get_rolling_quarter
+
         _rpq = get_rolling_quarter()
         _ppy = get_periods_per_year()
         mean_63 = s.rolling(_rpq, min_periods=min(10, _rpq)).mean()

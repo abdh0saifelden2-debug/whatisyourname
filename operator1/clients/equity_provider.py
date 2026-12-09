@@ -158,15 +158,14 @@ def create_pit_client(
     market = get_market(market_id)
     if market is None:
         available = ", ".join(MARKETS.keys())
-        raise SystemExit(
-            f"Unknown market '{market_id}'. Available markets: {available}"
-        )
+        raise SystemExit(f"Unknown market '{market_id}'. Available markets: {available}")
 
     # Import and instantiate the appropriate client
     if market_id == "us_sec_edgar":
         import os as _os
 
         from operator1.clients.us_edgar import USEdgarClient
+
         edgar_identity = (
             secrets.get("EDGAR_IDENTITY", "")
             or secrets.get("SEC_EDGAR_EMAIL", "")
@@ -189,10 +188,10 @@ def create_pit_client(
         api_key = secrets.get("COMPANIES_HOUSE_API_KEY", "")
         if not api_key:
             logger.warning(
-                "COMPANIES_HOUSE_API_KEY not set. "
-                "Companies House requests may be rate-limited."
+                "COMPANIES_HOUSE_API_KEY not set. Companies House requests may be rate-limited."
             )
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         return UKCompaniesHouseClient(api_key=api_key)
 
     if market_id in ("eu_esef", "fr_esef", "de_esef"):
@@ -202,6 +201,7 @@ def create_pit_client(
             "de_esef": "DE",
         }
         from operator1.clients.eu_esef_wrapper import EUEsefClient
+
         return EUEsefClient(
             country_code=country_code_map[market_id],
             market_id=market_id,
@@ -209,6 +209,7 @@ def create_pit_client(
 
     if market_id == "jp_jquants":
         from operator1.clients.jp_jquants_wrapper import JPJquantsClient
+
         api_key = secrets.get("JQUANTS_API_KEY", "")
         if not api_key:
             logger.warning(
@@ -226,56 +227,69 @@ def create_pit_client(
                 "Register free at https://opendart.fss.or.kr/"
             )
         from operator1.clients.kr_dart_wrapper import KRDartClient
+
         return KRDartClient(api_key=api_key)
 
     if market_id == "tw_mops":
         from operator1.clients.tw_mops_wrapper import TWMopsClient
+
         return TWMopsClient()
 
     if market_id == "br_cvm":
         from operator1.clients.br_cvm_wrapper import BRCvmClient
+
         return BRCvmClient()
 
     if market_id == "cl_cmf":
         from operator1.clients.cl_cmf_wrapper import CLCmfClient
+
         return CLCmfClient()
 
     # --- Phase 2 markets ---
 
     if market_id == "ca_sedar":
         from operator1.clients.ca_sedar import CASedarClient
+
         return CASedarClient()
 
     if market_id == "au_asx":
         from operator1.clients.au_asx import AUAsxClient
+
         return AUAsxClient()
 
     if market_id == "in_bse":
         from operator1.clients.in_bse import INBseClient
+
         return INBseClient()
 
     if market_id == "cn_sse":
         from operator1.clients.cn_sse import CNSseClient
+
         return CNSseClient()
 
     if market_id == "hk_hkex":
         from operator1.clients.hk_hkex import HKHkexClient
+
         return HKHkexClient()
 
     if market_id == "sg_sgx":
         from operator1.clients.sg_sgx import SGSgxClient
+
         return SGSgxClient()
 
     if market_id == "mx_bmv":
         from operator1.clients.mx_bmv import MXBmvClient
+
         return MXBmvClient()
 
     if market_id == "za_jse":
         from operator1.clients.za_jse import ZAJseClient
+
         return ZAJseClient()
 
     if market_id == "ch_six":
         from operator1.clients.ch_six import CHSixClient
+
         return CHSixClient()
 
     # EU ESEF-based markets (NL, ES, IT, SE) -- reuse EUEsefClient
@@ -287,6 +301,7 @@ def create_pit_client(
             "se_esef": "SE",
         }
         from operator1.clients.eu_esef_wrapper import EUEsefClient
+
         return EUEsefClient(
             country_code=country_code_map[market_id],
             market_id=market_id,
@@ -294,10 +309,12 @@ def create_pit_client(
 
     if market_id == "sa_tadawul":
         from operator1.clients.sa_tadawul import SATadawulClient
+
         return SATadawulClient()
 
     if market_id == "ae_dfm":
         from operator1.clients.ae_dfm import AEDfmClient
+
         return AEDfmClient()
 
     raise SystemExit(f"Market '{market_id}' is registered but has no client implementation.")
@@ -325,8 +342,7 @@ def create_equity_provider(
     """
     if provider != "auto":
         logger.info(
-            "Legacy --provider flag '%s' ignored. "
-            "Using PIT market '%s' instead.",
+            "Legacy --provider flag '%s' ignored. Using PIT market '%s' instead.",
             provider,
             market_id,
         )

@@ -32,7 +32,7 @@ import logging
 import time
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 import requests
@@ -89,19 +89,41 @@ _IFRS_CONCEPT_MAP: dict[str, str] = {
 
 # Statement type -> set of canonical field names that belong to it
 _INCOME_FIELDS = {
-    "revenue", "cost_of_revenue", "gross_profit", "operating_income",
-    "net_income", "net_income_attributable", "taxes", "interest_expense",
-    "eps", "eps_diluted", "depreciation_amortization",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "net_income",
+    "net_income_attributable",
+    "taxes",
+    "interest_expense",
+    "eps",
+    "eps_diluted",
+    "depreciation_amortization",
 }
 _BALANCE_FIELDS = {
-    "total_assets", "current_assets", "noncurrent_assets",
-    "total_liabilities", "current_liabilities", "noncurrent_liabilities",
-    "total_equity", "cash_and_equivalents", "share_capital",
-    "retained_earnings", "inventory", "receivables", "payables",
-    "property_plant_equipment", "goodwill", "intangible_assets",
+    "total_assets",
+    "current_assets",
+    "noncurrent_assets",
+    "total_liabilities",
+    "current_liabilities",
+    "noncurrent_liabilities",
+    "total_equity",
+    "cash_and_equivalents",
+    "share_capital",
+    "retained_earnings",
+    "inventory",
+    "receivables",
+    "payables",
+    "property_plant_equipment",
+    "goodwill",
+    "intangible_assets",
 }
 _CASHFLOW_FIELDS = {
-    "operating_cash_flow", "investing_cf", "financing_cf", "dividends_paid",
+    "operating_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
 }
 
 
@@ -115,6 +137,7 @@ class EUEsefError(Exception):
 # ---------------------------------------------------------------------------
 # API helpers
 # ---------------------------------------------------------------------------
+
 
 def _api_get(path: str, params: dict | None = None) -> dict:
     """GET from filings.xbrl.org JSON:API (fallback for when xbrl-filings-api unavailable)."""
@@ -153,6 +176,7 @@ def _fetch_entity_name(entity_link: str) -> str:
 _XF_AVAILABLE = False
 try:
     import xbrl_filings_api as _xf
+
     _XF_AVAILABLE = True
 except ImportError:
     _xf = None  # type: ignore
@@ -172,6 +196,7 @@ def _xf_get_filings(
         return [], []
 
     import warnings
+
     filters: dict = {}
     if country:
         filters["country"] = country
@@ -189,22 +214,26 @@ def _xf_get_filings(
             )
 
         filings = []
-        for f in fs:
-            filings.append({
+        filings.extend(
+            {
                 "json_url": f.json_url,
                 "reporting_date": str(f.reporting_date) if f.reporting_date else "",
                 "country": f.country or "",
                 "entity_name": f.entity.name if f.entity else "",
                 "entity_id": f.entity.identifier if f.entity else "",
                 "added_time": str(f.added_time)[:10] if f.added_time else "",
-            })
+            }
+            for f in fs
+        )
 
         entities = []
-        for e in fs.entities:
-            entities.append({
+        entities.extend(
+            {
                 "name": e.name or "",
                 "identifier": e.identifier or "",
-            })
+            }
+            for e in fs.entities
+        )
 
         return filings, entities
     except Exception as exc:
@@ -281,12 +310,8 @@ def _extract_ifrs_facts(
         # Parse period: instant ("2025-01-01T00:00:00") or
         # duration ("2025-01-01T00:00:00/2026-01-01T00:00:00")
         period = dims.get("period", "")
-        if "/" in period:
-            # Duration: use end date as report_date
-            report_date = period.split("/")[1][:10]
-        else:
-            # Instant: use the date directly
-            report_date = period[:10]
+        # Duration ("start/end") uses the end date; instant uses the date directly
+        report_date = period.split("/")[1][:10] if "/" in period else period[:10]
 
         # Skip facts with extra dimensional breakdowns (segments, etc.)
         # to avoid double-counting. Keep only facts with exactly the
@@ -295,12 +320,14 @@ def _extract_ifrs_facts(
         if n_dims > 4:
             continue
 
-        rows.append({
-            "canonical_name": canonical,
-            "value": value,
-            "report_date": report_date,
-            "filing_date": "",  # Set by caller from filing metadata
-        })
+        rows.append(
+            {
+                "canonical_name": canonical,
+                "value": value,
+                "report_date": report_date,
+                "filing_date": "",  # Set by caller from filing metadata
+            }
+        )
 
     return rows
 
@@ -310,11 +337,32 @@ def _extract_ifrs_facts(
 # ---------------------------------------------------------------------------
 
 _LEGAL_SUFFIXES = [
-    " s.p.a.", " s.p.a", " spa", " s.a.", " sa", " n.v.", " nv",
-    " ab", " ab (publ)", " (publ)", " plc", " ltd", " limited",
-    " se", " ag", " gmbh", " oyj", " asa", " a/s",
-    " societa per azioni", " societe anonyme",
-    " pjsc", " jsc", " inc", " corp", " co",
+    " s.p.a.",
+    " s.p.a",
+    " spa",
+    " s.a.",
+    " sa",
+    " n.v.",
+    " nv",
+    " ab",
+    " ab (publ)",
+    " (publ)",
+    " plc",
+    " ltd",
+    " limited",
+    " se",
+    " ag",
+    " gmbh",
+    " oyj",
+    " asa",
+    " a/s",
+    " societa per azioni",
+    " societe anonyme",
+    " pjsc",
+    " jsc",
+    " inc",
+    " corp",
+    " co",
 ]
 
 
@@ -356,6 +404,7 @@ def _fuzzy_match_entity(
 
     try:
         from rapidfuzz import fuzz, process
+
         # WRatio is the best general-purpose scorer -- it automatically
         # picks the best combination of ratio, partial_ratio,
         # token_sort_ratio, and token_set_ratio.
@@ -367,13 +416,13 @@ def _fuzzy_match_entity(
             limit=10,
         )
         results = []
-        for _match_name, score, eid in matches:
-            results.append((eid, entities[eid], score))
+        results.extend((eid, entities[eid], score) for _match_name, score, eid in matches)
         return results
 
     except ImportError:
         # Fallback: difflib SequenceMatcher
         from difflib import SequenceMatcher
+
         results = []
         for eid, cleaned in choices.items():
             ratio = SequenceMatcher(None, query_clean, cleaned).ratio() * 100
@@ -408,7 +457,7 @@ class EUEsefClient:
     # Country code -> primary currency.  Most EU ESEF filers use EUR,
     # but non-eurozone countries (SE, DK, NO, PL, CZ, HU, RO, BG)
     # report in their local currency.
-    _COUNTRY_CURRENCY: dict[str, str] = {
+    _COUNTRY_CURRENCY: ClassVar[dict[str, str]] = {
         "SE": "SEK",
         "DK": "DKK",
         "NO": "NOK",
@@ -487,20 +536,14 @@ class EUEsefClient:
         if query:
             q = query.lower()
             # Exact substring match first (fast)
-            exact = [
-                c for c in results
-                if q in c["name"].lower() or q in c.get("lei", "").lower()
-            ]
+            exact = [c for c in results if q in c["name"].lower() or q in c.get("lei", "").lower()]
             if exact:
                 return exact
 
             # Cleaned substring match (strips legal suffixes)
             q_clean = _clean_company_name(q)
             if len(q_clean) >= 3:
-                cleaned = [
-                    c for c in results
-                    if q_clean in _clean_company_name(c["name"].lower())
-                ]
+                cleaned = [c for c in results if q_clean in _clean_company_name(c["name"].lower())]
                 if cleaned:
                     return cleaned
 
@@ -531,8 +574,8 @@ class EUEsefClient:
             )
             if entities:
                 results = []
-                for e in entities:
-                    results.append({
+                results.extend(
+                    {
                         "ticker": e["identifier"][:20],
                         "name": e["name"],
                         "lei": e["identifier"],
@@ -540,21 +583,26 @@ class EUEsefClient:
                         "country": filings[0]["country"] if filings else "EU",
                         "exchange": "ESEF",
                         "market_id": self.market_id,
-                    })
+                    }
+                    for e in entities
+                )
                 return results
             # Also try without country filter for exact name match
             if self._country_code:
                 _filings2, entities2 = _xf_get_filings(entity_name=name, limit=5)
                 if entities2:
-                    return [{
-                        "ticker": e["identifier"][:20],
-                        "name": e["name"],
-                        "lei": e["identifier"],
-                        "cik": e["identifier"],
-                        "country": "EU",
-                        "exchange": "ESEF",
-                        "market_id": self.market_id,
-                    } for e in entities2]
+                    return [
+                        {
+                            "ticker": e["identifier"][:20],
+                            "name": e["name"],
+                            "lei": e["identifier"],
+                            "cik": e["identifier"],
+                            "country": "EU",
+                            "exchange": "ESEF",
+                            "market_id": self.market_id,
+                        }
+                        for e in entities2
+                    ]
 
         # Path 2: Raw API exact match
         try:
@@ -566,15 +614,17 @@ class EUEsefClient:
                 ent_name = attrs.get("name", "")
                 ent_id = str(ent.get("id", ""))
                 if ent_name:
-                    results.append({
-                        "ticker": ent_id[:20],
-                        "name": ent_name,
-                        "lei": ent_id,
-                        "cik": ent_id,
-                        "country": "EU",
-                        "exchange": "ESEF",
-                        "market_id": self.market_id,
-                    })
+                    results.append(
+                        {
+                            "ticker": ent_id[:20],
+                            "name": ent_name,
+                            "lei": ent_id,
+                            "cik": ent_id,
+                            "country": "EU",
+                            "exchange": "ESEF",
+                            "market_id": self.market_id,
+                        }
+                    )
             if results:
                 return results
         except Exception:
@@ -627,10 +677,7 @@ class EUEsefClient:
             attrs = f.get("attributes", {})
             country = attrs.get("country", "")
             entity_link = (
-                f.get("relationships", {})
-                .get("entity", {})
-                .get("links", {})
-                .get("related", "")
+                f.get("relationships", {}).get("entity", {}).get("links", {}).get("related", "")
             )
             entity_id = entity_link.split("/")[-1] if entity_link else ""
 
@@ -651,8 +698,11 @@ class EUEsefClient:
 
         if directory:
             self._write_cache(cache_key, "directory.json", directory)
-            logger.info("ESEF entity directory built: %d entities for %s",
-                        len(directory), self._country_code or "ALL")
+            logger.info(
+                "ESEF entity directory built: %d entities for %s",
+                len(directory),
+                self._country_code or "ALL",
+            )
 
         return directory
 
@@ -746,6 +796,7 @@ class EUEsefClient:
             if not filings:
                 # Try identifier-based filter
                 import warnings
+
                 try:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
@@ -754,22 +805,25 @@ class EUEsefClient:
                             sort="-last_end_date",
                             limit=20,
                         )
-                    filings = [{
-                        "json_url": f.json_url,
-                        "reporting_date": str(f.reporting_date) if f.reporting_date else "",
-                        "country": f.country or "",
-                        "entity_name": f.entity.name if f.entity else "",
-                        "entity_id": f.entity.identifier if f.entity else "",
-                        "added_time": str(f.added_time)[:10] if f.added_time else "",
-                    } for f in fs]
+                    filings = [
+                        {
+                            "json_url": f.json_url,
+                            "reporting_date": str(f.reporting_date) if f.reporting_date else "",
+                            "country": f.country or "",
+                            "entity_name": f.entity.name if f.entity else "",
+                            "entity_id": f.entity.identifier if f.entity else "",
+                            "added_time": str(f.added_time)[:10] if f.added_time else "",
+                        }
+                        for f in fs
+                    ]
                 except Exception:
                     pass
 
             if filings:
                 # Convert to the format expected by _fetch_financials
                 api_filings = []
-                for fl in filings:
-                    api_filings.append({
+                api_filings.extend(
+                    {
                         "attributes": {
                             "json_url": fl["json_url"],
                             "period_end": fl["reporting_date"],
@@ -779,15 +833,20 @@ class EUEsefClient:
                         "relationships": {
                             "entity": {"links": {"related": f"/api/entities/{entity_id}"}}
                         },
-                    })
+                    }
+                    for fl in filings
+                )
                 return api_filings
 
         # Path 2: Direct entity filings via raw API
         try:
-            data = _api_get(f"/entities/{entity_id}/filings", params={
-                "page[size]": "20",
-                "sort": "-period_end",
-            })
+            data = _api_get(
+                f"/entities/{entity_id}/filings",
+                params={
+                    "page[size]": "20",
+                    "sort": "-period_end",
+                },
+            )
             filings = data.get("data", [])
             if filings:
                 return filings
@@ -828,7 +887,8 @@ class EUEsefClient:
             # Fall back to Bundesanzeiger scraper directly.
             if self._country_code == "DE":
                 return self._fetch_financials_bundesanzeiger(
-                    identifier, statement_type,
+                    identifier,
+                    statement_type,
                 )
             logger.info("ESEF: entity not found for '%s'", identifier)
             return pd.DataFrame()
@@ -851,7 +911,8 @@ class EUEsefClient:
 
             logger.info(
                 "ESEF: downloading XBRL JSON for %s (period_end=%s)",
-                identifier, period_end,
+                identifier,
+                period_end,
             )
 
             xbrl_data = _download_xbrl_json(json_url)
@@ -875,7 +936,8 @@ class EUEsefClient:
             # Fall back to Bundesanzeiger scraper (ONNX captcha + HTML tables).
             if self._country_code == "DE":
                 return self._fetch_financials_bundesanzeiger(
-                    identifier, statement_type,
+                    identifier,
+                    statement_type,
                 )
             return pd.DataFrame()
 
@@ -895,7 +957,9 @@ class EUEsefClient:
 
         logger.info(
             "ESEF %s %s: %d facts across %d periods",
-            identifier, statement_type, len(df),
+            identifier,
+            statement_type,
+            len(df),
             df["report_date"].nunique() if "report_date" in df.columns else 0,
         )
         return df
@@ -903,7 +967,9 @@ class EUEsefClient:
     # -- Bundesanzeiger fallback (Germany only) ------------------------------
 
     def _fetch_financials_bundesanzeiger(
-        self, identifier: str, statement_type: str,
+        self,
+        identifier: str,
+        statement_type: str,
     ) -> pd.DataFrame:
         """Fetch German financial data from Bundesanzeiger.
 
@@ -936,6 +1002,7 @@ class EUEsefClient:
 
         try:
             from operator1.clients.bundesanzeiger_scraper import fetch_german_financials
+
             df = fetch_german_financials(
                 company_name=identifier,
                 statement_type=statement_type,
@@ -943,17 +1010,20 @@ class EUEsefClient:
             )
             if df is not None and not df.empty:
                 self._write_cache(
-                    identifier, cache_key, df.to_dict(orient="records"),
+                    identifier,
+                    cache_key,
+                    df.to_dict(orient="records"),
                 )
                 logger.info(
                     "DE Bundesanzeiger %s %s: %d records via ONNX captcha solver",
-                    identifier, statement_type, len(df),
+                    identifier,
+                    statement_type,
+                    len(df),
                 )
                 return df
         except ImportError:
             logger.debug(
-                "bundesanzeiger_scraper not available "
-                "(needs: onnxruntime, beautifulsoup4, Pillow)"
+                "bundesanzeiger_scraper not available (needs: onnxruntime, beautifulsoup4, Pillow)"
             )
         except Exception as exc:
             logger.warning("Bundesanzeiger extraction failed for %s: %s", identifier, exc)
@@ -979,8 +1049,11 @@ class EUEsefClient:
         ``has_descriptions``, ``n_segments``.
         """
         empty: dict[str, Any] = {
-            "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False, "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
+            "n_segments": 0,
         }
 
         entity_id = self._find_entity_id(identifier)
@@ -1007,7 +1080,8 @@ class EUEsefClient:
                 segments["source"] = "esef_xbrl_ifrs8_dimensions"
                 logger.info(
                     "ESEF segment data for %s: %d segments from XBRL dimensions",
-                    identifier, segments["n_segments"],
+                    identifier,
+                    segments["n_segments"],
                 )
                 return segments
 
@@ -1106,9 +1180,14 @@ class EUEsefClient:
 
             # Skip generic "all other segments" and elimination members
             skip_members = {
-                "all other segments", "unallocated", "eliminations",
-                "corporate", "intersegment", "reconciliation",
-                "all other", "head office",
+                "all other segments",
+                "unallocated",
+                "eliminations",
+                "corporate",
+                "intersegment",
+                "reconciliation",
+                "all other",
+                "head office",
             }
             if seg_member.lower() in skip_members:
                 continue
@@ -1145,8 +1224,7 @@ class EUEsefClient:
             parts: list[str] = []
             if seg_name in segments:
                 parts.append(f"Revenue: {segments[seg_name]:,.0f}")
-            for metric, val in details.items():
-                parts.append(f"{metric}: {val:,.0f}")
+            parts.extend(f"{metric}: {val:,.0f}" for metric, val in details.items())
             if parts:
                 descriptions[seg_name] = "; ".join(parts)
 
@@ -1155,7 +1233,9 @@ class EUEsefClient:
         if n_segments > 0:
             logger.info(
                 "ESEF XBRL segments: %d segments, %d with revenue, %d with details",
-                n_segments, len(segments), len(segment_details),
+                n_segments,
+                len(segments),
+                len(segment_details),
             )
 
         return {
@@ -1215,7 +1295,8 @@ class EUEsefClient:
             if holders:
                 logger.info(
                     "ESEF holders for %s: %d from MarketScreener",
-                    identifier, len(holders),
+                    identifier,
+                    len(holders),
                 )
                 return holders
         except Exception as exc:

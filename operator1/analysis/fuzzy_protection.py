@@ -57,7 +57,10 @@ def _sigmoid(x: float, center: float, steepness: float = 10.0) -> float:
 
 def _trapezoidal(
     x: float,
-    a: float, b: float, c: float, d: float,
+    a: float,
+    b: float,
+    c: float,
+    d: float,
 ) -> float:
     """Trapezoidal membership function.
 
@@ -367,24 +370,20 @@ def compute_fuzzy_protection(
                 lower=parent_floor
             )
             logger.info(
-                "Parent protection inheritance: parent_sector=%s, "
-                "parent_score=%.2f, floor=%.2f",
-                parent_sector, parent_protection, parent_floor,
+                "Parent protection inheritance: parent_sector=%s, parent_score=%.2f, floor=%.2f",
+                parent_sector,
+                parent_protection,
+                parent_floor,
             )
 
     # Label
-    result["fuzzy_protection_label"] = result["fuzzy_protection_degree"].apply(
-        _label_from_degree
-    )
+    result["fuzzy_protection_label"] = result["fuzzy_protection_degree"].apply(_label_from_degree)
 
     # Also update the binary flag for backward compatibility
-    result["country_protected_flag"] = (
-        result["fuzzy_protection_degree"] >= 0.5
-    ).astype(int)
+    result["country_protected_flag"] = (result["fuzzy_protection_degree"] >= 0.5).astype(int)
 
     logger.info(
-        "Fuzzy protection: sector=%.2f, mean_economic=%.2f, mean_policy=%.2f, "
-        "mean_degree=%.2f",
+        "Fuzzy protection: sector=%.2f, mean_economic=%.2f, mean_policy=%.2f, mean_degree=%.2f",
         sector_score,
         result["fuzzy_economic_score"].mean(),
         result["fuzzy_policy_score"].mean(),

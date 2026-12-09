@@ -18,11 +18,11 @@ logger = logging.getLogger(__name__)
 
 # FRED hosts Chilean macro data via IMF/World Bank feeds.
 _FRED_CL_SERIES: dict[str, str] = {
-    "gdp_growth": "CLERGDPG",                 # Chile Real GDP growth (if avail)
-    "inflation_rate_yoy": "FPCPITOTLZGCHL",   # Chile CPI inflation
-    "unemployment_rate": "SLUEM003SZACHL",     # Chile unemployment
-    "interest_rate": "IRSTCI01CLM156N",         # Chile short-term rate
-    "exchange_rate": "DEXCHUS",                  # CLP/USD (if available)
+    "gdp_growth": "CLERGDPG",  # Chile Real GDP growth (if avail)
+    "inflation_rate_yoy": "FPCPITOTLZGCHL",  # Chile CPI inflation
+    "unemployment_rate": "SLUEM003SZACHL",  # Chile unemployment
+    "interest_rate": "IRSTCI01CLM156N",  # Chile short-term rate
+    "exchange_rate": "DEXCHUS",  # CLP/USD (if available)
 }
 
 
@@ -44,6 +44,7 @@ def fetch_macro_bcch(
     if fred_key:
         try:
             from fredapi import Fred
+
             fred = Fred(api_key=fred_key)
             start = date.today() - timedelta(days=365 * years)
 
@@ -58,7 +59,9 @@ def fetch_macro_bcch(
                     logger.debug("FRED-CL failed for %s: %s", series_id, exc)
 
             if results:
-                logger.info("Chile macro via FRED: %d/%d indicators", len(results), len(_FRED_CL_SERIES))
+                logger.info(
+                    "Chile macro via FRED: %d/%d indicators", len(results), len(_FRED_CL_SERIES)
+                )
                 return results
         except ImportError:
             logger.debug("fredapi not installed for CL macro")

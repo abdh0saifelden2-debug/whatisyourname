@@ -76,10 +76,12 @@ def _series_to_yearly_df(series: pd.Series | None) -> pd.DataFrame:
         yearly = series.groupby(series.index.year).last()
         yearly.index = pd.to_datetime(yearly.index.astype(str))
 
-    df = pd.DataFrame({
-        "year": yearly.index.year,
-        "value": yearly.values,
-    })
+    df = pd.DataFrame(
+        {
+            "year": yearly.index.year,
+            "value": yearly.values,
+        }
+    )
     return df.dropna(subset=["value"]).reset_index(drop=True)
 
 
@@ -131,6 +133,7 @@ def fetch_macro_data(
     if macro_api_info is None and market_id:
         try:
             from operator1.clients.pit_registry import get_macro_api_for_market
+
             macro_api_info = get_macro_api_for_market(market_id)
         except Exception as exc:
             logger.warning("Could not resolve macro API for market %s: %s", market_id, exc)
@@ -152,6 +155,7 @@ def fetch_macro_data(
         # Try per-region macro provider (primary + wbgapi fallback)
         try:
             from operator1.clients.macro_provider import fetch_macro
+
             raw_data = fetch_macro(
                 country_iso2=country_iso2,
                 market_id=market_id,
@@ -162,7 +166,8 @@ def fetch_macro_data(
                 macro_raw = raw_data
                 logger.info(
                     "Macro provider fetched %d indicators for %s",
-                    len(raw_data), country_iso2,
+                    len(raw_data),
+                    country_iso2,
                 )
             else:
                 logger.info(
@@ -197,7 +202,9 @@ def fetch_macro_data(
                 indicators[canonical_name] = yearly_df
                 logger.info(
                     "  %s -> %s: %d yearly observations",
-                    raw_name, canonical_name, len(yearly_df),
+                    raw_name,
+                    canonical_name,
+                    len(yearly_df),
                 )
             else:
                 missing.append(canonical_name)
@@ -210,7 +217,9 @@ def fetch_macro_data(
     n_miss = len(missing)
     logger.info(
         "MacroDataset built: %d indicators available, %d missing (country=%s)",
-        n_ok, n_miss, country_iso2,
+        n_ok,
+        n_miss,
+        country_iso2,
     )
 
     return MacroDataset(

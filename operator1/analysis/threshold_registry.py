@@ -108,7 +108,8 @@ class ThresholdRegistry:
         self._sector = sector
         logger.debug(
             "ThresholdRegistry initialized: sector=%s, thresholds=%s",
-            sector, self._thresholds,
+            sector,
+            self._thresholds,
         )
 
     @property
@@ -192,7 +193,10 @@ class ThresholdRegistry:
             # ThresholdSet from adaptive_thresholds.py
             if hasattr(adaptive, "current_ratio_lt") and adaptive.current_ratio_lt is not None:
                 merged["current_ratio_lt"] = float(adaptive.current_ratio_lt)
-            if hasattr(adaptive, "debt_to_equity_abs_gt") and adaptive.debt_to_equity_abs_gt is not None:
+            if (
+                hasattr(adaptive, "debt_to_equity_abs_gt")
+                and adaptive.debt_to_equity_abs_gt is not None
+            ):
                 merged["debt_to_equity_abs_gt"] = float(adaptive.debt_to_equity_abs_gt)
             if hasattr(adaptive, "fcf_yield_lt") and adaptive.fcf_yield_lt is not None:
                 merged["fcf_yield_lt"] = float(adaptive.fcf_yield_lt)
@@ -216,7 +220,10 @@ class ThresholdRegistry:
             if val is not None and not (lo <= val <= hi):
                 logger.warning(
                     "Threshold %s=%.4f outside bounds [%.2f, %.2f], clamping",
-                    field_name, val, lo, hi,
+                    field_name,
+                    val,
+                    lo,
+                    hi,
                 )
                 raw[field_name] = max(lo, min(hi, val))
 
@@ -263,6 +270,7 @@ def get_registry() -> ThresholdRegistry:
     if _registry is None:
         try:
             from operator1.scoring_weights import get_scoring_weights
+
             _registry = ThresholdRegistry(base_config=get_scoring_weights())
         except Exception:
             _registry = ThresholdRegistry()

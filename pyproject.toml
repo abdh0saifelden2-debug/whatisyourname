@@ -74,7 +74,14 @@ ignore = [
 # appears in real fixture data such as the Taiwanese concept name
 # "本期淨利（淨損）". Only the specific punctuation present in that data is
 # allowed, so genuine lookalike typos in ASCII identifiers are still reported.
-allowed-confusables = ["（", "）", "，", "。", "：", "；", "！", "？", "　"]
+#
+# The en-dash (U+2013) and minus sign (U+2212) are the same story: financial
+# PDFs from HKEX and SGX use "–" as a nil/zero indicator between numbers, so
+# the parsers match and replace that exact character, and their comments quote
+# real source lines containing it. Rewriting those to ASCII would break the
+# match and falsify the documented example. Only those two characters are
+# allowed -- a hyphen-minus typo in an ASCII identifier is still reported.
+allowed-confusables = ["（", "）", "，", "。", "：", "；", "！", "？", "　", "–", "−"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests legitimately use asserts, magic numbers, and long fixture literals.

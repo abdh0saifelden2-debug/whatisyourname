@@ -29,11 +29,17 @@ from operator1.analysis import prediction_log as plog
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 class _Pred:
     """Stand-in for HorizonPrediction (point + interval + confidence)."""
 
-    def __init__(self, point: float, lower: float | None = None,
-                 upper: float | None = None, confidence: float = 0.5) -> None:
+    def __init__(
+        self,
+        point: float,
+        lower: float | None = None,
+        upper: float | None = None,
+        confidence: float = 0.5,
+    ) -> None:
         self.point_forecast = point
         self.lower_ci = lower
         self.upper_ci = upper
@@ -51,8 +57,7 @@ def log_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def cache() -> pd.DataFrame:
     idx = pd.bdate_range("2023-01-02", periods=300)
     return pd.DataFrame(
-        {"close": np.linspace(100.0, 120.0, 300),
-         "current_ratio": np.linspace(1.5, 1.6, 300)},
+        {"close": np.linspace(100.0, 120.0, 300), "current_ratio": np.linspace(1.5, 1.6, 300)},
         index=idx,
     )
 
@@ -61,12 +66,12 @@ def cache() -> pd.DataFrame:
 # Defect 1 + 2: durability
 # ---------------------------------------------------------------------------
 
+
 def test_save_is_atomic_no_truncation(log_path: Path) -> None:
     """A failed write must not leave the log truncated."""
     plog._save_log([{"ticker": "A", "variable": "v1"}])
     assert log_path.exists()
-    plog._save_log([{"ticker": "A", "variable": "v1"},
-                    {"ticker": "A", "variable": "v2"}])
+    plog._save_log([{"ticker": "A", "variable": "v1"}, {"ticker": "A", "variable": "v2"}])
     assert len(plog._load_log()) == 2
     # no leftover temp file
     assert not list(log_path.parent.glob("*.tmp"))
@@ -75,9 +80,12 @@ def test_save_is_atomic_no_truncation(log_path: Path) -> None:
 def test_load_tolerates_torn_line_in_middle(log_path: Path) -> None:
     """Records after a torn line must survive (this is the data-loss bug)."""
     log_path.write_text(
-        json.dumps({"ticker": "A", "variable": "v1"}) + "\n"
-        + '{"torn":' + "\n"
-        + json.dumps({"ticker": "A", "variable": "v2"}) + "\n",
+        json.dumps({"ticker": "A", "variable": "v1"})
+        + "\n"
+        + '{"torn":'
+        + "\n"
+        + json.dumps({"ticker": "A", "variable": "v2"})
+        + "\n",
         encoding="utf-8",
     )
     records = plog._load_log()
@@ -88,13 +96,18 @@ def test_load_tolerates_torn_line_in_middle(log_path: Path) -> None:
 def test_torn_line_loss_is_not_made_permanent(log_path: Path) -> None:
     """Re-saving after a torn read must not delete later records."""
     log_path.write_text(
-        json.dumps({"ticker": "A", "variable": "v1"}) + "\n"
-        + '{"torn":' + "\n"
-        + json.dumps({"ticker": "A", "variable": "v2"}) + "\n",
+        json.dumps({"ticker": "A", "variable": "v1"})
+        + "\n"
+        + '{"torn":'
+        + "\n"
+        + json.dumps({"ticker": "A", "variable": "v2"})
+        + "\n",
         encoding="utf-8",
     )
     plog._save_log(plog._load_log())
-    surviving = [json.loads(line)["variable"] for line in log_path.read_text().splitlines() if line.strip()]
+    surviving = [
+        json.loads(line)["variable"] for line in log_path.read_text().splitlines() if line.strip()
+    ]
     assert surviving == ["v1", "v2"], "v2 was permanently destroyed"
 
 
@@ -115,10 +128,13 @@ def test_load_missing_file(log_path: Path) -> None:
 # Defect 3: bands recorded so coverage is measurable
 # ---------------------------------------------------------------------------
 
+
 def test_store_records_interval_bounds(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
-        run_date=date(2023, 12, 20), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
+        run_date=date(2023, 12, 20),
+        cache=cache,
     )
     rec = plog._load_log()[0]
     assert rec["lower_ci"] == 100.0
@@ -128,8 +144,10 @@ def test_store_records_interval_bounds(log_path: Path, cache: pd.DataFrame) -> N
 
 def test_store_handles_missing_bands(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0)}},
-        run_date=date(2023, 12, 20), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0)}},
+        run_date=date(2023, 12, 20),
+        cache=cache,
     )
     rec = plog._load_log()[0]
     assert rec["lower_ci"] is None
@@ -138,8 +156,10 @@ def test_store_handles_missing_bands(log_path: Path, cache: pd.DataFrame) -> Non
 
 def test_fill_computes_in_bounds(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
-        run_date=date(2023, 12, 15), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
+        run_date=date(2023, 12, 15),
+        cache=cache,
     )
     summary = plog.fill_actuals("AAPL", cache, reference_date=date(2024, 2, 1))
     assert summary["coverage_n"] == 1
@@ -149,8 +169,10 @@ def test_fill_computes_in_bounds(log_path: Path, cache: pd.DataFrame) -> None:
 
 def test_coverage_zero_when_no_bands(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0)}},
-        run_date=date(2023, 12, 15), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0)}},
+        run_date=date(2023, 12, 15),
+        cache=cache,
     )
     summary = plog.fill_actuals("AAPL", cache, reference_date=date(2024, 2, 1))
     assert summary["coverage_n"] == 0
@@ -161,22 +183,27 @@ def test_coverage_zero_when_no_bands(log_path: Path, cache: pd.DataFrame) -> Non
 # Defect 4: direction is about the MOVE, not the sign of the level
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("value,baseline,want", [
-    (105.0, 100.0, "up"),
-    (95.0, 100.0, "down"),
-    (100.0, 100.0, "flat"),
-    (1.55, 1.50, "up"),
-    (1.45, 1.50, "down"),
-    (5.0, None, "up"),      # no baseline -> sign fallback
-    (-2.0, None, "down"),
-    (7.0, 0.0, "up"),       # zero baseline guarded
-])
+
+@pytest.mark.parametrize(
+    "value,baseline,want",
+    [
+        (105.0, 100.0, "up"),
+        (95.0, 100.0, "down"),
+        (100.0, 100.0, "flat"),
+        (1.55, 1.50, "up"),
+        (1.45, 1.50, "down"),
+        (5.0, None, "up"),  # no baseline -> sign fallback
+        (-2.0, None, "down"),
+        (7.0, 0.0, "up"),  # zero baseline guarded
+    ],
+)
 def test_direction_of_uses_baseline(value, baseline, want) -> None:
     assert plog._direction_of(value, baseline) == want
 
 
 def test_direction_is_not_degenerate_for_level_variables(
-    log_path: Path, cache: pd.DataFrame,
+    log_path: Path,
+    cache: pd.DataFrame,
 ) -> None:
     """A forecast below the last observed close must read as 'down', not 'up'."""
     run_date = date(2023, 12, 20)
@@ -185,8 +212,10 @@ def test_direction_is_not_degenerate_for_level_variables(
     assert baseline is not None
     below = baseline - 5.0
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(below, below - 1, below + 1)}},
-        run_date=run_date, cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(below, below - 1, below + 1)}},
+        run_date=run_date,
+        cache=cache,
     )
     rec = plog._load_log()[0]
     assert rec["predicted_direction"] == "down", (
@@ -212,9 +241,12 @@ def test_hit_rate_is_direction_based(log_path: Path, cache: pd.DataFrame) -> Non
     # one forecast above baseline, one below; actuals will fall where they fall
     plog.store_predictions(
         "AAPL",
-        {"close": {"5d": _Pred(baseline + 2.0, baseline - 10, baseline + 10)},
-         "current_ratio": {"5d": _Pred(1.0, 0.9, 1.1)}},
-        run_date=date(2023, 12, 15), cache=cache,
+        {
+            "close": {"5d": _Pred(baseline + 2.0, baseline - 10, baseline + 10)},
+            "current_ratio": {"5d": _Pred(1.0, 0.9, 1.1)},
+        },
+        run_date=date(2023, 12, 15),
+        cache=cache,
     )
     summary = plog.fill_actuals("AAPL", cache, reference_date=date(2024, 2, 1))
     assert "coverage" in summary
@@ -226,9 +258,12 @@ def test_hit_rate_is_direction_based(log_path: Path, cache: pd.DataFrame) -> Non
 # Backwards compatibility
 # ---------------------------------------------------------------------------
 
+
 def test_store_accepts_plain_float_forecasts(log_path: Path) -> None:
     n = plog.store_predictions(
-        "AAPL", {"return_1d": {"1d": 0.01}}, run_date=date(2023, 12, 20),
+        "AAPL",
+        {"return_1d": {"1d": 0.01}},
+        run_date=date(2023, 12, 20),
     )
     assert n == 1
     rec = plog._load_log()[0]
@@ -238,7 +273,8 @@ def test_store_accepts_plain_float_forecasts(log_path: Path) -> None:
 
 def test_store_skips_nan_points(log_path: Path) -> None:
     n = plog.store_predictions(
-        "AAPL", {"close": {"1d": _Pred(float("nan"), 1.0, 2.0)}},
+        "AAPL",
+        {"close": {"1d": _Pred(float("nan"), 1.0, 2.0)}},
         run_date=date(2023, 12, 20),
     )
     assert n == 0
@@ -247,7 +283,8 @@ def test_store_skips_nan_points(log_path: Path) -> None:
 def test_store_requires_no_cache(log_path: Path) -> None:
     """Existing callers that pass no cache must keep working."""
     n = plog.store_predictions(
-        "AAPL", {"close": {"1d": _Pred(10.0, 9.0, 11.0)}},
+        "AAPL",
+        {"close": {"1d": _Pred(10.0, 9.0, 11.0)}},
         run_date=date(2023, 12, 20),
     )
     assert n == 1
@@ -256,8 +293,10 @@ def test_store_requires_no_cache(log_path: Path) -> None:
 
 def test_fill_ignores_other_tickers(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
-        run_date=date(2023, 12, 15), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
+        run_date=date(2023, 12, 15),
+        cache=cache,
     )
     summary = plog.fill_actuals("MSFT", cache, reference_date=date(2024, 2, 1))
     assert summary["n_filled"] == 0
@@ -265,8 +304,10 @@ def test_fill_ignores_other_tickers(log_path: Path, cache: pd.DataFrame) -> None
 
 def test_fill_does_not_reprocess_completed(log_path: Path, cache: pd.DataFrame) -> None:
     plog.store_predictions(
-        "AAPL", {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
-        run_date=date(2023, 12, 15), cache=cache,
+        "AAPL",
+        {"close": {"5d": _Pred(105.0, 100.0, 110.0)}},
+        run_date=date(2023, 12, 15),
+        cache=cache,
     )
     first = plog.fill_actuals("AAPL", cache, reference_date=date(2024, 2, 1))
     second = plog.fill_actuals("AAPL", cache, reference_date=date(2024, 2, 1))

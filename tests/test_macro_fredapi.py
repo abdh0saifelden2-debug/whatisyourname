@@ -13,6 +13,7 @@ class TestMacroFredapi:
 
     def test_import(self):
         from operator1.clients.macro_fredapi import fetch_macro_fred
+
         assert callable(fetch_macro_fred)
 
     def test_returns_empty_without_api_key(self):

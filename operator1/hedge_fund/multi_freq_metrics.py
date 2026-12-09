@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # 1. Momentum Multi-Frequency
 # ---------------------------------------------------------------------------
 
+
 def compute_momentum_multi_freq(
     income_freq_groups: dict[str, pd.DataFrame],
     cashflow_freq_groups: dict[str, pd.DataFrame],
@@ -90,7 +91,9 @@ def compute_momentum_multi_freq(
 
     logger.info(
         "  Momentum merged: score=%.0f (freqs=%s, agreement=%.0f%%)",
-        fused_score, scores, agreement * 100,
+        fused_score,
+        scores,
+        agreement * 100,
     )
     return merged
 
@@ -98,6 +101,7 @@ def compute_momentum_multi_freq(
 # ---------------------------------------------------------------------------
 # 2. DCF Multi-Frequency
 # ---------------------------------------------------------------------------
+
 
 def compute_dcf_multi_freq(
     cashflow_freq_groups: dict[str, pd.DataFrame],
@@ -126,20 +130,29 @@ def compute_dcf_multi_freq(
         income_df = (income_freq_groups or {}).get(freq_label, pd.DataFrame())
         try:
             result = _compute_dcf(
-                cashflow_df, balance_df, cache, target_profile,
-                mc_result, macro_data, income_df=income_df if not income_df.empty else None,
+                cashflow_df,
+                balance_df,
+                cache,
+                target_profile,
+                mc_result,
+                macro_data,
+                income_df=income_df if not income_df.empty else None,
             )
             if result.available and result.intrinsic_p50 is not None:
                 freq_results[freq_label] = result
                 logger.info(
                     "  DCF @ %s: P50=$%.2f, upside=%.1f%%",
-                    freq_label, result.intrinsic_p50, result.upside_pct or 0,
+                    freq_label,
+                    result.intrinsic_p50,
+                    result.upside_pct or 0,
                 )
         except Exception as exc:
             logger.debug("DCF @ %s failed: %s", freq_label, exc)
 
     if not freq_results:
-        return _compute_dcf(pd.DataFrame(), pd.DataFrame(), cache, target_profile, mc_result, macro_data)
+        return _compute_dcf(
+            pd.DataFrame(), pd.DataFrame(), cache, target_profile, mc_result, macro_data
+        )
 
     if len(freq_results) == 1:
         result = next(iter(freq_results.values()))
@@ -158,7 +171,7 @@ def compute_dcf_multi_freq(
         spreads[freq_label] = max(spread, 0.01)
 
     # Precision = 1 / variance (wider spread = lower precision)
-    precisions = {f: 1.0 / (s ** 2) for f, s in spreads.items()}
+    precisions = {f: 1.0 / (s**2) for f, s in spreads.items()}
     total_precision = sum(precisions.values())
     weights = {f: p / total_precision for f, p in precisions.items()}
 
@@ -205,6 +218,7 @@ def compute_dcf_multi_freq(
 # 3. Leverage Stress Multi-Frequency
 # ---------------------------------------------------------------------------
 
+
 def compute_leverage_stress_multi_freq(
     income_freq_groups: dict[str, pd.DataFrame],
     balance_freq_groups: dict[str, pd.DataFrame],
@@ -241,8 +255,9 @@ def compute_leverage_stress_multi_freq(
 
     if len(freq_results) == 1:
         result = next(iter(freq_results.values()))
-        result.freq_results = {k: {"covenant_breach": v.base_case.covenant_breach}
-                               for k, v in freq_results.items()}
+        result.freq_results = {
+            k: {"covenant_breach": v.base_case.covenant_breach} for k, v in freq_results.items()
+        }
         result.merge_method = "single_freq"
         result.freq_divergence = 0.0
         return result
@@ -275,11 +290,19 @@ def compute_leverage_stress_multi_freq(
     )
 
     # Divergence: do frequencies agree on risk level?
-    breaches = [r.base_case.covenant_breach for r in freq_results.values() if hasattr(r.base_case, "covenant_breach")]
+    breaches = [
+        r.base_case.covenant_breach
+        for r in freq_results.values()
+        if hasattr(r.base_case, "covenant_breach")
+    ]
     divergence = 0.0 if len(set(breaches)) <= 1 else 1.0
 
     merged.freq_results = {
-        k: {"covenant_breach": v.base_case.covenant_breach if hasattr(v.base_case, "covenant_breach") else False}
+        k: {
+            "covenant_breach": v.base_case.covenant_breach
+            if hasattr(v.base_case, "covenant_breach")
+            else False
+        }
         for k, v in freq_results.items()
     }
     merged.merge_method = "worst_case_envelope"
@@ -298,6 +321,7 @@ def compute_leverage_stress_multi_freq(
 # ---------------------------------------------------------------------------
 # Phase 6: Frequency Coherence Test
 # ---------------------------------------------------------------------------
+
 
 def test_frequency_coherence(
     freq_scores: dict[str, float],
@@ -336,6 +360,7 @@ def test_frequency_coherence(
 # ---------------------------------------------------------------------------
 # Phase 6: FCF Quality Multi-Frequency
 # ---------------------------------------------------------------------------
+
 
 def compute_fcf_quality_multi_freq(
     income_freq_groups: dict[str, pd.DataFrame],
@@ -390,7 +415,17 @@ def compute_fcf_quality_multi_freq(
     base_freq = "quarterly" if "quarterly" in freq_results else next(iter(freq_results))
     merged = freq_results[base_freq]
     merged.score = fused_score
-    merged.label = "excellent" if fused_score >= 80 else "good" if fused_score >= 60 else "fair" if fused_score >= 40 else "weak" if fused_score >= 20 else "critical"
+    merged.label = (
+        "excellent"
+        if fused_score >= 80
+        else "good"
+        if fused_score >= 60
+        else "fair"
+        if fused_score >= 40
+        else "weak"
+        if fused_score >= 20
+        else "critical"
+    )
 
     logger.info("  FCF Quality merged: score=%.0f (coherence=%.2f)", fused_score, coherence)
     return merged
@@ -399,6 +434,7 @@ def compute_fcf_quality_multi_freq(
 # ---------------------------------------------------------------------------
 # Phase 6: Accruals Forensics Multi-Frequency
 # ---------------------------------------------------------------------------
+
 
 def compute_accruals_multi_freq(
     income_freq_groups: dict[str, pd.DataFrame],
@@ -439,7 +475,15 @@ def compute_accruals_multi_freq(
 
     # Union of red flags: take worse score
     base.red_flag_score = max(r.red_flag_score for r in freq_results.values())
-    base.label = "high_risk" if base.red_flag_score >= 70 else "elevated" if base.red_flag_score >= 40 else "moderate" if base.red_flag_score >= 20 else "low_risk"
+    base.label = (
+        "high_risk"
+        if base.red_flag_score >= 70
+        else "elevated"
+        if base.red_flag_score >= 40
+        else "moderate"
+        if base.red_flag_score >= 20
+        else "low_risk"
+    )
 
     logger.info("  Accruals merged: red_flag=%.0f", base.red_flag_score)
     return base
@@ -448,6 +492,7 @@ def compute_accruals_multi_freq(
 # ---------------------------------------------------------------------------
 # Phase 6: Growth Quality Multi-Frequency
 # ---------------------------------------------------------------------------
+
 
 def compute_growth_quality_multi_freq(
     income_freq_groups: dict[str, pd.DataFrame],

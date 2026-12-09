@@ -11,6 +11,7 @@ import pandas as pd
 # Helpers for building synthetic test data
 # ---------------------------------------------------------------------------
 
+
 def _make_daily_index(days: int = 20) -> pd.DatetimeIndex:
     """Return a short business-day index for testing."""
     return pd.bdate_range(start="2024-01-02", periods=days, name="date")
@@ -74,28 +75,36 @@ def _make_feature_df(days: int = 20, **overrides) -> pd.DataFrame:
 # T4.4 -- Data quality enforcement tests
 # ===========================================================================
 
+
 class TestLookAheadCheck(unittest.TestCase):
     """Test look-ahead violation detection."""
 
     def test_clean_data_no_violations(self):
         from operator1.quality.data_quality import check_look_ahead
+
         df = _make_feature_df(10)
         violations = check_look_ahead(df, "test")
         self.assertEqual(violations, [])
 
     def test_report_date_violation_detected(self):
         from operator1.quality.data_quality import check_look_ahead
+
         idx = _make_daily_index(5)
-        df = pd.DataFrame({
-            "close": [100.0] * 5,
-            "_report_date": pd.to_datetime([
-                "2024-01-01",  # before index[0] -- OK
-                "2024-01-03",  # == index[1] -- OK
-                "2024-01-05",  # > index[2] 2024-01-04 -- VIOLATION
-                "2024-01-05",  # == index[3] -- OK
-                "2024-01-08",  # == index[4] -- OK
-            ]),
-        }, index=idx)
+        df = pd.DataFrame(
+            {
+                "close": [100.0] * 5,
+                "_report_date": pd.to_datetime(
+                    [
+                        "2024-01-01",  # before index[0] -- OK
+                        "2024-01-03",  # == index[1] -- OK
+                        "2024-01-05",  # > index[2] 2024-01-04 -- VIOLATION
+                        "2024-01-05",  # == index[3] -- OK
+                        "2024-01-08",  # == index[4] -- OK
+                    ]
+                ),
+            },
+            index=idx,
+        )
         violations = check_look_ahead(df, "test_entity")
         self.assertGreater(len(violations), 0)
         self.assertEqual(violations[0]["entity"], "test_entity")
@@ -106,29 +115,38 @@ class TestMissingFlagAudit(unittest.TestCase):
 
     def test_correct_flags_pass(self):
         from operator1.quality.data_quality import audit_missing_flags
-        df = pd.DataFrame({
-            "x": [1.0, np.nan, 3.0],
-            "is_missing_x": [0, 1, 0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "x": [1.0, np.nan, 3.0],
+                "is_missing_x": [0, 1, 0],
+            }
+        )
         issues = audit_missing_flags(df)
         self.assertEqual(issues, [])
 
     def test_false_negative_detected(self):
         from operator1.quality.data_quality import audit_missing_flags
-        df = pd.DataFrame({
-            "x": [1.0, np.nan, 3.0],
-            "is_missing_x": [0, 0, 0],  # bug: should be 1 for row 1
-        })
+
+        df = pd.DataFrame(
+            {
+                "x": [1.0, np.nan, 3.0],
+                "is_missing_x": [0, 0, 0],  # bug: should be 1 for row 1
+            }
+        )
         issues = audit_missing_flags(df)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["false_negatives"], 1)
 
     def test_false_positive_detected(self):
         from operator1.quality.data_quality import audit_missing_flags
-        df = pd.DataFrame({
-            "x": [1.0, 2.0, 3.0],
-            "is_missing_x": [0, 1, 0],  # bug: row 1 is not missing
-        })
+
+        df = pd.DataFrame(
+            {
+                "x": [1.0, 2.0, 3.0],
+                "is_missing_x": [0, 1, 0],  # bug: row 1 is not missing
+            }
+        )
         issues = audit_missing_flags(df)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["false_positives"], 1)
@@ -139,19 +157,25 @@ class TestInvalidMathAudit(unittest.TestCase):
 
     def test_correct_flags_pass(self):
         from operator1.quality.data_quality import audit_invalid_math_flags
-        df = pd.DataFrame({
-            "ratio": [np.nan, 5.0, np.nan],
-            "invalid_math_ratio": [1, 0, 1],
-        })
+
+        df = pd.DataFrame(
+            {
+                "ratio": [np.nan, 5.0, np.nan],
+                "invalid_math_ratio": [1, 0, 1],
+            }
+        )
         issues = audit_invalid_math_flags(df)
         self.assertEqual(issues, [])
 
     def test_inconsistency_detected(self):
         from operator1.quality.data_quality import audit_invalid_math_flags
-        df = pd.DataFrame({
-            "ratio": [3.0, 5.0],  # both have values
-            "invalid_math_ratio": [1, 0],  # but first says invalid
-        })
+
+        df = pd.DataFrame(
+            {
+                "ratio": [3.0, 5.0],  # both have values
+                "invalid_math_ratio": [1, 0],  # but first says invalid
+            }
+        )
         issues = audit_invalid_math_flags(df)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["invalid_math_flagged_but_value_present"], 1)
@@ -162,6 +186,7 @@ class TestCoverage(unittest.TestCase):
 
     def test_full_coverage(self):
         from operator1.quality.data_quality import compute_coverage
+
         df = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]})
         cov = compute_coverage(df, ["a", "b"])
         self.assertAlmostEqual(cov["a"], 1.0)
@@ -169,12 +194,14 @@ class TestCoverage(unittest.TestCase):
 
     def test_partial_coverage(self):
         from operator1.quality.data_quality import compute_coverage
+
         df = pd.DataFrame({"a": [1.0, np.nan, 3.0]})
         cov = compute_coverage(df, ["a"])
         self.assertAlmostEqual(cov["a"], 2 / 3)
 
     def test_missing_column(self):
         from operator1.quality.data_quality import compute_coverage
+
         df = pd.DataFrame({"a": [1.0]})
         cov = compute_coverage(df, ["a", "b"])
         self.assertAlmostEqual(cov["a"], 1.0)
@@ -186,6 +213,7 @@ class TestRunQualityChecks(unittest.TestCase):
 
     def test_clean_data_passes(self):
         from operator1.quality.data_quality import run_quality_checks
+
         df = _make_feature_df(10)
         report = run_quality_checks(df, "test", fail_on_look_ahead=True)
         self.assertTrue(report.passed)
@@ -194,6 +222,7 @@ class TestRunQualityChecks(unittest.TestCase):
 
     def test_report_to_dict(self):
         from operator1.quality.data_quality import run_quality_checks
+
         df = _make_feature_df(5)
         report = run_quality_checks(df, "test")
         d = report.to_dict()
@@ -206,27 +235,33 @@ class TestRunQualityChecks(unittest.TestCase):
 # T4.1 -- Survival mode detection tests
 # ===========================================================================
 
+
 class TestCompanySurvivalFlag(unittest.TestCase):
     """Test company survival mode flag triggers."""
 
     def test_normal_company_no_flag(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         df = _make_feature_df(10)
         flag = compute_company_survival_flag(df)
         self.assertTrue((flag == 0).all())
 
     def test_low_current_ratio_triggers(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         # cash_and_equivalents=0 disables cash adequacy floor (P6) so trigger fires
-        df = _make_feature_df(10, current_ratio=np.full(10, 0.8),
-                              cash_and_equivalents=np.full(10, 0.0))
+        df = _make_feature_df(
+            10, current_ratio=np.full(10, 0.8), cash_and_equivalents=np.full(10, 0.0)
+        )
         flag = compute_company_survival_flag(df)
         self.assertTrue((flag == 1).all())
 
     def test_high_debt_equity_triggers(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
-        df = _make_feature_df(10, debt_to_equity_abs=np.full(10, 4.0),
-                              cash_and_equivalents=np.full(10, 0.0))
+
+        df = _make_feature_df(
+            10, debt_to_equity_abs=np.full(10, 4.0), cash_and_equivalents=np.full(10, 0.0)
+        )
         flag = compute_company_survival_flag(df)
         self.assertTrue((flag == 1).all())
 
@@ -240,27 +275,33 @@ class TestCompanySurvivalFlag(unittest.TestCase):
         freq because the D-freq trigger set doesn't include it".
         """
         from operator1.analysis.survival_mode import compute_company_survival_flag
-        df = _make_feature_df(10, fcf_yield=np.full(10, -0.05),
-                              cash_and_equivalents=np.full(10, 0.0))
+
+        df = _make_feature_df(
+            10, fcf_yield=np.full(10, -0.05), cash_and_equivalents=np.full(10, 0.0)
+        )
         flag = compute_company_survival_flag(df, freq="Q")
         self.assertTrue((flag == 1).all())
 
     def test_negative_fcf_yield_does_not_trigger_at_daily(self):
         """The same input must NOT trigger at daily frequency (documented gate)."""
         from operator1.analysis.survival_mode import compute_company_survival_flag
-        df = _make_feature_df(10, fcf_yield=np.full(10, -0.05),
-                              cash_and_equivalents=np.full(10, 0.0))
+
+        df = _make_feature_df(
+            10, fcf_yield=np.full(10, -0.05), cash_and_equivalents=np.full(10, 0.0)
+        )
         flag = compute_company_survival_flag(df, freq="D")
         self.assertTrue((flag == 0).all())
 
     def test_deep_drawdown_triggers(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         df = _make_feature_df(10, drawdown_252d=np.full(10, -0.50))
         flag = compute_company_survival_flag(df)
         self.assertTrue((flag == 1).all())
 
     def test_missing_data_no_trigger(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         df = _make_feature_df(5, current_ratio=np.full(5, np.nan))
         flag = compute_company_survival_flag(df)
         # NaN current_ratio should NOT trigger (only non-null below threshold triggers)
@@ -269,6 +310,7 @@ class TestCompanySurvivalFlag(unittest.TestCase):
     def test_single_trigger_sufficient(self):
         """Only one condition needs to be true."""
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         df = _make_feature_df(10)
         # All healthy except drawdown
         df["drawdown_252d"] = -0.50
@@ -281,12 +323,14 @@ class TestCountrySurvivalFlag(unittest.TestCase):
 
     def test_no_macro_data_defaults_zero(self):
         from operator1.analysis.survival_mode import compute_country_survival_flag
+
         df = _make_feature_df(10)
         flag = compute_country_survival_flag(df)
         self.assertTrue((flag == 0).all())
 
     def test_high_credit_spread_triggers(self):
         from operator1.analysis.survival_mode import compute_country_survival_flag
+
         df = _make_feature_df(10)
         df["credit_spread"] = 6.0  # above 5% threshold
         flag = compute_country_survival_flag(df)
@@ -294,6 +338,7 @@ class TestCountrySurvivalFlag(unittest.TestCase):
 
     def test_config_driven_thresholds(self):
         from operator1.analysis.survival_mode import compute_country_survival_flag
+
         df = _make_feature_df(5)
         df["credit_spread"] = 4.0  # below default 5%
         config = {
@@ -310,12 +355,14 @@ class TestCountryProtectedFlag(unittest.TestCase):
 
     def test_strategic_sector_triggers(self):
         from operator1.analysis.survival_mode import compute_country_protected_flag
+
         df = _make_feature_df(10)
         flag = compute_country_protected_flag(df, target_sector="Energy")
         self.assertTrue((flag == 1).all())
 
     def test_non_strategic_sector(self):
         from operator1.analysis.survival_mode import compute_country_protected_flag
+
         df = _make_feature_df(10)
         flag = compute_country_protected_flag(df, target_sector="Retail")
         # No GDP data in default feature df, so only sector check matters
@@ -323,6 +370,7 @@ class TestCountryProtectedFlag(unittest.TestCase):
 
     def test_market_cap_gdp_triggers(self):
         from operator1.analysis.survival_mode import compute_country_protected_flag
+
         df = _make_feature_df(10)
         df["market_cap"] = 1_000_000_000.0  # 1B
         df["gdp_current_usd"] = 100_000_000_000.0  # 100B
@@ -336,6 +384,7 @@ class TestComputeSurvivalFlags(unittest.TestCase):
 
     def test_all_flags_computed(self):
         from operator1.analysis.survival_mode import compute_survival_flags
+
         df = _make_feature_df(10)
         result = compute_survival_flags(df, target_sector="Technology")
         self.assertIn("company_survival_mode_flag", result.columns)
@@ -347,65 +396,84 @@ class TestComputeSurvivalFlags(unittest.TestCase):
 # T4.2 -- Vanity percentage tests
 # ===========================================================================
 
+
 class TestVanityComponents(unittest.TestCase):
     """Test individual vanity components."""
 
     def test_exec_comp_excess(self):
         from operator1.analysis.vanity import _exec_comp_excess
-        df = pd.DataFrame({
-            "exec_compensation": [100_000.0],
-            "net_income": [1_000_000.0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "exec_compensation": [100_000.0],
+                "net_income": [1_000_000.0],
+            }
+        )
         # 5% of 1M = 50K; excess = 100K - 50K = 50K
         result = _exec_comp_excess(df, threshold_pct=5.0)
         self.assertAlmostEqual(result.iloc[0], 50_000.0)
 
     def test_exec_comp_no_excess(self):
         from operator1.analysis.vanity import _exec_comp_excess
-        df = pd.DataFrame({
-            "exec_compensation": [10_000.0],
-            "net_income": [1_000_000.0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "exec_compensation": [10_000.0],
+                "net_income": [1_000_000.0],
+            }
+        )
         # 5% of 1M = 50K; 10K < 50K -> 0
         result = _exec_comp_excess(df, threshold_pct=5.0)
         self.assertAlmostEqual(result.iloc[0], 0.0)
 
     def test_buyback_waste_during_negative_fcf(self):
         from operator1.analysis.vanity import _buyback_waste
-        df = pd.DataFrame({
-            "share_buybacks": [100_000.0],
-            "free_cash_flow_ttm_asof": [-50_000.0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "share_buybacks": [100_000.0],
+                "free_cash_flow_ttm_asof": [-50_000.0],
+            }
+        )
         result = _buyback_waste(df)
         self.assertAlmostEqual(result.iloc[0], 100_000.0)
 
     def test_buyback_ok_during_positive_fcf(self):
         from operator1.analysis.vanity import _buyback_waste
-        df = pd.DataFrame({
-            "share_buybacks": [100_000.0],
-            "free_cash_flow_ttm_asof": [200_000.0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "share_buybacks": [100_000.0],
+                "free_cash_flow_ttm_asof": [200_000.0],
+            }
+        )
         result = _buyback_waste(df)
         self.assertAlmostEqual(result.iloc[0], 0.0)
 
     def test_marketing_excess_during_survival(self):
         from operator1.analysis.vanity import _marketing_excess
-        df = pd.DataFrame({
-            "marketing_expense": [150_000.0],
-            "revenue": [1_000_000.0],
-            "company_survival_mode_flag": [1],
-        })
+
+        df = pd.DataFrame(
+            {
+                "marketing_expense": [150_000.0],
+                "revenue": [1_000_000.0],
+                "company_survival_mode_flag": [1],
+            }
+        )
         # 10% of 1M = 100K; excess = 150K - 100K = 50K
         result = _marketing_excess(df, threshold_pct=10.0)
         self.assertAlmostEqual(result.iloc[0], 50_000.0)
 
     def test_marketing_not_counted_outside_survival(self):
         from operator1.analysis.vanity import _marketing_excess
-        df = pd.DataFrame({
-            "marketing_expense": [150_000.0],
-            "revenue": [1_000_000.0],
-            "company_survival_mode_flag": [0],
-        })
+
+        df = pd.DataFrame(
+            {
+                "marketing_expense": [150_000.0],
+                "revenue": [1_000_000.0],
+                "company_survival_mode_flag": [0],
+            }
+        )
         result = _marketing_excess(df, threshold_pct=10.0)
         self.assertAlmostEqual(result.iloc[0], 0.0)
 
@@ -415,6 +483,7 @@ class TestVanityPercentage(unittest.TestCase):
 
     def test_vanity_with_no_components(self):
         from operator1.analysis.vanity import compute_vanity_percentage
+
         df = _make_feature_df(5)
         result = compute_vanity_percentage(df)
         self.assertIn("vanity_percentage", result.columns)
@@ -422,6 +491,7 @@ class TestVanityPercentage(unittest.TestCase):
 
     def test_vanity_clipped_0_100(self):
         from operator1.analysis.vanity import compute_vanity_percentage
+
         df = _make_feature_df(3)
         # Huge exec comp -> huge vanity spend
         df["exec_compensation"] = 2_000_000.0  # 200% of net income
@@ -436,12 +506,14 @@ class TestVanityPercentage(unittest.TestCase):
 
     def test_vanity_null_when_no_revenue(self):
         from operator1.analysis.vanity import compute_vanity_percentage
+
         df = _make_feature_df(3, revenue=np.full(3, np.nan))
         result = compute_vanity_percentage(df)
         self.assertTrue(result["vanity_percentage"].isna().all())
 
     def test_vanity_null_when_zero_revenue(self):
         from operator1.analysis.vanity import compute_vanity_percentage
+
         df = _make_feature_df(3, revenue=np.full(3, 0.0))
         result = compute_vanity_percentage(df)
         self.assertTrue(result["vanity_percentage"].isna().all())
@@ -451,32 +523,39 @@ class TestVanityPercentage(unittest.TestCase):
 # T4.3 -- Hierarchy weights tests
 # ===========================================================================
 
+
 class TestRegimeSelection(unittest.TestCase):
     """Test the regime selection logic."""
 
     def test_normal_regime(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         self.assertEqual(_select_regime(0, 0, 0), "normal")
 
     def test_company_survival_regime(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         self.assertEqual(_select_regime(1, 0, 0), "company_survival")
 
     def test_modified_survival_regime(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         self.assertEqual(_select_regime(0, 1, 0), "modified_survival")
 
     def test_extreme_survival_regime(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         self.assertEqual(_select_regime(1, 1, 0), "extreme_survival")
 
     def test_protected_uses_normal(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         # Country crisis + protected -> "normal" (shielded by government)
         self.assertEqual(_select_regime(0, 1, 1), "normal")
 
     def test_not_protected_uses_modified(self):
         from operator1.analysis.hierarchy_weights import _select_regime
+
         # Country crisis + NOT protected -> "modified_survival"
         self.assertEqual(_select_regime(0, 1, 0), "modified_survival")
 
@@ -486,11 +565,15 @@ class TestRegimeSeriesSelection(unittest.TestCase):
 
     def test_mixed_regimes(self):
         from operator1.analysis.hierarchy_weights import select_regime_series
-        df = pd.DataFrame({
-            "company_survival_mode_flag": [0, 1, 0, 0, 1],
-            "country_survival_mode_flag": [0, 0, 1, 1, 1],
-            "country_protected_flag":     [0, 0, 0, 1, 0],
-        }, index=_make_daily_index(5))
+
+        df = pd.DataFrame(
+            {
+                "company_survival_mode_flag": [0, 1, 0, 0, 1],
+                "country_survival_mode_flag": [0, 0, 1, 1, 1],
+                "country_protected_flag": [0, 0, 0, 1, 0],
+            },
+            index=_make_daily_index(5),
+        )
         regimes = select_regime_series(df)
         self.assertEqual(regimes.iloc[0], "normal")
         self.assertEqual(regimes.iloc[1], "company_survival")
@@ -505,6 +588,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_normal_weights(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(10)
         df["company_survival_mode_flag"] = 0
         df["country_survival_mode_flag"] = 0
@@ -525,6 +609,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_weights_sum_to_one(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(10)
         df["company_survival_mode_flag"] = 0
         df["country_survival_mode_flag"] = 0
@@ -539,6 +624,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_extreme_survival_weights(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(5)
         df["company_survival_mode_flag"] = 1
         df["country_survival_mode_flag"] = 1
@@ -554,6 +640,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_vanity_adjustment_shifts_weights_in_survival(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(5)
         df["company_survival_mode_flag"] = 1  # must be in survival for vanity adj
         df["country_survival_mode_flag"] = 0
@@ -571,6 +658,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_vanity_no_adjustment_in_normal_regime(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(5)
         df["company_survival_mode_flag"] = 0
         df["country_survival_mode_flag"] = 0
@@ -585,6 +673,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_vanity_below_threshold_no_change(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(5)
         df["company_survival_mode_flag"] = 1
         df["country_survival_mode_flag"] = 0
@@ -598,6 +687,7 @@ class TestHierarchyWeights(unittest.TestCase):
 
     def test_all_four_regimes_in_one_table(self):
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
         df = _make_feature_df(4)
         df["company_survival_mode_flag"] = [0, 1, 0, 1]
         df["country_survival_mode_flag"] = [0, 0, 1, 1]
@@ -620,6 +710,7 @@ class TestHierarchyWeights(unittest.TestCase):
 # ===========================================================================
 # Integration: Phase 4 pipeline smoke test
 # ===========================================================================
+
 
 class TestPhase4Integration(unittest.TestCase):
     """End-to-end: quality -> survival -> vanity -> weights."""

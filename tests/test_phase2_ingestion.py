@@ -59,10 +59,14 @@ class TestVerifyIdentifiers(unittest.TestCase):
 
         mock_euler = MagicMock()
         mock_euler.get_profile.return_value = {
-            "isin": "US0378331005", "ticker": "AAPL", "name": "Apple",
+            "isin": "US0378331005",
+            "ticker": "AAPL",
+            "name": "Apple",
             "country": "",  # empty country
-            "sector": "Tech", "industry": "CE",
-            "currency": "USD", "exchange": "NASDAQ",
+            "sector": "Tech",
+            "industry": "CE",
+            "currency": "USD",
+            "exchange": "NASDAQ",
         }
 
         with self.assertRaises(VerificationError):
@@ -73,9 +77,14 @@ class TestVerifyIdentifiers(unittest.TestCase):
 
         mock_euler = MagicMock()
         mock_euler.get_profile.return_value = {
-            "isin": "XX", "ticker": "XX", "name": "XX",
+            "isin": "XX",
+            "ticker": "XX",
+            "name": "XX",
             "country": None,  # no country
-            "sector": "", "industry": "", "currency": "", "exchange": "",
+            "sector": "",
+            "industry": "",
+            "currency": "",
+            "exchange": "",
         }
         mock_fmp = MagicMock()
 
@@ -88,26 +97,53 @@ class TestEntityDiscoveryScoring(unittest.TestCase):
 
     def test_exact_ticker_match(self):
         from operator1.steps.entity_discovery import _score_match
-        score = _score_match("AAPL", {
-            "ticker": "AAPL", "name": "Apple Inc.", "country": "US", "sector": "technology",
-        }, "US", "technology")
+
+        score = _score_match(
+            "AAPL",
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc.",
+                "country": "US",
+                "sector": "technology",
+            },
+            "US",
+            "technology",
+        )
         # 40 (ticker) + name_sim + 15 (country) + 15 (sector) should be high
         self.assertGreaterEqual(score, 70)
 
     def test_no_match(self):
         from operator1.steps.entity_discovery import _score_match
-        score = _score_match("Apple Inc.", {
-            "ticker": "MSFT", "name": "Microsoft Corp", "country": "JP", "sector": "finance",
-        }, "US", "technology")
+
+        score = _score_match(
+            "Apple Inc.",
+            {
+                "ticker": "MSFT",
+                "name": "Microsoft Corp",
+                "country": "JP",
+                "sector": "finance",
+            },
+            "US",
+            "technology",
+        )
         self.assertLess(score, 70)
 
     def test_name_similarity(self):
         from operator1.steps.entity_discovery import _score_match
+
         # Query is the company name, not ticker, so ticker-exact match (40 pts) won't fire.
         # Name similarity (30) + country (15) + sector (15) = 60.
-        score = _score_match("Apple Inc.", {
-            "ticker": "AAPL", "name": "Apple Inc.", "country": "US", "sector": "technology",
-        }, "US", "technology")
+        score = _score_match(
+            "Apple Inc.",
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc.",
+                "country": "US",
+                "sector": "technology",
+            },
+            "US",
+            "technology",
+        )
         self.assertGreaterEqual(score, 60)
 
 
@@ -120,21 +156,25 @@ class TestEntityDiscoveryFunctions(unittest.TestCase):
             LinkedEntity,
             get_all_linked_isins,
         )
-        result = DiscoveryResult(linked={
-            "competitors": [
-                LinkedEntity("ISIN1", "T1", "N1", "US", "Tech", "competitors", 80),
-                LinkedEntity("ISIN2", "T2", "N2", "US", "Tech", "competitors", 75),
-            ],
-            "suppliers": [
-                LinkedEntity("ISIN2", "T2", "N2", "US", "Tech", "suppliers", 90),  # duplicate
-                LinkedEntity("ISIN3", "T3", "N3", "DE", "Ind", "suppliers", 85),
-            ],
-        })
+
+        result = DiscoveryResult(
+            linked={
+                "competitors": [
+                    LinkedEntity("ISIN1", "T1", "N1", "US", "Tech", "competitors", 80),
+                    LinkedEntity("ISIN2", "T2", "N2", "US", "Tech", "competitors", 75),
+                ],
+                "suppliers": [
+                    LinkedEntity("ISIN2", "T2", "N2", "US", "Tech", "suppliers", 90),  # duplicate
+                    LinkedEntity("ISIN3", "T3", "N3", "DE", "Ind", "suppliers", 85),
+                ],
+            }
+        )
         isins = get_all_linked_isins(result)
         self.assertEqual(isins, ["ISIN1", "ISIN2", "ISIN3"])
 
     def test_empty_discovery(self):
         from operator1.steps.entity_discovery import DiscoveryResult, get_all_linked_isins
+
         result = DiscoveryResult()
         self.assertEqual(get_all_linked_isins(result), [])
 
@@ -146,10 +186,12 @@ class TestDataExtractionImports(unittest.TestCase):
         from operator1.steps.data_extraction import (
             extract_all_data,
         )
+
         self.assertTrue(callable(extract_all_data))
 
     def test_entity_data_defaults(self):
         from operator1.steps.data_extraction import EntityData
+
         e = EntityData(isin="TEST")
         self.assertEqual(e.isin, "TEST")
         self.assertTrue(e.quotes.empty)
@@ -163,10 +205,12 @@ class TestMacroMappingImports(unittest.TestCase):
         from operator1.steps.macro_mapping import (
             fetch_macro_data,
         )
+
         self.assertTrue(callable(fetch_macro_data))
 
     def test_macro_dataset_defaults(self):
         from operator1.steps.macro_mapping import MacroDataset
+
         ds = MacroDataset(country_iso3="USA")
         self.assertEqual(ds.country_iso3, "USA")
         self.assertEqual(ds.indicators, {})

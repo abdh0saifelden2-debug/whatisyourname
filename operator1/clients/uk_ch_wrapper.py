@@ -46,7 +46,9 @@ _CH_SANDBOX_TEST_DATA = "https://test-data-sandbox.company-information.service.g
 # OAuth2 endpoints (same for production and sandbox -- identity service is shared).
 _CH_OAUTH_AUTHORIZE = "https://identity.company-information.service.gov.uk/oauth2/authorise"
 _CH_OAUTH_TOKEN = "https://identity.company-information.service.gov.uk/oauth2/token"
-_CH_OAUTH_SANDBOX_AUTHORIZE = "https://identity-sandbox.company-information.service.gov.uk/oauth2/authorise"
+_CH_OAUTH_SANDBOX_AUTHORIZE = (
+    "https://identity-sandbox.company-information.service.gov.uk/oauth2/authorise"
+)
 _CH_OAUTH_SANDBOX_TOKEN = "https://identity-sandbox.company-information.service.gov.uk/oauth2/token"
 
 # Default OAuth2 scope for user profile access.
@@ -311,7 +313,9 @@ class CHOAuth2Manager:
                 self._access_token = data.get("access_token", "")
                 self._refresh_token = data.get("refresh_token", "")
                 self._expires_at = expires_at
-                logger.debug("Loaded cached OAuth2 token (expires in %.0fs)", expires_at - time.time())
+                logger.debug(
+                    "Loaded cached OAuth2 token (expires in %.0fs)", expires_at - time.time()
+                )
             else:
                 # Token expired but we may have a refresh token.
                 self._refresh_token = data.get("refresh_token", "")
@@ -369,7 +373,8 @@ class UKCompaniesHouseClient:
             if self._oauth.is_configured:
                 logger.info(
                     "OAuth2 manager auto-configured (sandbox=%s, has_token=%s)",
-                    sandbox, self._oauth.has_valid_token,
+                    sandbox,
+                    self._oauth.has_valid_token,
                 )
         else:
             self._oauth: CHOAuth2Manager | None = None
@@ -409,10 +414,12 @@ class UKCompaniesHouseClient:
                 logger.debug("OAuth2 unavailable for %s, falling back to API key", path)
                 if self._api_key:
                     import base64
+
                     encoded = base64.b64encode(f"{self._api_key}:".encode()).decode()
                     headers["Authorization"] = f"Basic {encoded}"
         elif self._api_key:
             import base64
+
             encoded = base64.b64encode(f"{self._api_key}:".encode()).decode()
             headers["Authorization"] = f"Basic {encoded}"
 
@@ -476,6 +483,7 @@ class UKCompaniesHouseClient:
             raise UKCompaniesHouseError("get_profile", str(exc)) from exc
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -546,6 +554,7 @@ class UKCompaniesHouseClient:
                 df[col] = pd.to_datetime(df[col], errors="coerce")
 
         from operator1.clients.canonical_translator import translate_financials
+
         return translate_financials(df, self.market_id, statement_type)
 
     def _extract_ixbrl_values(self, identifier: str, transaction_id: str) -> dict[str, float]:
@@ -607,11 +616,15 @@ class UKCompaniesHouseClient:
                             timeout=30,
                             allow_redirects=True,
                         )
-                        if xhtml_resp.status_code == 200 and "xhtml" in xhtml_resp.headers.get("Content-Type", ""):
+                        if xhtml_resp.status_code == 200 and "xhtml" in xhtml_resp.headers.get(
+                            "Content-Type", ""
+                        ):
                             html_content = xhtml_resp.text
                             logger.debug(
                                 "Downloaded iXBRL XHTML for %s/%s (%d bytes)",
-                                identifier, transaction_id, len(html_content),
+                                identifier,
+                                transaction_id,
+                                len(html_content),
                             )
 
             # Fallback: try the find-and-update URL (old approach).
@@ -648,12 +661,13 @@ class UKCompaniesHouseClient:
             if clean_content.startswith("<?xml"):
                 end_decl = clean_content.find("?>")
                 if end_decl != -1:
-                    clean_content = clean_content[end_decl + 2:].lstrip()
+                    clean_content = clean_content[end_decl + 2 :].lstrip()
 
             tree = ET.parse(io.StringIO(clean_content))
             ixbrl = ixbrl_parse(tree)
 
             from operator1.clients.canonical_translator import _IFRS_MAP, _UKGAAP_MAP
+
             combined_map = {**_UKGAAP_MAP, **_IFRS_MAP}
 
             # Access parsed values via ixbrl.values dict
@@ -673,7 +687,12 @@ class UKCompaniesHouseClient:
                             continue
 
             if values:
-                logger.debug("ixbrl-parse extracted %d values from %s/%s", len(values), identifier, transaction_id)
+                logger.debug(
+                    "ixbrl-parse extracted %d values from %s/%s",
+                    len(values),
+                    identifier,
+                    transaction_id,
+                )
                 return values
 
         except ImportError:
@@ -686,6 +705,7 @@ class UKCompaniesHouseClient:
             import re
 
             from operator1.clients.canonical_translator import _IFRS_MAP, _UKGAAP_MAP
+
             combined_map = {**_UKGAAP_MAP, **_IFRS_MAP}
 
             # Match ix:nonFraction elements: <ix:nonFraction name="uk-gaap:Turnover" ...>VALUE</ix:nonFraction>
@@ -710,7 +730,12 @@ class UKCompaniesHouseClient:
                         continue
 
             if values:
-                logger.debug("Regex extracted %d iXBRL values from %s/%s", len(values), identifier, transaction_id)
+                logger.debug(
+                    "Regex extracted %d iXBRL values from %s/%s",
+                    len(values),
+                    identifier,
+                    transaction_id,
+                )
 
         except Exception as exc:
             logger.debug("iXBRL regex fallback failed: %s", exc)
@@ -726,9 +751,14 @@ class UKCompaniesHouseClient:
         if not sic:
             return []
         try:
-            data = self._get("/advanced-search/companies", params={
-                "sic_codes": sic, "size": 10, "company_status": "active",
-            })
+            data = self._get(
+                "/advanced-search/companies",
+                params={
+                    "sic_codes": sic,
+                    "size": 10,
+                    "company_status": "active",
+                },
+            )
             items = data.get("items", []) if isinstance(data, dict) else []
             return [
                 item.get("company_number", "")
@@ -797,14 +827,16 @@ class UKCompaniesHouseClient:
                     pct = max(pct, 25.0)
 
             if name:
-                holders.append({
-                    "name": name,
-                    "shares": 0,  # PSC doesn't provide exact share counts
-                    "percentage": round(pct, 2),
-                    "holder_type": holder_type,
-                    "date_reported": item.get("notified_on", ""),
-                    "natures_of_control": natures,
-                })
+                holders.append(
+                    {
+                        "name": name,
+                        "shares": 0,  # PSC doesn't provide exact share counts
+                        "percentage": round(pct, 2),
+                        "holder_type": holder_type,
+                        "date_reported": item.get("notified_on", ""),
+                        "natures_of_control": natures,
+                    }
+                )
 
         if holders:
             logger.info("UK holders for %s: %d from Companies House PSC", identifier, len(holders))
@@ -815,6 +847,7 @@ class UKCompaniesHouseClient:
         # rarely have. yfinance aggregates institutional ownership data.
         try:
             import yfinance as yf
+
             # Get company name for yfinance search (CH identifiers are company numbers)
             profile = self.get_profile(identifier)
             company_name = profile.get("name", "")
@@ -825,7 +858,7 @@ class UKCompaniesHouseClient:
                 try:
                     search_results = yf.Search(company_name)
                     quotes = getattr(search_results, "quotes", [])
-                    for q in (quotes or []):
+                    for q in quotes or []:
                         sym = q.get("symbol", "")
                         exchange = q.get("exchange", "")
                         # LSE tickers end in .L, AIM in .IL
@@ -847,29 +880,36 @@ class UKCompaniesHouseClient:
                             pct = row.get("pctHeld", 0) or 0
                             if isinstance(pct, (int, float)) and 0 < pct < 1:
                                 pct = pct * 100
-                            holders.append({
-                                "name": str(row.get("Holder", "")),
-                                "shares": int(row.get("Shares", 0)),
-                                "value": float(row.get("Value", 0)),
-                                "percentage": round(float(pct), 2),
-                                "holder_type": "institutional",
-                                "date_reported": str(row.get("Date Reported", "")),
-                            })
+                            holders.append(
+                                {
+                                    "name": str(row.get("Holder", "")),
+                                    "shares": int(row.get("Shares", 0)),
+                                    "value": float(row.get("Value", 0)),
+                                    "percentage": round(float(pct), 2),
+                                    "holder_type": "institutional",
+                                    "date_reported": str(row.get("Date Reported", "")),
+                                }
+                            )
                         if holders:
-                            logger.info("UK holders for %s: %d from yfinance (%s)", identifier, len(holders), yf_symbol)
+                            logger.info(
+                                "UK holders for %s: %d from yfinance (%s)",
+                                identifier,
+                                len(holders),
+                                yf_symbol,
+                            )
                             return holders
                 except Exception:
                     continue
         except Exception as exc:
             logger.debug("yfinance UK holder fallback failed for %s: %s", identifier, exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -880,7 +920,9 @@ class UKCompaniesHouseClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -909,12 +951,16 @@ class UKCompaniesHouseClient:
             if total_top5 > 0:
                 hhi = sum((h.get("percentage", 0) / total_top5) ** 2 for h in top5)
 
-        return pd.DataFrame([{
-            "date_reported": pd.Timestamp(_date.today()),
-            "inst_ownership_pct": round(total_pct, 2),
-            "inst_top5_concentration": round(hhi, 4),
-            "inst_holder_count": len(holders),
-        }])
+        return pd.DataFrame(
+            [
+                {
+                    "date_reported": pd.Timestamp(_date.today()),
+                    "inst_ownership_pct": round(total_pct, 2),
+                    "inst_top5_concentration": round(hhi, 4),
+                    "inst_holder_count": len(holders),
+                }
+            ]
+        )
 
     def get_insider_transactions(self, identifier: str) -> list[dict[str, Any]]:
         """Fetch insider transactions for a UK company via yfinance.
@@ -940,10 +986,7 @@ class UKCompaniesHouseClient:
                 # Try to resolve from profile cache
                 profile = self._profile_cache.get(identifier, {})
                 ticker = profile.get("ticker", "")
-                if ticker:
-                    yf_ticker = f"{ticker}.L"
-                else:
-                    yf_ticker = f"{identifier}.L"
+                yf_ticker = f"{ticker}.L" if ticker else f"{identifier}.L"
 
             t = yf.Ticker(yf_ticker)
             df = t.insider_transactions
@@ -977,21 +1020,24 @@ class UKCompaniesHouseClient:
                     else:
                         tx_type = "other"
 
-                    transactions.append({
-                        "insider_name": insider_name,
-                        "position": str(row.get("Position", "")),
-                        "transaction_type": tx_type,
-                        "date": tx_date,
-                        "shares": shares,
-                        "value": value,
-                        "description": text[:200] if text else "",
-                        "source": "yfinance",
-                    })
+                    transactions.append(
+                        {
+                            "insider_name": insider_name,
+                            "position": str(row.get("Position", "")),
+                            "transaction_type": tx_type,
+                            "date": tx_date,
+                            "shares": shares,
+                            "value": value,
+                            "description": text[:200] if text else "",
+                            "source": "yfinance",
+                        }
+                    )
 
                 if transactions:
                     logger.info(
                         "UK insider transactions for %s: %d from yfinance",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
                     return transactions
 
@@ -1010,32 +1056,37 @@ class UKCompaniesHouseClient:
                     role = o.get("officer_role", "")
 
                     if appointed and appointed >= "2022-01-01":
-                        transactions.append({
-                            "insider_name": name,
-                            "position": role,
-                            "transaction_type": "board_appointment",
-                            "date": appointed,
-                            "shares": 0,
-                            "value": 0.0,
-                            "description": f"Appointed as {role}",
-                            "source": "companies_house",
-                        })
+                        transactions.append(
+                            {
+                                "insider_name": name,
+                                "position": role,
+                                "transaction_type": "board_appointment",
+                                "date": appointed,
+                                "shares": 0,
+                                "value": 0.0,
+                                "description": f"Appointed as {role}",
+                                "source": "companies_house",
+                            }
+                        )
                     if resigned and resigned >= "2022-01-01":
-                        transactions.append({
-                            "insider_name": name,
-                            "position": role,
-                            "transaction_type": "board_resignation",
-                            "date": resigned,
-                            "shares": 0,
-                            "value": 0.0,
-                            "description": f"Resigned as {role}",
-                            "source": "companies_house",
-                        })
+                        transactions.append(
+                            {
+                                "insider_name": name,
+                                "position": role,
+                                "transaction_type": "board_resignation",
+                                "date": resigned,
+                                "shares": 0,
+                                "value": 0.0,
+                                "description": f"Resigned as {role}",
+                                "source": "companies_house",
+                            }
+                        )
 
                 if transactions:
                     logger.info(
                         "UK insider transactions for %s: %d officer changes from CH",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
         except Exception as exc:
             logger.debug("CH officer changes failed for %s: %s", identifier, exc)
@@ -1082,13 +1133,15 @@ class UKCompaniesHouseClient:
             company_name = profile.get("name", "")
             if company_name:
                 from operator1.clients.eu_esef_wrapper import EUEsefClient
+
                 esef_client = EUEsefClient(country_code="GB", market_id="uk_companies_house")
                 esef_result = esef_client.extract_segment_data(company_name)
                 if esef_result and esef_result.get("n_segments", 0) >= 2:
                     esef_result["source"] = "esef_xbrl_crossover"
                     logger.info(
                         "UK segment extraction via ESEF crossover for %s: %d segments",
-                        company_name, esef_result["n_segments"],
+                        company_name,
+                        esef_result["n_segments"],
                     )
                     return esef_result
         except Exception as exc:
@@ -1121,7 +1174,8 @@ class UKCompaniesHouseClient:
 
         # Find annual accounts (skip interim)
         annual_filings = [
-            f for f in items
+            f
+            for f in items
             if "group" in f.get("description", "") or "full" in f.get("description", "")
         ]
         if not annual_filings:
@@ -1157,6 +1211,7 @@ class UKCompaniesHouseClient:
 
                 # Parse segment data from PDF
                 from operator1.clients.fuzzy_pdf_parser import extract_segments_from_pdf
+
                 result = extract_segments_from_pdf(
                     resp.content,
                     market_id="uk_companies_house",
@@ -1166,13 +1221,17 @@ class UKCompaniesHouseClient:
                     result["source"] = "companies_house_pdf"
                     logger.info(
                         "UK segment extraction for %s: %d segments from %s filing",
-                        identifier, result["n_segments"], filing.get("date", ""),
+                        identifier,
+                        result["n_segments"],
+                        filing.get("date", ""),
                     )
                     return result
             except Exception as exc:
                 logger.debug(
                     "UK PDF segment extraction failed for %s/%s: %s",
-                    identifier, tx_id, exc,
+                    identifier,
+                    tx_id,
+                    exc,
                 )
                 continue
 

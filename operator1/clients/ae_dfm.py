@@ -24,6 +24,7 @@ of the DFM disclosure page (SecuritySymbol, FullName, Exchange, Sector).
 
 Coverage: ~100+ listed companies on DFM/ADX, ~$0.8T market cap.
 """
+
 from __future__ import annotations
 
 import json
@@ -110,9 +111,7 @@ def _is_equity(stock: dict) -> bool:
     if re.search(r"\d{4}", stock_id):
         return False
     # Exclude single-letter month + 2-digit year suffixes (futures)
-    if re.search(r"[A-Z][FGHJKMNQUVXZ]\d{2}$", stock_id):
-        return False
-    return True
+    return not re.search(r"[A-Z][FGHJKMNQUVXZ]\d{2}$", stock_id)
 
 
 def _find_stock(symbol: str) -> dict | None:
@@ -178,6 +177,7 @@ def _fetch_companies() -> list[dict]:
 # ---------------------------------------------------------------------------
 # eFsah disclosure API helpers
 # ---------------------------------------------------------------------------
+
 
 def _efsah_get(endpoint: str, params: dict) -> dict:
     """Query the eFsah API and handle UTF-8 BOM in response."""
@@ -270,7 +270,10 @@ class AEDfmClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -318,19 +321,22 @@ class AEDfmClient:
         # Try exact ticker match from market data
         stock = _find_stock(query_upper)
         if stock:
-            return [{
-                "ticker": stock["id"],
-                "name": stock.get("name") or stock["id"],
-                "country": "AE",
-                "exchange": "DFM",
-                "market_id": "ae_dfm",
-            }]
+            return [
+                {
+                    "ticker": stock["id"],
+                    "name": stock.get("name") or stock["id"],
+                    "country": "AE",
+                    "exchange": "DFM",
+                    "market_id": "ae_dfm",
+                }
+            ]
 
         # Search by name in the Nuxt company list
         companies = _fetch_companies()
         query_lower = query.lower()
         matches = [
-            c for c in companies
+            c
+            for c in companies
             if query_lower in c.get("name", "").lower()
             or query_lower in c.get("ticker", "").lower()
         ]
@@ -341,6 +347,7 @@ class AEDfmClient:
         # Fallback: try yfinance search
         try:
             from operator1.clients.yfinance_backed import yf_search
+
             return yf_search(query, self.market_id, "AE", "DFM", yf_suffix=".AE")
         except Exception:
             return []
@@ -393,8 +400,14 @@ class AEDfmClient:
         # Step 3: yfinance enrichment for sector/industry/market_cap
         try:
             from operator1.clients.yfinance_backed import yf_get_profile
+
             yf_profile = yf_get_profile(
-                identifier, self.market_id, "UAE", "AE", "DFM", "AED",
+                identifier,
+                self.market_id,
+                "UAE",
+                "AE",
+                "DFM",
+                "AED",
                 yf_suffix=".AE",
             )
             for key in ("sector", "industry", "market_cap", "isin", "website"):
@@ -429,6 +442,7 @@ class AEDfmClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -438,7 +452,9 @@ class AEDfmClient:
             if df is not None and not df.empty:
                 logger.info(
                     "DFM %s %s: %d rows from filing discovery",
-                    identifier, statement_type, len(df),
+                    identifier,
+                    statement_type,
+                    len(df),
                 )
                 return df
         except Exception as exc:
@@ -490,8 +506,14 @@ class AEDfmClient:
 
             # Filter for holder/governance related disclosures
             holder_keywords = (
-                "agm", "general meeting", "shareholder", "board",
-                "director", "governance", "capital", "ownership",
+                "agm",
+                "general meeting",
+                "shareholder",
+                "board",
+                "director",
+                "governance",
+                "capital",
+                "ownership",
             )
             for disc in disclosures:
                 headline = str(disc.get("headline", "")).lower()
@@ -511,21 +533,24 @@ class AEDfmClient:
                             pdf_url = url
                             break
 
-                holders.append({
-                    "name": title[:60],
-                    "shares": 0,
-                    "value": 0.0,
-                    "percentage": 0.0,
-                    "holder_type": "disclosure",
-                    "date_reported": pub_date,
-                    "source": "dfm_efsah",
-                    "pdf_url": pdf_url,
-                })
+                holders.append(
+                    {
+                        "name": title[:60],
+                        "shares": 0,
+                        "value": 0.0,
+                        "percentage": 0.0,
+                        "holder_type": "disclosure",
+                        "date_reported": pub_date,
+                        "source": "dfm_efsah",
+                        "pdf_url": pdf_url,
+                    }
+                )
 
             if holders:
                 logger.info(
                     "DFM holders for %s: %d governance/holder disclosures from eFsah",
-                    identifier, len(holders),
+                    identifier,
+                    len(holders),
                 )
         except Exception as exc:
             logger.debug("DFM eFsah holder search failed for %s: %s", identifier, exc)
@@ -534,19 +559,20 @@ class AEDfmClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_shareholding_extraction
+
                 holders = try_shareholding_extraction(identifier, market_id=self.market_id)
                 if holders:
                     logger.info("DFM holders from PDF shareholding extraction: %d", len(holders))
             except Exception as exc:
                 logger.debug("DFM PDF shareholding fallback failed: %s", exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -557,7 +583,9 @@ class AEDfmClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -568,16 +596,21 @@ class AEDfmClient:
         """Return holder metrics from DFM eFsah disclosures."""
         try:
             from datetime import date as _date
+
             holders = self.get_holders(identifier)
             if not holders:
                 return pd.DataFrame()
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": 0.0,
-                "inst_top5_concentration": 0.0,
-                "inst_holder_count": len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": 0.0,
+                        "inst_top5_concentration": 0.0,
+                        "inst_holder_count": len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("DFM holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -593,20 +626,25 @@ class AEDfmClient:
             disclosures = _fetch_disclosures(symbol=identifier, take=50)
             for disc in disclosures:
                 headline = str(disc.get("headline", "")).lower()
-                if any(kw in headline for kw in ("bod meeting", "board", "director", "appointment")):
-                    transactions.append({
-                        "insider_name": disc.get("headline", "")[:60],
-                        "position": "Board",
-                        "date": str(disc.get("publication_date", ""))[:10],
-                        "transaction": "Board Disclosure",
-                        "shares": 0,
-                        "value": 0.0,
-                        "source": "dfm_efsah",
-                    })
+                if any(
+                    kw in headline for kw in ("bod meeting", "board", "director", "appointment")
+                ):
+                    transactions.append(
+                        {
+                            "insider_name": disc.get("headline", "")[:60],
+                            "position": "Board",
+                            "date": str(disc.get("publication_date", ""))[:10],
+                            "transaction": "Board Disclosure",
+                            "shares": 0,
+                            "value": 0.0,
+                            "source": "dfm_efsah",
+                        }
+                    )
             if transactions:
                 logger.info(
                     "DFM insider disclosures for %s: %d from eFsah",
-                    identifier, len(transactions),
+                    identifier,
+                    len(transactions),
                 )
         except Exception as exc:
             logger.debug("DFM eFsah insider search failed for %s: %s", identifier, exc)
@@ -620,11 +658,14 @@ class AEDfmClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "ae_dfm")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "AEDfmClient segment extraction failed for %s: %s", identifier, exc,
+                "AEDfmClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

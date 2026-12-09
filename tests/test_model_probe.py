@@ -163,9 +163,7 @@ def test_pid_is_stateful_by_design_not_random() -> None:
     assert oracle(probe("compute_pid_adjustment")) == oracle(probe("compute_pid_adjustment"))
 
     bank = {v: PIDController(variable=v) for v in ("close",)}
-    multipliers = [
-        compute_pid_adjustment(bank, {"close": 0.2}).mean_multiplier for _ in range(5)
-    ]
+    multipliers = [compute_pid_adjustment(bank, {"close": 0.2}).mean_multiplier for _ in range(5)]
     assert multipliers == sorted(multipliers), "integral term should accumulate, not oscillate"
     assert multipliers[-1] > multipliers[0], "constant error should ramp the multiplier"
 

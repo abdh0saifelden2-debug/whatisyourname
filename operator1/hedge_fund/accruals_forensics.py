@@ -61,9 +61,9 @@ def compute_accruals_forensics(
         if len(ni_series) >= 2 and len(ocf_series) >= 2 and len(ta_series) >= 2:
             common = ni_series.index.intersection(ocf_series.index).intersection(ta_series.index)
             if len(common) >= 2:
-                accruals = (ni_series.loc[common] - ocf_series.loc[common]) / ta_series.loc[common].where(
-                    ta_series.loc[common].abs() > 1e-6
-                )
+                accruals = (ni_series.loc[common] - ocf_series.loc[common]) / ta_series.loc[
+                    common
+                ].where(ta_series.loc[common].abs() > 1e-6)
                 accruals = accruals.dropna()
                 if len(accruals) > 0:
                     latest = float(accruals.iloc[-1])
@@ -76,12 +76,20 @@ def compute_accruals_forensics(
         # --- Component 2: Modified Jones discretionary accruals ---
         jones_score = 50.0  # neutral if insufficient data
         jones_min = get_hf_weight("data_windows.jones_min_annual", 5)
-        if len(ta_series) >= jones_min and len(rev_series) >= jones_min and len(rec_series) >= jones_min:
+        if (
+            len(ta_series) >= jones_min
+            and len(rev_series) >= jones_min
+            and len(rec_series) >= jones_min
+        ):
             try:
                 # Total accruals / TA_lag
                 ta_lag = ta_series.shift(1).dropna()
-                common_j = ta_lag.index.intersection(rev_series.index).intersection(rec_series.index).intersection(
-                    ni_series.index).intersection(ocf_series.index)
+                common_j = (
+                    ta_lag.index.intersection(rev_series.index)
+                    .intersection(rec_series.index)
+                    .intersection(ni_series.index)
+                    .intersection(ocf_series.index)
+                )
                 if len(common_j) >= jones_min:
                     total_accruals = ni_series.loc[common_j] - ocf_series.loc[common_j]
                     dep_var = total_accruals / ta_lag.loc[common_j]
@@ -96,10 +104,12 @@ def compute_accruals_forensics(
                         x_var.dropna().index
                     )
                     if len(common_clean) >= 3:
-                        X = np.column_stack([
-                            inv_ta.loc[common_clean].values,
-                            x_var.loc[common_clean].values,
-                        ])
+                        X = np.column_stack(
+                            [
+                                inv_ta.loc[common_clean].values,
+                                x_var.loc[common_clean].values,
+                            ]
+                        )
                         y = dep_clean.loc[common_clean].values
                         # Add intercept
                         X = np.column_stack([np.ones(len(X)), X])
@@ -150,9 +160,13 @@ def compute_accruals_forensics(
                         wc_score = normalize_score(min(100, wc_cv / 0.5 * 100), 0, 100)
 
         # --- Component 5: Cash conversion efficiency ---
-        cce_score = 50.0
+        # CCE feeds the trend label and the narrative, not the numeric composite:
+        # the five weighted components below already sum to 1.0, and adding a
+        # sixth score would silently renormalise all of them.
         if len(ocf_series) >= 4 and len(rev_series) >= 4 and len(cogs_series) >= 4:
-            common_c = ocf_series.index.intersection(rev_series.index).intersection(cogs_series.index)
+            common_c = ocf_series.index.intersection(rev_series.index).intersection(
+                cogs_series.index
+            )
             if len(common_c) >= 4:
                 gross = rev_series.loc[common_c] - cogs_series.loc[common_c]
                 safe_gross = gross.where(gross.abs() > 1e-6)
@@ -162,9 +176,13 @@ def compute_accruals_forensics(
                     result.cash_conversion_efficiency = float(cce.iloc[-1])
                     cce_slope = compute_rolling_slope(cce, window=len(cce))
                     if cce_slope is not None:
-                        result.cce_trend = "improving" if cce_slope > 0.01 else "declining" if cce_slope < -0.01 else "stable"
-                        # Declining CCE = risk. Score higher = worse
-                        cce_score = normalize_score(50 - cce_slope * 1000, 0, 100)
+                        result.cce_trend = (
+                            "improving"
+                            if cce_slope > 0.01
+                            else "declining"
+                            if cce_slope < -0.01
+                            else "stable"
+                        )
 
         # One-time charges placeholder (needs more data than we typically have)
         otc_score = 50.0
@@ -184,9 +202,10 @@ def compute_accruals_forensics(
         parts = []
         if result.sloan_accruals is not None:
             parts.append(f"Sloan accruals {result.sloan_accruals:.3f}")
-        if result.modified_jones_discretionary is not None:
-            if abs(result.modified_jones_discretionary) > 0.05:
-                parts.append(f"High discretionary accruals ({result.modified_jones_discretionary:.3f})")
+        if (result.modified_jones_discretionary is not None) and (
+            abs(result.modified_jones_discretionary) > 0.05
+        ):
+            parts.append(f"High discretionary accruals ({result.modified_jones_discretionary:.3f})")
         if result.cce_trend == "declining":
             parts.append("Cash conversion efficiency declining")
         result.narrative = "; ".join(parts) if parts else "Insufficient data for accruals forensics"
@@ -198,7 +217,9 @@ def compute_accruals_forensics(
             result.dechow_f_probability = _dechow.get("probability")
             result.dechow_f_label = _dechow.get("label", "")
             if result.dechow_f_probability is not None and result.dechow_f_probability > 0.5:
-                parts.append(f"Dechow F-Score flags misstatement risk (P={result.dechow_f_probability:.0%})")
+                parts.append(
+                    f"Dechow F-Score flags misstatement risk (P={result.dechow_f_probability:.0%})"
+                )
         except Exception as _exc:
             logger.debug("Dechow F-Score failed: %s", _exc)
 
@@ -236,6 +257,7 @@ def compute_accruals_forensics(
 # ---------------------------------------------------------------------------
 # Dechow F-Score (Dechow, Ge, Larson & Sloan 2011, CAR)
 # ---------------------------------------------------------------------------
+
 
 def _compute_dechow_f_score(
     income_df: pd.DataFrame,
@@ -315,14 +337,16 @@ def _compute_dechow_f_score(
             issuance = 1.0 if float(so.iloc[-1]) > float(so.iloc[-252]) * 1.01 else 0.0
 
     # Probit coefficients from Dechow et al. (2011) Table 7 Model 1
-    F = (-7.893
-         + 0.790 * rsst
-         + 2.518 * d_rec
-         + 1.191 * d_inv
-         + 1.979 * soft
-         + 0.171 * d_cash_sales
-         - 0.932 * d_roa
-         + 1.029 * issuance)
+    F = (
+        -7.893
+        + 0.790 * rsst
+        + 2.518 * d_rec
+        + 1.191 * d_inv
+        + 1.979 * soft
+        + 0.171 * d_cash_sales
+        - 0.932 * d_roa
+        + 1.029 * issuance
+    )
 
     prob = float(norm.cdf(F))
     label = "flag" if prob > 0.50 else "watch" if prob > 0.25 else "clean"
@@ -333,6 +357,7 @@ def _compute_dechow_f_score(
 # ---------------------------------------------------------------------------
 # Real Activities Manipulation (Roychowdhury 2006, JFE)
 # ---------------------------------------------------------------------------
+
 
 def _compute_real_activities_manipulation(
     income_df: pd.DataFrame,
@@ -402,7 +427,9 @@ def _compute_real_activities_manipulation(
     # Regression 3: Abnormal discretionary expenses
     abnormal_disc = None
     try:
-        disc = sga.reindex(common).fillna(0).astype(float) + rd.reindex(common).fillna(0).astype(float)
+        disc = sga.reindex(common).fillna(0).astype(float) + rd.reindex(common).fillna(0).astype(
+            float
+        )
         rev_lag = rev_c.shift(1).fillna(rev_c.iloc[0])
         sales_lag_ta = rev_lag / ta_safe
         y = (disc / ta_safe).values.reshape(-1, 1)
@@ -447,6 +474,7 @@ def _compute_real_activities_manipulation(
 # Accounting Conservatism (Basu 1997, JAE)
 # ---------------------------------------------------------------------------
 
+
 def _compute_accounting_conservatism(
     income_df: pd.DataFrame,
     cache: pd.DataFrame | None = None,
@@ -477,7 +505,9 @@ def _compute_accounting_conservatism(
     common = ni_change.index.intersection(q_returns.index)
     if len(common) < 3:
         # Try approximate alignment
-        q_returns_approx = q_returns.reindex(ni_change.index, method="nearest", tolerance=pd.Timedelta("45D"))
+        q_returns_approx = q_returns.reindex(
+            ni_change.index, method="nearest", tolerance=pd.Timedelta("45D")
+        )
         common = ni_change.index.intersection(q_returns_approx.dropna().index)
         if len(common) < 3:
             return {}

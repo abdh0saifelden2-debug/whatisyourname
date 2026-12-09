@@ -121,9 +121,16 @@ def normalize_sector(raw_sector: str) -> str:
 
     # Direct match for already-normalized names
     _STANDARD_NAMES = {
-        "technology", "communication_services", "financial_services",
-        "healthcare", "energy", "consumer_discretionary", "consumer_staples",
-        "industrials", "utilities", "materials",
+        "technology",
+        "communication_services",
+        "financial_services",
+        "healthcare",
+        "energy",
+        "consumer_discretionary",
+        "consumer_staples",
+        "industrials",
+        "utilities",
+        "materials",
     }
     if lower in _STANDARD_NAMES:
         return lower

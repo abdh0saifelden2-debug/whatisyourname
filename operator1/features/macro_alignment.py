@@ -66,7 +66,8 @@ def _align_yearly_to_daily(
         df["year"] = pd.to_datetime(df["date"], errors="coerce").dt.year
     else:
         logger.warning(
-            "No year/date column in %s data -- returning NaN", variable_name,
+            "No year/date column in %s data -- returning NaN",
+            variable_name,
         )
         return pd.Series(np.nan, index=daily_index, name=variable_name)
 
@@ -79,14 +80,15 @@ def _align_yearly_to_daily(
             df = df.rename(columns={numeric_cols[0]: "value"})
         else:
             logger.warning(
-                "No value column in %s data -- returning NaN", variable_name,
+                "No value column in %s data -- returning NaN",
+                variable_name,
             )
             return pd.Series(np.nan, index=daily_index, name=variable_name)
 
     df = df.dropna(subset=["year", "value"]).sort_values("year")
 
     # Build a year -> value lookup
-    year_values = dict(zip(df["year"].astype(int), df["value"]))
+    year_values = dict(zip(df["year"].astype(int), df["value"], strict=False))
 
     if not year_values:
         return pd.Series(np.nan, index=daily_index, name=variable_name)
@@ -139,10 +141,12 @@ def align_yearly_series_to_daily(
         return pd.Series(np.nan, index=daily_index)
 
     # Convert Series to DataFrame format expected by _align_yearly_to_daily
-    df = pd.DataFrame({
-        "year": yearly.index,
-        "value": yearly.values,
-    })
+    df = pd.DataFrame(
+        {
+            "year": yearly.index,
+            "value": yearly.values,
+        }
+    )
     return _align_yearly_to_daily(df, daily_index, yearly.name or "macro_var")
 
 
@@ -160,9 +164,7 @@ def _compute_inflation_daily(
     ``real_return_1d = return_1d - inflation_rate_daily_equivalent``
     """
     if "inflation_rate_yoy" in aligned.columns:
-        aligned["inflation_rate_daily_equivalent"] = (
-            aligned["inflation_rate_yoy"] / 365.0
-        )
+        aligned["inflation_rate_daily_equivalent"] = aligned["inflation_rate_yoy"] / 365.0
         aligned["is_missing_inflation_rate_daily_equivalent"] = (
             aligned["inflation_rate_daily_equivalent"].isna().astype(int)
         )
@@ -192,9 +194,7 @@ def _compute_real_return(
     )
 
     macro_aligned["real_return_1d"] = return_1d - inflation_daily
-    macro_aligned["is_missing_real_return_1d"] = (
-        macro_aligned["real_return_1d"].isna().astype(int)
-    )
+    macro_aligned["is_missing_real_return_1d"] = macro_aligned["real_return_1d"].isna().astype(int)
 
     return macro_aligned
 
@@ -230,7 +230,9 @@ def align_macro_to_daily(
     for canonical_name, yearly_df in macro_dataset.indicators.items():
         logger.info("Aligning macro variable: %s ...", canonical_name)
         aligned_series = _align_yearly_to_daily(
-            yearly_df, daily_index, canonical_name,
+            yearly_df,
+            daily_index,
+            canonical_name,
         )
         result[canonical_name] = aligned_series
         result[f"is_missing_{canonical_name}"] = aligned_series.isna().astype(int)
@@ -247,7 +249,9 @@ def align_macro_to_daily(
             ).reindex(daily_index)
             result[f"macro_asof_date_{canonical_name}"] = asof_date
             # Stale = difference between daily date and publication date > threshold
-            day_delta = (daily_index.to_series().reset_index(drop=True) - asof_date.reset_index(drop=True)).dt.days
+            day_delta = (
+                daily_index.to_series().reset_index(drop=True) - asof_date.reset_index(drop=True)
+            ).dt.days
             day_delta.index = daily_index
             result[f"is_stale_{canonical_name}"] = (day_delta > stale_threshold_days).astype(int)
             result.loc[asof_date.isna(), f"is_stale_{canonical_name}"] = 1
@@ -267,12 +271,10 @@ def align_macro_to_daily(
     result = _compute_inflation_daily(result)
 
     stale_count = sum(
-        1 for col in result.columns
-        if col.startswith("is_stale_") and (result[col] == 1).all()
+        1 for col in result.columns if col.startswith("is_stale_") and (result[col] == 1).all()
     )
     logger.info(
-        "Macro alignment complete: %d variables aligned to %d days, "
-        "%d missing, %d fully stale",
+        "Macro alignment complete: %d variables aligned to %d days, %d missing, %d fully stale",
         len(macro_dataset.indicators),
         len(daily_index),
         len(macro_dataset.missing),
@@ -308,10 +310,7 @@ def merge_macro_onto_target(
 
     # Merge -- avoid duplicate columns
     new_cols = [c for c in macro_aligned.columns if c not in target_daily.columns]
-    if new_cols:
-        merged = target_daily.join(macro_aligned[new_cols])
-    else:
-        merged = target_daily.copy()
+    merged = target_daily.join(macro_aligned[new_cols]) if new_cols else target_daily.copy()
 
     logger.info(
         "Macro data merged onto target: %d new columns",

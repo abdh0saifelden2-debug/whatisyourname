@@ -90,7 +90,7 @@ class ModelDayError:
     variable: str = ""
     predicted: float = float("nan")
     actual: float = float("nan")
-    error: float = float("nan")       # actual - predicted
+    error: float = float("nan")  # actual - predicted
     abs_error: float = float("nan")
     sq_error: float = float("nan")
     survival_mode: str = "normal"
@@ -233,7 +233,7 @@ class WFMeanReversionModel:
         if len(clean) == 0:
             return float("nan")
         last_val = float(clean.iloc[-1])
-        window_data = clean.iloc[-self._window:]
+        window_data = clean.iloc[-self._window :]
         mean_val = float(window_data.mean())
         # Partial reversion toward the mean
         predicted = last_val + self._speed * (mean_val - last_val)
@@ -286,19 +286,21 @@ def _compute_day_errors(
         else:
             err = actual_value - predicted
             abs_err = abs(err)
-            sq_err = err ** 2
+            sq_err = err**2
 
-        errors.append(ModelDayError(
-            date=day_str,
-            model_name=model.name,
-            variable=variable,
-            predicted=predicted,
-            actual=actual_value,
-            error=err,
-            abs_error=abs_err,
-            sq_error=sq_err,
-            survival_mode=survival_mode,
-        ))
+        errors.append(
+            ModelDayError(
+                date=day_str,
+                model_name=model.name,
+                variable=variable,
+                predicted=predicted,
+                actual=actual_value,
+                error=err,
+                abs_error=abs_err,
+                sq_error=sq_err,
+                survival_mode=survival_mode,
+            )
+        )
 
     return errors
 
@@ -329,14 +331,16 @@ def _aggregate_mode_scores(
         mae = float(np.mean(abs_errors))
         rmse = float(np.sqrt(np.mean(sq_errors)))
 
-        scores.append(ModelModeScore(
-            model_name=model_name,
-            survival_mode=mode,
-            variable=variable,
-            n_days=len(abs_errors),
-            mae=mae,
-            rmse=rmse,
-        ))
+        scores.append(
+            ModelModeScore(
+                model_name=model_name,
+                survival_mode=mode,
+                variable=variable,
+                n_days=len(abs_errors),
+                mae=mae,
+                rmse=rmse,
+            )
+        )
 
     # Rank within each (mode, variable) group
     mode_var_groups: dict[tuple[str, str], list[ModelModeScore]] = {}
@@ -356,6 +360,62 @@ def _aggregate_mode_scores(
 
 
 # ---------------------------------------------------------------------------
+# Named time segments (adopted from Qlib's DatasetH.segments)
+
+
+@dataclass(frozen=True)
+class Segments:
+    """Named time windows for the walk-forward loop.
+
+    Qlib declares its windows as ``{"train": (...), "valid": (...), "test": (...)}``
+    and then asks the dataset to prepare a named one. The value is that "which
+    window is this?" has an answer in one place instead of being implied by loop
+    indices.
+
+    Here the loop is inherently expanding, so only the *bounding* of the fitting
+    history needs naming. The point-in-time rule also gets a home: a training
+    window must never include data from after the day being predicted, and
+    :meth:`train_slice` enforces that by construction rather than by convention.
+
+    Passing ``Segments`` to :func:`run_walk_forward` is optional; omitting it
+    reproduces the previous behaviour exactly.
+    """
+
+    train_start: pd.Timestamp | None = None
+    """First day of the training window. ``None`` = start of the cache."""
+
+    min_history: int = _MIN_HISTORY_DAYS
+    """Warm-up days required before the first prediction."""
+
+    valid: tuple[pd.Timestamp, pd.Timestamp] | None = None
+    """Optional held-out window, for callers that want an explicit validation split."""
+
+    def train_slice(self, dates: pd.DatetimeIndex, at: int) -> slice:
+        """Return the slice of *dates* usable for fitting when predicting ``at``.
+
+        The slice stops at index ``at`` inclusive: predicting day ``at + 1`` may
+        use everything known up to and including ``at``, and nothing after it.
+        """
+        start = 0
+        if self.train_start is not None:
+            start = int(dates.searchsorted(self.train_start, side="left"))
+        end = max(start, min(at, len(dates) - 1)) + 1
+        return slice(start, end)
+
+    def describe(self) -> str:
+        """One-line human description, for logs."""
+        begin = (
+            self.train_start.date().isoformat() if self.train_start is not None else "cache start"
+        )
+        valid = (
+            f", valid {self.valid[0].date()}..{self.valid[1].date()}"
+            if self.valid is not None
+            else ""
+        )
+        return f"train {begin}..(expanding), warm-up {self.min_history}d{valid}"
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -367,6 +427,7 @@ def run_walk_forward(
     models: list[Any] | None = None,
     variables: list[str] | None = None,
     min_history: int = _MIN_HISTORY_DAYS,
+    segments: Segments | None = None,
 ) -> WalkForwardResult:
     """Run the walk-forward prediction loop.
 
@@ -388,6 +449,11 @@ def run_walk_forward(
         Variables to predict.  Defaults to ``_DEFAULT_PREDICT_VARIABLES``.
     min_history:
         Minimum history days before starting predictions.
+    segments:
+        Optional named windows. When given, its ``train_start`` bounds how far
+        back fitting may look and its ``min_history`` overrides *min_history*.
+        Omitting it keeps the previous behaviour, so existing callers are
+        unaffected.
 
     Returns
     -------
@@ -424,9 +490,18 @@ def run_walk_forward(
     n_days = len(daily_cache)
     dates = daily_cache.index
 
+    # A named-window override, when supplied. `min_history` is taken from the
+    # segments object so the warm-up is stated in one place rather than split
+    # between the argument and the object.
+    if segments is not None:
+        min_history = min(segments.min_history, max(3, n_days // 3))
+        logger.info("Walk-forward segments: %s", segments.describe())
+
     logger.info(
         "Starting walk-forward: %d days, %d variables, %d models",
-        n_days, len(variables), len(models),
+        n_days,
+        len(variables),
+        len(models),
     )
 
     all_day_errors: list[ModelDayError] = []
@@ -445,14 +520,22 @@ def run_walk_forward(
                 for var in variables:
                     if var not in daily_cache.columns:
                         continue
-                    history = daily_cache[var].iloc[:t + 1]
+                    # Bound the fitting window by the named segments when given.
+                    # `train_slice` stops at t inclusive, so the model can never
+                    # be fitted on a day later than the one being predicted.
+                    train_win = (
+                        segments.train_slice(dates, t) if segments is not None else slice(0, t + 1)
+                    )
+                    history = daily_cache[var].iloc[train_win]
                     for model in models:
                         try:
                             model.fit(history)
                         except Exception as exc:
                             logger.debug(
                                 "Retrain failed for %s on %s: %s",
-                                model.name, var, exc,
+                                model.name,
+                                var,
+                                exc,
                             )
 
             # Predict day t+1 for each variable
@@ -460,11 +543,16 @@ def run_walk_forward(
                 if var not in daily_cache.columns:
                     continue
 
-                history = daily_cache[var].iloc[:t + 1]
+                history = daily_cache[var].iloc[: t + 1]
                 actual_value = float(daily_cache[var].iloc[t + 1])
 
                 day_errors = _compute_day_errors(
-                    models, history, actual_value, day_str, var, mode,
+                    models,
+                    history,
+                    actual_value,
+                    day_str,
+                    var,
+                    mode,
                 )
                 all_day_errors.extend(day_errors)
 
@@ -549,9 +637,7 @@ def get_mode_weights_from_walk_forward(
 
         # Inverse-MAE weighting
         min_mae = 1e-10
-        inv_mae = {
-            name: 1.0 / max(mae, min_mae) for name, mae in avg_mae.items()
-        }
+        inv_mae = {name: 1.0 / max(mae, min_mae) for name, mae in avg_mae.items()}
         total = sum(inv_mae.values())
         if total > 0:
             result[mode] = {name: w / total for name, w in inv_mae.items()}
@@ -611,7 +697,7 @@ def aggregate_forward_pass_errors(
         model = entry.get("model_name", "unknown")
         predicted = entry.get("predicted")
         actual = entry.get("actual")
-        var = entry.get("variable", target_variable)
+        entry.get("variable", target_variable)
 
         if predicted is None or actual is None:
             continue
@@ -668,10 +754,7 @@ def compute_mode_confidence_sets(
             from arch.bootstrap import MCS as ArchMCS
 
             # Build loss DataFrame (columns = models, rows = days)
-            losses_dict = {
-                name: errs[:min_len]
-                for name, errs in model_sq_errors.items()
-            }
+            losses_dict = {name: errs[:min_len] for name, errs in model_sq_errors.items()}
             losses_df = _pd.DataFrame(losses_dict)
 
             mcs = ArchMCS(losses_df, size=significance)
@@ -681,7 +764,10 @@ def compute_mode_confidence_sets(
                 mode_mcs[mode] = included
                 logger.info(
                     "MCS for mode '%s': %d/%d models in confidence set: %s",
-                    mode, len(included), len(model_names), included,
+                    mode,
+                    len(included),
+                    len(model_names),
+                    included,
                 )
             else:
                 mode_mcs[mode] = model_names

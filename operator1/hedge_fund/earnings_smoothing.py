@@ -114,7 +114,9 @@ def compute_earnings_smoothing(
     try:
         ni_series = extract_quarterly_series(income_df, "net_income", n_periods)
         ocf_series = extract_quarterly_series(cashflow_df, "operating_cash_flow", n_periods)
-        rev_series = extract_quarterly_series(income_df, "revenue", n_periods * 4)  # more for Benford
+        rev_series = extract_quarterly_series(
+            income_df, "revenue", n_periods * 4
+        )  # more for Benford
         eps_series = extract_quarterly_series(income_df, "eps", n_periods)
         if eps_series.empty:
             eps_series = extract_quarterly_series(income_df, "eps_diluted", n_periods)
@@ -229,7 +231,9 @@ def compute_earnings_smoothing(
         # Narrative
         parts = []
         if result.earnings_vol_ratio is not None and result.earnings_vol_ratio < 0.5:
-            parts.append(f"NI/OCF volatility ratio {result.earnings_vol_ratio:.2f} (earnings suspiciously smooth)")
+            parts.append(
+                f"NI/OCF volatility ratio {result.earnings_vol_ratio:.2f} (earnings suspiciously smooth)"
+            )
         if result.benford_deviation is not None and result.benford_deviation > 15.51:
             parts.append(f"Benford deviation chi2={result.benford_deviation:.1f} (significant)")
         if result.beneish_probability is not None and result.beneish_probability > -2.22:
@@ -273,15 +277,18 @@ def compute_earnings_smoothing(
                     _aqi = 1.0  # default (requires detailed asset quality data)
                     _depi = 1.0  # default (requires detailed depreciation data)
 
-                    m5 = (-6.065
-                          + 0.823 * _dsri
-                          + 0.906 * _gmii
-                          + 0.593 * _aqi
-                          + 0.717 * _sgi
-                          + 0.107 * _depi)
+                    m5 = (
+                        -6.065
+                        + 0.823 * _dsri
+                        + 0.906 * _gmii
+                        + 0.593 * _aqi
+                        + 0.717 * _sgi
+                        + 0.107 * _depi
+                    )
                     result.beneish_m5_score = round(m5, 4)
 
                     import math
+
                     prob_m5 = 1.0 / (1.0 + math.exp(-m5))
                     result.beneish_m5_probability = round(prob_m5, 4)
 
@@ -289,10 +296,12 @@ def compute_earnings_smoothing(
                     if m8 is not None:
                         m8_flag = m8 > -2.22
                         m5_flag = m5 > -2.22
-                        result.beneish_m5_m8_agreement = (m8_flag == m5_flag)
+                        result.beneish_m5_m8_agreement = m8_flag == m5_flag
 
                     if result.beneish_m5_probability > 0.5:
-                        parts.append(f"Beneish M5 P(manipulator)={result.beneish_m5_probability:.0%}")
+                        parts.append(
+                            f"Beneish M5 P(manipulator)={result.beneish_m5_probability:.0%}"
+                        )
         except Exception as _m5_exc:
             logger.debug("Beneish M5 computation failed: %s", _m5_exc)
 

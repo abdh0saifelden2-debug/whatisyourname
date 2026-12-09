@@ -94,9 +94,7 @@ def fetch_ohlcv_baostock(
         )
 
         if rs.error_code != "0":
-            logger.warning(
-                "baostock query failed for %s: %s", bs_code, rs.error_msg
-            )
+            logger.warning("baostock query failed for %s: %s", bs_code, rs.error_msg)
             bs.logout()
             return pd.DataFrame()
 

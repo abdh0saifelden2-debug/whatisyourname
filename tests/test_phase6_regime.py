@@ -13,6 +13,7 @@ import pandas as pd
 # Helpers for building synthetic test data
 # ---------------------------------------------------------------------------
 
+
 def _make_daily_index(days: int = 250) -> pd.DatetimeIndex:
     """Return a business-day index long enough for regime detection."""
     return pd.bdate_range(start="2023-01-02", periods=days, name="date")
@@ -29,38 +30,45 @@ def _make_regime_cache(days: int = 250, *, seed: int = 42) -> pd.DataFrame:
     idx = _make_daily_index(days)
     mid = days // 2
 
-    returns = np.concatenate([
-        np.random.randn(mid) * 0.005,     # low-vol regime
-        np.random.randn(days - mid) * 0.03,  # high-vol regime
-    ])
+    returns = np.concatenate(
+        [
+            np.random.randn(mid) * 0.005,  # low-vol regime
+            np.random.randn(days - mid) * 0.03,  # high-vol regime
+        ]
+    )
 
     close = 100 + np.cumsum(returns * 100)
 
-    volatility = np.concatenate([
-        np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
-        np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
-    ])
+    volatility = np.concatenate(
+        [
+            np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
+            np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
+        ]
+    )
 
-    df = pd.DataFrame({
-        "close": close,
-        "return_1d": returns,
-        "volatility_21d": volatility,
-        "current_ratio": np.full(days, 1.5),
-        "debt_to_equity_abs": np.full(days, 1.0),
-        "fcf_yield": np.full(days, 0.05),
-        "drawdown_252d": np.full(days, -0.10),
-        "cash_ratio": np.full(days, 0.8),
-        "cash_and_equivalents": np.full(days, 400_000.0),
-        "free_cash_flow": np.full(days, 200_000.0),
-        "free_cash_flow_ttm_asof": np.full(days, 200_000.0),
-        "operating_cash_flow": np.full(days, 300_000.0),
-        "net_debt": np.full(days, 100_000.0),
-        "net_debt_to_ebitda": np.full(days, 0.3),
-        "total_debt_asof": np.full(days, 500_000.0),
-        "gross_margin": np.full(days, 0.6),
-        "operating_margin": np.full(days, 0.3),
-        "net_margin": np.full(days, 0.2),
-    }, index=idx)
+    df = pd.DataFrame(
+        {
+            "close": close,
+            "return_1d": returns,
+            "volatility_21d": volatility,
+            "current_ratio": np.full(days, 1.5),
+            "debt_to_equity_abs": np.full(days, 1.0),
+            "fcf_yield": np.full(days, 0.05),
+            "drawdown_252d": np.full(days, -0.10),
+            "cash_ratio": np.full(days, 0.8),
+            "cash_and_equivalents": np.full(days, 400_000.0),
+            "free_cash_flow": np.full(days, 200_000.0),
+            "free_cash_flow_ttm_asof": np.full(days, 200_000.0),
+            "operating_cash_flow": np.full(days, 300_000.0),
+            "net_debt": np.full(days, 100_000.0),
+            "net_debt_to_ebitda": np.full(days, 0.3),
+            "total_debt_asof": np.full(days, 500_000.0),
+            "gross_margin": np.full(days, 0.6),
+            "operating_margin": np.full(days, 0.3),
+            "net_margin": np.full(days, 0.2),
+        },
+        index=idx,
+    )
 
     return df
 
@@ -83,11 +91,14 @@ def _make_causal_cache(days: int = 200, *, seed: int = 42) -> pd.DataFrame:
 
     var_c = np.cumsum(np.random.randn(days) * 0.01)
 
-    return pd.DataFrame({
-        "var_a": var_a,
-        "var_b": var_b,
-        "var_c": var_c,
-    }, index=idx)
+    return pd.DataFrame(
+        {
+            "var_a": var_a,
+            "var_b": var_b,
+            "var_c": var_c,
+        },
+        index=idx,
+    )
 
 
 # ===========================================================================
@@ -100,16 +111,19 @@ class TestRegimeDetectorInit(unittest.TestCase):
 
     def test_default_n_regimes(self):
         from operator1.models.regime_detector import DEFAULT_N_REGIMES, RegimeDetector
+
         det = RegimeDetector()
         self.assertEqual(det.n_regimes, DEFAULT_N_REGIMES)
 
     def test_custom_n_regimes(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector(n_regimes=3)
         self.assertEqual(det.n_regimes, 3)
 
     def test_result_starts_empty(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         res = det.result
         self.assertFalse(res.hmm_fitted)
@@ -134,6 +148,7 @@ class TestHMM(unittest.TestCase):
     def test_hmm_missing_import_graceful(self):
         """When hmmlearn is not installed, fit_hmm returns (None, None)."""
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         returns, vol = self._make_returns_vol()
 
@@ -148,6 +163,7 @@ class TestHMM(unittest.TestCase):
     def test_hmm_insufficient_data(self):
         """HMM should return None with too few observations."""
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         short_ret = np.random.randn(10) * 0.02
         short_vol = np.abs(np.random.randn(10) * 0.1)
@@ -160,6 +176,7 @@ class TestHMM(unittest.TestCase):
     def test_hmm_all_nan(self):
         """HMM should gracefully handle all-NaN input."""
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         nan_arr = np.full(100, np.nan)
         regimes, _probs = det.fit_hmm(nan_arr, nan_arr)
@@ -168,6 +185,7 @@ class TestHMM(unittest.TestCase):
     def test_hmm_with_nans_in_middle(self):
         """HMM should handle sparse NaN values by dropping them."""
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         returns, vol = self._make_returns_vol(200)
         # Inject some NaNs.
@@ -183,6 +201,7 @@ class TestGMM(unittest.TestCase):
 
     def test_gmm_insufficient_data(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         short = np.random.randn(5)
         result = det.fit_gmm(short)
@@ -191,6 +210,7 @@ class TestGMM(unittest.TestCase):
 
     def test_gmm_all_nan(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         result = det.fit_gmm(np.full(100, np.nan))
         self.assertIsNone(result)
@@ -203,6 +223,7 @@ class TestGMM(unittest.TestCase):
             self.skipTest("scikit-learn not installed")
 
         from operator1.models.regime_detector import RegimeDetector
+
         np.random.seed(42)
         returns = np.random.randn(200) * 0.02
         det = RegimeDetector(n_regimes=3)
@@ -219,6 +240,7 @@ class TestPELT(unittest.TestCase):
 
     def test_pelt_insufficient_data(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         result = det.detect_breakpoints_pelt(np.random.randn(5))
         self.assertEqual(result, [])
@@ -226,6 +248,7 @@ class TestPELT(unittest.TestCase):
 
     def test_pelt_all_nan(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         result = det.detect_breakpoints_pelt(np.full(100, np.nan))
         self.assertEqual(result, [])
@@ -238,6 +261,7 @@ class TestPELT(unittest.TestCase):
             self.skipTest("ruptures not installed")
 
         from operator1.models.regime_detector import RegimeDetector
+
         np.random.seed(42)
         # Create two distinct segments.
         seg1 = np.random.randn(100) + 10.0
@@ -261,6 +285,7 @@ class TestPELT(unittest.TestCase):
             self.skipTest("ruptures not installed")
 
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         series = np.random.randn(100)
         bkps = det.detect_breakpoints_pelt(series)
@@ -274,12 +299,14 @@ class TestBCP(unittest.TestCase):
 
     def test_bcp_insufficient_data(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         result = det.detect_breakpoints_bcp(np.random.randn(5))
         self.assertEqual(result, [])
 
     def test_bcp_all_nan(self):
         from operator1.models.regime_detector import RegimeDetector
+
         det = RegimeDetector()
         result = det.detect_breakpoints_bcp(np.full(100, np.nan))
         self.assertEqual(result, [])
@@ -287,6 +314,7 @@ class TestBCP(unittest.TestCase):
     def test_bcp_online_detects_shift(self):
         """BCP should detect a mean shift using the online algorithm."""
         from operator1.models.regime_detector import RegimeDetector
+
         np.random.seed(42)
         # Use a moderate shift (~3 sigma) that the online BCP can detect
         # without numerical underflow issues.
@@ -309,6 +337,7 @@ class TestBCP(unittest.TestCase):
     def test_bcp_online_pure_numpy(self):
         """BCP online implementation uses only numpy (no pymc needed)."""
         from operator1.models.regime_detector import RegimeDetector
+
         np.random.seed(42)
         series = np.random.randn(100)
 
@@ -320,6 +349,7 @@ class TestBCP(unittest.TestCase):
 
     def test_bcp_returns_list_of_ints(self):
         from operator1.models.regime_detector import RegimeDetector
+
         np.random.seed(42)
         series = np.random.randn(60)
         det = RegimeDetector()
@@ -349,12 +379,14 @@ class TestRegimeLabelMapping(unittest.TestCase):
 
         np.random.seed(42)
         regimes = np.array([0] * 25 + [1] * 25 + [2] * 25 + [3] * 25)
-        returns = np.concatenate([
-            np.random.randn(25) * 0.01 - 0.05,  # regime 0: most negative
-            np.random.randn(25) * 0.01 - 0.01,  # regime 1
-            np.random.randn(25) * 0.01 + 0.01,  # regime 2
-            np.random.randn(25) * 0.01 + 0.05,  # regime 3: most positive
-        ])
+        returns = np.concatenate(
+            [
+                np.random.randn(25) * 0.01 - 0.05,  # regime 0: most negative
+                np.random.randn(25) * 0.01 - 0.01,  # regime 1
+                np.random.randn(25) * 0.01 + 0.01,  # regime 2
+                np.random.randn(25) * 0.01 + 0.05,  # regime 3: most positive
+            ]
+        )
 
         mapping = _order_regimes_by_mean_return(regimes, returns, 4)
 
@@ -393,8 +425,13 @@ class TestDetectRegimesAndBreaks(unittest.TestCase):
 
         new_cols = set(cache.columns) - original_cols
         # Should have at least these columns.
-        expected = {"regime_hmm", "regime_gmm", "regime_label",
-                    "structural_break", "breakpoint_method"}
+        expected = {
+            "regime_hmm",
+            "regime_gmm",
+            "regime_label",
+            "structural_break",
+            "breakpoint_method",
+        }
         self.assertTrue(expected.issubset(new_cols), f"Missing: {expected - new_cols}")
 
     def test_structural_break_is_binary(self):
@@ -437,6 +474,7 @@ class TestDetectRegimesAndBreaks(unittest.TestCase):
             RegimeDetector,
             detect_regimes_and_breaks,
         )
+
         cache = _make_regime_cache(100)
         _, detector = detect_regimes_and_breaks(cache, n_regimes=2)
         self.assertIsInstance(detector, RegimeDetector)
@@ -494,9 +532,7 @@ class TestGrangerCausality(unittest.TestCase):
         from operator1.models.causality import compute_granger_causality
 
         cache = _make_causal_cache()
-        matrix = compute_granger_causality(
-            cache, ["var_a", "var_b", "nonexistent"]
-        )
+        matrix = compute_granger_causality(cache, ["var_a", "var_b", "nonexistent"])
         # nonexistent should be dropped.
         self.assertIn("var_a", matrix.index)
         self.assertIn("var_b", matrix.index)
@@ -521,13 +557,12 @@ class TestGrangerCausality(unittest.TestCase):
         from operator1.models.causality import compute_granger_causality
 
         cache = _make_causal_cache(500, seed=42)
-        matrix = compute_granger_causality(
-            cache, ["var_a", "var_b", "var_c"], max_lag=3
-        )
+        matrix = compute_granger_causality(cache, ["var_a", "var_b", "var_c"], max_lag=3)
 
         # var_b -> var_a should be significant.
         self.assertEqual(
-            matrix.loc["var_a", "var_b"], 1,
+            matrix.loc["var_a", "var_b"],
+            1,
             "Expected var_b to Granger-cause var_a",
         )
 
@@ -548,11 +583,14 @@ class TestGrangerCausality(unittest.TestCase):
 
         cache = _make_causal_cache()
 
-        with patch.dict(sys.modules, {
-            "statsmodels": None,
-            "statsmodels.tsa": None,
-            "statsmodels.tsa.stattools": None,
-        }):
+        with patch.dict(
+            sys.modules,
+            {
+                "statsmodels": None,
+                "statsmodels.tsa": None,
+                "statsmodels.tsa.stattools": None,
+            },
+        ):
             # The function should catch the ImportError internally.
             matrix = compute_granger_causality(cache, ["var_a", "var_b"])
 
@@ -653,9 +691,7 @@ class TestRunCausalityAnalysis(unittest.TestCase):
         from operator1.models.causality import run_causality_analysis
 
         cache = _make_causal_cache(100)
-        matrix, strong_vars = run_causality_analysis(
-            cache, ["var_a", "var_b", "var_c"]
-        )
+        matrix, strong_vars = run_causality_analysis(cache, ["var_a", "var_b", "var_c"])
         self.assertIsInstance(matrix, pd.DataFrame)
         self.assertIsInstance(strong_vars, list)
 
@@ -692,8 +728,12 @@ class TestRegimeAndCausalityIntegration(unittest.TestCase):
 
         # Step 2: Causality on financial variables.
         financial_vars = [
-            "return_1d", "volatility_21d", "current_ratio",
-            "debt_to_equity_abs", "fcf_yield", "gross_margin",
+            "return_1d",
+            "volatility_21d",
+            "current_ratio",
+            "debt_to_equity_abs",
+            "fcf_yield",
+            "gross_margin",
         ]
         matrix, strong_vars = run_causality_analysis(
             cache,

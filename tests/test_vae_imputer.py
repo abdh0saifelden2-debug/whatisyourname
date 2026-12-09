@@ -19,6 +19,7 @@ import pandas as pd
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_daily_index(days: int = 60) -> pd.DatetimeIndex:
     return pd.bdate_range(start="2024-01-02", periods=days, name="date")
 
@@ -102,11 +103,13 @@ def _make_feature_df(days: int = 60, missing_frac: float = 0.0) -> pd.DataFrame:
 # Unit tests: VAE module internals
 # ===========================================================================
 
+
 class TestVAETorchCheck(unittest.TestCase):
     """Verify torch availability check."""
 
     def test_check_torch_available(self):
         from operator1.estimation.vae_imputer import _check_torch_available
+
         # Should return True if torch is installed (it is in requirements)
         result = _check_torch_available()
         self.assertIsInstance(result, bool)
@@ -215,6 +218,7 @@ class TestNormalization(unittest.TestCase):
 # Integration tests: train_and_impute_vae
 # ===========================================================================
 
+
 class TestVAETrainAndImpute(unittest.TestCase):
     """Test the full VAE training and imputation pipeline."""
 
@@ -231,8 +235,13 @@ class TestVAETrainAndImpute(unittest.TestCase):
         df = _make_feature_df(days=60, missing_frac=0.3)
         target_vars = ["revenue", "gross_profit"]
         feature_cols = [
-            "close", "return_1d", "total_assets", "total_liabilities",
-            "total_equity", "market_cap", "volatility_21d",
+            "close",
+            "return_1d",
+            "total_assets",
+            "total_liabilities",
+            "total_equity",
+            "market_cap",
+            "volatility_21d",
         ]
 
         result = train_and_impute_vae(
@@ -297,7 +306,10 @@ class TestVAETrainAndImpute(unittest.TestCase):
         df = _make_feature_df(days=60, missing_frac=0.2)
         target_vars = ["revenue", "gross_profit", "ebit"]
         feature_cols = [
-            "close", "return_1d", "total_assets", "total_liabilities",
+            "close",
+            "return_1d",
+            "total_assets",
+            "total_liabilities",
             "total_equity",
         ]
 
@@ -318,6 +330,7 @@ class TestVAETrainAndImpute(unittest.TestCase):
 # Integration tests: run_estimation with imputer_method="vae"
 # ===========================================================================
 
+
 class TestEstimationWithVAE(unittest.TestCase):
     """Test the full estimation pipeline using the VAE backend."""
 
@@ -335,7 +348,9 @@ class TestEstimationWithVAE(unittest.TestCase):
         variables = ["revenue", "gross_profit", "total_assets"]
 
         result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="vae",
+            df,
+            variables=variables,
+            imputer_method="vae",
         )
 
         # Should have estimation output columns
@@ -359,7 +374,9 @@ class TestEstimationWithVAE(unittest.TestCase):
         variables = ["revenue"]
 
         result_df, _coverage = run_estimation(
-            df, variables=variables, imputer_method="bayesian_ridge",
+            df,
+            variables=variables,
+            imputer_method="bayesian_ridge",
         )
 
         self.assertIn("revenue_final", result_df.columns)
@@ -373,7 +390,9 @@ class TestEstimationWithVAE(unittest.TestCase):
         variables = ["revenue"]
 
         result_df, _coverage = run_estimation(
-            df, variables=variables, imputer_method="vae",
+            df,
+            variables=variables,
+            imputer_method="vae",
         )
 
         # Should still produce valid output via fallback
@@ -383,6 +402,7 @@ class TestEstimationWithVAE(unittest.TestCase):
 # ===========================================================================
 # Cache tests
 # ===========================================================================
+
 
 class TestVAEModelCache(unittest.TestCase):
     """Test VAE model caching and reloading."""
@@ -397,6 +417,7 @@ class TestVAEModelCache(unittest.TestCase):
         """Should return None when no cache directory exists."""
         import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import load_cached_vae_model
+
         original_dir = vae_mod._VAE_CACHE_DIR
         vae_mod._VAE_CACHE_DIR = "/tmp/nonexistent_vae_cache_xyz"
         try:

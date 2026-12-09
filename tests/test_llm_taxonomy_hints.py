@@ -23,14 +23,12 @@ from operator1.clients.pit_registry import MARKETS
 # 1. Coverage: every registered market should have a taxonomy hint
 # ---------------------------------------------------------------------------
 
+
 class TestTaxonomyHintCoverage:
     """Ensure taxonomy hints exist for all PIT registry markets."""
 
     def test_all_registered_markets_have_hints(self):
-        missing = [
-            mid for mid in MARKETS
-            if mid not in _MARKET_TAXONOMY_HINTS
-        ]
+        missing = [mid for mid in MARKETS if mid not in _MARKET_TAXONOMY_HINTS]
         assert not missing, (
             f"Markets missing taxonomy hints: {missing}. "
             "Add entries to _MARKET_TAXONOMY_HINTS in llm_filing_extractor.py."
@@ -43,9 +41,7 @@ class TestTaxonomyHintCoverage:
     def test_hints_mention_currency(self):
         """Each hint should mention the filing currency."""
         for market_id, hint in _MARKET_TAXONOMY_HINTS.items():
-            assert "Currency:" in hint, (
-                f"Taxonomy hint for '{market_id}' does not mention Currency"
-            )
+            assert "Currency:" in hint, f"Taxonomy hint for '{market_id}' does not mention Currency"
 
     def test_hints_mention_standard(self):
         """Each hint should mention the accounting standard."""
@@ -57,14 +53,13 @@ class TestTaxonomyHintCoverage:
     def test_hints_mention_language(self):
         """Each hint should mention the filing language."""
         for market_id, hint in _MARKET_TAXONOMY_HINTS.items():
-            assert "Language:" in hint, (
-                f"Taxonomy hint for '{market_id}' does not mention Language"
-            )
+            assert "Language:" in hint, f"Taxonomy hint for '{market_id}' does not mention Language"
 
 
 # ---------------------------------------------------------------------------
 # 2. get_taxonomy_hint() API
 # ---------------------------------------------------------------------------
+
 
 class TestGetTaxonomyHint:
     """Test the public get_taxonomy_hint() function."""
@@ -83,10 +78,18 @@ class TestGetTaxonomyHint:
         hint = get_taxonomy_hint("")
         assert hint == ""
 
-    @pytest.mark.parametrize("market_id", [
-        "us_sec_edgar", "jp_jquants", "cn_sse", "br_cvm",
-        "tw_mops", "hk_hkex", "sa_tadawul",
-    ])
+    @pytest.mark.parametrize(
+        "market_id",
+        [
+            "us_sec_edgar",
+            "jp_jquants",
+            "cn_sse",
+            "br_cvm",
+            "tw_mops",
+            "hk_hkex",
+            "sa_tadawul",
+        ],
+    )
     def test_non_english_markets_have_local_terms(self, market_id):
         """Markets with non-English filings should include local-language keywords."""
         hint = get_taxonomy_hint(market_id)
@@ -98,6 +101,7 @@ class TestGetTaxonomyHint:
 # ---------------------------------------------------------------------------
 # 3. Prompt injection
 # ---------------------------------------------------------------------------
+
 
 class TestPromptInjection:
     """Verify taxonomy hints are injected into the extraction prompt."""
@@ -129,6 +133,7 @@ class TestPromptInjection:
 # ---------------------------------------------------------------------------
 # 4. Integration: _extract_via_llm uses the hint
 # ---------------------------------------------------------------------------
+
 
 class _FakeLLM:
     """Fake LLM client that captures the prompt it receives."""

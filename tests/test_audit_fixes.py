@@ -32,10 +32,16 @@ def test_config_json_write_uses_utf8(tmp_path, monkeypatch):
     assert 'open(config_path, encoding="utf-8")' in src
 
 
-def test_sf_does_not_swallow_interrupts():
-
-    path = Path(__file__).resolve().parents[1] / "run_full_backtest_part4.py"
-    src = path.read_text(encoding="utf-8")
-    # The bare except must be gone; only TypeError/ValueError are caught.
-    assert "except:" not in src
-    assert "except (TypeError, ValueError): return None" in src
+# REMOVED 2026-12: `test_sf_does_not_swallow_interrupts`.
+#
+# It read run_full_backtest_part4.py as text and asserted a bare `except:` had
+# been removed from that script's `_sf()` helper. The script was deleted: it was
+# a Roo-agent timeout workaround whose own header told you to run
+# `backtest_runner.py --stage 1` first, and which re-ran the same 10 models by
+# hand. The behaviour it guarded is not lost -- a safe-float helper exists in
+# five places in real code (hedge_fund/types.py::_sf, prediction_aggregator.py,
+# profile_builder.py, options_signals.py, backtest_runner.py::_safe_float), all
+# of which already catch only TypeError/ValueError.
+#
+# Deleted rather than kept failing: a test that reads a file nobody ships tests
+# nothing. Recorded here so the removal is a decision, not an oversight.
