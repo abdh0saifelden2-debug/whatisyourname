@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import logging
@@ -195,7 +196,7 @@ def check_dependencies() -> tuple[dict[str, bool], dict[str, str], float]:
     dep_status: dict[str, bool] = {}
     dep_versions: dict[str, str] = {}
 
-    for stage_name, packages in DEPENDENCY_STAGES.items():
+    for packages in DEPENDENCY_STAGES.values():
         for import_name, pip_name in packages:
             try:
                 mod = __import__(import_name)
@@ -1126,14 +1127,16 @@ def render_run_monitor(compact: bool = False) -> _RunMonitor:
 
 def _render_live_run_banner() -> None:
     """One-line run banner on the Home tab, hidden while idle."""
-    with ui.card().classes("w-full p-3 mb-4 border-l-4") as card:
-        with ui.row().classes("w-full items-center gap-3"):
-            play_icon = ui.icon("play_circle").classes("text-xl")
-            error_icon = ui.icon("error").classes("text-xl text-red-400")
-            error_icon.set_visibility(False)
-            label = ui.label("").classes("text-sm flex-1")
-            elapsed = ui.label("").classes("text-xs text-gray-400")
-            progress = ui.linear_progress(value=0, show_value=False).classes("w-40")
+    with (
+        ui.card().classes("w-full p-3 mb-4 border-l-4") as card,
+        ui.row().classes("w-full items-center gap-3"),
+    ):
+        play_icon = ui.icon("play_circle").classes("text-xl")
+        error_icon = ui.icon("error").classes("text-xl text-red-400")
+        error_icon.set_visibility(False)
+        label = ui.label("").classes("text-sm flex-1")
+        elapsed = ui.label("").classes("text-xs text-gray-400")
+        progress = ui.linear_progress(value=0, show_value=False).classes("w-40")
 
     # The banner must exist even when idle: a run can be started from another
     # browser tab, and the timer has to be able to reveal it.
@@ -1189,7 +1192,7 @@ def render_analyze():
         # NiceGUI renders the widget on construction; the handle is not read back.
         ui.select(
             options=provider_options,
-            value=state.llm_provider or list(provider_options.keys())[0],
+            value=state.llm_provider or next(iter(provider_options)),
             on_change=lambda e: setattr(state, "llm_provider", e.value),
         ).classes("w-64")
     else:
@@ -1240,67 +1243,73 @@ def render_analyze():
                   on_change=lambda e: setattr(state, "gen_pdf", e.value))
 
     # Advanced options (expandable)
-    _adv = {"years": 2.0, "end_date": "", "pit_mode": "report_date", "output_dir": "cache", "verbose": False, "skip_report": False}
+    _adv = {"years": 2.0, "end_date": "", "output_dir": "cache", "verbose": False, "skip_report": False}
 
-    with ui.expansion("Advanced Options", icon="settings").classes("w-full mt-2"):
-        with ui.column().classes("gap-3 p-2"):
-            with ui.row().classes("items-center gap-4"):
-                ui.label("Lookback years").classes("w-40 text-sm")
-                ui.number(value=_adv["years"], step=0.5, format="%.1f",
-                          on_change=lambda e: _adv.update({"years": e.value})).classes("w-24")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("End date (backtest)").classes("w-40 text-sm")
-                ui.input(value="", placeholder="YYYY-MM-DD (empty = today)",
-                         on_change=lambda e: _adv.update({"end_date": e.value})).classes("w-48")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("PIT alignment").classes("w-40 text-sm")
-                ui.select(options={"report_date": "Report Date (default)", "filing_date": "Filing Date (strict PIT)"},
-                          value="report_date",
-                          on_change=lambda e: _adv.update({"pit_mode": e.value})).classes("w-48")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("Output directory").classes("w-40 text-sm")
-                ui.input(value="cache",
-                         on_change=lambda e: _adv.update({"output_dir": e.value})).classes("w-48")
-            ui.switch("Skip report generation",
-                      value=False,
-                      on_change=lambda e: _adv.update({"skip_report": e.value}))
-            ui.switch("Verbose debug logging",
-                      value=False,
-                      on_change=lambda e: _adv.update({"verbose": e.value}))
+    with (
+        ui.expansion("Advanced Options", icon="settings").classes("w-full mt-2"),
+        ui.column().classes("gap-3 p-2"),
+    ):
+        with ui.row().classes("items-center gap-4"):
+            ui.label("Lookback years").classes("w-40 text-sm")
+            ui.number(value=_adv["years"], step=0.5, format="%.1f",
+                      on_change=lambda e: _adv.update({"years": e.value})).classes("w-24")
+        with ui.row().classes("items-center gap-4"):
+            ui.label("End date (backtest)").classes("w-40 text-sm")
+            ui.input(value="", placeholder="YYYY-MM-DD (empty = today)",
+                     on_change=lambda e: _adv.update({"end_date": e.value})).classes("w-48")
+        with ui.row().classes("items-center gap-4"):
+            ui.label("PIT alignment").classes("w-40 text-sm")
+            # There is no longer a switch: `main.py` removed `--pit-mode` and
+            # the shared merge is always point-in-time. The old select still
+            # sent `--pit-mode report_date`, which argparse rejected outright,
+            # so every Dashboard "Run Analysis" failed before starting.
+            ui.label("Filing date (strict PIT, no override)").classes(
+                "text-xs text-green-400"
+            )
+        with ui.row().classes("items-center gap-4"):
+            ui.label("Output directory").classes("w-40 text-sm")
+            ui.input(value="cache",
+                     on_change=lambda e: _adv.update({"output_dir": e.value})).classes("w-48")
+        ui.switch("Skip report generation",
+                  value=False,
+                  on_change=lambda e: _adv.update({"skip_report": e.value}))
+        ui.switch("Verbose debug logging",
+                  value=False,
+                  on_change=lambda e: _adv.update({"verbose": e.value}))
 
-            ui.separator().classes("my-2")
-            ui.label("Performance Settings").classes("text-sm font-bold text-gray-300")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("Forecasting mode").classes("w-40 text-sm")
-                ui.select(
-                    options={
-                        "fast": "Fast (~13s, ETS ensemble)",
-                        "full": "Full (~30s, parallel + batched LSTM)",
-                    },
-                    value=_get_config_value("forecasting", "mode", "fast"),
-                    on_change=lambda e: _set_config_value("forecasting", "mode", e.value),
-                ).classes("w-56")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("Frequency pipeline").classes("w-40 text-sm")
-                ui.select(
-                    options={
-                        "parallel": "Parallel (fast, 4+ cores)",
-                        "sequential": "Sequential (low memory)",
-                    },
-                    value=_get_config_value("frequency_pipeline", "mode", "parallel"),
-                    on_change=lambda e: _set_config_value("frequency_pipeline", "mode", e.value),
-                ).classes("w-56")
-            with ui.row().classes("items-center gap-4"):
-                ui.label("LLM key rotation").classes("w-40 text-sm")
-                ui.select(
-                    options={
-                        "auto": "Auto-detect (default)",
-                        "per_call": "Per-call (free-tier keys)",
-                        "on_failure": "On-failure (paid keys)",
-                    },
-                    value=_get_config_value("llm_key_rotation", None, "auto"),
-                    on_change=lambda e: _set_config_value("llm_key_rotation", None, e.value),
-                ).classes("w-56")
+        ui.separator().classes("my-2")
+        ui.label("Performance Settings").classes("text-sm font-bold text-gray-300")
+        with ui.row().classes("items-center gap-4"):
+            ui.label("Forecasting mode").classes("w-40 text-sm")
+            ui.select(
+                options={
+                    "fast": "Fast (~13s, ETS ensemble)",
+                    "full": "Full (~30s, parallel + batched LSTM)",
+                },
+                value=_get_config_value("forecasting", "mode", "fast"),
+                on_change=lambda e: _set_config_value("forecasting", "mode", e.value),
+            ).classes("w-56")
+        with ui.row().classes("items-center gap-4"):
+            ui.label("Frequency pipeline").classes("w-40 text-sm")
+            ui.select(
+                options={
+                    "parallel": "Parallel (fast, 4+ cores)",
+                    "sequential": "Sequential (low memory)",
+                },
+                value=_get_config_value("frequency_pipeline", "mode", "parallel"),
+                on_change=lambda e: _set_config_value("frequency_pipeline", "mode", e.value),
+            ).classes("w-56")
+        with ui.row().classes("items-center gap-4"):
+            ui.label("LLM key rotation").classes("w-40 text-sm")
+            ui.select(
+                options={
+                    "auto": "Auto-detect (default)",
+                    "per_call": "Per-call (free-tier keys)",
+                    "on_failure": "On-failure (paid keys)",
+                },
+                value=_get_config_value("llm_key_rotation", None, "auto"),
+                on_change=lambda e: _set_config_value("llm_key_rotation", None, e.value),
+            ).classes("w-56")
 
     ui.separator()
 
@@ -1324,7 +1333,6 @@ def render_analyze():
             "--market", state.market_id,
             "--company", state.company,
             "--years", str(_adv.get("years", 2.0)),
-            "--pit-mode", _adv.get("pit_mode", "report_date"),
             "--output-dir", _adv.get("output_dir", "cache"),
         ]
         if state.skip_linked:
@@ -1444,7 +1452,7 @@ def _update_markets(region: str, market_select):
     options = {m["id"]: m["label"] for m in markets}
     market_select.options = options
     if options:
-        first_id = list(options.keys())[0]
+        first_id = next(iter(options))
         market_select.value = state.market_id if state.market_id in options else first_id
         state.market_id = market_select.value
     market_select.update()
@@ -2383,10 +2391,10 @@ def render_health():
     health_data = {}
     health_path = Path("cache/wrapper_health.json")
     if health_path.exists():
-        try:
+        # A truncated or half-written health file must not take the page down;
+        # the dict stays empty and the counters below fall back to defaults.
+        with contextlib.suppress(Exception):
             health_data = json.loads(health_path.read_text())
-        except Exception:
-            pass
 
     healthy = health_data.get("healthy", 0)
     degraded = health_data.get("degraded", 0)
@@ -2458,8 +2466,8 @@ def render_health():
         with ui.tab_panel(tab_kaggle):
             markets = health_data.get("markets", {})
             # Filter for Kaggle-specific entries
-            kaggle_markets = {k: v for k, v in markets.items() 
-                            if k.startswith("kaggle_") or k.startswith("br_cvm_kaggle")}
+            kaggle_markets = {k: v for k, v in markets.items()
+                            if k.startswith(("kaggle_", "br_cvm_kaggle"))}
             if not kaggle_markets:
                 ui.label("No Kaggle mirror data available. Click 'Run Kaggle Check' to test dataset mirrors.").classes("text-gray-400 mt-4")
             else:
@@ -2610,10 +2618,8 @@ def _safe_notify(message: str, **kwargs) -> None:
     no longer exists; that used to raise ``RuntimeError`` inside a background
     task and print a traceback for a notification nobody could see.
     """
-    try:
+    with contextlib.suppress(RuntimeError):
         ui.notify(message, **kwargs)
-    except RuntimeError:
-        pass
 
 
 async def _run_health_check():
@@ -2624,7 +2630,7 @@ async def _run_health_check():
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await proc.communicate()
+        await proc.communicate()
         if proc.returncode == 0:
             _safe_notify("Health check complete! Refresh the page.", type="positive")
         else:
@@ -2641,7 +2647,7 @@ async def _run_kaggle_health_check():
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await proc.communicate()
+        await proc.communicate()
         if proc.returncode == 0:
             _safe_notify("Kaggle health check complete! Refresh the page.", type="positive")
         else:
@@ -3008,10 +3014,10 @@ def render_candlestick_chart(container=None):
     for _, row in df.tail(120).iterrows():
         o = float(row.get("open", 0))
         c = float(row.get("close", 0))
-        l = float(row.get("low", 0))
+        lo = float(row.get("low", 0))
         h = float(row.get("high", 0))
         v = float(row.get("volume", 0))
-        candles.append([o, c, l, h])
+        candles.append([o, c, lo, h])
         volumes.append(v)
 
     ui.echart({
@@ -3123,62 +3129,64 @@ def create_status_bar():
     Ported from Textual's Footer widget concept -- always-visible
     status indicators at the bottom of the screen.
     """
-    with ui.footer().classes("bg-monokai-card text-gray-400 text-xs py-1 px-4"):
-        with ui.row().classes("w-full justify-between items-center"):
-            with ui.row().classes("gap-4"):
-                # Python version
-                ui.label(f"Python {sys.version.split()[0]}")
-                ui.separator().props("vertical")
+    with (
+        ui.footer().classes("bg-monokai-card text-gray-400 text-xs py-1 px-4"),
+        ui.row().classes("w-full justify-between items-center"),
+    ):
+        with ui.row().classes("gap-4"):
+            # Python version
+            ui.label(f"Python {sys.version.split()[0]}")
+            ui.separator().props("vertical")
 
-                # Market status
-                try:
-                    health_path = Path("cache/wrapper_health.json")
-                    if health_path.exists():
-                        hdata = json.loads(health_path.read_text())
-                        h = hdata.get("healthy", 0)
-                        t = hdata.get("total_markets", 25)
-                        ui.label(f"Markets: {h}/{t} OK").classes(
-                            "text-green-400" if h == t else "text-yellow-400"
-                        )
-                    else:
-                        ui.label("Markets: unchecked").classes("text-gray-500")
-                except Exception:
-                    ui.label("Markets: --")
+            # Market status
+            try:
+                health_path = Path("cache/wrapper_health.json")
+                if health_path.exists():
+                    hdata = json.loads(health_path.read_text())
+                    h = hdata.get("healthy", 0)
+                    t = hdata.get("total_markets", 25)
+                    ui.label(f"Markets: {h}/{t} OK").classes(
+                        "text-green-400" if h == t else "text-yellow-400"
+                    )
+                else:
+                    ui.label("Markets: unchecked").classes("text-gray-500")
+            except Exception:
+                ui.label("Markets: --")
 
-                ui.separator().props("vertical")
+            ui.separator().props("vertical")
 
-                # LLM status
-                keys = state.keys or load_env_keys()
-                llm_count = sum(1 for k in ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]
-                               if keys.get(k))
-                ui.label(f"LLM: {llm_count} providers").classes(
-                    "text-green-400" if llm_count > 0 else "text-red-400"
-                )
+            # LLM status
+            keys = state.keys or load_env_keys()
+            llm_count = sum(1 for k in ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]
+                           if keys.get(k))
+            ui.label(f"LLM: {llm_count} providers").classes(
+                "text-green-400" if llm_count > 0 else "text-red-400"
+            )
 
-                ui.separator().props("vertical")
+            ui.separator().props("vertical")
 
-                # Live run indicator (telemetry only, no process handle)
-                run_status = ui.label("Run: idle").classes("text-gray-500")
+            # Live run indicator (telemetry only, no process handle)
+            run_status = ui.label("Run: idle").classes("text-gray-500")
 
-                def _refresh_run_status() -> None:
-                    current = rc.status(include_events=False)
-                    state_name = current.get("state", "idle")
-                    text, color = _STATUS_STYLES.get(state_name, _STATUS_STYLES["idle"])
-                    stage = current.get("stage") or ""
-                    if state_name == "idle":
-                        run_status.set_text("Run: idle")
-                    else:
-                        run_status.set_text(
-                            f"Run: {text.lower()}" + (f" {stage}" if stage else "")
-                        )
-                    run_status.classes(replace=f"text-xs {color}")
+            def _refresh_run_status() -> None:
+                current = rc.status(include_events=False)
+                state_name = current.get("state", "idle")
+                text, color = _STATUS_STYLES.get(state_name, _STATUS_STYLES["idle"])
+                stage = current.get("stage") or ""
+                if state_name == "idle":
+                    run_status.set_text("Run: idle")
+                else:
+                    run_status.set_text(
+                        f"Run: {text.lower()}" + (f" {stage}" if stage else "")
+                    )
+                run_status.classes(replace=f"text-xs {color}")
 
-                _refresh_run_status()
-                ui.timer(2.0, _refresh_run_status)
+            _refresh_run_status()
+            ui.timer(2.0, _refresh_run_status)
 
-            with ui.row().classes("gap-4"):
-                # Keyboard shortcuts hint (from Textual's key binding display)
-                ui.label("Ctrl+N: New | Ctrl+H: Health | Ctrl+R: Report").classes("text-gray-600")
+        with ui.row().classes("gap-4"):
+            # Keyboard shortcuts hint (from Textual's key binding display)
+            ui.label("Ctrl+N: New | Ctrl+H: Health | Ctrl+R: Report").classes("text-gray-600")
 
 
 # ---------------------------------------------------------------------------
@@ -3193,52 +3201,54 @@ def create_command_palette():
     """
     dialog = ui.dialog()
 
-    with dialog:
-        with ui.card().classes("w-96 bg-monokai-surface"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Command Palette").classes("text-sm text-gray-400")
-                # The dialog is deliberately not `persistent`, but a visible
-                # close button still matters: Escape is easy to miss.
-                ui.button(icon="close", on_click=dialog.close).props("flat round dense")
-            search_input = ui.input(
-                placeholder="Type a command... (market name, company, action)",
-            ).classes("w-full").props("autofocus outlined dense dark")
+    with (
+        dialog,
+        ui.card().classes("w-96 bg-monokai-surface"),
+    ):
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label("Command Palette").classes("text-sm text-gray-400")
+            # The dialog is deliberately not `persistent`, but a visible
+            # close button still matters: Escape is easy to miss.
+            ui.button(icon="close", on_click=dialog.close).props("flat round dense")
+        search_input = ui.input(
+            placeholder="Type a command... (market name, company, action)",
+        ).classes("w-full").props("autofocus outlined dense dark")
 
-            results_container = ui.column().classes("mt-2 max-h-64 overflow-auto")
+        results_container = ui.column().classes("mt-2 max-h-64 overflow-auto")
 
-            def on_search(e):
-                results_container.clear()
-                query = (e.value or "").lower().strip()
-                if not query:
-                    return
+        def on_search(e):
+            results_container.clear()
+            query = (e.value or "").lower().strip()
+            if not query:
+                return
 
-                with results_container:
-                    # Search actions
-                    actions = [
-                        ("New Analysis", "search", "analyze"),
-                        ("View Report", "description", "report"),
-                        ("Health Check", "monitor_heart", "health"),
-                        ("Settings", "settings", "config"),
-                        ("Clear Cache", "delete", "clear_cache"),
-                    ]
-                    for name, icon, action in actions:
-                        if query in name.lower():
+            with results_container:
+                # Search actions
+                actions = [
+                    ("New Analysis", "search", "analyze"),
+                    ("View Report", "description", "report"),
+                    ("Health Check", "monitor_heart", "health"),
+                    ("Settings", "settings", "config"),
+                    ("Clear Cache", "delete", "clear_cache"),
+                ]
+                for name, icon, _action in actions:
+                    if query in name.lower():
+                        with ui.row().classes("items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"):
+                            ui.icon(icon).classes("monokai-purple")
+                            ui.label(name)
+
+                # Search markets
+                try:
+                    from operator1.clients.pit_registry import MARKETS
+                    for mid, minfo in MARKETS.items():
+                        if query in minfo.country.lower() or query in mid.lower():
                             with ui.row().classes("items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"):
-                                ui.icon(icon).classes("monokai-purple")
-                                ui.label(name)
+                                ui.icon("flag").classes("text-green-400")
+                                ui.label(f"{minfo.country} ({mid})")
+                except Exception:
+                    pass
 
-                    # Search markets
-                    try:
-                        from operator1.clients.pit_registry import MARKETS
-                        for mid, minfo in MARKETS.items():
-                            if query in minfo.country.lower() or query in mid.lower():
-                                with ui.row().classes("items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"):
-                                    ui.icon("flag").classes("text-green-400")
-                                    ui.label(f"{minfo.country} ({mid})")
-                    except Exception:
-                        pass
-
-            search_input.on("update:model-value", on_search)
+        search_input.on("update:model-value", on_search)
 
     # Register Ctrl+K keyboard shortcut
     ui.keyboard(on_key=lambda e: dialog.open() if e.key == "k" and e.action.keydown and e.modifiers.ctrl else None)
@@ -3497,12 +3507,11 @@ if __name__ == "__main__":
     # not before ui.run: a failed bind must not leave a pid file pointing at
     # a process that never served anything.
     def _record_dashboard_pid() -> None:
-        try:
+        # Best-effort only: a read-only state dir must not block startup.
+        with contextlib.suppress(OSError):
             (rc.telemetry.state_dir() / "dashboard.pid").write_text(
                 str(os.getpid()), encoding="utf-8"
             )
-        except OSError:
-            pass
 
     app.on_startup(_record_dashboard_pid)
 

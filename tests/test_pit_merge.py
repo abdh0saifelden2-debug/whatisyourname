@@ -324,3 +324,58 @@ def test_run_py_has_no_pit_mode_switch():
     """
     src = _read_source("run.py")
     assert "pit_mode" not in src, "run.py re-introduced a PIT mode override"
+
+
+def test_dashboard_does_not_pass_pit_mode_to_main_py():
+    """The Dashboard must not forward a switch ``main.py`` no longer accepts.
+
+    ``main.py`` removed ``--pit-mode`` when the merge became unconditionally
+    point-in-time, but ``dashboard.py`` kept building
+    ``["--pit-mode", "report_date"]``. ``parse_args()`` rejects unknown
+    arguments with exit code 2, so **every** Dashboard "Run Analysis" failed
+    before the pipeline started -- and the same command list is forwarded to
+    the Kaggle kernel, so that path failed identically.
+
+    A source check is correct here for the same reason as the two tests above:
+    what matters is the argv the Dashboard builds, not a running UI.
+    """
+    src = _read_source("dashboard.py")
+    assert '"--pit-mode"' not in src, (
+        "dashboard.py sends --pit-mode, which main.py rejects (exit 2); "
+        "the Dashboard cannot start any run"
+    )
+    assert "pit_mode" not in src, "dashboard.py re-introduced a PIT mode override"
+
+
+def test_dashboard_only_passes_flags_main_py_accepts():
+    """Every flag the Dashboard hands to ``main.py`` must exist in its parser.
+
+    Guards the class of bug above rather than the single instance: a future
+    rename or removal in ``main.py`` must not silently break the Dashboard.
+    """
+    import ast
+    import re
+
+    main_src = _read_source("main.py")
+    accepted = {
+        arg.value
+        for node in ast.walk(ast.parse(main_src))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", "") == "add_argument"
+        for arg in node.args
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    }
+    assert accepted, "could not parse any flags from main.py -- test is vacuous"
+
+    dash_src = _read_source("dashboard.py")
+    passed: set[str] = set()
+    for match in re.finditer(r'sys\.executable,\s*"main\.py"(.*?)\]', dash_src, re.S):
+        passed.update(re.findall(r'"(--[a-z][a-z0-9-]+)"', match.group(1)))
+    passed.update(re.findall(r'cmd\.append\("(--[a-z][a-z0-9-]+)"\)', dash_src))
+    assert passed, "could not find any main.py invocation in dashboard.py"
+
+    unknown = sorted(passed - accepted)
+    assert not unknown, (
+        f"dashboard.py passes flags main.py rejects: {unknown} -- "
+        "argparse exits 2 on these, so the Dashboard cannot start a run"
+    )
