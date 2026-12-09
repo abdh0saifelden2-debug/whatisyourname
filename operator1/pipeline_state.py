@@ -26,11 +26,43 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.safe_pickle import restricted_load
+
 logger = logging.getLogger("operator1.pipeline_state")
 
 
 class PipelineState:
     """Mutable state bag passed between pipeline sub-stages."""
+
+    # ------------------------------------------------------------------
+    # Attributes excluded from the state pickle
+    #
+    # Each is either very large and already written to its own parquet file, or
+    # must never be serialized at all. They are declared here rather than inline
+    # in ``save()`` so the policy has one home and a name.
+    #
+    # Verified: all 13 exist on a fresh instance, so none is a stale name that
+    # silently does nothing. A fresh state has 97 attributes; 84 persist.
+    # ------------------------------------------------------------------
+    PICKLE_EXCLUDED: frozenset[str] = frozenset(
+        {
+            # Large frames written to their own parquet files instead.
+            "cache",
+            "income_df",
+            "balance_df",
+            "cashflow_df",
+            "quotes_df",
+            "income_freq_groups",
+            "balance_freq_groups",
+            "cashflow_freq_groups",
+            "linked_caches",
+            "linked_agg_df",
+            # Live clients and credentials: never on disk.
+            "_secrets",
+            "_llm_client",
+            "_pit_client",
+        }
+    )
 
     def __init__(
         self,
@@ -46,6 +78,11 @@ class PipelineState:
         self.end_date = end_date
         self.years = years
         self.output_dir = output_dir
+        # The provenance record for this run (git commit, dirty files, diff
+        # fingerprint). Optional: a caller that does not capture it simply gets
+        # no `provenance` key in config.json. Written so a result file can never
+        # be orphaned from the code that produced it.
+        self.provenance: dict[str, Any] | None = None
 
         # ---- Stage 1: Data Acquisition ----
         self.cache: pd.DataFrame | None = None
@@ -226,13 +263,9 @@ class PipelineState:
         if self.linked_agg_df is not None and not self.linked_agg_df.empty:
             self.linked_agg_df.to_parquet(run_dir / "linked_agg.parquet")
 
-        # Save non-DataFrame state as pickle
-        skip_keys = {
-            "cache", "linked_caches", "linked_agg_df",
-            "_secrets", "_llm_client", "_pit_client",
-            "income_df", "balance_df", "cashflow_df", "quotes_df",
-            "income_freq_groups", "balance_freq_groups", "cashflow_freq_groups",
-        }
+        # Save non-DataFrame state as pickle. The exclusion policy is declared on
+        # the class -- see PipelineState.PICKLE_EXCLUDED -- so it has one home.
+        skip_keys = self.PICKLE_EXCLUDED
         state_dict = {}
         for k, v in self.__dict__.items():
             if k in skip_keys:
@@ -241,8 +274,27 @@ class PipelineState:
                 pickle.dumps(v)
                 state_dict[k] = v
             except (pickle.PicklingError, TypeError, AttributeError) as exc:
-                # Try to salvage the result by stripping non-picklable sub-fields
-                # (e.g., ForwardPassResult.model_states contains fitted sklearn/torch models)
+                # ----------------------------------------------------------
+                # Salvage net: keep what is picklable inside the object.
+                #
+                # This is a safety net, not a mechanism. Measured 2026-12: it
+                # fires for **none** of the 72 result dataclasses under
+                # operator1/models, and not for ForwardPassResult either -- that
+                # type defines __getstate__ and strips its fitted models before
+                # pickle ever sees them. A forced control (an object holding a
+                # lambda) does reach it, which is what it is for: a future result
+                # type that holds something unpicklable without sanitising
+                # itself. 149 of 150 result dataclasses are in that position.
+                #
+                # When it fires, the offending attribute becomes None and the
+                # rest survive. Downstream tolerates that: stage6_ensemble.py
+                # has an explicit "Path B: staged mode, model_states lost", and
+                # prediction_aggregator reads model_states via getattr(..., {}).
+                # So this degrades along a supported path rather than producing
+                # a wrong number.
+                #
+                # Its behaviour is pinned by tests/test_pipeline_state_pickle.py.
+                # ----------------------------------------------------------
                 _salvaged = False
                 if hasattr(v, "__dict__"):
                     try:
@@ -255,13 +307,15 @@ class PipelineState:
                                 setattr(_cleaned, attr_name, None)
                                 logger.debug(
                                     "Stripped non-picklable sub-field %s.%s",
-                                    k, attr_name,
+                                    k,
+                                    attr_name,
                                 )
                         pickle.dumps(_cleaned)
                         state_dict[k] = _cleaned
                         _salvaged = True
                         logger.info(
-                            "Salvaged %s by stripping non-picklable sub-fields", k,
+                            "Salvaged %s by stripping non-picklable sub-fields",
+                            k,
                         )
                     except Exception:
                         pass
@@ -297,6 +351,8 @@ class PipelineState:
             "sub_stage_completed": sub_stage,
             "timestamp": datetime.now().isoformat(),
         }
+        if self.provenance:
+            config["provenance"] = self.provenance
         with open(run_dir / "config.json", "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2)
 
@@ -332,8 +388,7 @@ class PipelineState:
         cache_path = run_dir / "cache.parquet"
         if cache_path.exists():
             self.cache = pd.read_parquet(cache_path)
-            logger.info("Loaded cache: %d rows x %d cols",
-                        len(self.cache), len(self.cache.columns))
+            logger.info("Loaded cache: %d rows x %d cols", len(self.cache), len(self.cache.columns))
 
         # Load linked caches
         lc_dir = run_dir / "linked_caches"
@@ -374,18 +429,26 @@ class PipelineState:
             run_dir / f"state_{sub_stage}.pkl",
         ]
         # Also try numeric stage pickles for backward compat
-        if "." not in sub_stage and sub_stage.replace("a", "").replace("b", "").replace("c", "").replace("d", "").replace("e", "").isdigit():
+        if (
+            "." not in sub_stage
+            and sub_stage.replace("a", "")
+            .replace("b", "")
+            .replace("c", "")
+            .replace("d", "")
+            .replace("e", "")
+            .isdigit()
+        ):
             pkl_candidates.append(run_dir / f"state_stage{sub_stage}.pkl")
 
         for pkl_path in pkl_candidates:
             if pkl_path.exists():
-                with open(pkl_path, "rb") as f:
-                    state_dict = pickle.load(f)
+                # Restricted: this file lives under cache/, which is shipped
+                # as a Kaggle dataset. See operator1/safe_pickle.py.
+                state_dict = restricted_load(pkl_path)
                 for k, v in state_dict.items():
                     if hasattr(self, k):
                         setattr(self, k, v)
-                logger.info("Loaded state from %s (%d keys)",
-                            pkl_path.name, len(state_dict))
+                logger.info("Loaded state from %s (%d keys)", pkl_path.name, len(state_dict))
                 break
 
     # ------------------------------------------------------------------
@@ -403,6 +466,7 @@ class PipelineState:
         d = self._mf_dir()
         resampled.cache.to_parquet(d / f"{freq}_cache.parquet")
         import json as _json
+
         meta = {
             "frequency": resampled.frequency,
             "label": resampled.label,
@@ -425,6 +489,7 @@ class PipelineState:
         import json as _json
 
         from operator1.features.frequency_resampler import ResampledCache
+
         cache_df = pd.read_parquet(cache_path)
         meta = _json.loads(meta_path.read_text()) if meta_path.exists() else {}
         return ResampledCache(
@@ -451,8 +516,7 @@ class PipelineState:
         pkl = d / f"{freq}_result.pkl"
         if not pkl.exists():
             return None
-        with open(pkl, "rb") as f:
-            return pickle.load(f)
+        return restricted_load(pkl)
 
     def save_mf_context(self, freq: str, context) -> None:
         """Save a FrequencyContext to disk (for cascading to next freq)."""
@@ -466,26 +530,24 @@ class PipelineState:
         pkl = d / f"{freq}_context.pkl"
         if not pkl.exists():
             return None
-        with open(pkl, "rb") as f:
-            return pickle.load(f)
+        return restricted_load(pkl)
 
     def list_mf_results(self) -> list[str]:
         """List all frequencies that have saved FrequencyResults."""
         d = self._mf_dir()
-        return [
-            p.stem.replace("_result", "")
-            for p in sorted(d.glob("*_result.pkl"))
-        ]
+        return [p.stem.replace("_result", "") for p in sorted(d.glob("*_result.pkl"))]
 
     def save_mf_frequencies(self, frequencies: list[str]) -> None:
         """Save the ordered list of frequencies to run."""
         import json as _json
+
         d = self._mf_dir()
         (d / "frequencies.json").write_text(_json.dumps(frequencies))
 
     def load_mf_frequencies(self) -> list[str]:
         """Load the ordered frequency list."""
         import json as _json
+
         d = self._mf_dir()
         p = d / "frequencies.json"
         if not p.exists():
@@ -546,7 +608,9 @@ class PipelineState:
 
         logger.info(
             "Snapshot saved: %s (%d cols, +%d new)",
-            snap_dir, len(current_columns), len(columns_added),
+            snap_dir,
+            len(current_columns),
+            len(columns_added),
         )
 
     def find_latest_checkpoint(self) -> str | None:

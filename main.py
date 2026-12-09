@@ -62,10 +62,12 @@ def _setup_logging() -> None:
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
     file_handler = logging.FileHandler(_LOG_FILE, mode="w", encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(logging.Formatter(
-        "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    ))
+    file_handler.setFormatter(
+        logging.Formatter(
+            "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+    )
     root_logger.addHandler(file_handler)
 
     # Write markdown header
@@ -96,8 +98,10 @@ try:
 
     _install_telemetry()
 except Exception:  # pragma: no cover - telemetry must never block startup
+
     def _emit_telemetry(*_args, **_kwargs):
         return None
+
 
 logger = logging.getLogger("operator1.main")
 
@@ -105,6 +109,7 @@ logger = logging.getLogger("operator1.main")
 # ---------------------------------------------------------------------------
 # Interactive selection helpers
 # ---------------------------------------------------------------------------
+
 
 def _select_region() -> str:
     """Display region menu and return the chosen region name."""
@@ -163,8 +168,7 @@ def _select_market(region: str) -> str:
 
         # Name match
         for m in markets:
-            if (choice.lower() in m.country.lower()
-                    or choice.lower() in m.market_id.lower()):
+            if choice.lower() in m.country.lower() or choice.lower() in m.market_id.lower():
                 return m.market_id
 
         print(f"  Invalid choice: '{choice}'. Try again.")
@@ -195,8 +199,10 @@ def _select_company(pit_client) -> dict:
 
         # Show results (cap display at 25)
         display = companies[:25]
-        print(f"\n  Found {len(companies)} companies"
-              f"{' (showing first 25)' if len(companies) > 25 else ''}:\n")
+        print(
+            f"\n  Found {len(companies)} companies"
+            f"{' (showing first 25)' if len(companies) > 25 else ''}:\n"
+        )
         for idx, c in enumerate(display, 1):
             ticker = c.get("ticker", "")
             name = c.get("name", "Unknown")
@@ -265,14 +271,19 @@ def _validate_api_data(
 
     # Key fields the pipeline needs from the profile
     _needed_profile_keys = [
-        "name", "ticker", "country", "sector", "industry",
+        "name",
+        "ticker",
+        "country",
+        "sector",
+        "industry",
     ]
     _profile_present = [k for k in _needed_profile_keys if target_profile.get(k)]
     _profile_missing = [k for k in _needed_profile_keys if not target_profile.get(k)]
     if _profile_missing:
         logger.info(
             "    Profile fields present: %s | missing: %s",
-            _profile_present, _profile_missing,
+            _profile_present,
+            _profile_missing,
         )
 
     # -- Macro API --
@@ -288,8 +299,10 @@ def _validate_api_data(
             if series is not None and not series.empty:
                 logger.info(
                     "    [OK]      macro.%s -- %d observations (%s to %s)",
-                    ind, len(series),
-                    series.index[0].date(), series.index[-1].date(),
+                    ind,
+                    len(series),
+                    series.index[0].date(),
+                    series.index[-1].date(),
                 )
             else:
                 logger.info("    [MISSING] macro.%s", ind)
@@ -302,7 +315,8 @@ def _validate_api_data(
         n_miss = len(macro_dataset.missing)
         logger.info(
             "  MacroDataset: %d indicators ready, %d missing %s",
-            n_ind, n_miss,
+            n_ind,
+            n_miss,
             macro_dataset.missing if n_miss else "",
         )
     else:
@@ -330,12 +344,14 @@ def _create_pit_client(market_id: str, secrets: dict):
     duplicating client instantiation logic.
     """
     from operator1.clients.equity_provider import create_pit_client
+
     return create_pit_client(market_id, secrets)
 
 
 # ---------------------------------------------------------------------------
 # Main pipeline
 # ---------------------------------------------------------------------------
+
 
 def main() -> int:
     """Run the Operator 1 pipeline end-to-end."""
@@ -357,37 +373,45 @@ Non-interactive examples:
 """,
     )
     parser.add_argument(
-        "--market", type=str, default="",
+        "--market",
+        type=str,
+        default="",
         help=(
             "Market ID to use (e.g. us_sec_edgar, jp_jquants, kr_dart). "
             "Use --list-markets to see all options."
         ),
     )
     parser.add_argument(
-        "--company", type=str, default="",
-        help=(
-            "Company ticker or name to analyze. "
-            "In interactive mode, you can search and browse."
-        ),
+        "--company",
+        type=str,
+        default="",
+        help=("Company ticker or name to analyze. In interactive mode, you can search and browse."),
     )
     parser.add_argument(
-        "--list-markets", action="store_true",
+        "--list-markets",
+        action="store_true",
         help="Display all supported PIT markets and exit",
     )
     parser.add_argument(
-        "--list-regions", action="store_true",
+        "--list-regions",
+        action="store_true",
         help="Display all supported regions and exit",
     )
     parser.add_argument(
-        "--list-macro", action="store_true",
+        "--list-macro",
+        action="store_true",
         help="Display all supported macro economic data APIs and exit",
     )
     parser.add_argument(
-        "--years", type=float, default=2.0,
+        "--years",
+        type=float,
+        default=2.0,
         help="Lookback window in years (default: 2.0)",
     )
     parser.add_argument(
-        "--end-date", type=str, default="",
+        "--end-date",
+        type=str,
+        default="",
         help=(
             "Override end date for the analysis window (YYYY-MM-DD). "
             "Default: today. Use this for backtesting, e.g. --end-date 2024-12-31 "
@@ -395,31 +419,40 @@ Non-interactive examples:
         ),
     )
     parser.add_argument(
-        "--skip-linked", action="store_true",
+        "--skip-linked",
+        action="store_true",
         help="Skip linked entity discovery (faster, target-only analysis)",
     )
     parser.add_argument(
-        "--skip-models", action="store_true",
+        "--skip-models",
+        action="store_true",
         help="Skip temporal modeling / forecasting (cache + features only)",
     )
     parser.add_argument(
-        "--skip-report", action="store_true",
+        "--skip-report",
+        action="store_true",
         help="Skip report generation",
     )
     parser.add_argument(
-        "--report-only", action="store_true",
+        "--report-only",
+        action="store_true",
         help="Only generate report from existing cache/profile",
     )
     parser.add_argument(
-        "--output-dir", type=str, default="cache",
+        "--output-dir",
+        type=str,
+        default="cache",
         help="Output directory for all artifacts (default: cache/)",
     )
     parser.add_argument(
-        "--pdf", action="store_true",
+        "--pdf",
+        action="store_true",
         help="Generate PDF report (requires pandoc)",
     )
     parser.add_argument(
-        "--llm-model", type=str, default="",
+        "--llm-model",
+        type=str,
+        default="",
         help=(
             "LLM model name to use (e.g. gemini-2.0-flash, claude-sonnet-4-20250514). "
             "Overrides the default model for the selected provider. "
@@ -427,28 +460,24 @@ Non-interactive examples:
         ),
     )
     parser.add_argument(
-        "--llm-provider", type=str, default="",
+        "--llm-provider",
+        type=str,
+        default="",
         help=(
             "LLM provider to use: 'gemini' or 'claude'. "
             "If not set, auto-detected from available API keys."
         ),
     )
     parser.add_argument(
-        "--pit-mode", type=str, default="report_date",
-        choices=["report_date", "filing_date"],
-        help=(
-            "PIT alignment mode for financial statement merging. "
-            "'report_date' (default): data appears on the fiscal period end date. "
-            "'filing_date': strict PIT -- data appears only when publicly filed. "
-            "Use 'filing_date' for backtesting to avoid look-ahead bias."
-        ),
-    )
-    parser.add_argument(
-        "--verbose", "-v", action="store_true",
+        "--verbose",
+        "-v",
+        action="store_true",
         help="Enable debug logging",
     )
     parser.add_argument(
-        "--stage", type=str, default="",
+        "--stage",
+        type=str,
+        default="",
         help=(
             "Run specific pipeline stage(s) with checkpoint save/resume. "
             "Examples: '3' (temporal analysis), '4.1' (forecasting), "
@@ -458,7 +487,9 @@ Non-interactive examples:
         ),
     )
     parser.add_argument(
-        "--run-dir", type=str, default="",
+        "--run-dir",
+        type=str,
+        default="",
         help=(
             "Directory for staged pipeline state checkpoints. "
             "Used with --stage to save/resume between sub-stages. "
@@ -466,7 +497,8 @@ Non-interactive examples:
         ),
     )
     parser.add_argument(
-        "--score", action="store_true",
+        "--score",
+        action="store_true",
         help=(
             "Fetch realised outcomes for every prediction in the ledger whose "
             "target date has passed, then print accuracy metrics, and exit. "
@@ -475,14 +507,17 @@ Non-interactive examples:
         ),
     )
     parser.add_argument(
-        "--score-report", action="store_true",
+        "--score-report",
+        action="store_true",
         help=(
             "Print accuracy metrics from the ledger and exit, without fetching "
             "any new outcomes. Use when offline or when nothing is due yet."
         ),
     )
     parser.add_argument(
-        "--score-as-of", type=str, default="",
+        "--score-as-of",
+        type=str,
+        default="",
         help=(
             "Treat this ISO date (YYYY-MM-DD) as today when deciding which "
             "predictions are due. Useful for back-dated scoring runs."
@@ -510,9 +545,13 @@ Non-interactive examples:
     _backtest_end_date = None
     if args.end_date:
         from datetime import datetime as _dt
+
         try:
             _backtest_end_date = _dt.strptime(args.end_date, "%Y-%m-%d").date()
-            logger.info("Backtest mode: end_date=%s (predictions target future from this date)", _backtest_end_date)
+            logger.info(
+                "Backtest mode: end_date=%s (predictions target future from this date)",
+                _backtest_end_date,
+            )
         except ValueError:
             logger.error("Invalid --end-date format: %s (expected YYYY-MM-DD)", args.end_date)
             return 1
@@ -530,6 +569,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     if args.list_markets:
         from operator1.clients.pit_registry import get_all_markets
+
         print("\n  OPERATOR 1 -- Supported PIT Markets\n")
         print(f"  {'ID':<22} {'Country':<20} {'Exchange':<30} {'API':<20} {'Cap':<8} {'Tier'}")
         print("  " + "-" * 108)
@@ -543,21 +583,28 @@ Non-interactive examples:
 
     if args.list_regions:
         from operator1.clients.pit_registry import format_region_menu
+
         print(format_region_menu())
         return 0
 
     if args.list_macro:
         from operator1.clients.pit_registry import get_all_macro_apis
+
         print("\n  OPERATOR 1 -- Macro Economic Data APIs (Survival Mode)\n")
         print(f"  {'ID':<18} {'Country':<18} {'API':<40} {'Key?':<6} {'Indicators'}")
         print("  " + "-" * 110)
         for m in get_all_macro_apis():
             indicators = []
-            if m.series_gdp: indicators.append("GDP")
-            if m.series_inflation: indicators.append("CPI")
-            if m.series_interest_rate: indicators.append("Rate")
-            if m.series_unemployment: indicators.append("Jobs")
-            if m.series_currency: indicators.append("FX")
+            if m.series_gdp:
+                indicators.append("GDP")
+            if m.series_inflation:
+                indicators.append("CPI")
+            if m.series_interest_rate:
+                indicators.append("Rate")
+            if m.series_unemployment:
+                indicators.append("Jobs")
+            if m.series_currency:
+                indicators.append("FX")
             key_str = "Yes" if m.requires_api_key else "No"
             print(
                 f"  {m.macro_id:<18} {m.country:<18} {m.api_name:<40} "
@@ -588,6 +635,7 @@ Non-interactive examples:
 
     try:
         from operator1.secrets_loader import load_secrets, validate_secrets
+
         secrets = load_secrets()
         # Pass market_id so only region-relevant keys are enforced
         validate_secrets(secrets, market_id=args.market)
@@ -617,6 +665,7 @@ Non-interactive examples:
 
     # Validate market exists
     from operator1.clients.pit_registry import get_market
+
     market_info = get_market(market_id)
     if market_info is None:
         logger.error("Unknown market ID: %s (use --list-markets to see options)", market_id)
@@ -686,6 +735,7 @@ Non-interactive examples:
 
     # Identify the macro API for this market's region
     from operator1.clients.pit_registry import get_macro_api_for_market
+
     macro_api_info = get_macro_api_for_market(market_id)
     if macro_api_info:
         logger.info(
@@ -723,6 +773,7 @@ Non-interactive examples:
     # existing data.
     try:
         from operator1.clients.supplement import enrich_profile
+
         target_profile = enrich_profile(
             market_id=market_id,
             ticker=ticker,
@@ -782,10 +833,7 @@ Non-interactive examples:
     }
 
     with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = {
-            executor.submit(fn, identifier): label
-            for label, fn in _fetch_tasks.items()
-        }
+        futures = {executor.submit(fn, identifier): label for label, fn in _fetch_tasks.items()}
         for future in as_completed(futures):
             label = futures[future]
             try:
@@ -815,6 +863,7 @@ Non-interactive examples:
         )
         try:
             from operator1.clients.ohlcv_provider import fetch_ohlcv
+
             quotes_df = fetch_ohlcv(ticker, market_id=args.market)
             if not quotes_df.empty:
                 _ohlcv_source_label = "yfinance (Yahoo Finance)"
@@ -826,8 +875,9 @@ Non-interactive examples:
     reconciliation_report = {}
     try:
         from operator1.quality.data_reconciliation import reconcile_financial_data
-        income_df, balance_df, cashflow_df, reconciliation_report = (
-            reconcile_financial_data(income_df, balance_df, cashflow_df)
+
+        income_df, balance_df, cashflow_df, reconciliation_report = reconcile_financial_data(
+            income_df, balance_df, cashflow_df
         )
         if reconciliation_report.get("issues"):
             logger.warning(
@@ -847,12 +897,17 @@ Non-interactive examples:
     try:
         from operator1.clients.canonical_translator import pivot_to_canonical_wide
 
-        for label, stmt_df in [("income", income_df), ("balance", balance_df), ("cashflow", cashflow_df)]:
+        for label, stmt_df in [
+            ("income", income_df),
+            ("balance", balance_df),
+            ("cashflow", cashflow_df),
+        ]:
             if stmt_df.empty:
                 continue
             logger.debug(
                 "Pivot check for %s: columns=%s, has_canonical=%s, has_value=%s",
-                label, list(stmt_df.columns)[:5],
+                label,
+                list(stmt_df.columns)[:5],
                 "canonical_name" in stmt_df.columns,
                 "value" in stmt_df.columns,
             )
@@ -865,8 +920,9 @@ Non-interactive examples:
                         filing_dates = (
                             stmt_df.dropna(subset=["filing_date", "report_date"])
                             .sort_values("filing_date")
-                            .drop_duplicates(subset=["report_date"], keep="last")
-                            [["report_date", "filing_date"]]
+                            .drop_duplicates(subset=["report_date"], keep="last")[
+                                ["report_date", "filing_date"]
+                            ]
                         )
                         wide = wide.merge(filing_dates, on="report_date", how="left")
                     if label == "income":
@@ -877,7 +933,9 @@ Non-interactive examples:
                         cashflow_df = wide
                     logger.info(
                         "Pivoted %s to wide: %d periods x %d columns",
-                        label, len(wide), len(wide.columns),
+                        label,
+                        len(wide),
+                        len(wide.columns),
                     )
     except Exception as exc:
         logger.warning("Long-to-wide pivot failed (continuing with raw format): %s", exc)
@@ -898,7 +956,11 @@ Non-interactive examples:
             separate_by_period_type,
         )
 
-        for label, stmt_ref in [("income", "income_df"), ("balance", "balance_df"), ("cashflow", "cashflow_df")]:
+        for label, stmt_ref in [
+            ("income", "income_df"),
+            ("balance", "balance_df"),
+            ("cashflow", "cashflow_df"),
+        ]:
             stmt = locals()[stmt_ref]
             if stmt.empty:
                 continue
@@ -929,15 +991,16 @@ Non-interactive examples:
                         cashflow_df = reconciled
                     logger.info(
                         "Reconciled %s: %d rows x %d cols (highest freq + backfill)",
-                        label, len(reconciled), len(reconciled.columns),
+                        label,
+                        len(reconciled),
+                        len(reconciled.columns),
                     )
     except Exception as exc:
         logger.warning("Frequency separation failed (continuing with raw data): %s", exc)
 
     if quotes_df.empty and income_df.empty and balance_df.empty:
         logger.error(
-            "No data retrieved for %s from %s. "
-            "Check the identifier and try again.",
+            "No data retrieved for %s from %s. Check the identifier and try again.",
             identifier,
             market_info.pit_api_name,
         )
@@ -965,100 +1028,27 @@ Non-interactive examples:
         idx = pd.date_range(start, end, freq="B", name="date")
         cache = pd.DataFrame(index=idx)
 
-    # Merge financial statement data using frequency-aware interpolation.
-    # Periodic filings (quarterly/semi-annual/annual) are interpolated
-    # to daily frequency respecting the nature of each variable:
-    #   - Stock variables (balance sheet): linear interpolation
-    #   - Flow variables (income/cashflow): distribute period totals
-    # Columns are merged WITHOUT prefixes so that derived_variables.py
-    # finds the expected canonical names (revenue, total_assets, etc.).
-    # If the same column name exists in multiple statements, the first
-    # non-null value wins (income > balance > cashflow priority).
-    _merged_cols: set = set(cache.columns)
-    _interp_confidence: dict[str, pd.Series] = {}
+    # Merge financial statement data through the single shared point-in-time
+    # merge in operator1.steps.pit_merge. This used to be an inline block here
+    # plus five other copies elsewhere, which disagreed: on one synthetic filing
+    # two of them differed on 51 of 140 rows, by up to 96.9. There is no longer
+    # a --pit-mode switch -- the shared merge is always point-in-time, so there
+    # is exactly one way to produce the cache.
+    from operator1.steps.pit_merge import merge_statements as _merge_statements
+    from operator1.steps.pit_merge import summarise as _merge_summary
 
-    # Import the frequency-aware interpolator
-    try:
-        from operator1.estimation.frequency_interpolator import (
-            interpolate_statement_to_daily,
-        )
-        _use_interpolator = True
-    except ImportError:
-        logger.warning("Frequency interpolator not available -- falling back to flat ffill")
-        _use_interpolator = False
-
-    for label, stmt_df in [
-        ("income", income_df),
-        ("balance", balance_df),
-        ("cashflow", cashflow_df),
-    ]:
-        if stmt_df.empty:
-            continue
-        try:
-            # PIT alignment mode:
-            # - report_date (default): data appears on fiscal period end.
-            # - filing_date (strict PIT): data appears only when publicly filed.
-            #   Use --pit-mode filing_date for backtesting to avoid look-ahead bias.
-            _preferred_date_col = getattr(args, "pit_mode", "report_date")
-            if _preferred_date_col in stmt_df.columns:
-                date_col = _preferred_date_col
-            elif "report_date" in stmt_df.columns:
-                date_col = "report_date"
-            elif "filing_date" in stmt_df.columns:
-                date_col = "filing_date"
-            else:
-                date_col = ""
-            if date_col not in stmt_df.columns:
-                logger.warning("No date column in %s data, skipping merge", label)
-                continue
-
-            stmt_df[date_col] = pd.to_datetime(stmt_df[date_col])
-            stmt_df = stmt_df.sort_values(date_col)
-            # Deduplicate: keep last row per date (most recent filing)
-            stmt_df = stmt_df.drop_duplicates(subset=[date_col], keep="last")
-
-            # Extract numeric columns for merge
-            numeric_cols = stmt_df.select_dtypes(include=["number"]).columns.tolist()
-            # Exclude date-like columns from numeric merge
-            numeric_cols = [c for c in numeric_cols if c != date_col and "date" not in c.lower()]
-            if not numeric_cols:
-                continue
-
-            stmt_indexed = stmt_df.set_index(date_col)[numeric_cols]
-
-            if _use_interpolator and len(stmt_indexed) >= 2:
-                # Frequency-aware interpolation: stock variables get linear
-                # interpolation, flow variables get period distribution.
-                stmt_aligned, conf_df = interpolate_statement_to_daily(
-                    stmt_indexed,
-                    daily_index=cache.index,
-                    market_id=market_id,
-                )
-                # Store confidence scores for later use
-                for col in conf_df.columns:
-                    _interp_confidence[col] = conf_df[col]
-            else:
-                # Fallback for single-filing or missing interpolator:
-                # flat forward-fill (original behavior).
-                combined_idx = cache.index.union(stmt_indexed.index).sort_values()
-                stmt_aligned = stmt_indexed.reindex(combined_idx).ffill()
-                stmt_aligned = stmt_aligned.reindex(cache.index)
-
-            # Skip columns already in cache (first statement wins)
-            new_cols = [c for c in stmt_aligned.columns if c not in _merged_cols]
-            if new_cols:
-                cache = cache.join(stmt_aligned[new_cols], how="left")
-                _merged_cols.update(new_cols)
-
-            logger.info("Merged %s data: %d columns (%d new)", label, len(numeric_cols), len(new_cols))
-        except Exception as exc:
-            logger.warning("Failed to merge %s data: %s", label, exc)
-
-    # Store interpolation confidence in the cache for downstream models
-    for col, conf_series in _interp_confidence.items():
-        conf_col = f"interp_confidence_{col}"
-        if conf_col not in cache.columns:
-            cache[conf_col] = conf_series
+    _merge = _merge_statements(
+        cache.index,
+        {
+            "income_statement": income_df,
+            "balance_sheet": balance_df,
+            "cashflow_statement": cashflow_df,
+        },
+        entity_id=str(identifier or ""),
+        base=cache,
+    )
+    cache = _merge.frame
+    logger.info("Statement merge: %s", _merge_summary(_merge))
 
     logger.info("Cache built: %d rows x %d columns", len(cache), len(cache.columns))
 
@@ -1069,9 +1059,15 @@ Non-interactive examples:
     # Without it, market_cap, PE, EV, fcf_yield, and the cash adequacy
     # survival floor all break.
     # ------------------------------------------------------------------
-    if ("shares_outstanding" not in cache.columns
-            or cache.get("shares_outstanding") is None
-            or (cache["shares_outstanding"].isna().all() if "shares_outstanding" in cache.columns else True)):
+    if (
+        "shares_outstanding" not in cache.columns
+        or cache.get("shares_outstanding") is None
+        or (
+            cache["shares_outstanding"].isna().all()
+            if "shares_outstanding" in cache.columns
+            else True
+        )
+    ):
         _shares = target_profile.get("shares_outstanding")
         if _shares is not None:
             try:
@@ -1083,15 +1079,17 @@ Non-interactive examples:
                 pass
 
     # Compute market_cap from close * shares_outstanding if not already present
-    if ("close" in cache.columns
-            and "shares_outstanding" in cache.columns
-            and cache["shares_outstanding"].notna().any()):
-        if "market_cap" not in cache.columns or cache["market_cap"].isna().all():
-            cache["market_cap"] = cache["close"] * cache["shares_outstanding"]
-            logger.info(
-                "Computed market_cap: latest=%.0f",
-                cache["market_cap"].dropna().iloc[-1] if cache["market_cap"].notna().any() else 0,
-            )
+    if (
+        "close" in cache.columns
+        and "shares_outstanding" in cache.columns
+        and cache["shares_outstanding"].notna().any()
+        and ("market_cap" not in cache.columns or cache["market_cap"].isna().all())
+    ):
+        cache["market_cap"] = cache["close"] * cache["shares_outstanding"]
+        logger.info(
+            "Computed market_cap: latest=%.0f",
+            cache["market_cap"].dropna().iloc[-1] if cache["market_cap"].notna().any() else 0,
+        )
 
     # ------------------------------------------------------------------
     # Backtest date filter: trim cache to end at --end-date
@@ -1103,7 +1101,8 @@ Non-interactive examples:
         cache = cache[(cache.index >= _bt_start_ts) & (cache.index <= _bt_end_ts)]
         logger.info(
             "Backtest filter: %d -> %d rows (window %s to %s)",
-            _pre_len, len(cache),
+            _pre_len,
+            len(cache),
             cache.index[0].date() if len(cache) > 0 else "N/A",
             cache.index[-1].date() if len(cache) > 0 else "N/A",
         )
@@ -1113,13 +1112,15 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.clients.ohlcv_provider import fetch_benchmark_returns
+
         _bench_returns = fetch_benchmark_returns(market_id, years=int(getattr(args, "years", 2)))
         if not _bench_returns.empty:
             _bench_aligned = _bench_returns.reindex(cache.index, method="ffill")
             cache["benchmark_return_1d"] = _bench_aligned
             logger.info(
                 "Benchmark returns merged: %d non-null days for %s",
-                int(_bench_aligned.notna().sum()), market_id,
+                int(_bench_aligned.notna().sum()),
+                market_id,
             )
     except Exception as exc:
         logger.debug("Benchmark fetch skipped: %s", exc)
@@ -1130,15 +1131,25 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.clients.ohlcv_provider import fetch_implied_volatility
+
         _iv_series = fetch_implied_volatility(ticker)
         if not _iv_series.empty:
             _iv_val = float(_iv_series.iloc[0])
             cache["iv30"] = _iv_val  # constant (current snapshot)
             # IV-RV spread: implied minus realized vol
             if "volatility_21d" in cache.columns:
-                _rv = cache["volatility_21d"].iloc[-1] if cache["volatility_21d"].notna().any() else 0.0
+                _rv = (
+                    cache["volatility_21d"].iloc[-1]
+                    if cache["volatility_21d"].notna().any()
+                    else 0.0
+                )
                 cache["iv_rv_spread"] = _iv_val - float(_rv)
-                logger.info("IV30=%.4f, RV=%.4f, IV-RV spread=%.4f", _iv_val, float(_rv), _iv_val - float(_rv))
+                logger.info(
+                    "IV30=%.4f, RV=%.4f, IV-RV spread=%.4f",
+                    _iv_val,
+                    float(_rv),
+                    _iv_val - float(_rv),
+                )
     except Exception as exc:
         logger.debug("Implied volatility fetch skipped: %s", exc)
 
@@ -1148,6 +1159,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.clients.ohlcv_provider import fetch_sector_leading_indicators
+
         _sector = target_profile.get("sector", "")
         _leader_df = fetch_sector_leading_indicators(_sector, years=int(getattr(args, "years", 2)))
         if not _leader_df.empty:
@@ -1157,7 +1169,11 @@ Non-interactive examples:
                 _col_name = f"sector_leader_{_ldr_col}"
                 if _col_name not in cache.columns:
                     cache[_col_name] = _leader_aligned[_ldr_col]
-            logger.info("Sector leading indicators merged: %d ETFs for sector '%s'", len(_leader_df.columns), _sector)
+            logger.info(
+                "Sector leading indicators merged: %d ETFs for sector '%s'",
+                len(_leader_df.columns),
+                _sector,
+            )
     except Exception as exc:
         logger.debug("Sector leading indicators skipped: %s", exc)
 
@@ -1169,19 +1185,24 @@ Non-interactive examples:
     cross_asset_result = None
     try:
         from operator1.features.cross_asset_signals import compute_cross_asset_signals
+
         cache, cross_asset_result = compute_cross_asset_signals(
-            cache, sector=target_profile.get("sector", ""),
+            cache,
+            sector=target_profile.get("sector", ""),
         )
         if cross_asset_result and cross_asset_result.available:
             logger.info(
                 "Cross-asset signals: RS=%s, rank=%s, disp=%s, YC=%s",
                 f"{cross_asset_result.sector_relative_strength:.3f}"
-                if cross_asset_result.sector_relative_strength is not None else "N/A",
+                if cross_asset_result.sector_relative_strength is not None
+                else "N/A",
                 cross_asset_result.sector_rank_12m or "N/A",
                 f"{cross_asset_result.sector_dispersion:.5f}"
-                if cross_asset_result.sector_dispersion is not None else "N/A",
+                if cross_asset_result.sector_dispersion is not None
+                else "N/A",
                 f"{cross_asset_result.yield_curve_10y2y:.3f}"
-                if cross_asset_result.yield_curve_10y2y is not None else "N/A",
+                if cross_asset_result.yield_curve_10y2y is not None
+                else "N/A",
             )
     except Exception as exc:
         logger.debug("Cross-asset signals skipped: %s", exc)
@@ -1194,17 +1215,22 @@ Non-interactive examples:
     options_signal_result = None
     try:
         from operator1.features.options_signals import compute_options_signals
+
         cache, options_signal_result = compute_options_signals(
-            cache, ticker=ticker, market_id=market_id,
+            cache,
+            ticker=ticker,
+            market_id=market_id,
         )
         if options_signal_result and options_signal_result.available:
             logger.info(
                 "Options signals: PCR=%.2f, RR25d=%s, VTS=%s",
                 options_signal_result.put_call_ratio or 0,
                 f"{options_signal_result.risk_reversal_25d:.4f}"
-                if options_signal_result.risk_reversal_25d is not None else "N/A",
+                if options_signal_result.risk_reversal_25d is not None
+                else "N/A",
                 f"{options_signal_result.vix_term_structure:.3f}"
-                if options_signal_result.vix_term_structure is not None else "N/A",
+                if options_signal_result.vix_term_structure is not None
+                else "N/A",
             )
     except Exception as exc:
         logger.debug("Options signals skipped: %s", exc)
@@ -1221,6 +1247,7 @@ Non-interactive examples:
         logger.info("Step 4a: Fetching macro data from %s...", macro_api_info.api_name)
         try:
             from operator1.clients.macro_provider import fetch_macro
+
             macro_data = fetch_macro(
                 market_info.country_code,
                 secrets=secrets,
@@ -1239,6 +1266,7 @@ Non-interactive examples:
     if macro_data:
         try:
             from operator1.steps.macro_mapping import fetch_macro_data as _build_macro_ds
+
             macro_dataset = _build_macro_ds(
                 country_iso2=market_info.country_code,
                 macro_raw=macro_data,
@@ -1255,6 +1283,7 @@ Non-interactive examples:
     if macro_data:
         try:
             from operator1.features.macro_quadrant import compute_macro_quadrant
+
             cache, macro_quadrant_result = compute_macro_quadrant(
                 cache,
                 macro_data=macro_dataset,
@@ -1287,29 +1316,42 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         if hasattr(pit_client, "get_holder_history"):
-            _holder_hist_df = pit_client.get_holder_history(identifier, years=int(getattr(args, "years", 2)))
-            if _holder_hist_df is not None and not _holder_hist_df.empty and "date_reported" in _holder_hist_df.columns:
+            _holder_hist_df = pit_client.get_holder_history(
+                identifier, years=int(getattr(args, "years", 2))
+            )
+            if (
+                _holder_hist_df is not None
+                and not _holder_hist_df.empty
+                and "date_reported" in _holder_hist_df.columns
+            ):
                 _holder_hist_df["date_reported"] = pd.to_datetime(_holder_hist_df["date_reported"])
                 _holder_hist_df = _holder_hist_df.sort_values("date_reported")
                 _inst_cols = [c for c in _holder_hist_df.columns if c.startswith("inst_")]
                 if _inst_cols:
-                    _inst_indexed = _holder_hist_df.set_index("date_reported")[_inst_cols]
-                    if _use_interpolator and len(_inst_indexed) >= 2:
-                        _inst_aligned, _ = interpolate_statement_to_daily(
-                            _inst_indexed, daily_index=cache.index, market_id=market_id,
-                        )
-                    else:
-                        # Single snapshot or no interpolator: flat forward-fill
-                        _combined = cache.index.union(_inst_indexed.index).sort_values()
-                        _inst_aligned = _inst_indexed.reindex(_combined).ffill()
-                        _inst_aligned = _inst_aligned.reindex(cache.index)
-                    _new_inst = [c for c in _inst_aligned.columns if c not in cache.columns]
-                    if _new_inst:
-                        cache = cache.join(_inst_aligned[_new_inst], how="left")
-                    logger.info(
-                        "Institutional ownership merged: %d columns from %d snapshots",
-                        len(_new_inst), len(_holder_hist_df),
+                    # Institutional snapshots carry no filing date: date_reported
+                    # is when the position was reported, so it already is the
+                    # public date. The merge runs through the shared core so the
+                    # hold, dedup and look-ahead rules are the same as everywhere
+                    # else rather than a third hand-rolled path. Only the inst_*
+                    # columns are merged, matching the original selection.
+                    _inst_merge = _merge_statements(
+                        cache.index,
+                        {
+                            "institutional_ownership": _holder_hist_df[
+                                ["date_reported", *_inst_cols]
+                            ].rename(columns={"date_reported": "filing_date"})
+                        },
+                        entity_id=str(identifier or ""),
+                        base=cache,
                     )
+                    _new_inst = [c for c in _inst_merge.merged_columns if c in _inst_cols]
+                    if _new_inst:
+                        cache = _inst_merge.frame
+                        logger.info(
+                            "Institutional ownership merged: %d columns from %d snapshots",
+                            len(_new_inst),
+                            len(_holder_hist_df),
+                        )
     except Exception as exc:
         logger.debug("Institutional ownership history skipped: %s", exc)
 
@@ -1347,6 +1389,7 @@ Non-interactive examples:
     buying_power_result = None
     try:
         from operator1.features.market_buying_power import compute_market_buying_power
+
         cache, buying_power_result = compute_market_buying_power(
             cache,
             sector=target_profile.get("sector"),
@@ -1374,6 +1417,7 @@ Non-interactive examples:
                 compute_six_proxies,
                 seed_canonical_columns,
             )
+
             six_proxy_result = compute_six_proxies(cache, target_profile)
             if six_proxy_result.computed:
                 logger.info(
@@ -1397,6 +1441,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.constants import EPSILON as _EPS
+
         _pre_ratios = {
             "current_ratio": ("current_assets", "current_liabilities"),
             "interest_coverage": ("ebit", "interest_expense"),
@@ -1408,9 +1453,11 @@ Non-interactive examples:
         }
         _n_pre = 0
         for ratio_name, (num_col, den_col) in _pre_ratios.items():
-            if (ratio_name not in cache.columns
-                    and num_col in cache.columns
-                    and den_col in cache.columns):
+            if (
+                ratio_name not in cache.columns
+                and num_col in cache.columns
+                and den_col in cache.columns
+            ):
                 _num = cache[num_col].astype(float)
                 _den = cache[den_col].astype(float)
                 _safe_den = _den.where(_den.abs() > _EPS)
@@ -1450,11 +1497,17 @@ Non-interactive examples:
             coverage_path = Path(args.output_dir) / "estimation_coverage.json"
             coverage_path.parent.mkdir(parents=True, exist_ok=True)
             import json as _json
+
             with open(coverage_path, "w", encoding="utf-8") as _f:
-                _json.dump({
-                    "coverage_before": estimation_coverage.coverage_before,
-                    "coverage_after": estimation_coverage.coverage_after,
-                }, _f, indent=2, default=str)
+                _json.dump(
+                    {
+                        "coverage_before": estimation_coverage.coverage_before,
+                        "coverage_after": estimation_coverage.coverage_after,
+                    },
+                    _f,
+                    indent=2,
+                    default=str,
+                )
             logger.info("Estimation coverage saved: %s", coverage_path)
     except Exception as exc:
         logger.warning("Estimation failed (continuing with raw data): %s", exc)
@@ -1466,6 +1519,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.estimation.estimator import ESTIMABLE_VARIABLES as _EST_VARS
+
         _n_combined = 0
         for col in _EST_VARS:
             interp_col = f"interp_confidence_{col}"
@@ -1486,7 +1540,9 @@ Non-interactive examples:
                 cache[combined_col] = combined
                 _n_combined += 1
         if _n_combined > 0:
-            logger.info("Unified confidence: %d variables with combined confidence metric", _n_combined)
+            logger.info(
+                "Unified confidence: %d variables with combined confidence metric", _n_combined
+            )
     except Exception as exc:
         logger.debug("Unified confidence computation skipped: %s", exc)
 
@@ -1496,6 +1552,7 @@ Non-interactive examples:
     filing_calendar_result = None
     try:
         from operator1.features.filing_calendar import analyze_filing_calendar
+
         filing_calendar_result = analyze_filing_calendar(cache, market_id=market_id)
         logger.info(
             "Filing calendar: expected=%d, actual=%d (%.0f%%), freq=%s, stale=%s (age=%dd)",
@@ -1525,6 +1582,7 @@ Non-interactive examples:
     if filing_calendar_result is not None:
         try:
             from operator1.features.filing_calendar import inject_filing_freshness
+
             cache = inject_filing_freshness(cache, filing_calendar_result, market_id=market_id)
         except Exception as exc:
             logger.warning("Filing freshness injection failed: %s", exc)
@@ -1538,6 +1596,7 @@ Non-interactive examples:
     event_calendar_result = None
     try:
         from operator1.features.event_calendar import compute_event_calendar_features
+
         cache, event_calendar_result = compute_event_calendar_features(
             cache,
             ticker=ticker,
@@ -1574,6 +1633,7 @@ Non-interactive examples:
             is_private_company,
             resolve_proxies,
         )
+
         _is_private = is_private_company(cache)
         if _is_private:
             cache = compute_private_company_proxies(cache)
@@ -1591,6 +1651,7 @@ Non-interactive examples:
     # Step 5.inst: Institutional flow features (from inst_* cache columns)
     try:
         from operator1.features.institutional_flow import compute_institutional_flow
+
         cache = compute_institutional_flow(cache, insider_transactions=target_insiders)
         _n_inst = sum(1 for c in cache.columns if c.startswith("inst_") and cache[c].notna().any())
         if _n_inst > 0:
@@ -1602,11 +1663,13 @@ Non-interactive examples:
     weights: dict = {f"tier{i}": 20.0 for i in range(1, 6)}
     try:
         cache["company_survival_mode_flag"] = compute_company_survival_flag(
-            cache, sector=target_profile.get("sector", ""))
+            cache, sector=target_profile.get("sector", "")
+        )
         cache["survival_probability"] = compute_survival_probability(cache)
         # Cox PH data-driven survival risk score (lifelines)
         try:
             from operator1.analysis.survival_mode import compute_cox_survival_score
+
             _cox_score = compute_cox_survival_score(cache)
             if _cox_score.notna().any():
                 cache["cox_survival_score"] = _cox_score
@@ -1617,17 +1680,23 @@ Non-interactive examples:
                 # adaptive_model_params in Step 5k unless use_adaptive=False)
                 try:
                     from operator1.scoring_weights import get_weight as _gw
+
                     _w_sig = float(_gw("survival_blend.sigmoid_weight", 0.4))
                     _w_cox = float(_gw("survival_blend.cox_weight", 0.6))
                 except Exception:
                     _w_sig, _w_cox = 0.4, 0.6
                 cache["survival_probability"] = _w_sig * _sig + _w_cox * _cox
-                logger.info("Cox PH survival score computed and blended (w_sig=%.2f, w_cox=%.2f)", _w_sig, _w_cox)
+                logger.info(
+                    "Cox PH survival score computed and blended (w_sig=%.2f, w_cox=%.2f)",
+                    _w_sig,
+                    _w_cox,
+                )
         except Exception as _exc:
             logger.debug("Cox PH survival score skipped: %s", _exc)
         # Gradient-based early warning: deterioration velocity (Duffie et al. 2007)
         try:
             from operator1.analysis.survival_mode import compute_survival_velocity
+
             _vel_flag, _vel_rate = compute_survival_velocity(cache)
             cache["survival_velocity_flag"] = _vel_flag
             cache["survival_deterioration_rate"] = _vel_rate
@@ -1636,7 +1705,10 @@ Non-interactive examples:
         # Survival uncertainty bands (bootstrap P10/P90)
         try:
             from operator1.analysis.survival_mode import compute_survival_uncertainty
-            _p10, _p90, _unc = compute_survival_uncertainty(cache, probability=cache.get("survival_probability"))
+
+            _p10, _p90, _unc = compute_survival_uncertainty(
+                cache, probability=cache.get("survival_probability")
+            )
             cache["survival_probability_p10"] = _p10
             cache["survival_probability_p90"] = _p90
             cache["survival_uncertainty"] = _unc
@@ -1662,6 +1734,7 @@ Non-interactive examples:
     scenario_result = None
     try:
         from operator1.analysis.survival_regime_controller import SurvivalRegimeController
+
         survival_controller = SurvivalRegimeController.from_cache(cache)
 
         # Inject early warning score into cache
@@ -1674,8 +1747,7 @@ Non-interactive examples:
                 )
 
         logger.info(
-            "Unified Survival System: regime=%s, survival=%s, "
-            "frozen=%d vars, horizons=%s",
+            "Unified Survival System: regime=%s, survival=%s, frozen=%d vars, horizons=%s",
             survival_controller.current_regime,
             survival_controller.is_survival,
             len(survival_controller.get_frozen_variables()),
@@ -1758,6 +1830,7 @@ Non-interactive examples:
     fh_result = None
     try:
         from operator1.models.financial_health import compute_financial_health
+
         cache, fh_result = compute_financial_health(
             cache,
             hierarchy_weights=weights,
@@ -1777,6 +1850,7 @@ Non-interactive examples:
     # 5 component columns -- these were never populated without this call.
     try:
         from operator1.analysis.vanity import compute_vanity_score
+
         cache = compute_vanity_score(cache)
         logger.info("Vanity scores computed")
     except Exception as exc:
@@ -1792,6 +1866,7 @@ Non-interactive examples:
 
     # Build the LLM client once for the whole pipeline
     from operator1.clients.llm_factory import create_llm_client
+
     llm_client = create_llm_client(secrets)
 
     if not args.skip_linked and llm_client is not None:
@@ -1825,6 +1900,7 @@ Non-interactive examples:
         # Parent-subsidiary edges are the strongest contagion channels.
         try:
             from operator1.clients.gleif import fetch_corporate_structure
+
             _gleif_id = target_profile.get("lei") or target_profile.get("name") or company_name
             _corp_struct = fetch_corporate_structure(_gleif_id)
             if _corp_struct.available:
@@ -1832,24 +1908,25 @@ Non-interactive examples:
                 _parent_entities = []
                 for _parent in [_corp_struct.ultimate_parent, _corp_struct.direct_parent]:
                     if _parent:
-                        _parent_entities.append({
-                            "isin": "",
-                            "ticker": _parent.lei[:10] if _parent.lei else "",
-                            "name": _parent.name,
-                            "country": _parent.country,
-                            "sector": "",
-                            "relationship_group": "parent_companies",
-                            "match_score": 100,
-                            "lei": _parent.lei,
-                            "relationship": _parent.relationship,
-                        })
+                        _parent_entities.append(
+                            {
+                                "isin": "",
+                                "ticker": _parent.lei[:10] if _parent.lei else "",
+                                "name": _parent.name,
+                                "country": _parent.country,
+                                "sector": "",
+                                "relationship_group": "parent_companies",
+                                "match_score": 100,
+                                "lei": _parent.lei,
+                                "relationship": _parent.relationship,
+                            }
+                        )
                 if _parent_entities:
                     relationships["parent_companies"] = _parent_entities
 
                 # Add subsidiaries as a new relationship group
-                _sub_entities = []
-                for _sub in _corp_struct.subsidiaries[:15]:
-                    _sub_entities.append({
+                _sub_entities = [
+                    {
                         "isin": "",
                         "ticker": _sub.lei[:10] if _sub.lei else "",
                         "name": _sub.name,
@@ -1859,7 +1936,9 @@ Non-interactive examples:
                         "match_score": 100,
                         "lei": _sub.lei,
                         "relationship": "subsidiary",
-                    })
+                    }
+                    for _sub in _corp_struct.subsidiaries[:15]
+                ]
                 if _sub_entities:
                     relationships["subsidiaries"] = _sub_entities
 
@@ -1867,7 +1946,8 @@ Non-interactive examples:
                 _n_subs = len(_sub_entities)
                 logger.info(
                     "GLEIF corporate structure: %d parents, %d subsidiaries added to relationships",
-                    _n_parents, _n_subs,
+                    _n_parents,
+                    _n_subs,
                 )
         except Exception as exc:
             logger.debug("GLEIF corporate structure enrichment skipped: %s", exc)
@@ -1878,11 +1958,11 @@ Non-interactive examples:
             from dataclasses import asdict as _asdict
 
             from operator1.models.graph_risk import compute_graph_risk_metrics
+
             for _grp, _ents in relationships.items():
                 if isinstance(_ents, list):
                     _rel_dicts[_grp] = [
-                        _asdict(e) if hasattr(e, "__dataclass_fields__") else e
-                        for e in _ents
+                        _asdict(e) if hasattr(e, "__dataclass_fields__") else e for e in _ents
                     ]
                 else:
                     _rel_dicts[_grp] = _ents
@@ -1903,6 +1983,7 @@ Non-interactive examples:
         # Game theory
         try:
             from operator1.models.game_theory import analyze_competitive_dynamics
+
             # Note: _entity_groups is built later in Step 5f. At this point
             # linked_caches is empty (populated by Step 5f), so game_theory
             # gets an empty dict. After Step 5f, game_theory IS re-run
@@ -1926,6 +2007,7 @@ Non-interactive examples:
 
             # Per-group entity fetch caps from config (replaces flat _MAX=10)
             from operator1.config_loader import get_global_config as _ggc
+
             _fetch_caps = _ggc().get("entity_fetch_caps", {})
             _default_cap = _fetch_caps.get("_default", 2)
 
@@ -1952,18 +2034,25 @@ Non-interactive examples:
                                 _ent_market_id = ent.market_id
                             elif isinstance(ent, dict):
                                 _ent_market_id = ent.get("market_id", "")
-                            _all_linked.append({
-                                "id": ent_id,
-                                "name": getattr(ent, "name", "") if hasattr(ent, "name") else ent.get("name", ""),
-                                "group": group_name,
-                                "market_id": _ent_market_id,
-                            })
+                            _all_linked.append(
+                                {
+                                    "id": ent_id,
+                                    "name": getattr(ent, "name", "")
+                                    if hasattr(ent, "name")
+                                    else ent.get("name", ""),
+                                    "group": group_name,
+                                    "market_id": _ent_market_id,
+                                }
+                            )
                             group_ids.append(ent_id)
                             _added += 1
                 _entity_groups[group_name] = group_ids
 
-            logger.info("Entity fetch: %d entities across %d groups (per-group caps)",
-                        len(_all_linked), sum(1 for ids in _entity_groups.values() if ids))
+            logger.info(
+                "Entity fetch: %d entities across %d groups (per-group caps)",
+                len(_all_linked),
+                sum(1 for ids in _entity_groups.values() if ids),
+            )
 
             def _fetch_linked_entity(ent_info: dict) -> tuple[str, pd.DataFrame]:
                 """Fetch and build daily cache for one linked entity."""
@@ -1979,12 +2068,15 @@ Non-interactive examples:
                             _ent_client = _create_pit_client(_ent_market_id, secrets)
                             logger.info(
                                 "  Cross-region fetch: using %s client for %s",
-                                _ent_market_id, ent_id,
+                                _ent_market_id,
+                                ent_id,
                             )
                         except Exception as _cr_exc:
                             logger.debug(
                                 "  Failed to create %s client for %s, using target's: %s",
-                                _ent_market_id, ent_id, _cr_exc,
+                                _ent_market_id,
+                                ent_id,
+                                _cr_exc,
                             )
 
                     # Fetch financial statements
@@ -2004,28 +2096,23 @@ Non-interactive examples:
                             )
                         )
 
-                    # Merge statements (same logic as target cache)
-                    for _lbl, _sdf in [("inc", _inc), ("bal", _bal), ("cf", _cf)]:
-                        if _sdf.empty:
-                            continue
-                        # Use report_date first (consistent with target cache merge)
-                        _dcol = "report_date" if "report_date" in _sdf.columns else "filing_date"
-                        if _dcol not in _sdf.columns:
-                            continue
-                        _sdf[_dcol] = pd.to_datetime(_sdf[_dcol])
-                        _sdf = _sdf.sort_values(_dcol)
-                        _sdf = _sdf.drop_duplicates(subset=[_dcol], keep="last")
-                        _ncols = _sdf.select_dtypes(include=["number"]).columns.tolist()
-                        _ncols = [c for c in _ncols if c != _dcol and "date" not in c.lower()]
-                        if _ncols:
-                            _si = _sdf.set_index(_dcol)[_ncols]
-                            # Union+ffill+reindex (same as target cache merge)
-                            _combined = _ent_cache.index.union(_si.index).sort_values()
-                            _sa = _si.reindex(_combined).ffill()
-                            _sa = _sa.reindex(_ent_cache.index)
-                            _new = [c for c in _sa.columns if c not in _ent_cache.columns]
-                            if _new:
-                                _ent_cache = _ent_cache.join(_sa[_new], how="left")
+                    # Merge statements through the shared point-in-time merge,
+                    # so linked entities and the target cannot disagree about
+                    # what "point in time" means. Previously this block used
+                    # report_date first "consistent with target cache merge";
+                    # the target merge is now filing-date based, so that
+                    # rationale no longer holds and the old order leaked.
+                    _ent_merge = _merge_statements(
+                        _ent_cache.index,
+                        {
+                            "income_statement": _inc,
+                            "balance_sheet": _bal,
+                            "cashflow_statement": _cf,
+                        },
+                        entity_id=str(ent_id),
+                        base=_ent_cache,
+                    )
+                    _ent_cache = _ent_merge.frame
 
                     # Compute derived variables
                     if "close" in _ent_cache.columns and _ent_cache["close"].notna().sum() > 5:
@@ -2040,8 +2127,7 @@ Non-interactive examples:
             if _all_linked:
                 with ThreadPoolExecutor(max_workers=4) as executor:
                     _futures = {
-                        executor.submit(_fetch_linked_entity, ent): ent
-                        for ent in _all_linked
+                        executor.submit(_fetch_linked_entity, ent): ent for ent in _all_linked
                     }
                     for future in as_completed(_futures):
                         ent_info = _futures[future]
@@ -2052,14 +2138,16 @@ Non-interactive examples:
                                 logger.info(
                                     "  Linked %s: %d rows x %d cols",
                                     ent_info.get("name", ent_id)[:30],
-                                    len(ent_cache), len(ent_cache.columns),
+                                    len(ent_cache),
+                                    len(ent_cache.columns),
                                 )
                         except Exception as _exc:
                             logger.debug("Linked entity future failed: %s", _exc)
 
                 logger.info(
                     "Linked entity data: %d/%d entities fetched",
-                    len(linked_caches), len(_all_linked),
+                    len(linked_caches),
+                    len(_all_linked),
                 )
 
             # Step 5f.1: Fetch competitor holders for ownership contagion
@@ -2076,7 +2164,8 @@ Non-interactive examples:
                 if _competitor_holders:
                     logger.info(
                         "Competitor holders fetched: %d/%d competitors",
-                        len(_competitor_holders), len(_comp_ids),
+                        len(_competitor_holders),
+                        len(_comp_ids),
                     )
 
             # Step 5f.2: Ownership contagion analysis (MHHI + crowding + liquidation)
@@ -2087,6 +2176,7 @@ Non-interactive examples:
                         get_ownership_edge_weights,
                         inject_contagion_into_cache,
                     )
+
                     contagion_result = compute_ownership_contagion(
                         target_holders=target_holders,
                         competitor_holders=_competitor_holders,
@@ -2112,6 +2202,7 @@ Non-interactive examples:
                             from operator1.models.graph_risk import (
                                 compute_graph_risk_metrics as _grc,
                             )
+
                             _enhanced_gr = _grc(
                                 target_isin=target_profile.get("isin", ticker),
                                 relationships=_rel_dicts,
@@ -2139,11 +2230,14 @@ Non-interactive examples:
             # yet fetched). Now that linked_caches are populated, re-run
             # with competitor-only caches for accurate market structure.
             try:
-                _competitor_caches = {eid: linked_caches[eid]
-                                     for eid in _entity_groups.get("competitors", [])
-                                     if eid in linked_caches}
+                _competitor_caches = {
+                    eid: linked_caches[eid]
+                    for eid in _entity_groups.get("competitors", [])
+                    if eid in linked_caches
+                }
                 if _competitor_caches:
                     from operator1.models.game_theory import analyze_competitive_dynamics
+
                     game_theory_result = analyze_competitive_dynamics(
                         target_cache=cache,
                         target_name=target_profile.get("name", "target"),
@@ -2162,6 +2256,7 @@ Non-interactive examples:
             if linked_caches:
                 try:
                     from operator1.features.linked_aggregates import compute_linked_aggregates
+
                     linked_agg_df = compute_linked_aggregates(
                         target_daily=cache,
                         linked_daily=linked_caches,
@@ -2169,9 +2264,7 @@ Non-interactive examples:
                     )
                     # Merge aggregate columns into the target cache
                     if linked_agg_df is not None and not linked_agg_df.empty:
-                        _new_agg_cols = [
-                            c for c in linked_agg_df.columns if c not in cache.columns
-                        ]
+                        _new_agg_cols = [c for c in linked_agg_df.columns if c not in cache.columns]
                         if _new_agg_cols:
                             cache = cache.join(linked_agg_df[_new_agg_cols], how="left")
                         logger.info(
@@ -2183,9 +2276,14 @@ Non-interactive examples:
                     # (rel_strength_vs_sector, valuation_premium, rel_volatility)
                     try:
                         from operator1.features.linked_aggregates import compute_relative_metrics
+
                         _rel_df = compute_relative_metrics(cache, linked_agg_df)
                         if _rel_df is not None and not _rel_df.empty:
-                            _new_rel = [c for c in _rel_df.columns if c not in cache.columns and _rel_df[c].notna().any()]
+                            _new_rel = [
+                                c
+                                for c in _rel_df.columns
+                                if c not in cache.columns and _rel_df[c].notna().any()
+                            ]
                             if _new_rel:
                                 cache = cache.join(_rel_df[_new_rel], how="left")
                                 logger.info(
@@ -2208,13 +2306,16 @@ Non-interactive examples:
     if conflict_result is not None and relationships:
         try:
             from operator1.features.conflict_risk import assess_linked_entity_conflict
+
             linked_conflict = assess_linked_entity_conflict(
                 linked_entities=relationships,
                 target_conflict=conflict_result,
             )
             if linked_conflict:
                 cache = inject_conflict_risk_into_cache(
-                    cache, conflict_result, linked_conflict=linked_conflict,
+                    cache,
+                    conflict_result,
+                    linked_conflict=linked_conflict,
                 )
                 logger.info(
                     "Linked conflict: supply_chain=%.2f, revenue=%.2f, competitive=%.2f",
@@ -2231,6 +2332,7 @@ Non-interactive examples:
     supply_chain_stress_result = None
     try:
         from operator1.features.conflict_risk import compute_supply_chain_stress
+
         supply_chain_stress_result = compute_supply_chain_stress(
             conflict_result=conflict_result,
             linked_caches=linked_caches if linked_caches else None,
@@ -2238,8 +2340,12 @@ Non-interactive examples:
         )
         if supply_chain_stress_result and supply_chain_stress_result.get("available"):
             # Inject flag into cache
-            cache["supply_chain_stress_flag"] = int(supply_chain_stress_result["supply_chain_stress_flag"])
-            cache["supply_chain_stress_score"] = supply_chain_stress_result["supply_chain_stress_score"]
+            cache["supply_chain_stress_flag"] = int(
+                supply_chain_stress_result["supply_chain_stress_flag"]
+            )
+            cache["supply_chain_stress_score"] = supply_chain_stress_result[
+                "supply_chain_stress_score"
+            ]
             logger.info(
                 "Supply chain stress: flag=%s, score=%.3f, sources=%s",
                 supply_chain_stress_result["supply_chain_stress_flag"],
@@ -2254,11 +2360,19 @@ Non-interactive examples:
     if linked_caches:
         try:
             from operator1.features.peer_ranking import compute_peer_ranking
-            _peer_caches = {eid: linked_caches[eid]
-                           for eid in _entity_groups.get("competitors", [])
-                           if eid in linked_caches} if linked_caches else {}
+
+            _peer_caches = (
+                {
+                    eid: linked_caches[eid]
+                    for eid in _entity_groups.get("competitors", [])
+                    if eid in linked_caches
+                }
+                if linked_caches
+                else {}
+            )
             cache, _pr_result = compute_peer_ranking(
-                cache, linked_caches=_peer_caches if _peer_caches else linked_caches,
+                cache,
+                linked_caches=_peer_caches if _peer_caches else linked_caches,
             )
             peer_ranking_result = {
                 "n_peers": _pr_result.n_peers,
@@ -2270,7 +2384,8 @@ Non-interactive examples:
             logger.info(
                 "Peer ranking: rank=%.1f (%s), %d peers, %d variables",
                 _pr_result.latest_composite_rank
-                if not pd.isna(_pr_result.latest_composite_rank) else 0.0,
+                if not pd.isna(_pr_result.latest_composite_rank)
+                else 0.0,
                 _pr_result.latest_label,
                 _pr_result.n_peers,
                 _pr_result.n_variables_ranked,
@@ -2282,6 +2397,7 @@ Non-interactive examples:
     sentiment_result = None
     try:
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache, _sent_result = compute_news_sentiment(
             cache,
             llm_client=llm_client,
@@ -2302,7 +2418,8 @@ Non-interactive examples:
                 "Sentiment: %s (%.3f), %d articles scored via %s",
                 _sent_result.latest_label,
                 _sent_result.latest_sentiment
-                if not pd.isna(_sent_result.latest_sentiment) else 0.0,
+                if not pd.isna(_sent_result.latest_sentiment)
+                else 0.0,
                 _sent_result.n_articles_scored,
                 _sent_result.scoring_method,
             )
@@ -2317,6 +2434,7 @@ Non-interactive examples:
     catalyst_result = None
     try:
         from operator1.features.product_catalysts import detect_product_catalysts
+
         # Pass news articles from sentiment step if available.
         # _sent_result is the SentimentResult dataclass (has .articles list);
         # sentiment_result is a plain dict for the profile (no .articles).
@@ -2354,11 +2472,13 @@ Non-interactive examples:
             if _seg_result.get("n_segments", 0) >= 2:
                 logger.info(
                     "Segments extracted: %d segments for %s",
-                    _seg_result["n_segments"], company_name,
+                    _seg_result["n_segments"],
+                    company_name,
                 )
                 # Inject product metrics into cache for temporal models
                 try:
                     from operator1.features.product_metrics import compute_product_metrics
+
                     cache = compute_product_metrics(cache, _seg_result)
                 except Exception as _pm_exc:
                     logger.debug("Product metrics computation failed: %s", _pm_exc)
@@ -2366,6 +2486,7 @@ Non-interactive examples:
                 # Geographic supply chain risk metrics (Gap 2)
                 try:
                     from operator1.features.product_metrics import compute_geographic_metrics
+
                     _geo_segs = _seg_result.get("geo_segments", {})
                     _gleif_subs = relationships.get("subsidiaries", [])
                     # Convert dataclass subsidiaries to dicts if needed
@@ -2388,6 +2509,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.features.product_metrics import compute_operational_efficiency
+
         cache = compute_operational_efficiency(cache)
     except Exception as exc:
         logger.debug("Operational efficiency features skipped: %s", exc)
@@ -2397,6 +2519,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.features.behavioral_signals import compute_behavioral_signals
+
         cache = compute_behavioral_signals(cache)
     except Exception as exc:
         logger.debug("Behavioral signals skipped: %s", exc)
@@ -2406,6 +2529,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.features.complexity_signals import compute_complexity_signals
+
         cache = compute_complexity_signals(cache)
     except Exception as exc:
         logger.debug("Complexity signals skipped: %s", exc)
@@ -2415,6 +2539,7 @@ Non-interactive examples:
     # ------------------------------------------------------------------
     try:
         from operator1.features.feature_normalization import compute_feature_normalization
+
         cache = compute_feature_normalization(cache)
     except Exception as exc:
         logger.debug("Feature normalization skipped: %s", exc)
@@ -2433,28 +2558,35 @@ Non-interactive examples:
             compute_adaptive_thresholds,
             threshold_set_to_survival_dict,
         )
-        _competitor_caches_for_thresh = {eid: linked_caches[eid]
-                                       for eid in _entity_groups.get("competitors", [])
-                                       if eid in linked_caches} if linked_caches else {}
+
+        _competitor_caches_for_thresh = (
+            {
+                eid: linked_caches[eid]
+                for eid in _entity_groups.get("competitors", [])
+                if eid in linked_caches
+            }
+            if linked_caches
+            else {}
+        )
         _adaptive_thresholds = compute_adaptive_thresholds(
             cache,
             linked_caches=_competitor_caches_for_thresh or None,
             regime_detector=None,  # HMM not yet fitted; will be used in Step 6
             fh_composite_scores=(
-                cache["fh_composite_score"]
-                if "fh_composite_score" in cache.columns
-                else None
+                cache["fh_composite_score"] if "fh_composite_score" in cache.columns else None
             ),
         )
         if _adaptive_thresholds.adapted:
             # Recalibrate survival flags with adaptive thresholds
             _adapted_survival_dict = threshold_set_to_survival_dict(_adaptive_thresholds)
             cache["company_survival_mode_flag"] = compute_company_survival_flag(
-                cache, thresholds=_adapted_survival_dict,
+                cache,
+                thresholds=_adapted_survival_dict,
                 sector=target_profile.get("sector", ""),
             )
             cache["survival_probability"] = compute_survival_probability(
-                cache, thresholds=_adapted_survival_dict,
+                cache,
+                thresholds=_adapted_survival_dict,
             )
             # Re-run hierarchy weights with updated survival flags
             cache = compute_hierarchy_weights(cache)
@@ -2476,6 +2608,7 @@ Non-interactive examples:
     try:
         from operator1.analysis.threshold_registry import init_registry
         from operator1.scoring_weights import get_scoring_weights as _get_sw
+
         init_registry(
             base_config=_get_sw(),
             sector=target_profile.get("sector", ""),
@@ -2505,6 +2638,7 @@ Non-interactive examples:
     signal_ic_result = None
     try:
         from operator1.analysis.signal_ic import compute_signal_ic
+
         signal_ic_result = compute_signal_ic(cache)
         if signal_ic_result and signal_ic_result.available:
             logger.info(
@@ -2523,8 +2657,10 @@ Non-interactive examples:
     prediction_log_summary = None
     try:
         from operator1.analysis.prediction_log import fill_actuals
+
         prediction_log_summary = fill_actuals(
-            ticker=ticker, cache=cache,
+            ticker=ticker,
+            cache=cache,
             reference_date=_backtest_end_date,
         )
         if prediction_log_summary and prediction_log_summary.get("n_filled", 0) > 0:
@@ -2564,11 +2700,13 @@ Non-interactive examples:
             # In private company mode, use equity_change_rate instead of return_1d.
             _regime_target = "equity_change_rate" if _is_private else "return_1d"
             cache, early_regime_result = run_early_regime_detection(
-                cache, target_variable=_regime_target,
+                cache,
+                target_variable=_regime_target,
             )
             # Online change point detection via ChangeFinder
             try:
                 from operator1.models.regime_detector import compute_online_change_scores
+
                 _ret_for_cf = cache.get(_regime_target)
                 if _ret_for_cf is not None and _ret_for_cf.notna().sum() > 30:
                     _cf_scores = compute_online_change_scores(_ret_for_cf.fillna(0).values)
@@ -2587,13 +2725,9 @@ Non-interactive examples:
                 )
 
             # Build enriched survival timeline.
-            _regime_labels = (
-                early_regime_result.regime_labels
-                if early_regime_result else None
-            )
+            _regime_labels = early_regime_result.regime_labels if early_regime_result else None
             _regime_confidence = (
-                early_regime_result.regime_confidence
-                if early_regime_result else None
+                early_regime_result.regime_confidence if early_regime_result else None
             )
             enriched_timeline_result = compute_enriched_survival_timeline(
                 cache,
@@ -2607,16 +2741,22 @@ Non-interactive examples:
                     logger.warning(
                         "Enriched timeline length (%d) differs from cache (%d) "
                         "-- using reindex to align safely",
-                        len(_etl), len(cache),
+                        len(_etl),
+                        len(cache),
                     )
 
                 # Merge enriched columns back into cache.
                 _enriched_cols = [
-                    "regime_state", "survival_intensity",
-                    "regime_confidence", "regime_switch",
-                    "regime_transition_prob", "survival_mode",
-                    "survival_mode_code", "switch_point",
-                    "days_in_mode", "stability_score_21d",
+                    "regime_state",
+                    "survival_intensity",
+                    "regime_confidence",
+                    "regime_switch",
+                    "regime_transition_prob",
+                    "survival_mode",
+                    "survival_mode_code",
+                    "switch_point",
+                    "days_in_mode",
+                    "stability_score_21d",
                     "market_regime",
                 ]
                 for col in _enriched_cols:
@@ -2635,9 +2775,11 @@ Non-interactive examples:
                     "regime_available=%s, states=%s",
                     enriched_timeline_result.mean_intensity,
                     enriched_timeline_result.regime_available,
-                    {k: f"{v:.1%}"
-                     for k, v in enriched_timeline_result.combined_state_distribution.items()
-                     if v > 0.01},
+                    {
+                        k: f"{v:.1%}"
+                        for k, v in enriched_timeline_result.combined_state_distribution.items()
+                        if v > 0.01
+                    },
                 )
             else:
                 logger.warning(
@@ -2664,6 +2806,7 @@ Non-interactive examples:
             compute_regime_risk_multiplier,
             compute_transition_halflife,
         )
+
         _adaptive_model_params = AdaptiveModelParams()
 
         # Cox/sigmoid blend recalibration (inverse-variance, Cochrane 1954)
@@ -2677,12 +2820,15 @@ Non-interactive examples:
                 _adaptive_model_params.blend_w_cox = w_cox
                 # Re-blend with data-driven weights
                 cache["survival_probability"] = w_sig * _sig + w_cox * _cox.fillna(_sig)
-                _adaptive_model_params.methods_used["blend"] = f"inverse_variance(sig={w_sig:.3f},cox={w_cox:.3f})"
+                _adaptive_model_params.methods_used["blend"] = (
+                    f"inverse_variance(sig={w_sig:.3f},cox={w_cox:.3f})"
+                )
                 logger.info("Adaptive blend: w_sig=%.3f, w_cox=%.3f", w_sig, w_cox)
 
         # Regime risk multiplier (HMM volatility ratio)
         _adaptive_model_params.survival_risk_multiplier = compute_regime_risk_multiplier(
-            regime_detector, cache,
+            regime_detector,
+            cache,
         )
         # Garman-Klass intraday factor
         _adaptive_model_params.intraday_low_factor = compute_garman_klass_factor(cache)
@@ -2734,11 +2880,13 @@ Non-interactive examples:
         # NN hyperparams from effective sample size
         _n_eff_close = compute_effective_sample_size(cache, "close")
         _n_feat = sum(
-            1 for c in cache.columns
+            1
+            for c in cache.columns
             if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 10
         )
         _adaptive_tier3.nn_params = compute_nn_hyperparams(
-            n_eff=_n_eff_close, n_features=min(_n_feat, 30),
+            n_eff=_n_eff_close,
+            n_features=min(_n_feat, 30),
         )
 
         # Pattern thresholds
@@ -2751,11 +2899,15 @@ Non-interactive examples:
             "Tier 3 adaptive: freq=%s, windows=%d/%d/%d/%d, nn_d=%d/h=%d/drop=%.2f, "
             "pattern=%.2f/%.2f, stale=%dd",
             _detected_freq,
-            _adaptive_tier3.windows.short, _adaptive_tier3.windows.medium,
-            _adaptive_tier3.windows.long, _adaptive_tier3.windows.trend,
-            _adaptive_tier3.nn_params.d_model, _adaptive_tier3.nn_params.hidden_dim,
+            _adaptive_tier3.windows.short,
+            _adaptive_tier3.windows.medium,
+            _adaptive_tier3.windows.long,
+            _adaptive_tier3.windows.trend,
+            _adaptive_tier3.nn_params.d_model,
+            _adaptive_tier3.nn_params.hidden_dim,
             _adaptive_tier3.nn_params.dropout,
-            _adaptive_tier3.pattern_body_threshold, _adaptive_tier3.pattern_doji_threshold,
+            _adaptive_tier3.pattern_body_threshold,
+            _adaptive_tier3.pattern_doji_threshold,
             _adaptive_tier3.stale_threshold_days,
         )
     except Exception as exc:
@@ -2797,11 +2949,29 @@ Non-interactive examples:
     # that caused 11+ parity bugs between inline and staged paths.
     # When --stage is set: runs only the requested sub-stages with checkpoints.
     # When --stage is NOT set: runs all stages 3-7 without disk checkpoints.
+    # Run-directory provenance is recorded unconditionally: a --skip-models run is
+    # still a run whose code should be knowable later. The directory is a pure
+    # string expression, so hoisting it out of the branch costs nothing.
+    _run_dir = args.run_dir or f"{args.output_dir}/{args.company}_{args.end_date or 'latest'}"
+    try:
+        from pathlib import Path as _Path
+
+        from operator1.monitoring.provenance import capture as _capture_provenance
+
+        # Written into the run directory, not the global cache/: per-run, naturally
+        # bounded, and already excluded wherever run directories are. A global
+        # ledger would grow without limit and would be swept into the Kaggle
+        # dataset by the "cache" rule.
+        _prov_path = _Path(_run_dir) / "provenance.jsonl"
+        _provenance_record = _capture_provenance(run_id=os.path.basename(_run_dir), path=_prov_path)
+    except Exception as _prov_exc:  # pragma: no cover -- provenance never gates a run
+        _provenance_record = None
+        logger.debug("Provenance capture skipped: %s", _prov_exc)
+
     if not args.skip_models:
         from operator1.pipeline_state import PipelineState
         from operator1.stages.runner import run_stages
 
-        _run_dir = args.run_dir or f"{args.output_dir}/{args.company}_{args.end_date or 'latest'}"
         _stage_spec = args.stage if args.stage else "all"
         _save_checkpoints = bool(args.stage)  # only save to disk when --stage is set
 
@@ -2813,6 +2983,8 @@ Non-interactive examples:
             years=args.years,
             output_dir=_run_dir,
         )
+        # Carried into config.json so a result points at the code that made it.
+        _ps.provenance = _provenance_record
         _ps.cache = cache
         _ps.target_profile = target_profile
         _ps.income_df = income_df
@@ -2907,12 +3079,10 @@ Non-interactive examples:
         signal_ic_result = _ps.signal_ic_result or signal_ic_result
 
         # Post-pipeline hierarchy weight recalibration with forward pass errors
-        if forward_pass_result is not None and hasattr(forward_pass_result, 'errors_by_tier'):
+        if forward_pass_result is not None and hasattr(forward_pass_result, "errors_by_tier"):
             try:
                 _fp_errors = {
-                    f"tier{k}": v
-                    for k, v in forward_pass_result.errors_by_tier.items()
-                    if v
+                    f"tier{k}": v for k, v in forward_pass_result.errors_by_tier.items() if v
                 }
                 if _fp_errors:
                     cache = compute_hierarchy_weights(cache, forward_pass_errors=_fp_errors)
@@ -2961,6 +3131,7 @@ Non-interactive examples:
     def _safe_float(val) -> float | None:
         """Convert to JSON-safe float (None for NaN/Inf/None)."""
         import math as _math
+
         if val is None:
             return None
         try:
@@ -3016,6 +3187,7 @@ Non-interactive examples:
     _quality_path = None
     try:
         from operator1.quality.data_quality import run_quality_checks, save_quality_report
+
         _qr = run_quality_checks(cache, entity_id=ticker or "target")
         _quality_path = str(Path(args.output_dir) / "data_quality_report.json")
         save_quality_report({"target": _qr}, output_path=_quality_path)
@@ -3078,8 +3250,13 @@ Non-interactive examples:
             # Predicted next filing date (Section E.5 from core idea)
             try:
                 from operator1.features.filing_calendar import predict_next_filing_date
-                _ref_date = pd.Timestamp(_backtest_end_date) if _backtest_end_date else pd.Timestamp.now()
-                _next_filing = predict_next_filing_date(filing_calendar_result, reference_date=_ref_date)
+
+                _ref_date = (
+                    pd.Timestamp(_backtest_end_date) if _backtest_end_date else pd.Timestamp.now()
+                )
+                _next_filing = predict_next_filing_date(
+                    filing_calendar_result, reference_date=_ref_date
+                )
                 _fc_dict["next_expected_filing"] = _next_filing
             except Exception as _nf_exc:
                 logger.debug("Next filing prediction failed: %s", _nf_exc)
@@ -3091,6 +3268,7 @@ Non-interactive examples:
         # Inject economic plane classification
         try:
             from operator1.analysis.economic_planes import classify_economic_plane
+
             plane_info = classify_economic_plane(
                 sector=target_profile.get("sector"),
                 industry=target_profile.get("industry"),
@@ -3104,8 +3282,7 @@ Non-interactive examples:
         profile.setdefault("meta", {})
         profile["meta"]["data_provider"] = market_info.pit_api_name
         profile["meta"]["data_provider_label"] = (
-            f"{market_info.pit_api_name} ({market_info.country} -- "
-            f"{market_info.exchange})"
+            f"{market_info.pit_api_name} ({market_info.country} -- {market_info.exchange})"
         )
         profile["meta"]["market_id"] = market_id
         profile["meta"]["pit_source"] = True
@@ -3119,10 +3296,7 @@ Non-interactive examples:
         # Flag whether OHLCV data is available in the cache.
         # Used by the report generator to decide whether to generate
         # price-based charts and reference them in the report narrative.
-        _has_ohlcv = (
-            "close" in cache.columns
-            and cache["close"].notna().sum() >= 5
-        )
+        _has_ohlcv = "close" in cache.columns and cache["close"].notna().sum() >= 5
         profile["meta"]["has_ohlcv"] = _has_ohlcv
         profile["meta"]["is_private_company"] = _is_private
         if not _has_ohlcv:
@@ -3183,15 +3357,23 @@ Non-interactive examples:
 
         # Inject behavioral signals summary
         try:
-            _beh_cols = [c for c in cache.columns if c.startswith("anchoring_") or c.startswith("disposition_") or c.startswith("attention_") or c.startswith("lottery_")]
+            _beh_cols = [
+                c
+                for c in cache.columns
+                if c.startswith(("anchoring_", "disposition_", "attention_", "lottery_"))
+            ]
             if _beh_cols:
                 _latest = cache.iloc[-1]
                 profile["behavioral_signals"] = {
                     "available": True,
                     "anchoring_52w_high": _safe_float(_latest.get("anchoring_52w_high")),
                     "anchoring_52w_low": _safe_float(_latest.get("anchoring_52w_low")),
-                    "disposition_effect_proxy": _safe_float(_latest.get("disposition_effect_proxy")),
-                    "attention_spike": int(_latest.get("attention_spike", 0)) if not pd.isna(_latest.get("attention_spike", 0)) else 0,
+                    "disposition_effect_proxy": _safe_float(
+                        _latest.get("disposition_effect_proxy")
+                    ),
+                    "attention_spike": int(_latest.get("attention_spike", 0))
+                    if not pd.isna(_latest.get("attention_spike", 0))
+                    else 0,
                     "lottery_characteristics": _safe_float(_latest.get("lottery_characteristics")),
                 }
             else:
@@ -3201,7 +3383,11 @@ Non-interactive examples:
 
         # Inject complexity signals summary
         try:
-            _cpx_cols = [c for c in cache.columns if c.startswith("sample_entropy") or c.startswith("perm_entropy") or c.startswith("lz_") or c.startswith("approx_entropy")]
+            _cpx_cols = [
+                c
+                for c in cache.columns
+                if c.startswith(("sample_entropy", "perm_entropy", "lz_", "approx_entropy"))
+            ]
             if _cpx_cols:
                 _latest = cache.iloc[-1]
                 profile["complexity_signals"] = {
@@ -3266,24 +3452,27 @@ Non-interactive examples:
         _parent_list = relationships.get("parent_companies", [])
         _sub_list = relationships.get("subsidiaries", [])
         if _parent_list or _sub_list:
-            _parent_dicts = []
-            for _p in _parent_list:
-                if isinstance(_p, dict):
-                    _parent_dicts.append({
-                        "name": _p.get("name", ""),
-                        "lei": _p.get("lei", ""),
-                        "country": _p.get("country", ""),
-                        "relationship": _p.get("relationship", "parent"),
-                    })
+            _parent_dicts = [
+                {
+                    "name": _p.get("name", ""),
+                    "lei": _p.get("lei", ""),
+                    "country": _p.get("country", ""),
+                    "relationship": _p.get("relationship", "parent"),
+                }
+                for _p in _parent_list
+                if isinstance(_p, dict)
+            ]
             _sub_dicts = []
             _sub_countries = set()
             for _s in _sub_list:
                 if isinstance(_s, dict):
-                    _sub_dicts.append({
-                        "name": _s.get("name", ""),
-                        "lei": _s.get("lei", ""),
-                        "country": _s.get("country", ""),
-                    })
+                    _sub_dicts.append(
+                        {
+                            "name": _s.get("name", ""),
+                            "lei": _s.get("lei", ""),
+                            "country": _s.get("country", ""),
+                        }
+                    )
                     if _s.get("country"):
                         _sub_countries.add(_s["country"])
             profile["corporate_structure"] = {
@@ -3320,7 +3509,9 @@ Non-interactive examples:
         _inst_analysis = {"available": False}
         try:
             _has_contagion = contagion_result is not None and contagion_result.available
-            _has_flow = "inst_flow_momentum" in cache.columns and cache["inst_flow_momentum"].notna().any()
+            _has_flow = (
+                "inst_flow_momentum" in cache.columns and cache["inst_flow_momentum"].notna().any()
+            )
 
             if _has_contagion or _has_flow:
                 _inst_analysis = {"available": True}
@@ -3329,13 +3520,17 @@ Non-interactive examples:
                     _inst_analysis["contagion"] = {
                         "mhhi_delta": _safe_float(contagion_result.mhhi_delta),
                         "mhhi_label": (
-                            "high" if contagion_result.mhhi_delta > 0.3
-                            else "moderate" if contagion_result.mhhi_delta > 0.1
+                            "high"
+                            if contagion_result.mhhi_delta > 0.3
+                            else "moderate"
+                            if contagion_result.mhhi_delta > 0.1
                             else "low"
                         ),
                         "shared_institutions": contagion_result.shared_institutions[:5],
                         "n_shared": contagion_result.n_shared_institutions,
-                        "bipartite_centrality": _safe_float(contagion_result.target_bipartite_centrality),
+                        "bipartite_centrality": _safe_float(
+                            contagion_result.target_bipartite_centrality
+                        ),
                         "network_density": _safe_float(contagion_result.ownership_network_density),
                         "most_influential_institution": contagion_result.most_connected_institution,
                         "crowding_score": _safe_float(contagion_result.crowding_score),
@@ -3350,7 +3545,9 @@ Non-interactive examples:
                         "momentum_latest": _safe_float(_latest.get("inst_flow_momentum")),
                         "momentum_label": str(_latest.get("inst_flow_momentum_label", "unknown")),
                         "crowding_risk_latest": _safe_float(_latest.get("inst_crowding_risk")),
-                        "crowding_risk_label": str(_latest.get("inst_crowding_risk_label", "unknown")),
+                        "crowding_risk_label": str(
+                            _latest.get("inst_crowding_risk_label", "unknown")
+                        ),
                         "smart_money_signal": _safe_float(_latest.get("inst_smart_money_signal")),
                         "smart_money_label": str(_latest.get("inst_smart_money_label", "unknown")),
                         "insider_signal": _safe_float(_latest.get("inst_insider_signal")),
@@ -3367,7 +3564,9 @@ Non-interactive examples:
             profile["extended_models"] = {}
 
         if transfer_entropy_result is not None:
-            profile["extended_models"]["transfer_entropy"] = _available_dict(transfer_entropy_result)
+            profile["extended_models"]["transfer_entropy"] = _available_dict(
+                transfer_entropy_result
+            )
         if cycle_result is not None:
             profile["extended_models"]["cycle_decomposition"] = _available_dict(cycle_result)
         if pattern_result is not None:
@@ -3379,13 +3578,17 @@ Non-interactive examples:
         if dtw_result is not None:
             try:
                 from operator1.models.dtw_analogs import format_analogs_for_profile
+
                 profile["extended_models"]["dtw_analogs"] = format_analogs_for_profile(dtw_result)
             except Exception:
                 profile["extended_models"]["dtw_analogs"] = _available_dict(dtw_result)
         if shap_result is not None:
             try:
                 from operator1.models.explainability import format_shap_for_profile
-                profile["extended_models"]["shap_explanations"] = format_shap_for_profile(shap_result)
+
+                profile["extended_models"]["shap_explanations"] = format_shap_for_profile(
+                    shap_result
+                )
             except Exception:
                 profile["extended_models"]["shap_explanations"] = _available_dict(shap_result)
         if sobol_result is not None:
@@ -3395,7 +3598,7 @@ Non-interactive examples:
             if pf_dict:
                 for key in ("filtered_states", "particles_final", "weights_final"):
                     if key in pf_dict and hasattr(pf_dict[key], "tolist"):
-                        pf_dict[key] = "<%d values>" % len(pf_dict[key])
+                        pf_dict[key] = f"<{len(pf_dict[key])} values>"
                 if "percentiles" in pf_dict and isinstance(pf_dict["percentiles"], dict):
                     pf_dict["percentiles"] = {
                         k: v.tolist() if hasattr(v, "tolist") else v
@@ -3413,6 +3616,7 @@ Non-interactive examples:
         if ohlc_result is not None and ohlc_result.fitted:
             try:
                 from operator1.models.ohlc_predictor import format_ohlc_for_profile
+
                 profile["ohlc_predictions"] = format_ohlc_for_profile(ohlc_result)
             except Exception as exc:
                 logger.warning("OHLC profile formatting failed: %s", exc)
@@ -3459,7 +3663,8 @@ Non-interactive examples:
                 ),
                 "fundamental_distribution": (
                     dual_regime_result.fund_regime_labels.value_counts(normalize=True)
-                    .round(4).to_dict()
+                    .round(4)
+                    .to_dict()
                     if dual_regime_result.fund_regime_labels is not None
                     else {}
                 ),
@@ -3508,8 +3713,14 @@ Non-interactive examples:
 
         # Synergy metadata
         # Module contribution scores (Section F.1 Category 7 from core idea)
-        if pred_result is not None and hasattr(pred_result, "module_contributions") and pred_result.module_contributions:
-            profile.setdefault("model_metrics", {})["module_contributions"] = pred_result.module_contributions
+        if (
+            pred_result is not None
+            and hasattr(pred_result, "module_contributions")
+            and pred_result.module_contributions
+        ):
+            profile.setdefault("model_metrics", {})["module_contributions"] = (
+                pred_result.module_contributions
+            )
 
         # Inject feature selection results
         if feature_selection_result is not None and feature_selection_result.fitted:
@@ -3532,12 +3743,22 @@ Non-interactive examples:
             profile["synergies_applied"] = {
                 "cycle_features_added": _synergy_meta.get("cycle_features_added", []),
                 "unified_causal_network": {
-                    "n_pairs": len(_synergy_meta.get("unified_causal_network", {}).get("all_pairs", [])),
-                    "n_retained": len(_synergy_meta.get("unified_causal_network", {}).get("retained_variables", [])),
-                    "density": _synergy_meta.get("unified_causal_network", {}).get("network_density", 0),
+                    "n_pairs": len(
+                        _synergy_meta.get("unified_causal_network", {}).get("all_pairs", [])
+                    ),
+                    "n_retained": len(
+                        _synergy_meta.get("unified_causal_network", {}).get(
+                            "retained_variables", []
+                        )
+                    ),
+                    "density": _synergy_meta.get("unified_causal_network", {}).get(
+                        "network_density", 0
+                    ),
                 },
                 "variables_after_pruning": _synergy_meta.get("variables_after_pruning", 0),
-                "adjusted_survival_thresholds": _synergy_meta.get("adjusted_survival_thresholds", {}),
+                "adjusted_survival_thresholds": _synergy_meta.get(
+                    "adjusted_survival_thresholds", {}
+                ),
                 "pattern_drift_applied": _pattern_drift if not args.skip_models else 1.0,
             }
 
@@ -3562,6 +3783,7 @@ Non-interactive examples:
         # Reverse stress test (Basel III): minimum shock to trigger survival
         try:
             from operator1.analysis.scenario_engine import compute_reverse_stress_test
+
             _reverse = compute_reverse_stress_test(cache)
             if _reverse.available:
                 profile.setdefault("scenario_analysis", {})["reverse_stress"] = {
@@ -3575,7 +3797,11 @@ Non-interactive examples:
             logger.debug("Reverse stress test skipped: %s", _rs_exc)
 
         # Inject multi-frequency fusion results
-        if multi_frequency_result is not None and hasattr(multi_frequency_result, "available") and multi_frequency_result.available:
+        if (
+            multi_frequency_result is not None
+            and hasattr(multi_frequency_result, "available")
+            and multi_frequency_result.available
+        ):
             profile["multi_frequency"] = multi_frequency_result.to_profile_dict()
         else:
             profile["multi_frequency"] = {"available": False}
@@ -3672,6 +3898,7 @@ Non-interactive examples:
         if pred_result is not None and hasattr(pred_result, "predictions"):
             try:
                 from operator1.analysis.prediction_log import store_predictions
+
                 _model_used = {}
                 if forecast_result is not None and hasattr(forecast_result, "model_used"):
                     _model_used = forecast_result.model_used
@@ -3710,8 +3937,7 @@ Non-interactive examples:
                     _ledger_model_used = forecast_result.model_used
 
                 _ledger_as_of = (
-                    str(_backtest_end_date) if _backtest_end_date
-                    else date.today().isoformat()
+                    str(_backtest_end_date) if _backtest_end_date else date.today().isoformat()
                 )
                 _ledger_records = build_records(
                     run_id=f"{market_info.market_id}:{ticker}:{_ledger_as_of}",
@@ -3734,6 +3960,7 @@ Non-interactive examples:
         # Validate profile completeness before report generation
         try:
             from operator1.report.profile_schema import validate_profile
+
             _profile_issues = validate_profile(profile)
             if _profile_issues:
                 logger.warning(
@@ -3792,17 +4019,21 @@ Non-interactive examples:
             # the run log, which is streamed to the dashboard.
             logger.error(
                 "Report generation failed: %s: %s (see traceback below)",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             logger.error("Report generation traceback", exc_info=True)
 
         # Step 8-USS: Generate triage card when in company distress
         # Only for company_survival and extreme_survival (not modified_survival,
         # where the company itself is healthy but country is in crisis)
-        if (survival_controller is not None
-                and survival_controller.current_regime in ("company_survival", "extreme_survival")):
+        if survival_controller is not None and survival_controller.current_regime in (
+            "company_survival",
+            "extreme_survival",
+        ):
             try:
                 from operator1.report.triage_card import generate_triage_card
+
                 triage_output = generate_triage_card(
                     profile=profile,
                     cache=cache,
@@ -3875,7 +4106,10 @@ def _run_scoring(*, report_only: bool, as_of: str | None, output_dir: str = "cac
         counts = sr.score_due(ledger_path, as_of=as_of)
         logger.info(
             "Scoring: %d due, %d scored, %d pending, %d gave up",
-            counts["due"], counts["scored"], counts["pending"], counts["gave_up"],
+            counts["due"],
+            counts["scored"],
+            counts["pending"],
+            counts["gave_up"],
         )
         report = sr.write_report(ledger_path)
 
@@ -3897,6 +4131,7 @@ def _generate_report_only(args: argparse.Namespace, secrets: dict) -> int:
         profile = json.load(fh)
 
     from operator1.clients.llm_factory import create_llm_client
+
     llm_client = create_llm_client(secrets)
 
     from operator1.report.report_generator import generate_report

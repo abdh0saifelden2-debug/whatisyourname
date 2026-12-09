@@ -48,6 +48,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.registry import Component, Registry
+
 __all__ = [
     "DEFAULT_SEED",
     "EXPECTED_MODEL_NAME",
@@ -161,214 +163,428 @@ def model_inputs(name: str) -> Any:
     """The standalone input this model expects, for probing one on its own.
 
     Series-taking models get a price series; cache-taking models get a daily
-    cache. Raises ``KeyError`` for a name this module does not know how to
-    feed, rather than silently returning something unusable.
+    cache; models that build their own fixtures (constants, fixed holder lists,
+    fixed forecast dicts) get ``None``. Raises ``KeyError`` -- with close matches
+    suggested -- for a name this module does not know, rather than silently
+    returning something unusable.
     """
-    if name in _SERIES_MODELS:
+    component = MODELS.get(name)
+    if component.input_kind == "series":
         return _series()
-    if name in _CACHE_MODELS:
+    if component.input_kind == "cache":
         return _cache()
-    if name in _NO_INPUT_MODELS:
-        # These build their own inputs (constants, fixed holder lists, fixed
-        # forecast dicts); there is no shared input to hand them.
-        return None
-    raise KeyError(f"no standalone input defined for model {name!r}")
+    # "none": the adapter constructs its own inputs.
+    return None
 
 
-_SERIES_MODELS = frozenset(
-    {
-        "fit_ets",
-        "fit_baseline",
-        "fit_kalman",
-        "fit_particle_filter",
-        "fit_garch",
-        # Both take a plain series (np.ndarray), not a cache. Registering them
-        # as cache models fed them a DataFrame, and float(np.std(DataFrame))
-        # raised "cannot convert the series to <class 'float'>" -- so they fell
-        # back to tree/linear on Kaggle *with torch installed*, and the probe
-        # reported a skip for what was really a harness mistake.
-        "fit_lstm",
-        "fit_transformer",
-    }
-)
-
-_CACHE_MODELS = frozenset(
-    {
-        # These need torch, or are simply too slow for the laptop. They are
-        # excluded from nothing: probe() will run them wherever their
-        # dependencies exist, which in practice means Kaggle. See the CLI at the
-        # end of this module for running the whole registry there.
-        "run_monte_carlo",
-        "run_copula_analysis",
-        "run_cycle_decomposition",
-        "find_historical_analogs",
-        "run_sensitivity_analysis",
-        "detect_regimes_and_breaks",
-        "compute_financial_health",
-        "detect_patterns",
-        "select_features_mrmr",
-        "predict_ohlc_series",
-        "analyze_competitive_dynamics",
-        "compute_dual_regimes",
-        "compute_ownership_contagion",
-        "compute_shap_explanations",
-    }
-)
-
-# Models whose probe builds its own fixed inputs rather than taking the shared
-# cache, so they are addressed by name only.
-_NO_INPUT_MODELS = frozenset(
-    {
-        "compute_pid_adjustment",
-        "compute_graph_risk_metrics",
-        "reconcile_temporal_forecasts",
-        "compute_regime_consensus",
-        "fuse_survival_probabilities",
-    }
-)
-
-# Models that carry state between calls, so "same input twice -> same output"
-# holds only when the caller starts from a fresh object. Listed so the
-# distinction is explicit rather than looking like nondeterminism.
+# ---------------------------------------------------------------------------
+# Component registry
 #
-#   compute_pid_adjustment -- a PID controller accumulates its integral term.
-#       Feeding one bank the same error repeatedly deliberately ramps the
-#       multiplier (measured: 1.12, 1.14, 1.16, 1.18, 1.20). probe() builds a
-#       fresh bank each call, so the probe itself is deterministic; a caller
-#       reusing a long-lived bank should expect convergence, not noise.
-STATEFUL: frozenset[str] = frozenset({"compute_pid_adjustment"})
+# One record per model. This replaced six parallel dictionaries
+# (_SERIES_MODELS / _CACHE_MODELS / _NO_INPUT_MODELS / SLOW / STATEFUL /
+# EXPECTED_MODEL_NAME) plus a 149-line `if name == ...` dispatch. Adding a model
+# is now one `MODELS.register(...)` call.
+#
+# Each `call` is an adapter: it imports lazily -- so importing this module stays
+# cheap and does not drag in torch -- and performs whatever pre-processing the
+# probe needs (fit_garch wants returns, select_features_mrmr wants a column
+# list, compute_ownership_contagion wants holder fixtures).
+#
+# See operator1/registry.py for why registration is a code reference rather than
+# Qlib's "module.ClassName" string.
+# ---------------------------------------------------------------------------
 
-# The model_name each estimator reports when it runs for real. A probe can only
-# tell "the real model ran" from "it silently degraded" by comparing against
-# this: fit_lstm returns model_name "gradient_boosting" with error=None after a
-# successful fallback, which is indistinguishable from a genuine
-# gradient_boosting run without knowing what to expect.
-EXPECTED_MODEL_NAME: dict[str, str] = {
-    "fit_lstm": "lstm",
-    "fit_transformer": "transformer",
-}
+MODELS = Registry()
 
-# Models that take minutes rather than seconds. Not excluded from the registry --
-# they run fine on Kaggle -- but the CLI can skip them with --skip-slow.
-SLOW: frozenset[str] = frozenset(
-    {"run_sensitivity_analysis", "fit_transformer", "fit_lstm", "run_monte_carlo"}
+
+def _series_kwargs(kwargs: dict[str, Any]) -> int:
+    """The shared ``n_forecast`` default for series models."""
+    return kwargs.get("n_forecast", 21)
+
+
+MODELS.register(
+    Component(
+        name="fit_ets",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_ets")(
+            data, n_forecast=_series_kwargs(kw)
+        ),
+        input_kind="series",
+        description="Holt-Winters ETS on a price series",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_baseline",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_baseline")(
+            data, n_forecast=_series_kwargs(kw)
+        ),
+        input_kind="series",
+        description="Random-walk / drift baseline",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_kalman",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_kalman")(
+            data, n_forecast=_series_kwargs(kw)
+        ),
+        input_kind="series",
+        description="Kalman-filter state-space forecast",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_particle_filter",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_particle_filter")(
+            data, n_forecast=_series_kwargs(kw), random_state=kw.get("seed")
+        ),
+        input_kind="series",
+        description="Particle filter forecast (draws process noise)",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_garch",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_garch")(
+            # GARCH models variance, so the adapter converts prices to returns.
+            np.diff(data, prepend=data[0]) / data,
+            n_forecast=_series_kwargs(kw),
+        ),
+        input_kind="series",
+        description="GARCH volatility forecast (fed returns)",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_lstm",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_lstm")(
+            data,
+            n_forecast=_series_kwargs(kw),
+            epochs=kw.get("epochs", 5),
+            random_state=kw.get("seed", DEFAULT_SEED),
+        ),
+        input_kind="series",
+        slow=True,
+        expected_model_name="lstm",
+        description="LSTM sequence model",
+    )
+)
+MODELS.register(
+    Component(
+        name="fit_transformer",
+        call=lambda data, **kw: _import("operator1.models.forecasting", "fit_transformer")(
+            data,
+            n_forecast=_series_kwargs(kw),
+            # random_state must be forwarded. Without it the model keeps its
+            # default 42, so every probe of it is byte-identical and it looks
+            # deterministic even though it seeds torch.manual_seed -- exactly
+            # what the seed-sensitivity check first reported as an anomaly.
+            random_state=kw.get("seed", DEFAULT_SEED),
+        ),
+        input_kind="series",
+        slow=True,
+        expected_model_name="transformer",
+        description="Transformer sequence model",
+    )
 )
 
+MODELS.register(
+    Component(
+        name="run_monte_carlo",
+        call=lambda data, **kw: _import("operator1.models.monte_carlo", "run_monte_carlo")(
+            data, n_paths=kw.get("n_paths", 1500)
+        ),
+        input_kind="cache",
+        slow=True,
+        description="Regime-aware Monte Carlo survival simulation",
+    )
+)
+MODELS.register(
+    Component(
+        name="run_copula_analysis",
+        call=lambda data, **kw: _import("operator1.models.copula", "run_copula_analysis")(
+            data, ["close", "return_1d", "revenue", "net_income"]
+        ),
+        input_kind="cache",
+        description="Gaussian/Clayton copula dependence analysis",
+    )
+)
+MODELS.register(
+    Component(
+        name="run_cycle_decomposition",
+        call=lambda data, **kw: _import(
+            "operator1.models.cycle_decomposition", "run_cycle_decomposition"
+        )(data, "close"),
+        input_kind="cache",
+        description="Spectral/FFT cycle decomposition",
+    )
+)
+MODELS.register(
+    Component(
+        name="find_historical_analogs",
+        call=lambda data, **kw: _import("operator1.models.dtw_analogs", "find_historical_analogs")(
+            data, ["close", "return_1d"]
+        ),
+        input_kind="cache",
+        description="DTW historical analog search",
+    )
+)
+MODELS.register(
+    Component(
+        name="run_sensitivity_analysis",
+        call=lambda data, **kw: _import("operator1.models.sensitivity", "run_sensitivity_analysis")(
+            data, ["close", "revenue"], {}
+        ),
+        input_kind="cache",
+        slow=True,
+        description="Sobol-style sensitivity analysis",
+    )
+)
+MODELS.register(
+    Component(
+        name="detect_regimes_and_breaks",
+        call=lambda data, **kw: _import(
+            "operator1.models.regime_detector", "detect_regimes_and_breaks"
+        )(data),
+        input_kind="cache",
+        description="HMM/GMM regime + PELT break detection",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_financial_health",
+        call=lambda data, **kw: _import(
+            "operator1.models.financial_health", "compute_financial_health"
+        )(data, {}, "daily", "Technology"),
+        input_kind="cache",
+        description="Composite financial-health score",
+    )
+)
+MODELS.register(
+    Component(
+        name="detect_patterns",
+        call=lambda data, **kw: _import("operator1.models.pattern_detector", "detect_patterns")(
+            data
+        ),
+        input_kind="cache",
+        description="Candlestick / chart pattern detection",
+    )
+)
+MODELS.register(
+    Component(
+        name="select_features_mrmr",
+        call=lambda data, **kw: _import(
+            "operator1.models.feature_selector", "select_features_mrmr"
+        )(
+            data,
+            "return_1d",
+            # The adapter picks a column list that exists in this cache.
+            [
+                c
+                for c in (
+                    "close",
+                    "revenue",
+                    "net_income",
+                    "total_debt",
+                    "ebit",
+                    "gross_margin",
+                )
+                if c in data.columns
+            ],
+        ),
+        input_kind="cache",
+        description="mRMR feature selection",
+    )
+)
+MODELS.register(
+    Component(
+        name="predict_ohlc_series",
+        call=lambda data, **kw: _import("operator1.models.ohlc_predictor", "predict_ohlc_series")(
+            data
+        ),
+        input_kind="cache",
+        description="OHLC candle prediction",
+    )
+)
+MODELS.register(
+    Component(
+        name="analyze_competitive_dynamics",
+        call=lambda data, **kw: _import(
+            "operator1.models.game_theory", "analyze_competitive_dynamics"
+        )(data, {"peer_a": data.copy()}, "target"),
+        input_kind="cache",
+        description="Game-theoretic competitive dynamics",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_dual_regimes",
+        call=lambda data, **kw: _import("operator1.models.regime_mixer", "compute_dual_regimes")(
+            data
+        ),
+        input_kind="cache",
+        description="Dual-regime classification",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_ownership_contagion",
+        call=lambda data, **kw: _import(
+            "operator1.models.ownership_contagion", "compute_ownership_contagion"
+        )(
+            [{"name": "Fund A", "pct": 0.08}, {"name": "Fund B", "pct": 0.05}],
+            {"peer_a": [{"name": "Fund A", "pct": 0.07}]},
+            data,
+            0.6,
+            0.3,
+        ),
+        input_kind="cache",
+        description="Ownership contagion / crowding",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_shap_explanations",
+        call=lambda data, **kw: _import(
+            "operator1.models.explainability", "compute_shap_explanations"
+        )(data, {"close": 100.0}),
+        input_kind="cache",
+        description="SHAP feature attributions",
+    )
+)
+
+MODELS.register(
+    Component(
+        name="compute_pid_adjustment",
+        call=lambda data, **kw: _pid_component(),
+        input_kind="none",
+        # A PID controller accumulates its integral term. Feeding one bank the
+        # same error repeatedly deliberately ramps the multiplier (measured:
+        # 1.12, 1.14, 1.16, 1.18, 1.20). A fresh bank per call keeps the probe
+        # itself deterministic; a caller reusing a long-lived bank should expect
+        # convergence, not noise.
+        stateful=True,
+        description="PID controller adjustment (stateful bank per call)",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_graph_risk_metrics",
+        call=lambda data, **kw: _graph_risk_component(),
+        input_kind="none",
+        description="Graph-risk metrics from a fixed relationship set",
+    )
+)
+MODELS.register(
+    Component(
+        name="reconcile_temporal_forecasts",
+        call=lambda data, **kw: _import(
+            "operator1.models.hierarchical_reconciliation",
+            "reconcile_temporal_forecasts",
+        )(
+            {"close": {"1d": 100.0, "5d": 101.0, "21d": 103.0, "252d": 110.0}},
+            {"close": [0.5, -0.2, 0.1, 0.3]},
+        ),
+        input_kind="none",
+        description="Temporal hierarchy reconciliation",
+    )
+)
+MODELS.register(
+    Component(
+        name="compute_regime_consensus",
+        call=lambda data, **kw: _import(
+            "operator1.models.frequency_fusion", "compute_regime_consensus"
+        )(
+            {
+                "daily": {"regime": "bull", "confidence": 0.7},
+                "weekly": {"regime": "bull", "confidence": 0.6},
+            },
+            {"daily": "up", "weekly": "up"},
+        ),
+        input_kind="none",
+        description="Cross-frequency regime consensus",
+    )
+)
+MODELS.register(
+    Component(
+        name="fuse_survival_probabilities",
+        call=lambda data, **kw: _import(
+            "operator1.models.frequency_fusion", "fuse_survival_probabilities"
+        )(
+            {
+                "daily": {"survival_252d": 0.80},
+                "weekly": {"survival_252d": 0.75},
+            },
+            (0.8, 0.6, 0.9),
+        ),
+        input_kind="none",
+        description="Fuse survival probabilities across frequencies",
+    )
+)
+
+
+def _import(module: str, attribute: str) -> Any:
+    """Import *attribute* from *module* lazily.
+
+    Kept as a helper so each adapter stays a one-liner and the import cost of
+    this module is unchanged: torch and the other heavy dependencies are only
+    touched when a probe actually runs that model.
+    """
+    import importlib
+
+    return getattr(importlib.import_module(module), attribute)
+
+
+def _pid_component() -> Any:
+    """The PID probe: a fresh controller bank per call (see ``stateful``)."""
+    from operator1.models.pid_controller import PIDController, compute_pid_adjustment
+
+    bank = {v: PIDController(variable=v) for v in ("close", "revenue")}
+    return compute_pid_adjustment(bank, {"close": 0.2, "revenue": -0.1})
+
+
+def _graph_risk_component() -> Any:
+    """The graph-risk probe: a fixed relationship fixture."""
+    from operator1.models.graph_risk import compute_graph_risk_metrics
+
+    relationships = {
+        "subsidiaries": [{"isin": "B", "name": "b", "relationship": "subsidiary", "weight": 0.6}],
+        "suppliers": [{"isin": "C", "name": "c", "relationship": "supplier", "weight": 0.3}],
+    }
+    return compute_graph_risk_metrics("TARGET", relationships)
+
+
+# ---------------------------------------------------------------------------
+# Backward-compatible views, derived from the registry
+#
+# These names are imported by tests/test_model_probe.py and by the CLI. They are
+# *derived* rather than independent so there is still exactly one source of
+# truth: adding a model to MODELS updates every one of them.
+# ---------------------------------------------------------------------------
+
+_SERIES_MODELS: frozenset[str] = frozenset(MODELS.names(kind="series"))
+_CACHE_MODELS: frozenset[str] = frozenset(MODELS.names(kind="cache"))
+_NO_INPUT_MODELS: frozenset[str] = frozenset(MODELS.names(kind="none"))
+
+#: Models that take minutes rather than seconds. A scheduling hint for the CLI,
+#: never an exclusion list -- they run fine wherever their dependencies exist.
+SLOW: frozenset[str] = frozenset(c.name for c in MODELS if c.slow)
+
+#: Models that carry state between calls, so "same input twice -> same output"
+#: holds only when the caller starts from a fresh object.
+STATEFUL: frozenset[str] = frozenset(c.name for c in MODELS if c.stateful)
+
+#: The ``model_name`` each implementation reports when it genuinely runs. A probe
+#: can only tell "the real model ran" from "it silently degraded" by comparing
+#: against this.
+EXPECTED_MODEL_NAME: dict[str, str] = {
+    c.name: c.expected_model_name for c in MODELS if c.expected_model_name
+}
 
 
 def _dispatch(name: str, data: Any, **kwargs: Any) -> Any:
-    """Import and call the model lazily, so importing this module is cheap."""
-    if name == "fit_ets":
-        from operator1.models.forecasting import fit_ets
-        return fit_ets(data, n_forecast=kwargs.get("n_forecast", 21))
-    if name == "fit_baseline":
-        from operator1.models.forecasting import fit_baseline
-        return fit_baseline(data, n_forecast=kwargs.get("n_forecast", 21))
-    if name == "fit_kalman":
-        from operator1.models.forecasting import fit_kalman
-        return fit_kalman(data, n_forecast=kwargs.get("n_forecast", 21))
-    if name == "fit_particle_filter":
-        from operator1.models.forecasting import fit_particle_filter
-        return fit_particle_filter(
-            data, n_forecast=kwargs.get("n_forecast", 21), random_state=kwargs.get("seed"),
-        )
-    if name == "fit_garch":
-        from operator1.models.forecasting import fit_garch
-        returns = np.diff(data, prepend=data[0]) / data
-        return fit_garch(returns, n_forecast=kwargs.get("n_forecast", 21))
-    if name == "fit_lstm":
-        from operator1.models.forecasting import fit_lstm
-        return fit_lstm(data, n_forecast=kwargs.get("n_forecast", 21),
-                        epochs=kwargs.get("epochs", 5),
-                        random_state=kwargs.get("seed", DEFAULT_SEED))
-    if name == "fit_transformer":
-        from operator1.models.forecasting import fit_transformer
-        # random_state must be forwarded. Without it the model keeps its default
-        # 42, so every probe of it is byte-identical and it looks deterministic
-        # even though it seeds torch.manual_seed -- which is exactly what the
-        # seed-sensitivity check first reported as an anomaly.
-        return fit_transformer(
-            data, n_forecast=kwargs.get("n_forecast", 21),
-            random_state=kwargs.get("seed", DEFAULT_SEED),
-        )
-    if name == "run_monte_carlo":
-        from operator1.models.monte_carlo import run_monte_carlo
-        return run_monte_carlo(data, n_paths=kwargs.get("n_paths", 1500))
-    if name == "run_copula_analysis":
-        from operator1.models.copula import run_copula_analysis
-        return run_copula_analysis(data, ["close", "return_1d", "revenue", "net_income"])
-    if name == "run_cycle_decomposition":
-        from operator1.models.cycle_decomposition import run_cycle_decomposition
-        return run_cycle_decomposition(data, "close")
-    if name == "find_historical_analogs":
-        from operator1.models.dtw_analogs import find_historical_analogs
-        return find_historical_analogs(data, ["close", "return_1d"])
-    if name == "run_sensitivity_analysis":
-        from operator1.models.sensitivity import run_sensitivity_analysis
-        return run_sensitivity_analysis(data, ["close", "revenue"], {})
-    if name == "detect_regimes_and_breaks":
-        from operator1.models.regime_detector import detect_regimes_and_breaks
-        return detect_regimes_and_breaks(data)
-    if name == "compute_financial_health":
-        from operator1.models.financial_health import compute_financial_health
-        return compute_financial_health(data, {}, "daily", "Technology")
-    if name == "detect_patterns":
-        from operator1.models.pattern_detector import detect_patterns
-        return detect_patterns(data)
-    if name == "select_features_mrmr":
-        from operator1.models.feature_selector import select_features_mrmr
-        cols = [c for c in ("close", "revenue", "net_income", "total_debt", "ebit", "gross_margin")
-                if c in data.columns]
-        return select_features_mrmr(data, "return_1d", cols)
-    if name == "predict_ohlc_series":
-        from operator1.models.ohlc_predictor import predict_ohlc_series
-        return predict_ohlc_series(data)
-    if name == "analyze_competitive_dynamics":
-        from operator1.models.game_theory import analyze_competitive_dynamics
-        return analyze_competitive_dynamics(data, {"peer_a": data.copy()}, "target")
-    if name == "compute_dual_regimes":
-        from operator1.models.regime_mixer import compute_dual_regimes
-        return compute_dual_regimes(data)
-    if name == "compute_ownership_contagion":
-        from operator1.models.ownership_contagion import compute_ownership_contagion
-        holders = [{"name": "Fund A", "pct": 0.08}, {"name": "Fund B", "pct": 0.05}]
-        competitors = {"peer_a": [{"name": "Fund A", "pct": 0.07}]}
-        return compute_ownership_contagion(holders, competitors, data, 0.6, 0.3)
-    if name == "compute_shap_explanations":
-        from operator1.models.explainability import compute_shap_explanations
-        return compute_shap_explanations(data, {"close": 100.0})
-    if name == "compute_pid_adjustment":
-        from operator1.models.pid_controller import PIDController, compute_pid_adjustment
-        # Fresh bank per call: PID state is intentional, not noise (see STATEFUL).
-        bank = {v: PIDController(variable=v) for v in ("close", "revenue")}
-        return compute_pid_adjustment(bank, {"close": 0.2, "revenue": -0.1})
-    if name == "compute_graph_risk_metrics":
-        from operator1.models.graph_risk import compute_graph_risk_metrics
-        relationships = {
-            "subsidiaries": [{"isin": "B", "name": "b", "relationship": "subsidiary", "weight": 0.6}],
-            "suppliers": [{"isin": "C", "name": "c", "relationship": "supplier", "weight": 0.3}],
-        }
-        return compute_graph_risk_metrics("TARGET", relationships)
-    if name == "reconcile_temporal_forecasts":
-        from operator1.models.hierarchical_reconciliation import reconcile_temporal_forecasts
-        forecasts = {"close": {"1d": 100.0, "5d": 101.0, "21d": 103.0, "252d": 110.0}}
-        residuals = {"close": [0.5, -0.2, 0.1, 0.3]}
-        return reconcile_temporal_forecasts(forecasts, residuals)
-    if name == "compute_regime_consensus":
-        from operator1.models.frequency_fusion import compute_regime_consensus
-        frequency_results = {
-            "daily": {"regime": "bull", "confidence": 0.7},
-            "weekly": {"regime": "bull", "confidence": 0.6},
-        }
-        return compute_regime_consensus(frequency_results, {"daily": "up", "weekly": "up"})
-    if name == "fuse_survival_probabilities":
-        from operator1.models.frequency_fusion import fuse_survival_probabilities
-        frequency_results = {
-            "daily": {"survival_252d": 0.80},
-            "weekly": {"survival_252d": 0.75},
-        }
-        return fuse_survival_probabilities(frequency_results, (0.8, 0.6, 0.9))
-    raise KeyError(f"no dispatch defined for model {name!r}")
+    """Invoke the registered adapter for *name*."""
+    return MODELS.get(name).call(data, **kwargs)
 
 
 def probe(name: str, data: Any = None, *, seed: int = DEFAULT_SEED, **kwargs: Any) -> Any:
@@ -442,7 +658,10 @@ def oracle(result: Any) -> str:
         if isinstance(obj, (int, float, str, bool)) or obj is None:
             return obj
         if isinstance(obj, dict):
-            return {str(k): normalise(v, depth + 1) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
+            return {
+                str(k): normalise(v, depth + 1)
+                for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))
+            }
         if isinstance(obj, (list, tuple)):
             return [normalise(v, depth + 1) for v in obj]
         fields = getattr(obj, "__dataclass_fields__", None)
@@ -469,6 +688,7 @@ def used_fallback(result: Any, expected_name: str | None = None) -> str:
     result's metrics for the fallback marker and returns a short reason, or an
     empty string when the real model ran.
     """
+
     def _is_metrics(obj: Any) -> bool:
         return hasattr(obj, "model_name") or hasattr(obj, "error")
 
@@ -519,11 +739,13 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     import time
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", default="model_probe_report.json",
-                        help="where to write the JSON report")
+    parser.add_argument(
+        "--out", default="model_probe_report.json", help="where to write the JSON report"
+    )
     parser.add_argument("--only", nargs="*", help="subset of model names")
-    parser.add_argument("--skip-slow", action="store_true",
-                        help="omit the models known to take minutes")
+    parser.add_argument(
+        "--skip-slow", action="store_true", help="omit the models known to take minutes"
+    )
     args = parser.parse_args(argv)
 
     names = sorted(_SERIES_MODELS | _CACHE_MODELS | _NO_INPUT_MODELS)
@@ -534,6 +756,7 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
 
     try:
         import importlib.util as _ilu
+
         have_torch = _ilu.find_spec("torch") is not None
     except Exception:
         have_torch = False
@@ -543,10 +766,13 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     # line numbers from the previous version, and nothing in the output made
     # that visible.
     import hashlib
+
     _self = Path(__file__).read_bytes()
     self_fingerprint = hashlib.sha256(_self).hexdigest()[:16]
-    print(f"model_probe self-fingerprint: {self_fingerprint} "
-          f"({len(_self.splitlines())} lines)", flush=True)
+    print(
+        f"model_probe self-fingerprint: {self_fingerprint} ({len(_self.splitlines())} lines)",
+        flush=True,
+    )
 
     report = {
         "self_fingerprint": self_fingerprint,
@@ -560,8 +786,11 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     failures = 0
     for name in names:
         started = time.time()
-        entry: dict[str, Any] = {"model": name, "seed_sensitive": name in SEED_SENSITIVE,
-                                 "stateful": name in STATEFUL}
+        entry: dict[str, Any] = {
+            "model": name,
+            "seed_sensitive": name in SEED_SENSITIVE,
+            "stateful": name in STATEFUL,
+        }
         try:
             first = oracle(probe(name, seed=DEFAULT_SEED))
             second = oracle(probe(name, seed=DEFAULT_SEED))
@@ -618,8 +847,11 @@ def _run_registry_cli(argv: list[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
-    print(f"\nwrote {args.out}: {len(names)} models, {failures} failure(s), "
-          f"torch={'yes' if have_torch else 'no'}", flush=True)
+    print(
+        f"\nwrote {args.out}: {len(names)} models, {failures} failure(s), "
+        f"torch={'yes' if have_torch else 'no'}",
+        flush=True,
+    )
     return 1 if failures else 0
 
 
