@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from operator1.estimation.fill_safe import ffill_bfill_frame, ffill_bfill_within
+
 logger = logging.getLogger(__name__)
 
 _MIN_OBSERVED = 15
@@ -36,6 +38,7 @@ _HECKMAN_MIN_SELECTION_VARS = 3
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class MNAREstimationResult:
@@ -73,20 +76,32 @@ def _build_selection_features(
     # Size proxy: larger companies disclose more
     for size_col in ["market_cap", "total_assets", "revenue"]:
         if size_col in df.columns and size_col != var:
-            filled = df[size_col].ffill().bfill()
+            filled = ffill_bfill_within(df[size_col])
             if filled.notna().mean() > 0.5:
                 candidates.append(filled.rename(f"sel_{size_col}"))
 
     # Prior period reporting: was this variable observed recently?
     if var in df.columns:
-        prior_obs = df[var].notna().astype(float).shift(1).rolling(
-            window=4, min_periods=1,
-        ).mean()
+        prior_obs = (
+            df[var]
+            .notna()
+            .astype(float)
+            .shift(1)
+            .rolling(
+                window=4,
+                min_periods=1,
+            )
+            .mean()
+        )
         candidates.append(prior_obs.rename("sel_prior_reporting_rate"))
 
     # Overall data completeness of this row (proxy for filing quality)
     numeric_cols = df.select_dtypes(include=["float64", "float32", "int64"]).columns
-    flag_cols = [c for c in numeric_cols if not c.startswith("is_missing_") and not c.startswith("invalid_math_")]
+    flag_cols = [
+        c
+        for c in numeric_cols
+        if not c.startswith("is_missing_") and not c.startswith("invalid_math_")
+    ]
     if flag_cols:
         row_completeness = df[flag_cols].notna().mean(axis=1)
         candidates.append(row_completeness.rename("sel_row_completeness"))
@@ -99,7 +114,7 @@ def _build_selection_features(
     if len(candidates) < _HECKMAN_MIN_SELECTION_VARS:
         return None
 
-    Z = pd.concat(candidates, axis=1).ffill().bfill()
+    Z = ffill_bfill_frame(pd.concat(candidates, axis=1))
     return Z
 
 
@@ -149,14 +164,17 @@ def _run_heckman(
 
     # Compute inverse Mills ratio: lambda = phi(Z*gamma) / Phi(Z*gamma)
     from scipy.stats import norm as normal_dist
+
     Z_gamma = probit_result.predict(Z_with_const)
     # Clip to avoid numerical issues at tails
     Z_gamma = np.clip(Z_gamma, 0.001, 0.999)
     inv_mills = normal_dist.pdf(normal_dist.ppf(Z_gamma)) / Z_gamma
 
     # Stage 2: OLS on observed data with inverse Mills ratio
-    X_feat = df[feature_cols].ffill().bfill()
-    usable_features = [c for c in feature_cols if c in X_feat.columns and X_feat[c].notna().mean() > 0.6]
+    X_feat = ffill_bfill_frame(df[feature_cols])
+    usable_features = [
+        c for c in feature_cols if c in X_feat.columns and X_feat[c].notna().mean() > 0.6
+    ]
     usable_features = usable_features[:10]
 
     if not usable_features:
@@ -233,10 +251,7 @@ def _run_pattern_mixture(
         return results
 
     # Build binary missingness pattern matrix from is_missing_ columns
-    missing_pattern_cols = [
-        f"is_missing_{v}" for v in variables
-        if f"is_missing_{v}" in df.columns
-    ]
+    missing_pattern_cols = [f"is_missing_{v}" for v in variables if f"is_missing_{v}" in df.columns]
 
     if len(missing_pattern_cols) < 2:
         # Not enough pattern information
@@ -372,28 +387,25 @@ def _compute_sensitivity_bounds(
 
 
 def _is_higher_better(var: str) -> bool:
-    """Heuristic: is a higher value generally favorable for this variable?"""
-    higher_is_better = {
-        "revenue", "gross_profit", "ebit", "ebitda", "net_income",
-        "total_assets", "total_equity", "current_assets",
-        "cash_and_equivalents", "operating_cash_flow",
-        "free_cash_flow", "free_cash_flow_ttm_asof",
-        "current_ratio", "cash_ratio",
-        "gross_margin", "operating_margin", "net_margin",
-        "interest_coverage",
-    }
+    """Heuristic: is a higher value generally favorable for this variable?
+
+    Only the lower-is-better set is consulted: every variable not named there is
+    treated as higher-is-better, including the ones listed in
+    ``higher_is_better``. The two sets are disjoint (asserted in the tests), so
+    naming the positive set adds documentation without changing behaviour.
+    """
     lower_is_better = {
-        "total_liabilities", "current_liabilities",
-        "short_term_debt", "long_term_debt", "total_debt_asof",
-        "net_debt", "debt_to_equity", "net_debt_to_ebitda",
+        "total_liabilities",
+        "current_liabilities",
+        "short_term_debt",
+        "long_term_debt",
+        "total_debt_asof",
+        "net_debt",
+        "debt_to_equity",
+        "net_debt_to_ebitda",
         "interest_expense",
     }
-    if var in higher_is_better:
-        return True
-    if var in lower_is_better:
-        return False
-    # Default: assume higher is better
-    return True
+    return var not in lower_is_better
 
 
 # ---------------------------------------------------------------------------
@@ -489,10 +501,12 @@ def _ensemble_mnar(
         priority = {"heckman": 0.45, "pattern": 0.30, "gain": 0.25}
 
         est_stack = pd.DataFrame(
-            {n: e for n, e, _ in sources}, index=df.index,
+            {n: e for n, e, _ in sources},
+            index=df.index,
         )
         wt_stack = pd.DataFrame(
-            {n: c * priority.get(n, 0.2) for n, _, c in sources}, index=df.index,
+            {n: c * priority.get(n, 0.2) for n, _, c in sources},
+            index=df.index,
         )
 
         wt_sum = wt_stack.sum(axis=1).replace(0, np.nan)
@@ -540,10 +554,10 @@ def estimate_hidden_data(
     result = MNAREstimationResult()
 
     vars_with_mnar = [
-        v for v in variables
-        if v in df.columns and (
-            mnar_masks.get(v, df[v].isna()).any() if mnar_masks else df[v].isna().any()
-        )
+        v
+        for v in variables
+        if v in df.columns
+        and (mnar_masks.get(v, df[v].isna()).any() if mnar_masks else df[v].isna().any())
     ]
 
     if not vars_with_mnar:
@@ -558,7 +572,8 @@ def estimate_hidden_data(
 
     logger.info(
         "Running MNAR estimator for %d variables using %d features",
-        len(vars_with_mnar), len(feature_cols),
+        len(vars_with_mnar),
+        len(feature_cols),
     )
 
     # Pass 1: Heckman selection model
@@ -585,20 +600,22 @@ def estimate_hidden_data(
 
     # Ensemble
     est, conf, methods = _ensemble_mnar(
-        heckman_results, pattern_results, gain_results,
-        vars_with_mnar, df,
+        heckman_results,
+        pattern_results,
+        gain_results,
+        vars_with_mnar,
+        df,
     )
 
     result.estimated_values = est
     result.confidence_scores = conf
     result.methods_used = methods
-    result.n_estimated = sum(
-        int(v.notna().sum()) for v in est.values()
-    )
+    result.n_estimated = sum(int(v.notna().sum()) for v in est.values())
 
     logger.info(
         "MNAR estimation complete: %d values estimated across %d variables",
-        result.n_estimated, len(vars_with_mnar),
+        result.n_estimated,
+        len(vars_with_mnar),
     )
 
     return result
@@ -614,4 +631,5 @@ def _select_feature_columns(
     package ``__init__`` to avoid code duplication with missing_data_estimator.
     """
     from operator1.estimation import select_feature_columns
+
     return select_feature_columns(df, target_vars)

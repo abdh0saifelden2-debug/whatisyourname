@@ -33,37 +33,37 @@ logger = logging.getLogger(__name__)
 FREQUENCY_CONFIG: dict[str, dict[str, Any]] = {
     "D": {
         "label": "Daily",
-        "pd_freq": "B",       # business day
+        "pd_freq": "B",  # business day
         "lookback_years": 2,
         "resample_rule": None,  # no resampling needed
     },
     "W": {
         "label": "Weekly",
-        "pd_freq": "W-FRI",   # week ending Friday
+        "pd_freq": "W-FRI",  # week ending Friday
         "lookback_years": 3,
         "resample_rule": "W-FRI",
     },
     "M": {
         "label": "Monthly",
-        "pd_freq": "ME",      # month end
+        "pd_freq": "ME",  # month end
         "lookback_years": 5,
         "resample_rule": "ME",
     },
     "Q": {
         "label": "Quarterly",
-        "pd_freq": "QE",      # quarter end
+        "pd_freq": "QE",  # quarter end
         "lookback_years": 6,
         "resample_rule": "QE",
     },
     "S": {
         "label": "Semi-Annual",
-        "pd_freq": "2QE",     # every 2 quarter ends (6-month period)
+        "pd_freq": "2QE",  # every 2 quarter ends (6-month period)
         "lookback_years": 7,
         "resample_rule": "2QE",
     },
     "A": {
         "label": "Annual",
-        "pd_freq": "YE",      # year end
+        "pd_freq": "YE",  # year end
         "lookback_years": 8,
         "resample_rule": "YE",
     },
@@ -78,24 +78,32 @@ FREQUENCY_CONFIG: dict[str, dict[str, Any]] = {
 # filings to quarterly granularity (stock=linear, flow=distribute to quarters)
 # instead of being skipped entirely.
 
-ANNUAL_ONLY_MARKETS: frozenset[str] = frozenset({
-    # EU ESEF markets (ESEF regulation mandates annual XBRL only)
-    "eu_esef", "fr_esef", "de_esef", "nl_esef", "es_esef", "it_esef", "se_esef",
-    # UK Companies House (most companies file annual accounts only)
-    "uk_companies_house",
-    # Switzerland (synthetic financials from SIX data, annual)
-    "ch_six",
-    # Chile (US ADR 20-F annual filings)
-    "cl_cmf",
-    # Tier 2 markets with annual-only filing discovery
-    "au_asx",
-    "sg_sgx",
-    # Note: za_jse NOT included -- JSE SENS provides semi-annual (interim)
-    # and quarterly financial filings (e.g. "Six Months Ended", "Three Months
-    # Ended"). detect_native_filing_frequency() handles the Q->S auto-switch.
-    # Note: ae_dfm NOT included -- DFM eFsah provides quarterly financial
-    # statements (e.g. "Financial statements for the 3rd QTR of 2025").
-})
+ANNUAL_ONLY_MARKETS: frozenset[str] = frozenset(
+    {
+        # EU ESEF markets (ESEF regulation mandates annual XBRL only)
+        "eu_esef",
+        "fr_esef",
+        "de_esef",
+        "nl_esef",
+        "es_esef",
+        "it_esef",
+        "se_esef",
+        # UK Companies House (most companies file annual accounts only)
+        "uk_companies_house",
+        # Switzerland (synthetic financials from SIX data, annual)
+        "ch_six",
+        # Chile (US ADR 20-F annual filings)
+        "cl_cmf",
+        # Tier 2 markets with annual-only filing discovery
+        "au_asx",
+        "sg_sgx",
+        # Note: za_jse NOT included -- JSE SENS provides semi-annual (interim)
+        # and quarterly financial filings (e.g. "Six Months Ended", "Three Months
+        # Ended"). detect_native_filing_frequency() handles the Q->S auto-switch.
+        # Note: ae_dfm NOT included -- DFM eFsah provides quarterly financial
+        # statements (e.g. "Financial statements for the 3rd QTR of 2025").
+    }
+)
 
 
 def is_annual_only_market(market_id: str) -> bool:
@@ -110,17 +118,31 @@ _OHLCV_COLS = {"open", "high", "low", "close", "volume", "adjusted_close", "vwap
 # Stock variables: take last value in period (balance sheet snapshots)
 # Flow variables: sum over period (income/cashflow totals)
 _FLOW_VARIABLES = {
-    "revenue", "cost_of_revenue", "gross_profit", "operating_income",
-    "ebit", "ebitda", "net_income", "interest_expense", "taxes",
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid", "stock_buybacks",
-    "sga_expenses", "rd_expenses",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "operating_cash_flow",
+    "capex",
+    "free_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
+    "stock_buybacks",
+    "sga_expenses",
+    "rd_expenses",
 }
 
 
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class ResampledCache:
@@ -146,6 +168,7 @@ class ResampledCache:
 # ---------------------------------------------------------------------------
 # Core resampling function
 # ---------------------------------------------------------------------------
+
 
 def resample_cache_to_frequency(
     daily_cache: pd.DataFrame,
@@ -191,7 +214,9 @@ def resample_cache_to_frequency(
         )
 
     if reference_date is None:
-        reference_date = daily_cache.index[-1].date() if hasattr(daily_cache.index[-1], "date") else date.today()
+        reference_date = (
+            daily_cache.index[-1].date() if hasattr(daily_cache.index[-1], "date") else date.today()
+        )
 
     ref_ts = pd.Timestamp(reference_date)
 
@@ -245,8 +270,11 @@ def resample_cache_to_frequency(
 
     logger.info(
         "Resampled %s: %d daily rows -> %d %s periods (%s lookback, partial_last=%s)",
-        frequency, len(trimmed), len(resampled),
-        config["label"].lower(), f"{lookback_years}yr",
+        frequency,
+        len(trimmed),
+        len(resampled),
+        config["label"].lower(),
+        f"{lookback_years}yr",
         is_partial,
     )
 
@@ -257,7 +285,9 @@ def resample_cache_to_frequency(
         resampled["return_1d"] = resampled["close"].pct_change()
     if "return_1d" in resampled.columns and "volatility_21d" not in resampled.columns:
         _vol_window = min(21, max(3, len(resampled) // 3))
-        resampled["volatility_21d"] = resampled["return_1d"].rolling(_vol_window, min_periods=2).std()
+        resampled["volatility_21d"] = (
+            resampled["return_1d"].rolling(_vol_window, min_periods=2).std()
+        )
 
     return ResampledCache(
         frequency=frequency,
@@ -276,6 +306,7 @@ def resample_cache_to_frequency(
 # Internal resampling logic
 # ---------------------------------------------------------------------------
 
+
 def _resample_dataframe(
     df: pd.DataFrame,
     rule: str,
@@ -290,7 +321,8 @@ def _resample_dataframe(
     ohlcv_present = [c for c in df.columns if c in _OHLCV_COLS]
     flow_present = [c for c in df.columns if c in _FLOW_VARIABLES and c not in _OHLCV_COLS]
     other_numeric = [
-        c for c in df.select_dtypes(include=["number"]).columns
+        c
+        for c in df.select_dtypes(include=["number"]).columns
         if c not in _OHLCV_COLS and c not in _FLOW_VARIABLES
     ]
 
@@ -387,6 +419,7 @@ def _is_last_period_partial(ref_ts: pd.Timestamp, frequency: str) -> bool:
 # ---------------------------------------------------------------------------
 # Helper: get all frequencies in execution order (slow to fast)
 # ---------------------------------------------------------------------------
+
 
 def build_cache_from_raw_filings(
     income_df: pd.DataFrame | None = None,
@@ -490,7 +523,11 @@ def build_cache_from_raw_filings(
     if _needs_interpolation:
         _target_index = pd.date_range(start_ts, ref_ts, freq=resample_rule)
 
-    for label, stmt_df in [("income", income_df), ("balance", balance_df), ("cashflow", cashflow_df)]:
+    for label, stmt_df in [
+        ("income", income_df),
+        ("balance", balance_df),
+        ("cashflow", cashflow_df),
+    ]:
         if stmt_df is None or stmt_df.empty:
             continue
 
@@ -498,7 +535,10 @@ def build_cache_from_raw_filings(
 
         # Find the date column
         date_col = None
-        for dc in ("report_date", "filing_date"):
+        # Prefer the filing date: aligning on the period end attaches a figure
+        # before it was public. This order used to be reversed, which made the
+        # resampled series look-ahead by construction.
+        for dc in ("filing_date", "report_date"):
             if dc in df.columns:
                 date_col = dc
                 break
@@ -515,7 +555,8 @@ def build_cache_from_raw_filings(
 
         # Extract numeric columns only
         numeric_cols = [
-            c for c in df.select_dtypes(include=["number"]).columns
+            c
+            for c in df.select_dtypes(include=["number"]).columns
             if c != date_col and "date" not in c.lower()
         ]
         if not numeric_cols:
@@ -531,22 +572,45 @@ def build_cache_from_raw_filings(
                 from operator1.estimation.frequency_interpolator import (
                     interpolate_statement_to_frequency,
                 )
+
                 interpolated, _conf = interpolate_statement_to_frequency(
                     stmt_indexed,
                     target_index=_target_index,
                     target_freq=frequency,
                 )
                 if not interpolated.empty:
+                    # The interpolator spreads each period across its own dates,
+                    # so it fills periods that begin before the first filing.
+                    # Blank those rows: a figure must not exist before the day
+                    # it became public. Same rule as the daily merge, one
+                    # implementation, so the two cannot drift.
+                    from operator1.steps.pit_merge import clamp_pre_public
+
+                    _blanked, _first = clamp_pre_public(interpolated, stmt_indexed.index)
+                    if _blanked:
+                        logger.info(
+                            "[%s] %s: blanked %d value(s) before the first filing (%s) "
+                            "-- interpolation had filled pre-public periods",
+                            frequency,
+                            label,
+                            _blanked,
+                            _first,
+                        )
                     parts.append(interpolated)
                     logger.info(
                         "[%s] Interpolated %s to %s: %d periods",
-                        frequency, label, config["label"], len(interpolated),
+                        frequency,
+                        label,
+                        config["label"],
+                        len(interpolated),
                     )
                     continue
             except Exception as exc:
                 logger.warning(
                     "[%s] Interpolation of %s failed, falling back to raw: %s",
-                    frequency, label, exc,
+                    frequency,
+                    label,
+                    exc,
                 )
             # Fallback: use raw filing data (sparse at W/M frequency)
             parts.append(stmt_indexed)
@@ -595,7 +659,8 @@ def build_cache_from_raw_filings(
 
     logger.info(
         "Built %s cache from raw filings: %d periods (%d statements merged, partial_last=%s)",
-        config["label"], len(combined),
+        config["label"],
+        len(combined),
         sum(1 for d in [income_df, balance_df, cashflow_df] if d is not None and not d.empty),
         is_partial,
     )

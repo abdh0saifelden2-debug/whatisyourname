@@ -38,6 +38,8 @@ import logging
 import numpy as np
 import pandas as pd
 
+from operator1.estimation.fill_safe import ffill_bfill_within
+
 logger = logging.getLogger(__name__)
 
 
@@ -90,18 +92,18 @@ PRIVATE_TIER_VARIABLES: dict[str, list[str]] = {
 # Confidence scores for each proxy -- quantifies how trustworthy the proxy
 # is relative to the real OHLCV column it replaces.  Higher = more reliable.
 PROXY_CONFIDENCE: dict[str, float] = {
-    "equity_value": 0.85,             # directly from balance sheet
-    "equity_change_rate": 0.55,       # interpolated between quarters
-    "financial_volatility": 0.40,     # derived from interpolated data
-    "equity_drawdown": 0.75,          # straightforward peak-decline
-    "revenue_velocity": 0.65,         # direct from income statement
-    "enterprise_value_proxy": 0.70,   # composite of 3 balance sheet items
-    "implied_pe_proxy": 0.60,         # depends on net_income accuracy
-    "cash_burn_rate": 0.80,           # direct from cash flow statement
-    "debt_service_coverage": 0.75,    # direct from CF + interest
-    "revenue_momentum_5d": 0.50,      # interpolated short-term
-    "revenue_momentum_21d": 0.55,     # interpolated medium-term
-    "earnings_volatility": 0.45,      # derived from interpolated NI
+    "equity_value": 0.85,  # directly from balance sheet
+    "equity_change_rate": 0.55,  # interpolated between quarters
+    "financial_volatility": 0.40,  # derived from interpolated data
+    "equity_drawdown": 0.75,  # straightforward peak-decline
+    "revenue_velocity": 0.65,  # direct from income statement
+    "enterprise_value_proxy": 0.70,  # composite of 3 balance sheet items
+    "implied_pe_proxy": 0.60,  # depends on net_income accuracy
+    "cash_burn_rate": 0.80,  # direct from cash flow statement
+    "debt_service_coverage": 0.75,  # direct from CF + interest
+    "revenue_momentum_5d": 0.50,  # interpolated short-term
+    "revenue_momentum_21d": 0.55,  # interpolated medium-term
+    "earnings_volatility": 0.45,  # derived from interpolated NI
     "balance_sheet_leverage_change": 0.65,  # direct ratio change
 }
 
@@ -119,9 +121,7 @@ def is_private_company(cache: pd.DataFrame) -> bool:
     """
     if "close" not in cache.columns:
         return True
-    if cache["close"].notna().sum() < 5:
-        return True
-    return False
+    return cache["close"].notna().sum() < 5
 
 
 def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
@@ -150,8 +150,9 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
     # --- Equity value (proxy for close/market_cap) ---
     if "total_equity" in cache.columns:
         cache["equity_value"] = cache["total_equity"].copy()
-        logger.info("  equity_value: from total_equity (%d non-NaN)",
-                     cache["equity_value"].notna().sum())
+        logger.info(
+            "  equity_value: from total_equity (%d non-NaN)", cache["equity_value"].notna().sum()
+        )
     elif "total_assets" in cache.columns and "total_liabilities" in cache.columns:
         cache["equity_value"] = cache["total_assets"] - cache["total_liabilities"]
         logger.info("  equity_value: from total_assets - total_liabilities")
@@ -173,8 +174,9 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
         quarterly_vals = ev.where(is_new | (ev.index == ev.first_valid_index()))
         # Interpolate linearly between quarters to get smooth daily values
         ev_smooth = quarterly_vals.interpolate(method="time")
-        # Fill any remaining NaN at the edges
-        ev_smooth = ev_smooth.ffill().bfill()
+        # Fill remaining NaN inside the observed span only. A plain bfill here
+        # would copy the first real value back over the head of the series.
+        ev_smooth = ffill_bfill_within(ev_smooth)
         # Daily change rate from the smoothly interpolated series
         cache["equity_change_rate"] = ev_smooth.pct_change().fillna(0.0)
         # Clip extreme values
@@ -188,14 +190,13 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
     # --- Financial volatility (proxy for volatility_21d) ---
     if "equity_change_rate" in cache.columns:
         ecr = cache["equity_change_rate"]
-        cache["financial_volatility"] = ecr.rolling(
-            window=63, min_periods=10
-        ).std() * np.sqrt(252)
+        cache["financial_volatility"] = ecr.rolling(window=63, min_periods=10).std() * np.sqrt(252)
         cache["financial_volatility"] = cache["financial_volatility"].fillna(
             ecr.expanding(min_periods=5).std() * np.sqrt(252)
         )
-        logger.info("  financial_volatility: %d non-NaN values",
-                     cache["financial_volatility"].notna().sum())
+        logger.info(
+            "  financial_volatility: %d non-NaN values", cache["financial_volatility"].notna().sum()
+        )
 
     # --- Equity drawdown (proxy for drawdown_252d) ---
     if "equity_value" in cache.columns and cache["equity_value"].notna().sum() >= 5:
@@ -269,7 +270,7 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
         rev_shifted = rev.shift(1)
         is_new_rev = rev.notna() & (rev != rev_shifted) & rev_shifted.notna()
         quarterly_rev = rev.where(is_new_rev | (rev.index == rev.first_valid_index()))
-        rev_smooth = quarterly_rev.interpolate(method="time").ffill().bfill()
+        rev_smooth = ffill_bfill_within(quarterly_rev.interpolate(method="time"))
         rev_pct = rev_smooth.pct_change().fillna(0.0).clip(-0.1, 0.1)
         cache["revenue_momentum_5d"] = rev_pct.rolling(5, min_periods=1).mean()
         cache["revenue_momentum_21d"] = rev_pct.rolling(21, min_periods=1).mean()
@@ -281,11 +282,11 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
         ni_shifted = ni.shift(1)
         is_new_ni = ni.notna() & (ni != ni_shifted) & ni_shifted.notna()
         quarterly_ni = ni.where(is_new_ni | (ni.index == ni.first_valid_index()))
-        ni_smooth = quarterly_ni.interpolate(method="time").ffill().bfill()
+        ni_smooth = ffill_bfill_within(quarterly_ni.interpolate(method="time"))
         ni_pct = ni_smooth.pct_change().fillna(0.0).clip(-0.5, 0.5)
-        cache["earnings_volatility"] = ni_pct.rolling(
-            window=63, min_periods=10
-        ).std() * np.sqrt(252)
+        cache["earnings_volatility"] = ni_pct.rolling(window=63, min_periods=10).std() * np.sqrt(
+            252
+        )
         cache["earnings_volatility"] = cache["earnings_volatility"].fillna(
             ni_pct.expanding(min_periods=5).std() * np.sqrt(252)
         )
@@ -308,15 +309,21 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
 
     n_proxies = sum(1 for col in PROXY_MAP.values() if col in cache.columns)
     n_extended = sum(
-        1 for col in list(EXTENDED_PROXY_MAP.values()) + [
-            "enterprise_value_proxy", "implied_pe_proxy", "cash_burn_rate",
-            "debt_service_coverage", "balance_sheet_leverage_change",
+        1
+        for col in [
+            *list(EXTENDED_PROXY_MAP.values()),
+            "enterprise_value_proxy",
+            "implied_pe_proxy",
+            "cash_burn_rate",
+            "debt_service_coverage",
+            "balance_sheet_leverage_change",
         ]
         if col in cache.columns
     )
     logger.info(
         "Private company proxies: %d core + %d extended proxy columns computed",
-        n_proxies, n_extended,
+        n_proxies,
+        n_extended,
     )
 
     return cache

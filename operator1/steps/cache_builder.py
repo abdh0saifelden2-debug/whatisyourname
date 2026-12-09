@@ -37,44 +37,83 @@ logger = logging.getLogger(__name__)
 
 # Profile fields -- stored as static columns
 PROFILE_FIELDS = (
-    "isin", "ticker", "exchange", "currency", "country",
-    "sector", "industry", "sub_industry",
+    "isin",
+    "ticker",
+    "exchange",
+    "currency",
+    "country",
+    "sector",
+    "industry",
+    "sub_industry",
 )
 
 # Quote / price columns expected from PIT provider
 QUOTE_FIELDS = (
-    "open", "high", "low", "close", "volume",
-    "adjusted_close", "vwap", "market_cap", "shares_outstanding",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "adjusted_close",
+    "vwap",
+    "market_cap",
+    "shares_outstanding",
 )
 
 # Financial-statement decision variables (Sec 8)
 STATEMENT_FIELDS = (
-    "revenue", "cost_of_revenue", "gross_profit",
-    "operating_income", "ebit", "ebitda", "net_income",
-    "interest_expense", "taxes",
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities",
-    "cash_and_equivalents", "short_term_debt", "long_term_debt",
-    "total_debt", "retained_earnings",
-    "goodwill", "intangible_assets",
-    "receivables", "inventory", "payables",
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
+    "total_debt",
+    "retained_earnings",
+    "goodwill",
+    "intangible_assets",
+    "receivables",
+    "inventory",
+    "payables",
+    "operating_cash_flow",
+    "capex",
+    "free_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
     "stock_buybacks",
-    "sga_expenses", "rd_expenses",
-    "eps", "eps_diluted",
+    "sga_expenses",
+    "rd_expenses",
+    "eps",
+    "eps_diluted",
 )
 
 # Macro indicator columns persisted in the daily cache so that
 # downstream models (survival timeline, walk-forward) can consume them
 # as features without re-fetching.
 MACRO_INDICATOR_FIELDS = (
-    "gdp_growth", "gdp_current_usd",
-    "inflation_rate_yoy", "inflation_rate_daily_equivalent",
-    "real_interest_rate", "lending_interest_rate",
+    "gdp_growth",
+    "gdp_current_usd",
+    "inflation_rate_yoy",
+    "inflation_rate_daily_equivalent",
+    "real_interest_rate",
+    "lending_interest_rate",
     "unemployment_rate",
     "official_exchange_rate_lcu_per_usd",
-    "credit_spread", "yield_curve_slope", "fx_volatility",
+    "credit_spread",
+    "yield_curve_slope",
+    "fx_volatility",
     "real_return_1d",
 )
 
@@ -115,8 +154,15 @@ CONFLICT_RISK_FIELDS = (
 
 COLUMN_NAMESPACES: dict[str, tuple[str, ...]] = {
     "core": (
-        "close", "open", "high", "low", "volume",
-        "adjusted_close", "vwap", "market_cap", "shares_outstanding",
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "adjusted_close",
+        "vwap",
+        "market_cap",
+        "shares_outstanding",
     ),
     "profile": PROFILE_FIELDS,
     "stmt": STATEMENT_FIELDS,
@@ -127,34 +173,50 @@ COLUMN_NAMESPACES: dict[str, tuple[str, ...]] = {
 
 # Prefixes: any column starting with these is accepted automatically.
 COLUMN_PREFIXES: tuple[str, ...] = (
-    "is_missing_",        # companion missing flags
-    "invalid_math_",      # invalid ratio flags
-    "fh_",                # financial health scores
-    "regime_",            # regime detection columns
-    "hierarchy_tier",     # hierarchy weight columns
-    "survival_",          # survival timeline columns
-    "peer_",              # peer ranking columns
-    "sentiment_",         # news sentiment columns
-    "vanity_",            # vanity score columns
-    "competitors_",       # linked aggregate: competitors
-    "suppliers_",         # linked aggregate: suppliers
-    "customers_",         # linked aggregate: customers
-    "cycle_phase_",       # cycle decomposition features
-    "structural_break",   # breakpoint detection
-    "breakpoint_",        # breakpoint method
+    "is_missing_",  # companion missing flags
+    "invalid_math_",  # invalid ratio flags
+    "fh_",  # financial health scores
+    "regime_",  # regime detection columns
+    "hierarchy_tier",  # hierarchy weight columns
+    "survival_",  # survival timeline columns
+    "peer_",  # peer ranking columns
+    "sentiment_",  # news sentiment columns
+    "vanity_",  # vanity score columns
+    "competitors_",  # linked aggregate: competitors
+    "suppliers_",  # linked aggregate: suppliers
+    "customers_",  # linked aggregate: customers
+    "cycle_phase_",  # cycle decomposition features
+    "structural_break",  # breakpoint detection
+    "breakpoint_",  # breakpoint method
 )
 
 # Derived variable columns (from derived_variables.py)
 DERIVED_COLUMN_NAMES: tuple[str, ...] = (
-    "return_1d", "log_return_1d", "return_5d", "return_21d",
-    "volatility_21d", "volatility_63d",
-    "drawdown_252d", "max_drawdown_252d",
-    "current_ratio", "debt_to_equity_abs", "net_debt",
-    "cash_ratio", "quick_ratio",
-    "gross_margin", "operating_margin", "net_margin", "ebitda_margin",
-    "fcf_yield", "pe_ratio_calc", "ev_ebitda_calc",
-    "revenue_ttm", "net_income_ttm", "operating_cash_flow_ttm",
-    "free_cash_flow_ttm", "ebitda_ttm",
+    "return_1d",
+    "log_return_1d",
+    "return_5d",
+    "return_21d",
+    "volatility_21d",
+    "volatility_63d",
+    "drawdown_252d",
+    "max_drawdown_252d",
+    "current_ratio",
+    "debt_to_equity_abs",
+    "net_debt",
+    "cash_ratio",
+    "quick_ratio",
+    "gross_margin",
+    "operating_margin",
+    "net_margin",
+    "ebitda_margin",
+    "fcf_yield",
+    "pe_ratio_calc",
+    "ev_ebitda_calc",
+    "revenue_ttm",
+    "net_income_ttm",
+    "operating_cash_flow_ttm",
+    "free_cash_flow_ttm",
+    "ebitda_ttm",
     "total_debt_asof",
 )
 
@@ -181,7 +243,8 @@ def validate_cache_columns(cache: pd.DataFrame) -> list[str]:
     if unknown:
         logger.debug(
             "Cache has %d unregistered columns: %s",
-            len(unknown), unknown[:10],
+            len(unknown),
+            unknown[:10],
         )
 
     return unknown
@@ -219,40 +282,11 @@ def build_date_index(
 # ---------------------------------------------------------------------------
 
 
-def _validate_no_lookahead(
-    daily: pd.DataFrame,
-    stmt_df: pd.DataFrame,
-    entity_id: str,
-    stmt_name: str,
-    date_col: str = "report_date",
-) -> None:
-    """Assert no statement row is applied to a day earlier than its public date.
-
-    ``_merge_date`` is the public availability date used as the merge key:
-    ``filing_date`` when the source provides it, else ``report_date``.
-
-    ``date_col`` names the column that date came from, and is carried so the
-    caller can tell the two cases apart. Note the honest limitation: because the
-    merge key *is* the public date, this check is structurally tautological and
-    cannot fire. It guards against a future change that decouples the two. The
-    real PIT guarantee comes from merging on ``filing_date`` at all -- when the
-    fallback to ``report_date`` is taken, that is a known look-ahead risk and is
-    warned about at merge time.
-    """
-    if "_merge_date" not in daily.columns:
-        return
-    violations = daily.loc[
-        daily["_merge_date"].notna()
-        & (daily["_merge_date"] > daily.index)
-    ]
-    if not violations.empty:
-        bad = violations.iloc[0]
-        raise LookAheadError(
-            entity=entity_id,
-            statement=stmt_name,
-            day=str(bad.name.date()),
-            report_date=str(bad["_merge_date"].date()),
-        )
+# NOTE: the previous ``_validate_no_lookahead()`` helper was removed here.
+# It merged on the public date and then asserted no value predated the
+# public date -- a tautology, as its own docstring said. The real check now
+# lives in ``operator1.steps.pit_merge`` and runs against the rows the
+# interpolation actually produced, which is where a leak can appear.
 
 
 def _asof_merge_statement(
@@ -296,93 +330,31 @@ def _asof_merge_statement(
                 result[f] = np.nan
         return result
 
-    # Ensure report_date is datetime
-    df = stmt_df.copy()
-    if "report_date" not in df.columns:
-        # Try common alternatives
-        for alt in ("date", "fillingDate", "acceptedDate"):
-            if alt in df.columns:
-                df = df.rename(columns={alt: "report_date"})
-                break
-    if "report_date" not in df.columns:
-        logger.warning(
-            "No report_date column in %s for %s -- returning nulls",
-            stmt_name, entity_id,
-        )
-        result = pd.DataFrame(index=daily_index)
-        if fields:
-            for f in fields:
-                result[f] = np.nan
-        return result
+    # Delegate to the one shared merge. This function used to hold a second
+    # implementation of the same rule, which drifted from the live pipeline's:
+    # on a single synthetic filing the two disagreed on 51 of 140 rows, by up
+    # to 96.9. Keeping one implementation is the point of pit_merge.
+    from operator1.steps.pit_merge import merge_statement
 
-    df["report_date"] = pd.to_datetime(df["report_date"], errors="coerce")
-    df = df.dropna(subset=["report_date"])
-
-    # PIT alignment: prefer filing_date (when the data became publicly
-    # available) over report_date (fiscal period end). Merging on report_date is
-    # a look-ahead: a statement becomes visible on its filing date, not its
-    # period-end date. When filing_date is absent, fall back to report_date but
-    # warn loudly -- that run is NOT look-ahead-safe.
-    _date_col = "report_date"
-    if "filing_date" in df.columns:
-        _fd = pd.to_datetime(df["filing_date"], errors="coerce")
-        if _fd.notna().any():
-            df = df.assign(_public_date=_fd).dropna(subset=["_public_date"])
-            _date_col = "_public_date"
-        else:
-            logger.warning(
-                "filing_date present but all-null in %s for %s; "
-                "falling back to report_date (look-ahead risk)",
-                stmt_name, entity_id,
-            )
-    if _date_col != "_public_date":
-        logger.warning(
-            "No usable filing_date in %s for %s; aligning on report_date. "
-            "This is NOT strict point-in-time -- expect look-ahead bias.",
-            stmt_name, entity_id,
-        )
-    df = df.sort_values(_date_col)
-
-    # Normalise column names to snake_case where possible
-    rename_map = _build_column_rename_map(df.columns.tolist())
-    if rename_map:
-        df = df.rename(columns=rename_map)
-
-    # Select fields
-    keep_cols = [_date_col]
-    if fields:
-        keep_cols += [f for f in fields if f in df.columns]
-    else:
-        # Exclude every date column: the merge key already encodes the public
-        # date, and keeping a raw report_date/filing_date would leak the
-        # period-end back into the daily frame.
-        keep_cols += [
-            c for c in df.columns
-            if c not in ("report_date", "_public_date", "filing_date")
-        ]
-    df = df[keep_cols].drop_duplicates(subset=[_date_col], keep="last")
-
-    # Build daily frame for merge_asof
-    daily_frame = pd.DataFrame({"date": daily_index})
-    daily_frame["date"] = pd.to_datetime(daily_frame["date"])
-
-    merged = pd.merge_asof(
-        daily_frame.sort_values("date"),
-        df.rename(columns={_date_col: "_merge_date"}).sort_values("_merge_date"),
-        left_on="date",
-        right_on="_merge_date",
-        direction="backward",
+    merged = merge_statement(
+        daily_index,
+        stmt_df,
+        entity_id=entity_id,
+        stmt_name=stmt_name,
+        fields=fields,
+        column_aliases=_build_column_rename_map(stmt_df.columns.tolist()) or None,
     )
-
-    # Validate no look-ahead against the ACTUAL public date used as the merge
-    # key (filing_date when available, else report_date).
-    merged = merged.set_index("date")
-    _validate_no_lookahead(merged, df, entity_id, stmt_name, date_col=_date_col)
-
-    # Drop the helper column
-    merged = merged.drop(columns=["_merge_date"], errors="ignore")
-
-    return merged
+    if not merged.pit_safe:
+        # Re-logged here so a caller watching this module's logger still sees
+        # it. The phrase is kept verbatim: operators grep for it, and
+        # test_falls_back_to_report_date_and_warns pins it.
+        logger.warning(
+            "%s for %s: NOT strict point-in-time -- %s",
+            stmt_name,
+            entity_id,
+            "; ".join(merged.warnings) or "no usable filing_date, aligned on report_date",
+        )
+    return merged.frame
 
 
 def _build_column_rename_map(columns: list[str]) -> dict[str, str]:
@@ -438,7 +410,7 @@ def _build_column_rename_map(columns: list[str]) -> dict[str, str]:
         "totalDebt": "total_debt",
         "sgaExpenses": "sga_expenses",
         "sellingGeneralAndAdministrativeExpenses": "sga_expenses",
-        "sga_expense": "sga_expenses",   # alias from older client output
+        "sga_expense": "sga_expenses",  # alias from older client output
         "rdExpenses": "rd_expenses",
         "researchAndDevelopmentExpenses": "rd_expenses",
         "research_and_development": "rd_expenses",  # alias from older client output
@@ -577,7 +549,10 @@ def build_entity_daily_cache(
         ("cashflow_statement", entity.cashflow_statement),
     ]:
         stmt_daily = _asof_merge_statement(
-            daily_index, stmt_df, isin, stmt_name,
+            daily_index,
+            stmt_df,
+            isin,
+            stmt_name,
             fields=STATEMENT_FIELDS,
         )
         # Merge, avoiding duplicate columns
@@ -663,16 +638,21 @@ def enrich_cache_with_indicators(
 
     # --- Survival flags ---
     if survival_flags is not None and not survival_flags.empty:
-        for col in ("company_survival_mode_flag", "country_survival_mode_flag",
-                     "country_protected_flag"):
+        for col in (
+            "company_survival_mode_flag",
+            "country_survival_mode_flag",
+            "country_protected_flag",
+        ):
             if col in survival_flags.columns:
                 result[col] = survival_flags[col].reindex(result.index)
 
     # --- Fuzzy protection scores ---
     if fuzzy_result_series is not None and not fuzzy_result_series.empty:
         fuzzy_cols = (
-            "fuzzy_protection_degree", "fuzzy_sector_score",
-            "fuzzy_economic_score", "fuzzy_policy_score",
+            "fuzzy_protection_degree",
+            "fuzzy_sector_score",
+            "fuzzy_economic_score",
+            "fuzzy_policy_score",
         )
         for col in fuzzy_cols:
             if col in fuzzy_result_series.columns:
@@ -682,6 +662,7 @@ def enrich_cache_with_indicators(
     if "sector" in result.columns:
         try:
             from operator1.analysis.fuzzy_protection import _sector_membership
+
             sector_vals = result["sector"].fillna("")
             result["sector_strategicness"] = sector_vals.apply(
                 lambda s: _sector_membership(s) if isinstance(s, str) else 0.1,
@@ -749,15 +730,19 @@ def build_all_caches(
         logger.info("Building target daily cache (%s) ...", extraction.target.isin)
         try:
             result.target_daily = build_entity_daily_cache(
-                extraction.target, daily_index, use_ohlcv_prices=True,
+                extraction.target,
+                daily_index,
+                use_ohlcv_prices=True,
             )
         except LookAheadError as exc:
             logger.error("FATAL: %s", exc)
-            result.errors.append({
-                "entity": extraction.target.isin,
-                "module": "cache_builder",
-                "error": str(exc),
-            })
+            result.errors.append(
+                {
+                    "entity": extraction.target.isin,
+                    "module": "cache_builder",
+                    "error": str(exc),
+                }
+            )
             raise
 
     # ------------------------------------------------------------------
@@ -773,27 +758,36 @@ def build_all_caches(
         total = len(extraction.linked)
         for idx, (isin, entity) in enumerate(extraction.linked.items(), 1):
             logger.info(
-                "Building linked entity cache %d/%d: %s ...", idx, total, isin,
+                "Building linked entity cache %d/%d: %s ...",
+                idx,
+                total,
+                isin,
             )
             try:
                 result.linked_daily[isin] = build_entity_daily_cache(
-                    entity, daily_index, use_ohlcv_prices=False,
+                    entity,
+                    daily_index,
+                    use_ohlcv_prices=False,
                 )
             except LookAheadError as exc:
                 logger.error("FATAL: %s", exc)
-                result.errors.append({
-                    "entity": isin,
-                    "module": "cache_builder",
-                    "error": str(exc),
-                })
+                result.errors.append(
+                    {
+                        "entity": isin,
+                        "module": "cache_builder",
+                        "error": str(exc),
+                    }
+                )
                 raise
             except Exception as exc:
                 logger.warning("Cache build failed for %s: %s", isin, exc)
-                result.errors.append({
-                    "entity": isin,
-                    "module": "cache_builder",
-                    "error": str(exc),
-                })
+                result.errors.append(
+                    {
+                        "entity": isin,
+                        "module": "cache_builder",
+                        "error": str(exc),
+                    }
+                )
 
     logger.info(
         "Cache build complete: target=%s, linked=%d, errors=%d",
@@ -834,5 +828,7 @@ def persist_caches(result: CacheResult) -> None:
         combined.to_parquet(path)
         logger.info(
             "Linked entities daily cache saved: %s (%d rows, %d entities)",
-            path, len(combined), len(result.linked_daily),
+            path,
+            len(combined),
+            len(result.linked_daily),
         )

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from operator1.estimation.fill_safe import ffill_bfill_within
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_EPOCHS = 100
@@ -35,6 +37,7 @@ _MIN_TRAIN_ROWS = 30
 def _check_torch() -> bool:
     try:
         import torch  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -111,7 +114,7 @@ def train_and_impute_gain(
     X_raw = df[all_cols].copy()
     for col in feature_cols:
         if col in X_raw.columns:
-            X_raw[col] = X_raw[col].ffill().bfill()
+            X_raw[col] = ffill_bfill_within(X_raw[col])
 
     # Normalize
     means = X_raw.mean()
@@ -182,7 +185,7 @@ def train_and_impute_gain(
         perm = torch.randperm(n_rows)
 
         for i in range(0, n_rows, batch_size):
-            idx = perm[i:i + batch_size]
+            idx = perm[i : i + batch_size]
             x_batch = X_tensor[idx]
             m_batch = M_tensor[idx]
 
@@ -204,8 +207,7 @@ def train_and_impute_gain(
             D_opt.zero_grad()
             d_pred = D(x_hat.detach(), hint)
             d_loss = -torch.mean(
-                m_batch * torch.log(d_pred + 1e-8)
-                + (1 - m_batch) * torch.log(1 - d_pred + 1e-8)
+                m_batch * torch.log(d_pred + 1e-8) + (1 - m_batch) * torch.log(1 - d_pred + 1e-8)
             )
             d_loss.backward()
             D_opt.step()

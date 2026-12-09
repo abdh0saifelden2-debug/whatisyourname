@@ -34,6 +34,7 @@ from typing import Any
 import pandas as pd
 
 from operator1.config_loader import load_config
+from operator1.estimation.fill_safe import ffill_bfill_frame
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Company survival
 # ---------------------------------------------------------------------------
+
 
 # Default thresholds -- read from config/scoring_weights.yml if available,
 # falling back to hardcoded values when config is missing.
@@ -51,18 +53,26 @@ def _load_company_thresholds() -> dict[str, float]:
     """
     try:
         from operator1.analysis.threshold_registry import get_registry
+
         return get_registry().survival_dict
     except Exception:
         # Fallback: direct config read (backward compat for tests/standalone usage)
         try:
             from operator1.scoring_weights import get_weight
+
             return {
                 "current_ratio_lt": float(get_weight("survival_thresholds.current_ratio", 1.0)),
-                "debt_to_equity_abs_gt": float(get_weight("survival_thresholds.debt_to_equity", 3.0)),
+                "debt_to_equity_abs_gt": float(
+                    get_weight("survival_thresholds.debt_to_equity", 3.0)
+                ),
                 "fcf_yield_lt": float(get_weight("survival_thresholds.fcf_yield", 0.0)),
                 "drawdown_252d_lt": float(get_weight("survival_thresholds.drawdown_252d", -0.40)),
-                "conflict_intensity_gt": float(get_weight("survival_thresholds.conflict_intensity", 0.70)),
-                "inst_flow_momentum_lt": float(get_weight("survival_thresholds.inst_flow_momentum", -0.15)),
+                "conflict_intensity_gt": float(
+                    get_weight("survival_thresholds.conflict_intensity", 0.70)
+                ),
+                "inst_flow_momentum_lt": float(
+                    get_weight("survival_thresholds.inst_flow_momentum", -0.15)
+                ),
             }
         except Exception:
             return {
@@ -110,9 +120,11 @@ def compute_company_survival_flag(
     if sector:
         try:
             from operator1.scoring_weights import get_weight
+
             # Normalize SIC labels (e.g., "Electronic Computers" -> "technology")
             try:
                 from operator1.sector_mapper import normalize_sector
+
                 _sector_key = normalize_sector(sector).replace(" ", "_").replace("&", "and")
             except ImportError:
                 _sector_key = sector.lower().replace(" ", "_").replace("&", "and")
@@ -206,7 +218,9 @@ def compute_company_survival_flag(
         # Institutional selling (computed from daily holder/volume data)
         if "inst_flow_momentum" in df.columns:
             ifm = df["inst_flow_momentum"]
-            non_liquidity_conditions.append(ifm.notna() & (ifm < t.get("inst_flow_momentum_lt", -0.15)))
+            non_liquidity_conditions.append(
+                ifm.notna() & (ifm < t.get("inst_flow_momentum_lt", -0.15))
+            )
 
         # Crowded + illiquid ownership structure
         if "inst_crowding_score" in df.columns and "inst_amihud_illiquidity" in df.columns:
@@ -250,9 +264,12 @@ def compute_company_survival_flag(
     # the same ratio. Non-liquidity triggers (drawdown, conflict, sanctions,
     # institutional flow) are NEVER suppressed -- those signal real problems
     # that cash reserves cannot mitigate.
-    if ("cash_and_equivalents" in df.columns and "market_cap" in df.columns
-            and df["cash_and_equivalents"].notna().any()
-            and df["market_cap"].notna().any()):
+    if (
+        "cash_and_equivalents" in df.columns
+        and "market_cap" in df.columns
+        and df["cash_and_equivalents"].notna().any()
+        and df["market_cap"].notna().any()
+    ):
         try:
             _cash = df["cash_and_equivalents"].astype(float)
             _mcap = df["market_cap"].astype(float)
@@ -262,8 +279,11 @@ def compute_company_survival_flag(
             # is only 0.8% of $3.8T market cap but is clearly not distress.
             try:
                 from operator1.scoring_weights import get_weight as _sw_get
+
                 _cash_ratio_thresh = float(_sw_get("survival_thresholds.cash_adequacy_ratio", 0.05))
-                _cash_abs_thresh = float(_sw_get("survival_thresholds.cash_adequacy_absolute", 10_000_000_000))
+                _cash_abs_thresh = float(
+                    _sw_get("survival_thresholds.cash_adequacy_absolute", 10_000_000_000)
+                )
             except Exception:
                 _cash_ratio_thresh = 0.05
                 _cash_abs_thresh = 10_000_000_000
@@ -279,7 +299,8 @@ def compute_company_survival_flag(
                         "Cash adequacy floor: suppressed %d/%d liquidity-triggered "
                         "survival days (cash/mcap > 5%%). Non-liquidity triggers "
                         "preserved: %d days.",
-                        _n_before - _n_after, _n_before,
+                        _n_before - _n_after,
+                        _n_before,
                         int(non_liquidity_combined.sum()),
                     )
         except Exception:
@@ -294,7 +315,9 @@ def compute_company_survival_flag(
     triggered = flag.sum()
     logger.info(
         "Company survival flag: %d / %d days triggered (%.1f%%)",
-        triggered, len(flag), triggered / max(len(flag), 1) * 100,
+        triggered,
+        len(flag),
+        triggered / max(len(flag), 1) * 100,
     )
 
     return flag
@@ -349,12 +372,9 @@ def compute_survival_velocity(
         s = df[col].astype(float)
         delta = s.diff(window)
         denom = max(abs(threshold), _eps)
-        if direction == "below":
-            # Negative delta = moving toward breach (value dropping toward threshold)
-            vel = delta / denom
-        else:
-            # Positive delta = moving toward breach (value rising toward threshold)
-            vel = -delta / denom
+        # "below": negative delta moves toward breach (value dropping)
+        # "above": positive delta moves toward breach (value rising)
+        vel = delta / denom if direction == "below" else -delta / denom
         velocities.append(vel)
 
     if not velocities:
@@ -377,7 +397,8 @@ def compute_survival_velocity(
     if n_flagged > 0:
         logger.info(
             "Survival velocity: %d / %d days flagged (fast deterioration toward threshold)",
-            n_flagged, len(velocity_flag),
+            n_flagged,
+            len(velocity_flag),
         )
 
     return velocity_flag, worst_rate
@@ -430,9 +451,11 @@ def compute_survival_probability(
         distress_signals.append(dist)
 
     # Conflict/sanctions triggers
-    for col in ("country_conflict_flag", "sanctions_flag"):
-        if col in df.columns:
-            distress_signals.append(df[col].fillna(0).astype(float) * 3.0)
+    distress_signals.extend(
+        df[col].fillna(0).astype(float) * 3.0
+        for col in ("country_conflict_flag", "sanctions_flag")
+        if col in df.columns
+    )
 
     if not distress_signals:
         return pd.Series(0.0, index=df.index, name="survival_probability")
@@ -460,7 +483,9 @@ def compute_survival_probability(
 
     logger.info(
         "Survival probability: mean=%.3f, max=%.3f, >50%%=%d days",
-        probability.mean(), probability.max(), (probability > 0.5).sum(),
+        probability.mean(),
+        probability.max(),
+        (probability > 0.5).sum(),
     )
 
     return probability
@@ -500,8 +525,11 @@ def compute_survival_uncertainty(
         probability = compute_survival_probability(df)
 
     # Bootstrap approach: add noise to trigger variables, recompute probability
-    trigger_cols = [c for c in ("current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d")
-                    if c in df.columns and df[c].notna().any()]
+    trigger_cols = [
+        c
+        for c in ("current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d")
+        if c in df.columns and df[c].notna().any()
+    ]
 
     if not trigger_cols:
         p10 = probability.copy()
@@ -535,7 +563,9 @@ def compute_survival_uncertainty(
 
     logger.info(
         "Survival uncertainty: mean spread=%.3f (P10=%.3f, P90=%.3f)",
-        uncertainty.mean(), p10.mean(), p90.mean(),
+        uncertainty.mean(),
+        p10.mean(),
+        p90.mean(),
     )
 
     return p10, p90, uncertainty
@@ -568,9 +598,11 @@ def compute_cox_survival_score(
 
     # Covariates for Cox model -- same ratios as threshold-based detection
     covariates = []
-    for col in ("current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d"):
-        if col in df.columns:
-            covariates.append(col)
+    covariates.extend(
+        col
+        for col in ("current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d")
+        if col in df.columns
+    )
 
     if len(covariates) < 2:
         return pd.Series(np.nan, index=df.index, name="cox_survival_score")
@@ -580,7 +612,7 @@ def compute_cox_survival_score(
         return pd.Series(np.nan, index=df.index, name="cox_survival_score")
 
     # Prepare data for Cox
-    cox_df = df[covariates + ["company_survival_mode_flag"]].copy()
+    cox_df = df[[*covariates, "company_survival_mode_flag"]].copy()
     cox_df = cox_df.dropna()
 
     # Need enough events (at least 5 survival days) for meaningful fit
@@ -612,7 +644,7 @@ def compute_cox_survival_score(
         )
 
         # Partial hazard = exp(beta * X) -- continuous risk score
-        hazard = cph.predict_partial_hazard(df[covariates].ffill().bfill())
+        hazard = cph.predict_partial_hazard(ffill_bfill_frame(df[covariates]))
 
         # Normalize to [0, 1] using sigmoid of log-hazard
         log_h = np.log(hazard.clip(lower=1e-10))
@@ -621,7 +653,8 @@ def compute_cox_survival_score(
 
         logger.info(
             "Cox PH survival score: %d obs, %d events, hazard_ratios=%s",
-            len(cox_df), n_events,
+            len(cox_df),
+            n_events,
             {col: round(float(cph.hazard_ratios_[col]), 3) for col in covariates},
         )
         return normalized
@@ -661,13 +694,12 @@ def compute_discrete_time_survival(
     import numpy as np
 
     covariates = [
-        c for c in ("current_ratio", "debt_to_equity_abs", "fcf_yield")
-        if c in df.columns
+        c for c in ("current_ratio", "debt_to_equity_abs", "fcf_yield") if c in df.columns
     ]
     if len(covariates) < 2 or "company_survival_mode_flag" not in df.columns:
         return pd.Series(np.nan, index=df.index, name="discrete_survival_score")
 
-    cox_df = df[covariates + ["company_survival_mode_flag"]].dropna()
+    cox_df = df[[*covariates, "company_survival_mode_flag"]].dropna()
     n_events = int(cox_df["company_survival_mode_flag"].sum())
 
     if n_events < 2 or len(cox_df) < 4:
@@ -687,7 +719,9 @@ def compute_discrete_time_survival(
         # P(event at t | survived to t) ~ 1 - exp(-exp(beta'X))
         # Approximated by logistic regression for simplicity
         model = LogisticRegression(
-            penalty="l2", C=1.0, max_iter=200,
+            penalty="l2",
+            C=1.0,
+            max_iter=200,
             class_weight="balanced",  # handle imbalanced classes
         )
         model.fit(X_scaled, y)
@@ -701,10 +735,11 @@ def compute_discrete_time_survival(
         result = pd.Series(probs, index=df.index, name="discrete_survival_score")
 
         logger.info(
-            "Discrete-time survival (freq=%s): %d obs, %d events, "
-            "coefs=%s",
-            freq, len(cox_df), n_events,
-            {c: round(float(w), 3) for c, w in zip(covariates, model.coef_[0])},
+            "Discrete-time survival (freq=%s): %d obs, %d events, coefs=%s",
+            freq,
+            len(cox_df),
+            n_events,
+            {c: round(float(w), 3) for c, w in zip(covariates, model.coef_[0], strict=False)},
         )
         return result
 
@@ -776,9 +811,7 @@ def compute_country_survival_flag(
         conditions.append(fxv.notna() & (fxv > fx_vol_threshold))
 
     if not conditions:
-        logger.info(
-            "No country survival macro proxies available -- defaulting to 0"
-        )
+        logger.info("No country survival macro proxies available -- defaulting to 0")
         return pd.Series(0, index=df.index, name="country_survival_mode_flag")
 
     combined = conditions[0]
@@ -791,7 +824,9 @@ def compute_country_survival_flag(
     triggered = flag.sum()
     logger.info(
         "Country survival flag: %d / %d days triggered (%.1f%%)",
-        triggered, len(flag), triggered / max(len(flag), 1) * 100,
+        triggered,
+        len(flag),
+        triggered / max(len(flag), 1) * 100,
     )
 
     return flag
@@ -847,7 +882,8 @@ def _check_strategic_sector_via_llm(sector: str, country: str = "") -> bool:
             if is_strategic:
                 logger.info(
                     "LLM flagged sector '%s'%s as strategically important",
-                    sector, country_ctx,
+                    sector,
+                    country_ctx,
                 )
             return is_strategic
     except Exception as exc:
@@ -934,9 +970,7 @@ def compute_country_protected_flag(
         rate = df["lending_interest_rate"]
         lookback_days = rate_cut_months * 21
         rate_change = rate.shift(lookback_days) - rate  # cut = positive change
-        conditions.append(
-            rate_change.notna() & (rate_change > rate_cut_threshold)
-        )
+        conditions.append(rate_change.notna() & (rate_change > rate_cut_threshold))
 
     if not conditions:
         logger.info("No country protection conditions met -- defaulting to 0")
@@ -952,7 +986,9 @@ def compute_country_protected_flag(
     triggered = flag.sum()
     logger.info(
         "Country protected flag: %d / %d days triggered (%.1f%%)",
-        triggered, len(flag), triggered / max(len(flag), 1) * 100,
+        triggered,
+        len(flag),
+        triggered / max(len(flag), 1) * 100,
     )
 
     return flag
@@ -992,10 +1028,13 @@ def compute_survival_flags(
 
     result["company_survival_mode_flag"] = compute_company_survival_flag(df)
     result["country_survival_mode_flag"] = compute_country_survival_flag(
-        df, config,
+        df,
+        config,
     )
     result["country_protected_flag"] = compute_country_protected_flag(
-        df, target_sector, config,
+        df,
+        target_sector,
+        config,
     )
 
     logger.info("All survival flags computed and attached to feature table")
