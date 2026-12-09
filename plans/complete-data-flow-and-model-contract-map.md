@@ -489,6 +489,19 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | **Output** | `MonteCarloResult` with `survival_probability` per horizon, `regime_distributions`, `transition_matrix`, `terminal_values` | Same | OK |
 | **Operation** | 1. Estimate per-regime return distributions. 2. Build regime transition matrix. 3. Simulate 10,000 paths with regime switching. 4. Apply importance sampling for tail events. 5. Compute survival probability (fraction of paths not triggering survival thresholds). **NEW (2026-05-01):** Jump-diffusion model (Merton 1976) with Poisson jumps + antithetic variates for variance reduction. Jump parameters passed to importance sampling paths. **`run_multivariate_monte_carlo()`** jointly simulates (return, delta_current_ratio, delta_fcf_yield, delta_debt_to_equity) using copula correlation structure, checking survival triggers on simulated ratios directly. | Same | **ENHANCED** |
 
+**Defects found in F12 during research (2026-12-09, all reproduced).** Full
+rationale, industry sources and phased fix in
+`plans/monte-carlo-industry-methods-adoption-plan.md`.
+
+| ID | Defect | Evidence | Status |
+|----|--------|----------|--------|
+| D1 | **Importance weights overflow to `nan` when a jump coincides with a floored regime `std`.** The tilt alone is safe (max log-weight −283); adding the jump term against `std=1e-6` (sites 436, 1555) reaches log-weight **+5285**, so `exp` at line 1062 overflows → `inf` → `nan` survival probabilities. | Minimal repro: jump off → finite; jump on → `RuntimeWarning: overflow encountered in exp`. | **LIVE BUG** |
+| D2 | The bootstrap CI resamples the *same* paths, so it cannot shrink with more computation; it is not a simulation error bar. QuantLib's `errorEstimate()=sqrt(variance/N)` is what an error bar looks like, and it is absent. | `bootstrap_survival_probability` draws only indices; consumed at `model_diagnostics.py:668`. | GAP |
+| D3 | `effective_sample_size` (Kish) is computed and **never read** anywhere in `operator1/` — the exact warning that would catch D1. | grep across `operator1/` finds zero consumers. | GAP |
+| D4 | `bootstrap_survival_probability:1115` computes `np.dot(weights, survival_flags)` as a bare expression and discards the point estimate. | Byte-verified dead expression. | MINOR |
+| D5 | `run_multivariate_monte_carlo` is serial Python over `n_paths × horizon_steps`, with no error bar — same shape and same cost problem as `simulate_return_paths`. | Code read at line 1907; not covered by the Phase 4 vectorisation. | GAP |
+| P | Serial sampler costs **103 s** per horizon at `n_paths=10_000`; a vectorised core costs **0.276 s** (**373x**, measured) and is distribution-equivalent (mean diff 1.3e-05, sd diff 2.1e-05, below 4.6e-05 seed noise). | Benchmarked locally; equivalence over 12 seeds. | MEASURED |
+
 ### F13. Copula -- `run_copula_analysis()`
 
 | | Expected | Actual | Status |
