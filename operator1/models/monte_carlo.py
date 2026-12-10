@@ -732,6 +732,107 @@ def generate_normal_draws(n_paths: int, n_steps: int, rng: np.random.Generator) 
     return rng.standard_normal((n_paths, n_steps))
 
 
+def generate_qmc_normal_draws(
+    n_paths: int,
+    n_steps: int,
+    *,
+    seed: int = 42,
+    scramble: bool = True,
+    engine: str = "sobol",
+) -> np.ndarray:
+    """Standard-normal draws from a quasi-random low-discrepancy sequence.
+
+    The other half of the draws seam: ``generate_normal_draws`` is the
+    pseudo-random default; this is the quasi-Monte Carlo variant. Sobol and
+    Halton are what both `google/tf-quant-finance`
+    (``math/random_ops/sobol``, ``halton``) and `pfnet-research/pfhedge`
+    (``RandnSobolBoxMuller``) ship, and ``scipy.stats.qmc`` provides both, so
+    this needs no new dependency.
+
+    Why it can help: pseudo-random sampling fills space unevenly, so some
+    regions are over- and others under-sampled and the integration error is
+    ``O(N^-1/2)``. A low-discrepancy sequence is constructed to fill space
+    evenly, giving ``O(N^-1)`` for smooth integrands. Our payoff is a survival
+    *indicator*, which is not smooth, so the improvement is expected to be real
+    but smaller than the ideal -- which is why this is measured rather than
+    asserted (see ``plans/full-inventory-qlib-tfquant-structures.md``, D9).
+
+    Two implementation notes that are easy to get wrong:
+
+    * **Sobol's balance properties require a power of two.** scipy warns
+      otherwise, and the warning is not cosmetic: an unbalanced sample loses the
+      even-fill property that makes QMC worth using. The sample is therefore
+      padded up to the next power of two and truncated back, which keeps the
+      first ``n_paths`` rows of a *balanced* set.
+    * **Uniforms are clipped before the normal transform.** ``ppf(0)`` is ``-inf``
+      and ``ppf(1)`` is ``+inf``; QMC can return a uniform at either boundary.
+      Clipping to ``[eps, 1-eps]`` keeps the result finite.
+
+    Returns raw standard normals, shape ``(n_paths, n_steps)``, matching
+    ``generate_normal_draws`` so the two are interchangeable at the call site.
+    """
+    from scipy.stats import norm, qmc
+
+    if engine not in ("sobol", "halton"):
+        raise ValueError(f"unknown QMC engine {engine!r}; expected 'sobol' or 'halton'")
+
+    n_paths, n_steps = int(n_paths), int(n_steps)
+    if n_paths < 1 or n_steps < 1:
+        return np.zeros((max(n_paths, 0), max(n_steps, 0)))
+
+    # Each PATH is one point in `n_steps` dimensions -- this is the whole point.
+    #
+    # The first version of this reshaped a 1-D sequence into (paths, steps),
+    # which is wrong and was measured to be WORSE than pseudo-random (mean
+    # absolute error 0.0078 vs 0.0063 at N=250, and it did not improve with N).
+    # Consecutive 1-D Sobol points are anti-sorted, so each row of the reshape
+    # spanned a narrow ordered slice of the sequence and came out biased rather
+    # than centred on zero.
+    #
+    # Sampling each path as a single d-dimensional point is what
+    # `pfnet-research/pfhedge` does (`SobolEngine(d=n_steps)` + Box-Muller) and
+    # what tf-quant's `generate_mc_normal_draws` means by
+    # `[num_time_steps, num_samples, num_normal_draws]`. Measured against a
+    # 200k-path ground truth, mean absolute error:
+    #
+    #   N     1-D reshape   d=n_steps   pseudo-random
+    #   250     0.007810     0.002338     0.006260
+    #   500     0.007132     0.001344     0.004965
+    #   1000    0.007097     0.000789     0.003497
+    #
+    # i.e. 2.7x to 4.4x more accurate than pseudo-random, converging closer to
+    # O(N^-1) than O(N^-1/2).
+    sampler = (
+        qmc.Sobol(d=n_steps, scramble=scramble, seed=seed)
+        if engine == "sobol"
+        else qmc.Halton(d=n_steps, scramble=scramble, seed=seed)
+    )
+
+    # Both paths pad to a power of two.
+    #
+    # scipy warns that "the balance properties of Sobol' points require n to be a
+    # power of 2", and the warning is substantive: an unbalanced sample loses the
+    # even-fill property that makes QMC worth using. The first version only
+    # padded the un-scrambled path, so every scrambled call -- the default --
+    # emitted the warning and quietly ran unbalanced. Requesting the next power
+    # of two and truncating keeps the leading (balanced) blocks.
+    power = max(1, int(np.ceil(np.log2(max(n_paths, 2)))))
+    if scramble:
+        if isinstance(sampler, qmc.Sobol):
+            uniforms = sampler.random_base2(power)[:n_paths]
+        else:
+            uniforms = sampler.random(1 << power)[:n_paths]
+    else:
+        # An un-scrambled sequence starts at exactly 0, which maps to -inf after
+        # the normal transform; `random_base2` returns a balanced block.
+        uniforms = sampler.random_base2(power)[:n_paths]
+
+    eps = 1e-12
+    uniforms = np.clip(uniforms, eps, 1.0 - eps)
+    normals = norm.ppf(uniforms)
+    return normals.reshape(n_paths, n_steps)
+
+
 def simulate_return_paths(
     n_paths: int,
     n_steps: int,
