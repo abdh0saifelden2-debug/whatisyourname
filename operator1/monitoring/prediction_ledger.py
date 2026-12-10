@@ -648,6 +648,85 @@ def _bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def prediction_autocorrelation(
+    scored: Iterable[dict[str, Any]],
+    *,
+    lag: int = 1,
+) -> dict[str, Any]:
+    """Autocorrelation of our own forecasts, per variable.
+
+    Borrowed in idea from Qlib's ``contrib/eva/alpha.py::pred_autocorr``, which
+    correlates each prediction with the previous one. Their motivation is a
+    cross-section of instruments; ours is a single company over time, so the
+    correlation is taken along the time axis for each variable.
+
+    Why this is worth measuring: a forecast that barely changes day to day is
+    not necessarily wrong -- a slow-moving fundamental should be persistent --
+    but at a **short** horizon a near-1.0 autocorrelation means the model has
+    stopped reacting to new data and is echoing its previous output. That failure
+    is invisible to MAE, coverage and hit-rate: an echoing model scores exactly
+    as well as a lazy-but-honest one until the market moves.
+
+    We already check autocorrelation of the *input* returns
+    (``model_diagnostics``, ``prediction_aggregator``); this is the first check
+    of our own *output*.
+
+    Returns ``{variable: {lag, ac, n, constant}}``.
+
+    Two caveats, measured rather than assumed, because a naive reading of ``ac``
+    would get both wrong:
+
+    * **A constant forecast is the most stale signal there is, and its
+      autocorrelation is undefined.** ``autocorr`` on a flat series returns
+      ``nan``, so a caller testing ``ac > 0.95`` would miss the worst case.
+      ``constant=True`` is therefore reported alongside, and it is the flag to
+      check first.
+    * **A deterministic trend also gives ``ac == 1.0``.** A perfect linear ramp
+      correlates with itself at every lag, so a high ``ac`` is evidence of
+      *low variation*, not proof of staleness. The two are distinguished by
+      looking at whether the series moves at all (the ``constant`` flag and
+      ``n_distinct``), not by the correlation alone.
+
+    ``nan`` is never 0: 0 would read as "definitely not stale".
+    """
+    rows = [r for r in (scored or []) if isinstance(r, dict)]
+    # One observation per (variable, as_of): several horizons for the same day
+    # would otherwise be stacked as if they were sequential days.
+    by_var: dict[str, dict[str, float]] = {}
+    for r in rows:
+        var = str(r.get("variable", ""))
+        as_of = str(r.get("as_of", ""))
+        point = _finite(r.get("point"))
+        if not var or not as_of or point is None:
+            continue
+        by_var.setdefault(var, {})[as_of] = point
+
+    out: dict[str, Any] = {}
+    for var, series in by_var.items():
+        s = pd.Series(series).sort_index()
+        n_distinct = int(s.nunique())
+        base = {
+            "lag": lag,
+            "n": int(s.size),
+            "n_distinct": n_distinct,
+            "constant": n_distinct <= 1,
+        }
+        if s.size < 3:
+            out[var] = {**base, "ac": float("nan")}
+            continue
+        if n_distinct < 2:
+            # Constant: undefined correlation. `constant=True` carries the
+            # signal that the correlation cannot.
+            out[var] = {**base, "ac": float("nan")}
+            continue
+        try:
+            ac = float(s.autocorr(lag=lag))
+        except Exception:
+            ac = float("nan")
+        out[var] = {**base, "ac": ac}
+    return out
+
+
 def cross_sectional_ic(
     scored: Iterable[dict[str, Any]],
     *,
@@ -816,6 +895,11 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # date, so a mixed set would not be a single cross-section.
     horizons_seen = sorted({str(r.get("horizon", "")) for r in rows} - {""})
     report["cross_sectional"] = {h: cross_sectional_ic(rows, horizon=h) for h in horizons_seen}
+    # Are our own forecasts still reacting to new data? A near-1.0 lag-1
+    # autocorrelation at a short horizon means the model is echoing its last
+    # output. No other metric here can see that: an echoing model has the same
+    # MAE and coverage as an honest one until the market moves.
+    report["prediction_autocorrelation"] = prediction_autocorrelation(rows)
     return report
 
 
