@@ -402,3 +402,25 @@ because a fair comparison needs the QMC draws fed through the whole sampler
 (regime switching plus jumps), not substituted for one component; a partial
 substitution measures nothing. Recorded as the next step rather than claimed as
 done.
+
+---
+
+## The full suite was run to completion (2026-12-10)
+
+This closes the verification gap that was open through the earlier cache-handler
+work. First complete single-pass run of the entire suite:
+
+```
+tests=1989  failures=0  errors=0  skipped=90
+```
+
+The 90 skips are the optional-dependency and network gates (plotly, niceboard,
+live endpoints), not suppressed failures.
+
+This run also covers every phase of this plan: the overflow fix, the regime std
+floor, the simulation standard error, the ESS alarm, the vectorised sampler, the
+adaptive path count, and the antithetic bias fix -- all in one pass, no failures.
+
+Worth noting the wall time: earlier attempts did not finish because the serial
+sampler made the Monte Carlo suites dominate the run. After phase 4 the same
+suites run roughly 6x faster, which is why this pass completed.
