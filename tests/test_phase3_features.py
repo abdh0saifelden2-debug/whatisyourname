@@ -114,7 +114,7 @@ class TestBuildDateIndex(unittest.TestCase):
     """Test the business-day index generation."""
 
     def test_returns_bday_index(self):
-        from operator1.steps.cache_builder import build_date_index
+        from operator1.steps.cache_handler import build_date_index
 
         idx = build_date_index(
             start=pd.Timestamp("2024-01-01"),
@@ -126,7 +126,7 @@ class TestBuildDateIndex(unittest.TestCase):
             self.assertIn(dt.dayofweek, range(5), f"{dt} is a weekend")
 
     def test_empty_range(self):
-        from operator1.steps.cache_builder import build_date_index
+        from operator1.steps.cache_handler import build_date_index
 
         idx = build_date_index(
             start=pd.Timestamp("2024-01-06"),  # Saturday
@@ -139,7 +139,7 @@ class TestAsOfMerge(unittest.TestCase):
     """Test the as-of join logic for financial statements."""
 
     def test_basic_asof(self):
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         daily_index = _make_daily_index(20)
         stmt = _make_statement_df(
@@ -163,7 +163,7 @@ class TestAsOfMerge(unittest.TestCase):
             self.assertTrue((after == 1_100_000).all())
 
     def test_empty_statement_returns_nulls(self):
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         daily_index = _make_daily_index(5)
         merged = _asof_merge_statement(
@@ -178,7 +178,7 @@ class TestAsOfMerge(unittest.TestCase):
 
     def test_lookahead_raises(self):
         """A future report_date applied to a past day must raise LookAheadError."""
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         daily_index = _make_daily_index(5)  # starts 2024-01-02
         # This statement has report_date in the past relative to the index,
@@ -197,7 +197,7 @@ class TestAsOfMerge(unittest.TestCase):
         )
 
     def test_no_report_date_column(self):
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         daily_index = _make_daily_index(5)
         stmt = pd.DataFrame({"revenue": [100]})
@@ -216,7 +216,7 @@ class TestBuildEntityDailyCache(unittest.TestCase):
     """Test the per-entity daily cache builder."""
 
     def test_target_cache_has_all_columns(self):
-        from operator1.steps.cache_builder import (
+        from operator1.steps.cache_handler import (
             PROFILE_FIELDS,
             QUOTE_FIELDS,
             STATEMENT_FIELDS,
@@ -244,7 +244,7 @@ class TestBuildEntityDailyCache(unittest.TestCase):
             self.assertIn(f"is_missing_{f}", cache.columns)
 
     def test_linked_entity_uses_quotes(self):
-        from operator1.steps.cache_builder import build_entity_daily_cache
+        from operator1.steps.cache_handler import build_entity_daily_cache
 
         daily_index = _make_daily_index(10)
         entity = _make_entity_data(daily_index=daily_index)
@@ -254,7 +254,7 @@ class TestBuildEntityDailyCache(unittest.TestCase):
         self.assertFalse(cache["close"].isna().all())
 
     def test_no_price_data_gives_nulls(self):
-        from operator1.steps.cache_builder import build_entity_daily_cache
+        from operator1.steps.cache_handler import build_entity_daily_cache
 
         daily_index = _make_daily_index(5)
         entity = _make_entity_data(daily_index=daily_index, include_statements=False)
@@ -269,7 +269,7 @@ class TestAddMissingFlags(unittest.TestCase):
     """Test the is_missing_* flag generation."""
 
     def test_flags_set_correctly(self):
-        from operator1.steps.cache_builder import add_missing_flags
+        from operator1.steps.cache_handler import add_missing_flags
 
         df = pd.DataFrame(
             {
@@ -284,7 +284,7 @@ class TestAddMissingFlags(unittest.TestCase):
         self.assertEqual(result["is_missing_b"].tolist(), [1, 1, 1])
 
     def test_no_double_flags(self):
-        from operator1.steps.cache_builder import add_missing_flags
+        from operator1.steps.cache_handler import add_missing_flags
 
         df = pd.DataFrame(
             {
@@ -361,7 +361,7 @@ class TestComputeDerivedVariables(unittest.TestCase):
 
     def _build_cache_df(self) -> pd.DataFrame:
         """Build a daily cache DF with enough columns for derived vars."""
-        from operator1.steps.cache_builder import build_entity_daily_cache
+        from operator1.steps.cache_handler import build_entity_daily_cache
 
         daily_index = _make_daily_index(30)
         entity = _make_entity_data(daily_index=daily_index)
@@ -752,7 +752,7 @@ class TestPhase3Integration(unittest.TestCase):
             align_macro_to_daily,
             merge_macro_onto_target,
         )
-        from operator1.steps.cache_builder import build_entity_daily_cache
+        from operator1.steps.cache_handler import build_entity_daily_cache
         from operator1.steps.macro_mapping import MacroDataset
 
         daily_index = _make_daily_index(30)
@@ -820,7 +820,7 @@ class TestPointInTimeAlignment(unittest.TestCase):
     """
 
     def test_aligns_on_filing_date_not_report_date(self):
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         stmt = pd.DataFrame(
             {
@@ -849,7 +849,7 @@ class TestPointInTimeAlignment(unittest.TestCase):
 
     def test_falls_back_to_report_date_and_warns(self):
         """Without filing_date the merge still works, but is not PIT-safe."""
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         stmt = pd.DataFrame(
             {
@@ -858,7 +858,7 @@ class TestPointInTimeAlignment(unittest.TestCase):
             }
         )
         days = pd.bdate_range("2024-01-01", "2024-03-01")
-        with self.assertLogs("operator1.steps.cache_builder", level="WARNING") as cm:
+        with self.assertLogs("operator1.steps.cache_handler", level="WARNING") as cm:
             merged = _asof_merge_statement(
                 days,
                 stmt,
@@ -874,7 +874,7 @@ class TestPointInTimeAlignment(unittest.TestCase):
 
     def test_no_raw_date_columns_leak_into_the_daily_frame(self):
         """The merge key is the public date; raw period dates must not survive."""
-        from operator1.steps.cache_builder import _asof_merge_statement
+        from operator1.steps.cache_handler import _asof_merge_statement
 
         stmt = pd.DataFrame(
             {

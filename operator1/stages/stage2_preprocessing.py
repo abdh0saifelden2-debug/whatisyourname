@@ -47,7 +47,7 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
                 )
 
     try:
-        from operator1.clients.frequency_separator import (
+        from operator1.steps.cache_handler import (
             build_highest_frequency_statement,
             separate_by_period_type,
         )

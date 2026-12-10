@@ -951,7 +951,7 @@ Non-interactive examples:
     _balance_freq_groups: dict = {}
     _cashflow_freq_groups: dict = {}
     try:
-        from operator1.clients.frequency_separator import (
+        from operator1.steps.cache_handler import (
             build_highest_frequency_statement,
             separate_by_period_type,
         )
@@ -1034,8 +1034,8 @@ Non-interactive examples:
     # two of them differed on 51 of 140 rows, by up to 96.9. There is no longer
     # a --pit-mode switch -- the shared merge is always point-in-time, so there
     # is exactly one way to produce the cache.
-    from operator1.steps.pit_merge import merge_statements as _merge_statements
-    from operator1.steps.pit_merge import summarise as _merge_summary
+    from operator1.steps.cache_handler import merge_statements as _merge_statements
+    from operator1.steps.cache_handler import summarise as _merge_summary
 
     _merge = _merge_statements(
         cache.index,

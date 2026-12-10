@@ -467,7 +467,7 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
     """Test enrich_cache_with_indicators() with macro data."""
 
     def test_macro_columns_merged(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         idx = _make_daily_index(100)
         cache = pd.DataFrame(
@@ -503,7 +503,7 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
             self.assertFalse(enriched[col].isna().all(), f"{col} is all NaN after enrichment")
 
     def test_survival_flags_merged(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
@@ -522,7 +522,7 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
         self.assertTrue((enriched["country_protected_flag"] == 1).all())
 
     def test_fuzzy_protection_merged(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
@@ -545,7 +545,7 @@ class TestEnrichCacheWithMacroIndicators(unittest.TestCase):
 
     def test_combined_enrichment(self):
         """Enrich with macro, survival flags, and fuzzy -- all at once."""
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         idx = _make_daily_index(50)
         cache = pd.DataFrame({"close": np.ones(50)}, index=idx)
@@ -965,7 +965,7 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
     def test_macro_fields_cover_country_survival_inputs(self):
         """All columns used by compute_country_survival_flag should be in
         MACRO_INDICATOR_FIELDS or available in the cache."""
-        from operator1.steps.cache_builder import MACRO_INDICATOR_FIELDS
+        from operator1.steps.cache_handler import MACRO_INDICATOR_FIELDS
 
         # Columns the country survival flag checks for
         needed = {
@@ -985,7 +985,7 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
 
     def test_macro_fields_cover_country_protection_inputs(self):
         """Columns used by compute_country_protected_flag should be available."""
-        from operator1.steps.cache_builder import MACRO_INDICATOR_FIELDS
+        from operator1.steps.cache_handler import MACRO_INDICATOR_FIELDS
 
         needed = {"lending_interest_rate", "gdp_current_usd"}
         available = set(MACRO_INDICATOR_FIELDS)
@@ -997,7 +997,7 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
         )
 
     def test_protection_score_fields_cover_survival_flags(self):
-        from operator1.steps.cache_builder import PROTECTION_SCORE_FIELDS
+        from operator1.steps.cache_handler import PROTECTION_SCORE_FIELDS
 
         needed = {
             "company_survival_mode_flag",
@@ -1014,7 +1014,7 @@ class TestCacheFieldsCompleteness(unittest.TestCase):
 
     def test_build_entity_daily_cache_has_macro_placeholders(self):
         """build_entity_daily_cache should pre-allocate NaN for all macro fields."""
-        from operator1.steps.cache_builder import (
+        from operator1.steps.cache_handler import (
             MACRO_INDICATOR_FIELDS,
             PROTECTION_SCORE_FIELDS,
         )

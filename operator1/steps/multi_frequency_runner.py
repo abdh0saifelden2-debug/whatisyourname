@@ -27,7 +27,7 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.features.frequency_resampler import (
+from operator1.steps.cache_handler import (
     ResampledCache,
     build_cache_from_raw_filings,
     detect_all_filing_frequencies,

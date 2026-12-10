@@ -52,7 +52,7 @@ from operator1.pipeline_state import PipelineState
 # The single point-in-time merge. Imported at module level (not inside each
 # call site) so every statement merge in this file demonstrably runs the same
 # rule, and a grep for the import finds all of them.
-from operator1.steps.pit_merge import merge_statements
+from operator1.steps.cache_handler import merge_statements
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -315,7 +315,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Mirrors main.py Step 3d -- prevents annual totals from being
         # distributed over quarterly windows (F5 bug).
         try:
-            from operator1.clients.frequency_separator import (
+            from operator1.steps.cache_handler import (
                 build_highest_frequency_statement,
                 separate_by_period_type,
             )
@@ -354,7 +354,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Label source filing frequencies (A/Q/S) for frequency-first pipeline
         try:
-            from operator1.features.frequency_resampler import detect_all_filing_frequencies
+            from operator1.steps.cache_handler import detect_all_filing_frequencies
 
             state.source_frequencies = detect_all_filing_frequencies(
                 income_df=income_df,

@@ -616,7 +616,7 @@ def _asof_merge_statement(
     # implementation of the same rule, which drifted from the live pipeline's:
     # on a single synthetic filing the two disagreed on 51 of 140 rows, by up
     # to 96.9. Keeping one implementation is the point of pit_merge.
-    from operator1.steps.pit_merge import merge_statement
+    # (``merge_statement`` is defined in this module; no import needed.)
 
     merged = merge_statement(
         daily_index,
@@ -2184,10 +2184,7 @@ def build_cache_from_raw_filings(
             # W/M: interpolate raw filings to native frequency index
             # using the frequency-aware interpolator (stock=linear, flow=distribute)
             try:
-                from operator1.estimation.frequency_interpolator import (
-                    interpolate_statement_to_frequency,
-                )
-
+                # ``interpolate_statement_to_frequency`` is in this module.
                 interpolated, _conf = interpolate_statement_to_frequency(
                     stmt_indexed,
                     target_index=_target_index,
@@ -2199,7 +2196,7 @@ def build_cache_from_raw_filings(
                     # Blank those rows: a figure must not exist before the day
                     # it became public. Same rule as the daily merge, one
                     # implementation, so the two cannot drift.
-                    from operator1.steps.pit_merge import clamp_pre_public
+                    # (``clamp_pre_public`` is in this module.)
 
                     _blanked, _first = clamp_pre_public(interpolated, stmt_indexed.index)
                     if _blanked:

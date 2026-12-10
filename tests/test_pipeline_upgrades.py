@@ -153,7 +153,7 @@ class TestCacheColumnNamespacing:
 
     def test_known_columns_pass(self):
         """Test that registered columns are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
         cache = pd.DataFrame(
             {
@@ -171,7 +171,7 @@ class TestCacheColumnNamespacing:
 
     def test_unknown_columns_detected(self):
         """Test that unregistered columns are flagged."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
         cache = pd.DataFrame(
             {
@@ -187,7 +187,7 @@ class TestCacheColumnNamespacing:
 
     def test_derived_columns_accepted(self):
         """Test that derived variable columns are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
         cache = pd.DataFrame(
             {
@@ -203,7 +203,7 @@ class TestCacheColumnNamespacing:
 
     def test_prefix_columns_accepted(self):
         """Test that columns matching registered prefixes are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
         cache = pd.DataFrame(
             {

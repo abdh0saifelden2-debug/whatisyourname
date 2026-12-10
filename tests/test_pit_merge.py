@@ -24,7 +24,7 @@ import logging
 import pandas as pd
 import pytest
 
-from operator1.steps.pit_merge import (
+from operator1.steps.cache_handler import (
     clamp_pre_public,
     merge_statement,
     merge_statements,
@@ -77,7 +77,7 @@ def test_merge_statements_has_no_mode_switches():
 
 def test_merge_result_has_no_confidence_channel():
     """The confidence-per-column channel existed only for the interpolator."""
-    from operator1.steps.pit_merge import MergeResult
+    from operator1.steps.cache_handler import MergeResult
 
     assert "confidence" not in {f.name for f in MergeResult.__dataclass_fields__.values()}
 
@@ -274,7 +274,7 @@ def test_resampler_does_not_emit_statement_values_before_filing():
     series lookback, which starts years before the first filing, then
     interpolated across it. Statement columns must begin at a filing date.
     """
-    from operator1.features.frequency_resampler import build_cache_from_raw_filings
+    from operator1.steps.cache_handler import build_cache_from_raw_filings
 
     inc = pd.DataFrame(
         {

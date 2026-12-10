@@ -488,7 +488,7 @@ class PipelineState:
             return None
         import json as _json
 
-        from operator1.features.frequency_resampler import ResampledCache
+        from operator1.steps.cache_handler import ResampledCache
 
         cache_df = pd.read_parquet(cache_path)
         meta = _json.loads(meta_path.read_text()) if meta_path.exists() else {}

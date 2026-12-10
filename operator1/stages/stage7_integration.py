@@ -189,7 +189,7 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
     """7.4.0: Build all ResampledCache objects and save to disk."""
     logger.info("Sub-stage 7.4.0: Multi-frequency resample prep")
 
-    from operator1.features.frequency_resampler import (
+    from operator1.steps.cache_handler import (
         build_cache_from_raw_filings,
         detect_all_filing_frequencies,
         detect_native_filing_frequency,

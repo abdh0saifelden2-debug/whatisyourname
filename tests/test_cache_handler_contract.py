@@ -23,14 +23,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from operator1.features.frequency_resampler import resample_cache_to_frequency
-from operator1.steps.cache_builder import (
+from operator1.steps.cache_handler import (
     PROFILE_FIELDS,
     STATEMENT_FIELDS,
     build_date_index,
+    clamp_pre_public,
+    merge_statements,
+    resample_cache_to_frequency,
     validate_cache_columns,
 )
-from operator1.steps.pit_merge import clamp_pre_public, merge_statements
 
 # ---------------------------------------------------------------------------
 # Fixture builders -- shared, so the handler can be checked against the same data

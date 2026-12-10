@@ -61,7 +61,7 @@ def test_real_pipeline_state_round_trips(tmp_path, monkeypatch):
 
 def test_project_dataclass_round_trips(tmp_path):
     """Our own result dataclasses must pass the allowlist."""
-    from operator1.features.frequency_resampler import ResampledCache
+    from operator1.steps.cache_handler import ResampledCache
 
     obj = ResampledCache(
         cache=pd.DataFrame({"a": [1.0]}),

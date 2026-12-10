@@ -458,7 +458,7 @@ class TestCacheEnrichment(unittest.TestCase):
     """Test that cache enrichment adds indicator columns."""
 
     def test_macro_fields_placeholder(self):
-        from operator1.steps.cache_builder import (
+        from operator1.steps.cache_handler import (
             MACRO_INDICATOR_FIELDS,
             PROTECTION_SCORE_FIELDS,
         )
@@ -468,7 +468,7 @@ class TestCacheEnrichment(unittest.TestCase):
         self.assertGreater(len(PROTECTION_SCORE_FIELDS), 0)
 
     def test_enrich_cache(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         cache = _make_cache(50)
         # Create a mock macro_aligned DataFrame
@@ -489,7 +489,7 @@ class TestCacheEnrichment(unittest.TestCase):
         self.assertIn("unemployment_rate", enriched.columns)
 
     def test_enrich_with_survival_flags(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         cache = _make_cache(50)
         flags = pd.DataFrame(
@@ -506,7 +506,7 @@ class TestCacheEnrichment(unittest.TestCase):
         self.assertTrue((enriched["company_survival_mode_flag"] == 1).all())
 
     def test_enrich_with_fuzzy_protection(self):
-        from operator1.steps.cache_builder import enrich_cache_with_indicators
+        from operator1.steps.cache_handler import enrich_cache_with_indicators
 
         cache = _make_cache(50)
         fuzzy = pd.DataFrame(

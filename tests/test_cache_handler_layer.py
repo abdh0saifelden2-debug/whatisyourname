@@ -202,26 +202,27 @@ def test_assert_contract_never_raises_on_a_clean_frame():
 
 # ---------------------------------------------------------------------------
 # Delegation: the handler must equal the module functions it exposes
+#
+# The originals these were proven against have been removed; the byte-equality
+# proof is recorded in the commit that added this module. What still matters --
+# and is checked here -- is that the handler's methods do not diverge from the
+# module-level functions that remain in ``cache_handler``.
 
 
 @pytest.mark.parametrize("frequency", ["D", "W", "M", "Q", "S", "A"])
 def test_handler_resample_equals_the_module_function(frequency):
     base = daily()
-    from operator1.features import frequency_resampler as resamp
-
     handler = ch.CacheHandler().build(base.index, {}, base=base)
-    a = resamp.resample_cache_to_frequency(base, frequency)
+    a = ch.resample_cache_to_frequency(base, frequency)
     b = handler.resample(frequency)
     pd.testing.assert_frame_equal(a.cache, b.cache, check_exact=True)
     assert a.n_periods == b.n_periods
 
 
 def test_handler_separate_equals_the_module_function():
-    from operator1.clients import frequency_separator as sep
-
     stmt = statement()
     handler = ch.CacheHandler(market_id="us_sec_edgar")
-    a = sep.separate_by_period_type(stmt, market_id="us_sec_edgar")
+    a = ch.separate_by_period_type(stmt, market_id="us_sec_edgar")
     b = handler.separate(stmt)
     assert list(a.keys()) == list(b.keys())
     for key in a:
@@ -229,20 +230,16 @@ def test_handler_separate_equals_the_module_function():
 
 
 def test_handler_native_frequency_equals_the_module_function():
-    from operator1.features import frequency_resampler as resamp
-
     stmt = statement()
     assert ch.CacheHandler().native_frequency(income_df=stmt) == (
-        resamp.detect_native_filing_frequency(income_df=stmt)
+        ch.detect_native_filing_frequency(income_df=stmt)
     )
 
 
 def test_handler_build_from_filings_equals_the_module_function():
-    from operator1.features import frequency_resampler as resamp
-
     stmt = statement()
     quotes = daily().reset_index(names="date")
-    a = resamp.build_cache_from_raw_filings(income_df=stmt, quotes_df=quotes, frequency="Q")
+    a = ch.build_cache_from_raw_filings(income_df=stmt, quotes_df=quotes, frequency="Q")
     b = ch.CacheHandler().build_from_filings(income_df=stmt, quotes_df=quotes, frequency="Q")
     pd.testing.assert_frame_equal(a.cache, b.cache, check_exact=True)
 

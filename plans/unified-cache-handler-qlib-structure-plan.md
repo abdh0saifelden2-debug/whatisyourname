@@ -244,3 +244,59 @@ Order is chosen so nothing live is touched until it is proven identical.
 - Does **not** touch `stage2_freq_pipeline.py` or `frequency_fusion.py` (live, working).
 - Does **not** change the on-disk schema, the Kaggle allowlist, or the state pickle contract.
 - Does **not** adopt Qlib's expression cache, config instantiation, or workflow/Mongo layer (reasons in Part 5).
+
+---
+
+## PART 9 — What was actually built (as opposed to planned)
+
+The plan above proposed *delegation* — a new module that calls the five originals.
+The user's instruction was explicit that a mosaic was not wanted: **one file that
+owns the handling and computation, even if it replaces live files.** So the
+implementation is a **consolidation**, not a facade.
+
+| Planned | Built | Why |
+|---|---|---|
+| New module delegating to 5 originals | `cache_handler.py` **absorbing** them; the five are deleted | one owner; copies cannot drift |
+| `pit_merge` stays the PIT core, untouched | its code moves in **verbatim** | same rule, one file |
+| Resampler wrapped | its code moves in **verbatim** | same behaviour, one file |
+| `validate_cache_columns` wired in as a warning | same, via `CacheHandler.assert_contract()` | the capability finally has a caller |
+
+### Method: extraction, not transcription
+
+Bodies were copied as **exact source segments** (`ast` slice from the first
+decorator to `end_lineno`), so a moved function is the same object textually.
+That is what makes "cannot drift" true rather than hopeful.
+
+Measured after assembly:
+
+- 3,236 lines, 87 top-level names, 58 function/class bodies.
+- **All 58 bodies byte-identical** to their originals.
+- **All constants identical** (9 registries checked by value).
+- **Exactly one name collision** (`logger`) across the five modules, which is why
+  one namespace needs no renames.
+- **All 40 symbols** that callers imported from the five modules are importable
+  from `cache_handler` — verified at runtime, not by grep.
+
+### Two bugs caught during construction
+
+1. **`@dataclass` dropped from 3 classes.** `node.lineno` points at the
+   `class` keyword and excludes decorators, so the slice started below
+   `@dataclass`. The AST equality check missed it because both sides used the
+   same flawed extraction. Caught by reading the generated file, not the test
+   result.
+2. **Self-referential imports.** Function-internal imports (`from
+   operator1.steps.pit_merge import merge_statement`) were carried in verbatim
+   and broke at *runtime* once those modules were deleted — the smoke test that
+   imported 184/185 modules passed, because the failing import only executes
+   when the function is called. Caught by the test suite.
+
+Both are recorded because they are the two failure modes this kind of move
+produces: a silent metadata loss that a check shares, and a reference that is
+fine until the target disappears.
+
+### Interpreter note
+
+The project pins its interpreter in the Makefile (`PY ?= .venv/bin/python`).
+Running the suite with the system `python3` reports failures that do not exist —
+`plotly` and other optional dependencies are only in `.venv`. Every result in
+this work was produced with `.venv/bin/python`.

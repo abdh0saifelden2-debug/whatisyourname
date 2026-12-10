@@ -133,7 +133,7 @@ def build_real_cache(
     """
     try:
         from operator1.features.derived_variables import compute_derived_variables
-        from operator1.steps.cache_builder import (
+        from operator1.steps.cache_handler import (
             build_all_caches,
             enrich_cache_with_indicators,
         )
