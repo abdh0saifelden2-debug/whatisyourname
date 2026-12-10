@@ -21,6 +21,7 @@ import logging
 import os
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -1199,6 +1200,55 @@ def classify_variable(col_name: str) -> str:
     return "unknown"
 
 
+class ExtrapolationType(StrEnum):
+    """How to fill the target index outside the range of known filings.
+
+    Named after the same idea in tf-quant-finance's
+    ``math/interpolation/linear/linear_interpolation.py``, which takes
+    ``left_slope`` and ``right_slope`` so the out-of-range behaviour is a
+    **declared argument** rather than an implicit consequence of whatever fill
+    the implementation happens to end with.
+
+    In this module the policy used to be unstated: four separate sites ended in
+    ``.ffill().bfill()``, which *is* ``HOLD``, but nothing said so and nothing
+    prevented a future edit from silently changing it. For a point-in-time
+    pipeline that matters -- extrapolating a trend backwards would invent values
+    before they were knowable, which is precisely the look-ahead this codebase
+    spends most of its effort preventing.
+    """
+
+    HOLD = "hold"
+    """Flat: the nearest known value carries outward. The current behaviour.
+
+    The only policy safe for a point-in-time cache. It never invents a value
+    outside the observed range, and combined with ``clamp_pre_public`` it cannot
+    place data on a day before it was filed.
+    """
+
+    NONE = "none"
+    """Leave the regions outside the filings as NaN.
+
+    Correct when the caller would rather see a hole than a carried-forward value
+    -- e.g. when measuring coverage, where a flat fill would read as data.
+    """
+
+
+def apply_edge_policy(series: pd.Series, policy: ExtrapolationType) -> pd.Series:
+    """Fill NaN gaps in *series* according to *policy*.
+
+    ``HOLD`` is the pipeline's current behaviour (``ffill`` then ``bfill``, so a
+    leading gap is filled from the first known value and a trailing gap from the
+    last). ``NONE`` returns the series untouched, leaving gaps as NaN.
+
+    Deliberately does not offer a trend/slope extrapolation. It would be
+    trivially easy to add and is wrong here: extending a line backwards past the
+    first filing places a value on a day the market could not have known it.
+    """
+    if policy is ExtrapolationType.NONE:
+        return series
+    return series.ffill().bfill()
+
+
 def _interpolate_stock(
     filing_values: pd.Series,
     daily_index: pd.DatetimeIndex,
@@ -1245,8 +1295,9 @@ def _interpolate_stock(
 
     # Interpolate linearly between placed values
     combined = combined.interpolate(method="time", limit_direction="both")
-    # Fill edges with flat extrapolation
-    combined = combined.ffill().bfill()
+    # Fill edges. HOLD is the point-in-time-safe policy and the previous
+    # behaviour; it is now named rather than implied by the fill used.
+    combined = apply_edge_policy(combined, ExtrapolationType.HOLD)
 
     return combined
 
@@ -1337,8 +1388,8 @@ def _distribute_flow(
         result.loc[before_mask] = first_rate
 
     # Fill any remaining NaN gaps (between estimated period start and
-    # actual first value) with the nearest non-null rate
-    result = result.ffill().bfill()
+    # actual first value) with the nearest non-null rate.
+    result = apply_edge_policy(result, ExtrapolationType.HOLD)
 
     return result
 
@@ -1387,7 +1438,7 @@ def _interpolate_stock_to_index(
                 combined.iloc[-1] = val
 
     combined = combined.interpolate(method="time", limit_direction="both")
-    combined = combined.ffill().bfill()
+    combined = apply_edge_policy(combined, ExtrapolationType.HOLD)
     return combined
 
 
@@ -1509,7 +1560,7 @@ def _distribute_flow_to_index(
         first_rate = result.dropna().iloc[0]
         result.loc[before_mask] = first_rate
 
-    result = result.ffill().bfill()
+    result = apply_edge_policy(result, ExtrapolationType.HOLD)
     return result
 
 
