@@ -50,6 +50,13 @@ financial_health:
   beneish_threshold: -2.22
   pe_cap_method: consensus
   ev_cap_method: consensus
+news_sentiment:
+  # Article count at which a day's sentiment is fully evidenced.
+  # Below this the `sentiment_confidence` column scales down linearly;
+  # at and above it, confidence is 1.0. Five is the default: one article
+  # is weak evidence and the marginal value of the 6th over the 5th is
+  # small. Editable here so it can be tuned without a code change.
+  confidence_full_at: 5
 conflict_weights:
   event_score: 0.4
   fatality_score: 0.2

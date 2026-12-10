@@ -37,6 +37,20 @@ logger = logging.getLogger(__name__)
 _MOMENTUM_SHORT: int = 5
 _MOMENTUM_LONG: int = 21
 
+# Article count at which a day's sentiment is treated as fully evidenced.
+#
+# Why a confidence channel at all: `sentiment_score` is a mean, and a mean over
+# one headline and a mean over two hundred are not equally trustworthy. The
+# count was already computed and stored but read by nothing, so a thin day and a
+# well-covered one produced equally-weighted values with no record of which was
+# which. This mirrors the confidence `conflict_risk` already derives from its
+# data-source count.
+#
+# The knee is 5: a single article is weak evidence, and the marginal value of
+# the 6th article over the 5th is small. Configurable via scoring_weights.yml so
+# it can be tuned without a code change.
+_NEWS_CONFIDENCE_FULL_AT: int = 5
+
 # Keyword-based fallback scoring
 _POSITIVE_KEYWORDS: set[str] = {
     "record",
@@ -271,6 +285,32 @@ def _compute_policy_risk_score(text: str) -> tuple[float, str]:
     dominant = max(category_hits, key=category_hits.get)
 
     return score, dominant
+
+
+def _sentiment_confidence(article_count: pd.Series) -> pd.Series:
+    """Map a day's article count to a 0-1 confidence.
+
+    A linear ramp to `_NEWS_CONFIDENCE_FULL_AT`, then flat at 1.0. Deliberately
+    not a log curve: the counts are small (single digits per day for most
+    companies) and a log would make 1 vs 2 articles look nearly equal, which is
+    the distinction that matters most.
+
+    Zero articles gives 0.0, which keeps "no news" and "thin news" distinct --
+    the same distinction `is_missing_sentiment` makes for presence.
+
+    Read from config so the knee can be tuned without a code change; defaults to
+    `_NEWS_CONFIDENCE_FULL_AT`.
+    """
+    try:
+        from operator1.scoring_weights import get_weight
+
+        full_at = int(get_weight("news_sentiment.confidence_full_at", _NEWS_CONFIDENCE_FULL_AT))
+    except Exception:
+        full_at = _NEWS_CONFIDENCE_FULL_AT
+    full_at = max(1, full_at)
+
+    counts = article_count.astype(float).clip(lower=0.0)
+    return (counts / full_at).clip(upper=1.0)
 
 
 def _sentiment_label(score: float) -> str:
@@ -623,6 +663,7 @@ def compute_news_sentiment(
         logger.info("No news articles available for sentiment scoring")
         cache["sentiment_score"] = np.nan
         cache["sentiment_count"] = 0
+        cache["sentiment_confidence"] = 0.0
         cache["sentiment_momentum_5d"] = np.nan
         cache["sentiment_momentum_21d"] = np.nan
         cache["sentiment_volatility_21d"] = np.nan
@@ -630,6 +671,7 @@ def compute_news_sentiment(
         result.columns_added = [
             "sentiment_score",
             "sentiment_count",
+            "sentiment_confidence",
             "sentiment_momentum_5d",
             "sentiment_momentum_21d",
             "sentiment_volatility_21d",
@@ -750,6 +792,9 @@ def compute_news_sentiment(
     # Inject columns
     cache["sentiment_score"] = daily_sentiment
     cache["sentiment_count"] = daily_count.astype(int)
+    # Confidence from the article count. Additive: it records how thin the
+    # evidence for each day is, without changing `sentiment_score` itself.
+    cache["sentiment_confidence"] = _sentiment_confidence(daily_count)
     cache["sentiment_momentum_5d"] = daily_sentiment.rolling(_MOMENTUM_SHORT, min_periods=1).mean()
     cache["sentiment_momentum_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=1).mean()
     cache["sentiment_volatility_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=2).std()
@@ -791,6 +836,7 @@ def compute_news_sentiment(
     result.columns_added = [
         "sentiment_score",
         "sentiment_count",
+        "sentiment_confidence",
         "sentiment_momentum_5d",
         "sentiment_momentum_21d",
         "sentiment_volatility_21d",

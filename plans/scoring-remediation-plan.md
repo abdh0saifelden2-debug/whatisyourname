@@ -230,8 +230,10 @@ column — verify each with an all-NaN fixture in the same commit's tests.
 
 **Changes:**
 
-1. Add `sentiment_count` to the result's `columns_added` list — it is written but
-   not declared **[V]**.
+1. ~~Add `sentiment_count` to the result's `columns_added` list~~ — **CORRECTED:
+   it is already declared**, in both the empty-articles and main paths. My
+   original claim was wrong; checking against the pre-change revision showed it
+   present all along. No work needed here.
 
 2. Add a derived `sentiment_confidence` column: a monotone function of
    `sentiment_count` capped at 1.0. **[D]** A mean over 1 headline and over 200
