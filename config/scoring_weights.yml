@@ -57,6 +57,11 @@ news_sentiment:
   # is weak evidence and the marginal value of the 6th over the 5th is
   # small. Editable here so it can be tuned without a code change.
   confidence_full_at: 5
+  # Keyword hits at which a policy-risk score saturates to 1.0. Default 3
+  # reproduces the value the previous expression produced implicitly
+  # (60 taxonomy keywords x 0.05). Pinned here so editing the taxonomy no
+  # longer rescales every score.
+  policy_risk_saturate_at: 3
 conflict_weights:
   event_score: 0.4
   fatality_score: 0.2

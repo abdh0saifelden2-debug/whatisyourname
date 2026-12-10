@@ -51,6 +51,15 @@ _MOMENTUM_LONG: int = 21
 # it can be tuned without a code change.
 _NEWS_CONFIDENCE_FULL_AT: int = 5
 
+# Keyword hits at which a policy-risk score saturates to 1.0.
+#
+# Derived, not chosen: the previous expression was
+# `total_hits / (total_keywords * 0.05)` and the taxonomy held 60 keywords when
+# this was written, so 3 hits saturated. Pinning that value explicitly keeps
+# every current score identical while removing the dependency on the taxonomy
+# size -- see the note in `_compute_policy_risk_score`.
+_POLICY_RISK_SATURATE_AT: float = 3.0
+
 # Keyword-based fallback scoring
 _POSITIVE_KEYWORDS: set[str] = {
     "record",
@@ -276,10 +285,34 @@ def _compute_policy_risk_score(text: str) -> tuple[float, str]:
         return 0.0, "none"
 
     total_hits = sum(category_hits.values())
-    total_keywords = sum(len(kws) for kws in _POLICY_RISK_TAXONOMY.values())
 
-    # Score: normalize by total possible keywords, cap at 1.0
-    score = min(1.0, total_hits / max(total_keywords * 0.05, 1))
+    # Normalise against a configured saturation count, not the taxonomy size.
+    #
+    # The previous form was `total_hits / (total_keywords * 0.05)`, where
+    # `total_keywords` is the size of the whole taxonomy (60 at the time of
+    # writing, so 3 hits saturated the score). That coupling means editing ANY
+    # category -- adding one word to "trade" -- silently rescales EVERY score,
+    # because the denominator moves with it. A score should not depend on how
+    # many words the dictionary happens to contain.
+    #
+    # The default is 3, which is exactly today's effective value, so this is a
+    # pure refactor at default settings: no published number moves. It becomes
+    # tunable via `news_sentiment.policy_risk_saturate_at` like the conflict
+    # weights already are.
+    try:
+        from operator1.scoring_weights import get_weight
+
+        saturate_at = float(
+            get_weight(
+                "news_sentiment.policy_risk_saturate_at",
+                _POLICY_RISK_SATURATE_AT,
+            )
+        )
+    except Exception:
+        saturate_at = _POLICY_RISK_SATURATE_AT
+    saturate_at = max(1.0, saturate_at)
+
+    score = min(1.0, total_hits / saturate_at)
 
     # Dominant category
     dominant = max(category_hits, key=category_hits.get)
