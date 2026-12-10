@@ -321,3 +321,32 @@ The correct form is `jump_mean*n_jumps + jump_std*sqrt(n_jumps)*Z` with a
 *standard* normal `Z`. Fixed, and the reason is recorded in the code comment.
 This is the second time in this work that a default of `0.0` hid a mean-handling
 error -- worth remembering.
+
+---
+
+## Phase 5 — adaptive sample count (2026-12-10)
+
+`n_paths` is no longer only a guess. `run_monte_carlo_adaptive` samples until the
+simulation's own error bar (Phase 2) is below a stated target, within bounds.
+
+Opt-in by construction: `run_monte_carlo` keeps its fixed default and gained no
+tolerance parameter, which is pinned by a test.
+
+The three-branch gate, measured:
+
+| Branch | Target SE | Paths used | Achieved SE | Converged |
+|---|---|---|---|---|
+| Loose | 0.05 | **100** | 0.0500 | yes |
+| Tight | 0.01 | **3,200** | 0.0088 | yes |
+| Impossible | 1e-6 | 400 (max) | 0.0249 | **no** |
+
+Batch histories show the growth rather than only the endpoint:
+`[100]` for loose, `[100, 200, 400, 800, 1600, 3200]` for tight.
+
+The branch that matters is the third: reaching `max_paths` without meeting the
+target returns `converged=False` and logs why. A run that cannot deliver a
+precision must not report that it did.
+
+A-priori sizing is exact rather than heuristic: `p(1-p) <= 1/4` for any
+proportion, so `N >= 1/(4*se^2)` guarantees the target without knowing the
+answer -- `adaptive_n_paths_for_error(0.01) == 2500`.

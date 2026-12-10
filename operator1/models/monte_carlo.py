@@ -2243,3 +2243,135 @@ def run_multivariate_monte_carlo(
         "variables_simulated": available,
         "terminal_distributions": terminal_stats,
     }
+
+
+# ---------------------------------------------------------------------------
+# Adaptive sample count (QuantLib's error-targeted sampling)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AdaptiveMonteCarloResult:
+    """A Monte Carlo result plus the evidence for how many paths it needed."""
+
+    result: MonteCarloResult
+    n_paths_used: int
+    # Worst per-horizon standard error achieved, i.e. the precision delivered.
+    achieved_standard_error: float
+    # Whether the target was met before hitting ``max_paths``.
+    converged: bool
+    # Path count for every batch that ran, in order. Makes the growth visible.
+    batches: list[int] = field(default_factory=list)
+
+
+def adaptive_n_paths_for_error(target_standard_error: float, n_paths: int = 1) -> int:
+    """Paths needed for a Bernoulli standard error of *target_standard_error*.
+
+    The standard error of a proportion is ``sqrt(p(1-p)/N)`` and ``p(1-p) <= 1/4``
+    for any ``p`` in [0, 1], so a *worst-case* path count that guarantees the
+    target is ``N >= 1 / (4 * target^2)``. That bound needs no knowledge of the
+    answer, which is what makes it usable before the first batch runs.
+
+    QuantLib sizes its next batch from the error observed so far
+    (``N * error^2 / tolerance^2``). That is tighter but requires a first batch;
+    this function is the a-priori form used to validate a requested tolerance.
+    """
+    if not (target_standard_error > 0):
+        raise ValueError("target_standard_error must be positive")
+    return int(np.ceil(1.0 / (4.0 * target_standard_error**2)))
+
+
+def run_monte_carlo_adaptive(
+    cache: pd.DataFrame,
+    *,
+    target_standard_error: float = 0.01,
+    min_paths: int = 500,
+    max_paths: int = 50_000,
+    growth: float = 2.0,
+    **kwargs: Any,
+) -> AdaptiveMonteCarloResult:
+    """Run Monte Carlo, adding paths until the error bar is below a target.
+
+    This is the capability worth taking from QuantLib: ``n_paths`` stops being a
+    guess and becomes an outcome. A calm utility and a distressed small-cap no
+    longer receive the same fixed 10,000 paths; each gets however many it needs
+    to reach the stated precision, and the precision is reported with the answer.
+
+    Behaviour is deliberately *opt-in*. ``run_monte_carlo`` keeps its fixed
+    default, so nothing that already calls it changes.
+
+    Parameters
+    ----------
+    target_standard_error:
+        Desired per-horizon standard error on the survival probability.
+    min_paths, max_paths:
+        Bounds. ``max_paths`` is a hard stop: reaching it without convergence
+        sets ``converged=False`` rather than pretending the target was met.
+    growth:
+        Batch multiplier. QuantLib uses the observed error to size the next
+        batch; a simple geometric growth is used here because each batch is a
+        fresh independent run of ``run_monte_carlo`` rather than an incremental
+        accumulator, so the error is re-estimated per batch anyway.
+    **kwargs:
+        Forwarded to :func:`run_monte_carlo` (horizons, tilt, thresholds, ...).
+        ``n_paths`` is controlled here and must not be passed.
+    """
+    if "n_paths" in kwargs:
+        raise TypeError("run_monte_carlo_adaptive controls n_paths; do not pass it")
+    if growth <= 1.0:
+        raise ValueError("growth must be > 1 or the loop cannot terminate")
+    if min_paths < 1 or max_paths < min_paths:
+        raise ValueError("require 1 <= min_paths <= max_paths")
+
+    n = int(min_paths)
+    batches: list[int] = []
+    best: MonteCarloResult | None = None
+    worst_se = float("inf")
+
+    while True:
+        batches.append(n)
+        result = run_monte_carlo(cache, n_paths=n, **kwargs)
+        best = result
+        # A missing horizon has no error bar to meet, so treat it as unknown
+        # rather than as success.
+        ses = [v for v in result.simulation_standard_error.values() if np.isfinite(v)]
+        worst_se = max(ses) if ses else float("inf")
+
+        if worst_se <= target_standard_error:
+            return AdaptiveMonteCarloResult(
+                result=result,
+                n_paths_used=n,
+                achieved_standard_error=worst_se,
+                converged=True,
+                batches=batches,
+            )
+        if n >= max_paths:
+            logger.warning(
+                "Adaptive MC stopped at max_paths=%d with standard error %.4f > target %.4f; "
+                "the result is reported as NOT converged.",
+                max_paths,
+                worst_se,
+                target_standard_error,
+            )
+            return AdaptiveMonteCarloResult(
+                result=result,
+                n_paths_used=n,
+                achieved_standard_error=worst_se,
+                converged=False,
+                batches=batches,
+            )
+
+        candidate = max(n + 1, int(n * growth))
+        next_n = min(candidate, max_paths)
+        if next_n <= n:  # defensive: never loop without making progress
+            next_n = min(n + 1, max_paths)
+        logger.info(
+            "Adaptive MC: %d paths gave SE %.4f > target %.4f; trying %d",
+            n,
+            worst_se,
+            target_standard_error,
+            next_n,
+        )
+        n = next_n
+
+    assert best is not None  # unreachable, but keeps the type checker honest
