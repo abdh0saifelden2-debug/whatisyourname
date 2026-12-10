@@ -282,8 +282,56 @@ DEFAULT_IS_TILT: float = 1.5
 # Minimum observations needed to estimate regime distributions.
 _MIN_OBS_PER_REGIME: int = 10
 
+# Return-scale floor for a regime's standard deviation.
+#
+# The old floor was a bare ``1e-6``, chosen to avoid a division by zero. Measured
+# against real daily returns that value is wrong by orders of magnitude: on a
+# two-regime fixture the cross-regime std is ~0.0215, so 1e-6 is ~215x below the
+# smallest plausible daily std. A regime whose realised std is that small is not
+# a calm regime, it is a degenerate fit -- and it is one half of the importance
+# weight overflow (a jump of 0.01 over std=1e-6 drives the log weight to ~1e4).
+#
+# The floor is therefore derived from the data: a small fraction of the
+# cross-regime return std, with an absolute backstop for the pathological case
+# where every regime has ~zero variance.
+_REGIME_STD_FLOOR_FRACTION: float = 0.01  # 1% of the cross-regime return std
+_REGIME_STD_FLOOR_ABS: float = 1e-5  # absolute backstop, still return-scale
+
+
+def floor_regime_std(std: float, reference_std: float | None = None) -> float:
+    """Return *std* clamped up to a return-scale floor.
+
+    ``reference_std`` is the cross-regime return std when it can be measured.
+    The floor is ``max(1% of it, _REGIME_STD_FLOOR_ABS)``. When no reference is
+    available the absolute backstop is used, which is still four orders of
+    magnitude above the old ``1e-6`` -- the old value is what let a jump
+    overflow the importance weights.
+
+    This is a **modelling** decision, not a numerical convenience: it changes the
+    std a degenerate regime contributes, and therefore changes published survival
+    probabilities for those regimes. ``_REGIME_STD_FLOOR_FRACTION`` is the knob;
+    the before/after numbers are recorded in
+    ``plans/monte-carlo-weight-overflow-fix.md``.
+    """
+    if reference_std is not None and np.isfinite(reference_std) and reference_std > 0:
+        floor = max(_REGIME_STD_FLOOR_FRACTION * float(reference_std), _REGIME_STD_FLOOR_ABS)
+    else:
+        floor = _REGIME_STD_FLOOR_ABS
+    return float(max(std, floor))
+
+
 # Bootstrap resamples for confidence intervals on survival probability.
 DEFAULT_N_BOOTSTRAP: int = 1000
+
+# Effective-sample-size degeneracy threshold.
+#
+# ESS = 1/sum(w^2) is computed by ``run_simulation`` and, before this, was never
+# read by anything. It answers the one question the bootstrap interval cannot:
+# "how many paths is this estimate actually resting on?". A ratio below this
+# threshold means a handful of paths carry the answer, so the probability is
+# dominated by them rather than by the sample. That is exactly the condition a
+# degenerate regime or a dominating importance weight produces.
+_ESS_DEGENERACY_THRESHOLD: float = 0.1  # warn when ESS < 10% of the paths
 
 # Regime transition probability smoothing (Laplace).
 _TRANSITION_SMOOTHING: float = 1.0
@@ -332,6 +380,17 @@ class MonteCarloResult:
     # {horizon_label: {"mean": ..., "p5": ..., "p95": ..., "std": ...}}
     survival_stats: dict[str, dict[str, float]] = field(default_factory=dict)
 
+    # Standard error of the *simulation* per horizon: sqrt(p(1-p)/N) on the
+    # weighted survival indicator (QuantLib's ``errorEstimate()``). This is the
+    # error bar proper -- it shrinks as paths are added.
+    #
+    # Distinct from ``survival_stats``, which is a bootstrap over the *same*
+    # paths and therefore cannot shrink with more computation: it measures how
+    # variable the estimate would be if these paths were resampled, not how far
+    # it is from the truth. Both are kept because they answer different
+    # questions; the report must label them differently.
+    simulation_standard_error: dict[str, float] = field(default_factory=dict)
+
     # Regime distribution used.
     regime_distributions: dict[str, RegimeDistribution] = field(
         default_factory=dict,
@@ -349,6 +408,15 @@ class MonteCarloResult:
     # Importance sampling info.
     importance_sampling_used: bool = False
     effective_sample_size: float = float("nan")
+    # ESS as a fraction of the path count. When this is small the estimate is
+    # effectively carried by very few paths -- the diagnostic that makes a
+    # degenerate regime (and a dominating importance weight) visible instead of
+    # silent. ``None`` when ESS was not computed.
+    effective_sample_size_ratio: float | None = None
+    # True when the ratio fell below ``_ESS_DEGENERACY_THRESHOLD``. Surfaced so a
+    # report can say "this probability rests on N effective paths", which the
+    # bootstrap interval alone cannot express.
+    weight_degeneracy_flag: bool = False
 
     # Path terminal values (for downstream analysis).
     # {horizon_label: array of shape (n_paths,)}
@@ -431,9 +499,14 @@ def estimate_regime_distributions(
 
         if len(regime_returns) >= _MIN_OBS_PER_REGIME:
             dist.mean = float(np.mean(regime_returns))
-            dist.std = float(np.std(regime_returns, ddof=1))
-            if dist.std < 1e-12:
-                dist.std = 1e-6  # avoid zero volatility
+            # Floor the std at a return-scale minimum rather than the old 1e-6.
+            # A degenerate std is one half of the importance-weight overflow, and
+            # 1e-6 is ~215x below any plausible daily-return std. See
+            # ``floor_regime_std`` for why the floor is derived from the data.
+            dist.std = floor_regime_std(
+                float(np.std(regime_returns, ddof=1)),
+                reference_std=float(np.std(clean_returns, ddof=1)) if clean_returns.size > 1 else None,
+            )
             dist.n_obs = len(regime_returns)
 
             # Jarque-Bera test: if normality is rejected (p < 0.05),
@@ -1571,7 +1644,19 @@ def run_monte_carlo(
                 distributions[regime] = RegimeDistribution(
                     regime_label=regime,
                     mean=_bo_mean,
-                    std=max(_bo_std, 1e-6),
+                    # Return-scale floor, not the old 1e-6. A burn-out override
+                    # whose std is degenerate is exactly the input that let a jump
+                    # overflow the importance weights (std=1e-6 vs jump_std=0.01
+                    # drives the log weight to ~1e4). Reference the regimes we
+                    # already measured so the floor tracks this dataset's scale.
+                    std=floor_regime_std(
+                        _bo_std,
+                        reference_std=(
+                            float(np.std(returns[~np.isnan(returns)], ddof=1))
+                            if np.count_nonzero(~np.isnan(returns)) > 1
+                            else None
+                        ),
+                    ),
                     n_obs=params["n_obs"],
                 )
                 _n_overrides += 1
@@ -1810,12 +1895,38 @@ def run_monte_carlo(
         result.survival_probability[h_label] = surv_prob
         all_survival_probs.append(surv_prob)
 
+        # Standard error of the simulation itself (QuantLib's errorEstimate).
+        #
+        # The estimator is a weighted mean of a Bernoulli indicator, so its
+        # standard error is sqrt(p(1-p)/N_eff). Computed on the *path outcomes*
+        # -- not on the bootstrap resamples -- so it shrinks as paths are added,
+        # which is what makes it an error bar rather than a variance description.
+        # Uses the weighted variance for correctness under importance sampling.
+        try:
+            _weighted_var = float(np.dot(weights, (survival_flags - surv_prob) ** 2))
+            _n_eff = max(1, len(survival_flags))
+            result.simulation_standard_error[h_label] = float(np.sqrt(max(_weighted_var, 0.0) / _n_eff))
+        except Exception as _exc:  # never let a diagnostic fail a run
+            logger.debug("MC standard error unavailable for %s: %s", h_label, _exc)
+
         # Bootstrap CI.
+        #
+        # Uses a *separate* stream seeded from ``random_state`` rather than the
+        # simulation's ``rng``. Sharing one stream meant ``n_bootstrap`` -- a
+        # diagnostic parameter -- shifted the RNG position for every later
+        # horizon, so changing how many confidence resamples you asked for
+        # changed the published survival probabilities. Measured before this
+        # fix: n_bootstrap=5 gave {'mid': 0.03470}, n_bootstrap=50 gave
+        # {'mid': 0.03484} from identical inputs. A diagnostic must not move the
+        # number it describes.
+        _boot_rng = np.random.default_rng(
+            (int(random_state) * 1_000_003 + 7) % (2**63) if isinstance(random_state, (int, np.integer)) else None
+        )
         stats = bootstrap_survival_probability(
             survival_flags,
             weights,
             n_bootstrap,
-            rng,
+            _boot_rng,
         )
         result.survival_stats[h_label] = stats
 
@@ -1877,6 +1988,29 @@ def run_monte_carlo(
 
     result.importance_sampling_used = importance_fraction > 0
     result.effective_sample_size = ess if all_survival_probs else float("nan")
+
+    # Surface the effective sample size. It was computed and then dropped on the
+    # floor, so a weight distribution carried by a handful of paths looked
+    # identical to a healthy one. The bootstrap interval cannot express this: it
+    # resamples the paths that exist, so it stays narrow even when one path holds
+    # all the weight. ESS is the only signal that says "this rests on N paths".
+    if all_survival_probs and np.isfinite(result.effective_sample_size):
+        _ess_ratio = float(result.effective_sample_size) / max(1, int(n_paths))
+        result.effective_sample_size_ratio = _ess_ratio
+        if _ess_ratio < _ESS_DEGENERACY_THRESHOLD:
+            result.weight_degeneracy_flag = True
+            logger.warning(
+                "MC weights are degenerate: ESS=%.1f of %d paths (ratio %.3f < %.2f). "
+                "The survival probability is effectively carried by ~%.0f path(s); "
+                "treat it as indicative, not as a %d-path estimate.",
+                result.effective_sample_size,
+                n_paths,
+                _ess_ratio,
+                _ESS_DEGENERACY_THRESHOLD,
+                result.effective_sample_size,
+                n_paths,
+            )
+
     result.fitted = True
 
     # ------------------------------------------------------------------

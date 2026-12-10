@@ -160,3 +160,115 @@ Change 2 moves a previously-finite value, and only for degenerate regimes.
 - **The bootstrap-vs-error-bar question.** `sqrt(variance/N)` is a separate
   addition (Phase 2 there); this plan only removes the `nan`.
 - **Any change to the tilt, the jump model, or the survival thresholds.**
+
+---
+
+## Phase 1b/1c — implemented, with measurements (2026-12-10)
+
+### 1b — the derived return-scale floor: DONE
+
+Added `floor_regime_std(std, reference_std)` and wired it into both sites
+(`estimate_regime_distributions` and the burn-out override). The floor is
+`max(1% of the cross-regime return std, 1e-5)`.
+
+Why those numbers, measured rather than chosen:
+
+| Quantity | Value |
+|---|---|
+| Cross-regime daily-return std (fixture) | **0.02146** |
+| Derived floor (1% of it) | **0.000215** |
+| Old magic floor | 1e-6 |
+| How far the old floor was below plausible | **215x** |
+
+Behaviour check:
+
+```
+floor(1e-6, ref=0.0215) = 0.000215   (was 1e-6)
+floor(0.03, ref=0.0215) = 0.030000   (above the floor: unchanged)
+floor(1e-6, ref=None)   = 0.000010   (absolute backstop)
+```
+
+Published numbers, before → after:
+
+| Fixture | Before | After |
+|---|---|---|
+| Degenerate burn-out regime + spikes, 252d | `nan` | **1.0** |
+| Ordinary data, no override | unchanged | **unchanged** |
+
+### 1c — bounding the jump term: measured, then deliberately NOT done
+
+The plan listed jump-bounding as a required third change. Measurement says it is
+the wrong fix, and here is the number that decides it:
+
+| Configuration | Worst log-weight | `exp` |
+|---|---|---|
+| **With the derived floor** (reference available) | **−170.1** | finite, never overflows |
+| Absolute-backstop floor only (reference unavailable) | +2856 | overflows — but log-sum-exp returns a **finite, correct** value |
+| Before any fix (old 1e-6 floor) | **+17,649** | `inf` → `nan` |
+
+So: with the floor in place the weight never overflows on a dataset where a
+reference std exists. Where it can still overflow, the stabilisation already
+makes the result finite *and correct* — one path genuinely dominates, which is
+what the effective-sample-size warning exists to report.
+
+Bounding the jump would clip the `jump_std/std` ratio at an arbitrary multiple,
+silently removing the extreme path that carries the tail information this
+simulation exists to capture. That is a modelling change with no demonstrated
+defect behind it, and it would move published answers for every path with a jump.
+
+**Decision: not implemented.** The control for a dominating path is the ESS
+warning (Phase 3), not a clipped input. Recorded here so it is not re-proposed as
+an oversight.
+
+---
+
+## Phase 2 and Phase 3 — implemented (2026-12-10)
+
+### Phase 2 — a real error bar: DONE
+
+`MonteCarloResult.simulation_standard_error` holds `sqrt(p(1-p)/N)` computed on
+the weighted path outcomes (QuantLib's `errorEstimate()`). It is a separate field
+from `survival_stats`, which is the bootstrap; both are kept because they answer
+different questions.
+
+Positive control, measured on an intermediate-survival fixture at N=200:
+
+| horizon | p | measured SE | `sqrt(p(1-p)/N)` | match |
+|---|---|---|---|---|
+| 1p | 1.00000 | 0.00000000 | 0.00000000 | yes |
+| short | 0.78329 | 0.02913293 | 0.02913293 | **exact** |
+| mid | 0.58781 | 0.03480587 | 0.03480587 | **exact** |
+| long | 0.46808 | 0.03528324 | 0.03528324 | **exact** |
+
+And it shrinks with N as an error bar must (checked separately in the tests).
+
+### Phase 3 — the ESS alarm: DONE
+
+`run_monte_carlo` now sets `effective_sample_size_ratio` and
+`weight_degeneracy_flag`, and logs a warning naming the effective path count when
+the ratio falls below `_ESS_DEGENERACY_THRESHOLD = 0.1`.
+
+### A pre-existing defect found and fixed while doing this
+
+**`n_bootstrap` changed the published survival probabilities.** The bootstrap
+consumed draws from the same `rng` the simulation uses, so asking for more
+confidence resamples shifted the RNG position for every later horizon. Measured
+on identical inputs:
+
+```
+n_bootstrap=5   -> {'mid': 0.03470156625022797}
+n_bootstrap=50  -> {'mid': 0.03483565877141581}
+```
+
+A diagnostic parameter must not move the number it describes. Fixed by giving the
+bootstrap its own stream seeded from `random_state`. This is a real correctness
+fix, independent of the overflow work, and it was found only because a test
+asserted that SE is invariant to `n_bootstrap`.
+
+Two boundary facts recorded so they are not re-learned:
+
+- At `p = 1.0` the measured SE is float residue (~7.9e-18), not
+  `sqrt(p(1-p)/N)`. The closed form, fed the rounded `p`, invents ~7.5e-10 of
+  variance that does not exist. The measured value is the correct one.
+- `[1.0, 1e-12, ...]` is a *healthy* weight vector after normalisation. A
+  degenerate fixture needs one huge weight among many ordinary ones.
