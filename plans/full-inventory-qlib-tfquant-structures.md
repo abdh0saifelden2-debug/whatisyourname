@@ -173,8 +173,8 @@ not code.
 | D6 prediction autocorrelation | **DONE** — constant/stale detection with `constant` and `n_distinct` flags. |
 | D8 `segment_cumsum` | **DONE** — vectorised (4.6x/2.8x/1.1x); both reset-per-segment sites replaced and verified identical. |
 | D10 trading calendar | **REVISED to NOTE** — premise was wrong; live spine is real OHLCV and the consumer already searches forward. |
-| D2a `lru_cache` on hot read paths | **OPEN** |
-| D7 explicit extrapolation policy | **OPEN** |
+| D2a resample-prep idempotence | **DONE** — the function is called from Stage 2.0 and Stage 7.4 and rebuilt everything twice. Guard keys on caches actually saved, not the requested list (first version never fired). |
+| D7 explicit extrapolation policy | **DONE** — `ExtrapolationType` (HOLD/NONE) names what four `.ffill().bfill()` sites implied. HOLD verified byte-identical. |
 | D9 quasi-Monte Carlo | **DONE** — Sobol/Halton via scipy; the first (1-D reshape) formulation was wrong and worse than pseudo-random, corrected to `d=n_steps` after measuring against ground truth: 2.7x-4.4x more accurate. |
 | D4 signal buckets | **HAVE** — ledger already idempotent on (run_id, variable, horizon) |
 | D5 TRA | **DEFERRED** — recorded with preconditions |
