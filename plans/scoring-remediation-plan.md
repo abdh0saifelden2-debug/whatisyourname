@@ -446,3 +446,42 @@ These need a decision or a measurement before the relevant commit:
    with the `conflict_` prefix allowlist in a way that adds an unwanted feature —
    it is a bool on the *result*, not the cache, so it should be fine, but the
    commit must verify.
+
+---
+
+## PART 6 — Execution status
+
+| # | Commit | Item | Status |
+|---|---|---|---|
+| 1 | `6db057c` | P1 vanity dead column | **DONE** — 0 -> 39 non-null; third instance of this drift class in the file |
+| 2 | `047c69e` | F1 bfill PIT leak | **DONE** — caught **two more** bfill sites via a module-wide guard |
+| 3 | `dfa99d7` | F3 sentiment confidence | **DONE** — additive; stated as a feature-set change |
+| 4 | `c26d911` | F6 policy normalisation | **DONE** — verified pure refactor, all scores identical |
+| 5 | `cac1919` | F8 GDELT tone | **DONE** — default reproduces old score exactly |
+| 6 | — | F11 fatality curve | **NEXT** — modelling; needs before/after |
+| 7 | — | F7 power-mean aggregation | **PENDING** — touches the survival threshold; goes last |
+| 8 | — | F10 flag time-awareness | **PENDING** — changes per-day feature values |
+
+### Corrections made during execution
+
+- **F3**: my plan claimed `sentiment_count` was "written but not declared in
+  `columns_added`". Checking against the pre-change revision showed it was
+  declared all along, in both paths. The plan is corrected in place; no work was
+  needed there.
+- **F1**: the plan budgeted one `bfill` site. There were **three**.
+  `policy_risk_score` and `policy_risk_max` had their own identical fallbacks,
+  found by a test asserting the module contains no `bfill` at all rather than
+  testing the one path I had noticed. That is the argument for guarding a class
+  over an instance.
+- **F10's premise** was already downgraded to a NOTE during planning after
+  checking the call path; it turned out the static-flag issue is real but
+  narrower (8 of 13 sanctioned countries lack a start date), which Commit 8
+  addresses as a marker rather than by inventing dates.
+
+### Verification pattern used throughout
+
+Both `ruff check` AND `ruff format --check` after every edit, then the affected
+suites with JUnit XML rather than log-scraping, then a before/after measurement
+recorded in the commit message. Every test written for a defect has a **negative
+control** proving it is not vacuous -- for F1, that the old `bfill` behaviour is
+reproduced; for F6, that the old expression *would* move when the taxonomy grows.
