@@ -226,17 +226,37 @@ comparison needs the QMC draws threaded through regime switching *and* jumps —
 which the **draws seam adopted in phase 4 makes possible for the first time**.
 **Adopt next**, with the measured-variance-reduction gate from the MC plan.
 
-### D10. Trading calendar with holidays — the biggest correctness gap found
-We build the daily spine with `pd.bdate_range`, which knows weekends and **not
-holidays**. tf-quant's `BoundedHolidayCalendar` takes a `weekend_mask` plus an
-explicit `holidays` list and precomputes the table. This matters for us because:
-every market we support has different holidays (25 markets), and a "trading day"
-that did not trade corrupts per-day returns, volatility windows, and any
-`rolling(21)` statistic.
-**Adopt**: `exchange_calendars` (or explicit per-market holiday lists) feeding the
-index builder, with the current behaviour as the documented fallback when a
-market's calendar is unknown. This is the one item here that can change published
-numbers, so it needs its own before/after — same rule as the MC modelling changes.
+### D10. Trading calendar with holidays — CORRECTED: mostly not a gap
+
+**My first assessment was wrong and is corrected here.** I wrote that
+`pd.bdate_range` "corrupts per-day returns" because it keeps exchange holidays.
+Checking the actual call path before implementing shows that is only half true:
+
+- **The live spine is `quotes_df`** — real OHLCV from the PIT clients
+  (`main.py` Step 4, `if not quotes_df.empty`). Real trading data has no holiday
+  rows, so the production index is already correct.
+- `build_date_index` / `pd.bdate_range` is the **empty-quotes fallback** and the
+  horizon-forwarding helper, not the primary path.
+- The holiday imprecision that *does* exist is already handled deliberately at
+  the consumer: `score_runs._match_close` searches forward for the first trading
+  day at-or-after the target, with a comment saying exactly why, and the ledger's
+  `derive_target_date` carries the matching note.
+
+So the premise "we have no holiday awareness anywhere" was false.
+
+**What is genuinely still open**, and smaller than I first claimed:
+
+- A market-specific **holiday calendar** would let `derive_target_date` name the
+  exact target trading day instead of *a* business day plus a forward search.
+  That is a precision improvement to one helper, not a correctness fix to the
+  pipeline, and it needs a per-market calendar source for 25 markets.
+- `exchange_calendars` / `pandas_market_calendars` are **not installed**, so it is
+  also a new dependency rather than a pure refactor.
+
+**Verdict revised: NOTE, not ADOPT.** Recorded rather than scheduled. The
+forward-search design is a legitimate answer to the same problem, and replacing a
+working approach with a dependency needs a demonstration that it is better, which
+I do not have.
 
 ### NOTEs — recorded, not scheduled
 - **NOTE-1** Qlib's expression cache with Redis locks solves multi-process cache
