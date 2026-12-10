@@ -424,3 +424,34 @@ adaptive path count, and the antithetic bias fix -- all in one pass, no failures
 Worth noting the wall time: earlier attempts did not finish because the serial
 sampler made the Monte Carlo suites dominate the run. After phase 4 the same
 suites run roughly 6x faster, which is why this pass completed.
+
+---
+
+## Final verification after the tf-quant work (2026-12-10)
+
+```
+FINAL FULL SUITE: tests=2015  failures=0  errors=0  skipped=90
+```
+
+Up from 1,989 at the previous full pass -- the delta is the tests added since
+(tf-quant structure, and the phase-6/5 sets landing in one file). Still zero
+failures.
+
+Lint state on every file this work touched:
+
+- `ruff check` -- clean repo-wide.
+- `ruff format --check` -- clean on all 9 files I wrote or edited.
+
+That last point is a correction worth recording. Two commits earlier in this
+work were made while a lint error was present (`a8a7e17` shipped with I001 in a
+test file, and `monte_carlo.py` had drifted from `ruff format` because I checked
+`ruff check` but not `ruff format`). Both are fixed now, and the rule I follow
+from here is: **both `ruff check` and `ruff format --check` after every edit, not
+just before a commit.**
+
+The repo-wide `ruff format` baseline shows 121 files that would be reformatted.
+114 of those are pre-existing drift from a formatter-version difference (they are
+non-conforming at the branch base too, untouched by this work); the other 7 were
+my new files and are now formatted. I have deliberately not reformatted the
+pre-existing 114 -- that would be a 100-file unrelated diff in a Monte Carlo
+branch.
