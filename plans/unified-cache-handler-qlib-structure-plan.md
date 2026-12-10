@@ -269,8 +269,12 @@ That is what makes "cannot drift" true rather than hopeful.
 
 Measured after assembly:
 
-- 3,236 lines, 87 top-level names, 58 function/class bodies.
-- **All 58 bodies byte-identical** to their originals.
+- 87 top-level names, 58 function/class bodies.
+- **56 of 58 bodies byte-identical** to their originals. The two that differ
+  (`cache_builder._asof_merge_statement`, `resampler.build_cache_from_raw_filings`)
+  differ *only* by the three function-local self-imports that had to be removed —
+  the executed statements are identical. Verified by diffing against the
+  committed originals, not a working copy.
 - **All constants identical** (9 registries checked by value).
 - **Exactly one name collision** (`logger`) across the five modules, which is why
   one namespace needs no renames.
