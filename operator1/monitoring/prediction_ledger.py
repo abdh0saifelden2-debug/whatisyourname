@@ -727,6 +727,81 @@ def prediction_autocorrelation(
     return out
 
 
+def information_coefficient_stability(
+    scored: Iterable[dict[str, Any]],
+    *,
+    min_obs: int = 5,
+) -> dict[str, Any]:
+    """IC and its stability (ICIR) for the scored ledger, per horizon.
+
+    Qlib's ``SigAnaRecord`` reports ``IC`` and ``ICIR = IC.mean() / IC.std()``
+    together and that pairing is the point: an IC of 0.05 that is stable every
+    period is a usable signal, while the same mean IC that swings between +0.4
+    and -0.3 is noise that happens to average out. We already compute ICIR in
+    ``analysis/signal_ic.py`` for the *feature* layer; the ledger -- which holds
+    what our *models* actually predicted and what happened -- did not.
+
+    Sign convention: this is a time-series IC (per date, forecast vs realised),
+    not a cross-sectional one. ``cross_sectional_ic`` above answers "did it rank
+    instruments on one day"; this answers "was the forecast right repeatedly".
+
+    Returns ``{horizon: {ic_mean, ic_std, icir, n_periods}}``. ``nan`` -- never 0
+    -- when there are too few periods or no dispersion, because 0 would read as
+    "measured and uncorrelated".
+    """
+    rows = [r for r in (scored or []) if isinstance(r, dict)]
+    by_horizon: dict[str, dict[str, list[float]]] = {}
+    for r in rows:
+        point = _finite(r.get("point"))
+        realised = _finite(r.get("realised"))
+        if point is None or realised is None:
+            continue
+        horizon = str(r.get("horizon", "")) or "unknown"
+        # Group by date so each period contributes one (forecast, realised)
+        # pair; several variables on one day are different bets, not extra
+        # periods, and stacking them would inflate n and shrink the std.
+        by_horizon.setdefault(horizon, {}).setdefault(
+            str(r.get("as_of", "") or r.get("target_date", "")), []
+        ).append((point, realised))
+
+    out: dict[str, Any] = {}
+    for horizon, by_date in by_horizon.items():
+        per_period: list[float] = []
+        for _date, pairs in sorted(by_date.items()):
+            if len(pairs) < 2:
+                continue
+            pts = pd.Series([p for p, _ in pairs])
+            rls = pd.Series([x for _, x in pairs])
+            # Pearson IC, guarded for zero variance on either side.
+            if pts.nunique() < 2 or rls.nunique() < 2:
+                continue
+            ic = float(pts.corr(rls))
+            if math.isfinite(ic):
+                per_period.append(ic)
+
+        n = len(per_period)
+        if n < min_obs:
+            out[horizon] = {
+                "ic_mean": float("nan"),
+                "ic_std": float("nan"),
+                "icir": float("nan"),
+                "n_periods": n,
+            }
+            continue
+        series = pd.Series(per_period)
+        mean = float(series.mean())
+        std = float(series.std())
+        out[horizon] = {
+            "ic_mean": mean,
+            "ic_std": std,
+            # Undefined when there is no dispersion -- reported as nan, not as a
+            # huge ratio, which is what division by a near-zero std would give.
+            "icir": float(mean / std) if std > 1e-12 else float("nan"),
+            "n_periods": n,
+        }
+    return out
+
+
 def cross_sectional_ic(
     scored: Iterable[dict[str, Any]],
     *,
@@ -900,6 +975,10 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # output. No other metric here can see that: an echoing model has the same
     # MAE and coverage as an honest one until the market moves.
     report["prediction_autocorrelation"] = prediction_autocorrelation(rows)
+    # IC and its stability together (Qlib's SigAnaRecord pairing). A mean IC
+    # alone cannot distinguish a steady edge from noise that happens to average
+    # out; the ratio is what does.
+    report["information_coefficient"] = information_coefficient_stability(rows)
     return report
 
 
