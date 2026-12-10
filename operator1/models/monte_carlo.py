@@ -997,6 +997,8 @@ def run_simulation(
 
     all_survival = []
     all_weights = []
+    # Log importance weights, exponentiated in one stabilised batch at the end.
+    is_log_weights: list[float] = []
 
     # Nominal paths (no tilt).
     if n_nominal > 0:
@@ -1054,15 +1056,32 @@ def run_simulation(
             variable_sensitivities,
         )
 
+        # Collect the log weights; they are converted in one batch below so the
+        # exponentiation can be stabilised. A per-path `exp` here overflows.
         for i in range(n_importance):
             terminal = {var: float(vals[i, -1]) for var, vals in vars_is.items()}
             breached = check_survival_triggers(terminal, survival_thresholds)
             all_survival.append(0.0 if breached else 1.0)
-            # Importance weight = exp(log_weight).
-            all_weights.append(float(np.exp(lw_is[i])))
+        is_log_weights.extend(float(v) for v in np.asarray(lw_is, dtype=float))
 
     survival_arr = np.array(all_survival)
-    weight_arr = np.array(all_weights)
+    weight_arr = np.array(all_weights, dtype=float)
+
+    # Importance weights: exp(log_weight), stabilised with the log-sum-exp trick.
+    #
+    # Subtracting the batch maximum before exponentiating is exact, not an
+    # approximation: for any constant m, exp(lw - m) / sum(exp(lw - m)) equals
+    # exp(lw) / sum(exp(lw)) because m cancels. The difference is that the
+    # numerator can no longer reach inf. Without this, a log weight above ~709
+    # (float64's exp limit) becomes inf, the normalisation below divides inf/inf,
+    # and the horizon's survival probability becomes nan. That was reachable in
+    # production whenever a jump met a regime whose std sat at the 1e-6 floor:
+    # a jump of 0.01 over std=1e-6 drives u to ~1e4, so 252 steps reach a log
+    # weight around +5285.
+    if is_log_weights:
+        lw = np.asarray(is_log_weights, dtype=float)
+        lw -= lw.max()  # <= 0 everywhere, so exp cannot overflow
+        weight_arr = np.concatenate([weight_arr, np.exp(lw)])
 
     # Normalize weights.
     w_sum = weight_arr.sum()
