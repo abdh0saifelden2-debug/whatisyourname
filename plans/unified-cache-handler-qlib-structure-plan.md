@@ -341,3 +341,23 @@ Every consumer found in reconnaissance still works against the new module:
 - `stage2_preprocessing.py`, `stage2_freq_pipeline.py` (unmodified), `stage7_integration.py`
 - `multi_frequency_runner.py` (6 symbols)
 - `kaggle_runner.py` allowlist (unmodified)
+
+### Comparison against the committed originals (final check)
+
+Re-ran the body comparison against the modules **as committed** (before deletion),
+rather than against a working copy:
+
+| Check | Result |
+|---|---|
+| Definitions compared | 58 |
+| Byte-identical | 56 |
+| Differing | 2 — `cache_builder._asof_merge_statement`, `resampler.build_cache_from_raw_filings` |
+| Why they differ | **only** the three function-local self-imports were removed |
+| Logic changes | none |
+| Constants differing | none |
+
+The two "changed" functions are not behaviour changes: each kept a
+`from operator1.steps.pit_merge import ...` at call time because that module used
+to exist. After the merge those imports would import the file they sit in, so
+they were deleted and replaced with a comment. The diff is three lines, shown
+above; the executed statements are identical.
