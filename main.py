@@ -2416,6 +2416,10 @@ Non-interactive examples:
             symbol=ticker,
             market_id=market_id,
             company_name=company_name,
+            # Anchor undated articles to the date being analysed, not to today.
+            # Without this a backtest window in the past receives news from the
+            # wall-clock date, which is look-ahead.
+            reference_date=_backtest_end_date,
         )
         if _sent_result.n_articles_scored > 0:
             sentiment_result = {

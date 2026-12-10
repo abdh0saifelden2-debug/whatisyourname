@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -543,6 +544,7 @@ def compute_news_sentiment(
     market_id: str = "",
     company_name: str = "",
     news_df: pd.DataFrame | None = None,
+    reference_date: date | None = None,
 ) -> tuple[pd.DataFrame, SentimentResult]:
     """Compute daily news sentiment and inject into cache.
 
@@ -571,6 +573,12 @@ def compute_news_sentiment(
     news_df:
         Pre-fetched news DataFrame (for testing). If provided,
         news fetchers are not called.
+    reference_date:
+        The "today" the caller is analysing as. Used when an article carries no
+        publication date, so the score is anchored inside the window being
+        assessed instead of on the wall-clock date -- which for a backtest is
+        outside it. When omitted, undated articles are dropped rather than
+        stamped with ``today()``.
 
     Returns
     -------
@@ -691,9 +699,17 @@ def compute_news_sentiment(
         # when reindexing against the tz-naive cache index.
         _dt = pd.to_datetime(articles["publishedDate"], utc=True, errors="coerce")
         articles["date"] = _dt.dt.tz_localize(None).dt.normalize()
+    elif reference_date is not None:
+        # No publication date on the articles. Anchor to the reference date so
+        # the score lands inside the window the caller asked about, rather than
+        # on today -- which for a backtest is outside it entirely.
+        articles["date"] = pd.Timestamp(reference_date)
     else:
-        # Last resort: assign today's date to all
-        articles["date"] = pd.Timestamp.now().normalize()
+        # Neither a publication date nor a reference date. Stamping `today()`
+        # on every article is what used to manufacture a single constant value
+        # across the whole cache; leave the date unset so the overlap check
+        # below drops these articles instead.
+        articles["date"] = pd.NaT
 
     # Group by date: mean sentiment and article count
     daily = articles.groupby("date").agg(
@@ -701,15 +717,35 @@ def compute_news_sentiment(
         article_count=("sentiment", "count"),
     )
 
-    # Reindex to cache dates with forward-fill + backfill.
-    # Articles from GNews are from "now" which may be AFTER the backtest
-    # end date.  Forward-fill alone produces all-NaN in that case.
-    # Use bfill as fallback so the earliest available score propagates
-    # backward into the cache period.
+    # Articles outside the cache window are DROPPED, not smeared into it.
+    #
+    # What this used to do, and why it was wrong: when ffill produced all-NaN --
+    # which happens whenever the articles lie outside the cache, e.g. GNews
+    # returning "now" for a backtest window in the past -- the code fell back to
+    # `bfill`. That fills every earlier day with a LATER article's score, i.e. it
+    # places a value on a day derived from news that had not been published yet.
+    # Measured: one article dated 2026-12-10 filled all 40 days of a Jan-Feb 2023
+    # cache with a single constant, and `is_missing_sentiment` read 0, claiming
+    # data was present.
+    #
+    # Absent evidence must read as absent. A window with no overlapping news gets
+    # NaN and `is_missing_sentiment = 1`; the distinction between "no news" and
+    # "neutral news" is the whole point of that flag.
     daily_sentiment = daily["sentiment_mean"].reindex(cache.index, method="ffill")
-    if daily_sentiment.isna().all() and not daily.empty:
-        daily_sentiment = daily["sentiment_mean"].reindex(cache.index, method="bfill")
     daily_count = daily["article_count"].reindex(cache.index, fill_value=0)
+
+    if daily_sentiment.isna().all() and not daily.empty:
+        logger.warning(
+            "News sentiment: %d scored articles lie entirely outside the cache "
+            "window %s..%s (article dates %s..%s). No sentiment is injected -- "
+            "the column will be NaN with is_missing_sentiment=1. This is "
+            "deliberate: propagating them would place future news in the past.",
+            len(daily),
+            cache.index.min().date() if len(cache.index) else "?",
+            cache.index.max().date() if len(cache.index) else "?",
+            daily.index.min().date(),
+            daily.index.max().date(),
+        )
 
     # Inject columns
     cache["sentiment_score"] = daily_sentiment
@@ -725,13 +761,15 @@ def compute_news_sentiment(
             policy_risk_mean=("policy_risk_score", "mean"),
             policy_risk_max=("policy_risk_score", "max"),
         )
+        # Forward-fill only, for the same reason as `sentiment_score` above: a
+        # `bfill` here would move a later article's policy-risk reading onto an
+        # earlier day, which is look-ahead. These two sites had the identical
+        # defect and were missed on the first pass -- caught by a test asserting
+        # the module contains no `bfill` at all, which is the right granularity
+        # for this class of bug.
         _pr_score = daily_policy["policy_risk_mean"].reindex(cache.index, method="ffill")
-        if _pr_score.isna().all() and not daily_policy.empty:
-            _pr_score = daily_policy["policy_risk_mean"].reindex(cache.index, method="bfill")
         cache["policy_risk_score"] = _pr_score
         _pr_max = daily_policy["policy_risk_max"].reindex(cache.index, method="ffill")
-        if _pr_max.isna().all() and not daily_policy.empty:
-            _pr_max = daily_policy["policy_risk_max"].reindex(cache.index, method="bfill")
         cache["policy_risk_max"] = _pr_max
         # Dominant category for the most recent day
         _latest_cats = articles.groupby("date")["policy_risk_category"].agg(

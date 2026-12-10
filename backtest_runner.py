@@ -1362,6 +1362,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 symbol=ticker,
                 market_id=state.market_id,
                 company_name=company_name,
+                # Same reason as in main.py: without an anchor, undated articles
+                # are stamped with today() and a past backtest window receives
+                # future news.
+                reference_date=(
+                    datetime.strptime(state.end_date, "%Y-%m-%d").date()
+                    if getattr(state, "end_date", None)
+                    else None
+                ),
             )
             if _sr.n_articles_scored > 0:
                 state.sentiment_result = {
