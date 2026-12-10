@@ -362,3 +362,67 @@ leaving the code worse.
 
 The earlier revert accepted ~37 minutes of suite time to avoid a fast wrong answer.
 Phase 1 is what makes the fast answer right; that is why it runs first.
+
+---
+
+## tf-quant-finance: what was taken, measured (2026-12-10)
+
+Re-read Google's `tf_quant_finance.models` at source after the phases landed, to
+see what *structure* (not code) was still worth borrowing. Three things were;
+one produced a further speedup.
+
+### Taken 1 — draws are a seam, not an inline call
+
+Their `generate_mc_normal_draws` produces the randomness separately from the
+dynamics that consume it. Ours now mirrors that with:
+
+- `generate_normal_draws(n_paths, n_steps, rng) -> ndarray`
+- `simulate_return_paths(..., normal_draws=...)`
+
+The value is not speed, it is expressibility: quasi-random sequences, common
+random numbers across two runs, and a fixed draw under test all become one call
+site instead of a sampler rewrite. Shape is validated with a clear error.
+
+### Taken 2 — a prefix sum is a matrix product, and the barrier loop was O(n^2)
+
+Their `cumsum_using_matvec` expresses a cumulative sum as one product with a
+lower-triangular matrix of ones. Our barrier reflection recomputed
+`np.sum(return_paths[i, :t+1])` **inside** the step loop — O(n^2) in Python per
+path. Replaced with an `np.cumsum` running total maintained incrementally.
+
+Measured effect, on top of the phase-4 vectorisation:
+
+| | before | after |
+|---|---|---|
+| sampler, 10,000 x 252 | 0.415s (248x) | **0.277s (371x)** |
+| whole MC test suite | ~109s | **27.9s** |
+| full MC suite (all 6 files) | — | **75s** |
+
+Distribution gate re-run after the change: all three configs still inside the
+serial oracle's noise band. The optimisation is arithmetic, not modelling.
+
+### Taken 3 — sampling and valuation stay separate (already true)
+
+Their `ValuationMethod` enum (ANALYTIC / MONTE_CARLO / FINITE_DIFFERENCE) is the
+one piece worth noting: it makes "which method produced this number" a value.
+We have `data_source` on `ResampledCache` in the same spirit. Not added to MC
+because nothing currently needs to ask.
+
+### Not taken, with reasons
+
+- **`ItoProcess` / `GenericItoProcess` class hierarchy.** Dispatching over a fixed
+  model set buys compile-time structure we do not need at one company / two
+  regimes. The *drift/volatility function pair* idea is already implicit.
+- **The TensorFlow backend** (`random_type` enums, `times_grid`,
+  `precompute_normal_draws`, `swap_memory`). These exist to make sampling
+  differentiable and graph-compiled. NumPy at 371x needs none of it.
+- **`prepare_grid` / `tolerance` machinery.** Our time grid is one business-day
+  index; there is no off-grid problem to solve.
+
+### A note on the antithetic interaction
+
+Their `PSEUDO_ANTITHETIC` draws the pair at generation time. Ours mirrors after
+the fact, which is why the bias fixed in phase 6 was possible at all: mirroring a
+*path* can invert the drift, while mirroring the *draw* cannot. If this is ever
+revisited, generating the antithetic pair at the draw layer (their shape) removes
+that whole class of mistake.

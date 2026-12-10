@@ -47,6 +47,7 @@ DEFAULT_STATEMENTS: tuple[str, ...] = (
     "cashflow_statement",
 )
 
+
 @dataclass
 class MergeResult:
     """A merged daily frame plus what happened while building it."""
@@ -62,6 +63,7 @@ class MergeResult:
     # path; non-zero means the hold logic regressed.
     leaked_days: int = 0
     first_leaked_day: str = ""
+
 
 def resolve_public_date(
     stmt_df: pd.DataFrame,
@@ -115,10 +117,12 @@ def resolve_public_date(
 
     return None, ""
 
+
 def _numeric_columns(df: pd.DataFrame, date_col: str) -> list[str]:
     """Value columns to merge: numeric, minus anything date-like."""
     cols = df.select_dtypes(include=["number"]).columns.tolist()
     return [c for c in cols if c != date_col and c.lower() not in _DATE_LIKE]
+
 
 def merge_statement(
     daily_index: pd.DatetimeIndex,
@@ -205,6 +209,7 @@ def merge_statement(
     _assert_no_lookahead(aligned, indexed.index, entity_id, stmt_name)
     return result
 
+
 def _asof_hold(indexed: pd.DataFrame, daily_index: pd.DatetimeIndex) -> pd.DataFrame:
     """Hold each value from its public date forward until the next statement.
 
@@ -215,6 +220,7 @@ def _asof_hold(indexed: pd.DataFrame, daily_index: pd.DatetimeIndex) -> pd.DataF
     out = indexed.reindex(combined).ffill()
     return out.reindex(daily_index)
 
+
 def _fill_nan(result: MergeResult, fields: tuple[str, ...] | None) -> MergeResult:
     """Give the caller the columns it asked for, as NaN."""
     frame = result.frame
@@ -223,6 +229,7 @@ def _fill_nan(result: MergeResult, fields: tuple[str, ...] | None) -> MergeResul
             frame[f] = np.nan
     result.frame = frame
     return result
+
 
 def pre_public_rows(
     aligned: pd.DataFrame,
@@ -235,6 +242,7 @@ def pre_public_rows(
     if not isinstance(first_public, pd.Timestamp):
         return aligned.index[:0], None
     return aligned.index[aligned.index < first_public], first_public
+
 
 def clamp_pre_public(
     aligned: pd.DataFrame,
@@ -260,6 +268,7 @@ def clamp_pre_public(
     aligned.loc[early] = np.nan
     return len(offending), first_day
 
+
 def _assert_no_lookahead(
     aligned: pd.DataFrame,
     public_dates: pd.DatetimeIndex,
@@ -284,6 +293,7 @@ def _assert_no_lookahead(
             day=str(bad.index[0].date()),
             report_date=str(first_public.date()),
         )
+
 
 def merge_statements(
     daily_index: pd.DatetimeIndex,
@@ -340,6 +350,7 @@ def merge_statements(
             "; ".join(out.warnings) or "unspecified",
         )
     return out
+
 
 def summarise(result: MergeResult) -> dict[str, Any]:
     """Compact description for the run log and the dashboard."""
@@ -522,6 +533,7 @@ DERIVED_COLUMN_NAMES: tuple[str, ...] = (
     "total_debt_asof",
 )
 
+
 def validate_cache_columns(cache: pd.DataFrame) -> list[str]:
     """Return list of cache columns not in any registered namespace.
 
@@ -550,6 +562,7 @@ def validate_cache_columns(cache: pd.DataFrame) -> list[str]:
 
     return unknown
 
+
 def build_date_index(
     start: pd.Timestamp | None = None,
     end: pd.Timestamp | None = None,
@@ -570,6 +583,7 @@ def build_date_index(
     s = pd.Timestamp(start or DATE_START)
     e = pd.Timestamp(end or DATE_END)
     return pd.bdate_range(start=s, end=e, name="date")
+
 
 def _asof_merge_statement(
     daily_index: pd.DatetimeIndex,
@@ -637,6 +651,7 @@ def _asof_merge_statement(
             "; ".join(merged.warnings) or "no usable filing_date, aligned on report_date",
         )
     return merged.frame
+
 
 def _build_column_rename_map(columns: list[str]) -> dict[str, str]:
     """Build a mapping from camelCase / odd API names to snake_case decision vars.
@@ -710,6 +725,7 @@ def _build_column_rename_map(columns: list[str]) -> dict[str, str]:
     }
     return {k: v for k, v in known.items() if k in columns and k != v}
 
+
 def _align_price_data(
     daily_index: pd.DatetimeIndex,
     price_df: pd.DataFrame,
@@ -745,6 +761,7 @@ def _align_price_data(
     # Keep only known quote columns (plus any extras that exist)
     return df
 
+
 def _add_profile_columns(
     daily: pd.DataFrame,
     profile: dict[str, Any],
@@ -753,6 +770,7 @@ def _add_profile_columns(
     for f in PROFILE_FIELDS:
         daily[f] = profile.get(f)
     return daily
+
 
 def add_missing_flags(df: pd.DataFrame) -> pd.DataFrame:
     """For every non-flag column, add ``is_missing_<col>`` companion.
@@ -770,6 +788,7 @@ def add_missing_flags(df: pd.DataFrame) -> pd.DataFrame:
         flags_df = pd.DataFrame(flag_cols, index=df.index)
         df = pd.concat([df, flags_df], axis=1)
     return df
+
 
 def build_entity_daily_cache(
     entity: EntityData,
@@ -842,6 +861,7 @@ def build_entity_daily_cache(
     daily = add_missing_flags(daily)
 
     return daily
+
 
 def enrich_cache_with_indicators(
     daily: pd.DataFrame,
@@ -930,6 +950,7 @@ def enrich_cache_with_indicators(
     )
     return result
 
+
 @dataclass
 class CacheResult:
     """Output of the full cache-building step."""
@@ -937,6 +958,7 @@ class CacheResult:
     target_daily: pd.DataFrame = field(default_factory=pd.DataFrame)
     linked_daily: dict[str, pd.DataFrame] = field(default_factory=dict)
     errors: list[dict[str, str]] = field(default_factory=list)
+
 
 def build_all_caches(
     extraction: ExtractionResult,
@@ -1042,6 +1064,7 @@ def build_all_caches(
 
     return result
 
+
 def persist_caches(result: CacheResult) -> None:
     """Write daily caches to disk as Parquet.
 
@@ -1135,6 +1158,7 @@ _FREQ_CONFIG: dict[str, dict[str, Any]] = {
     "unknown": {"period_days": 180, "confidence_base": 0.40},
 }
 
+
 def detect_frequency_from_dates(filing_dates: list[pd.Timestamp]) -> str:
     """Detect filing frequency from a list of report/filing dates.
 
@@ -1155,6 +1179,7 @@ def detect_frequency_from_dates(filing_dates: list[pd.Timestamp]) -> str:
         return "annual"
     return "unknown"
 
+
 def classify_variable(col_name: str) -> str:
     """Classify a column as 'stock', 'flow', or 'unknown'.
 
@@ -1172,6 +1197,7 @@ def classify_variable(col_name: str) -> str:
     if col_name in FLOW_VARIABLES:
         return "flow"
     return "unknown"
+
 
 def _interpolate_stock(
     filing_values: pd.Series,
@@ -1223,6 +1249,7 @@ def _interpolate_stock(
     combined = combined.ffill().bfill()
 
     return combined
+
 
 def _distribute_flow(
     filing_values: pd.Series,
@@ -1315,6 +1342,7 @@ def _distribute_flow(
 
     return result
 
+
 def _interpolate_stock_to_index(
     filing_values: pd.Series,
     target_index: pd.DatetimeIndex,
@@ -1362,6 +1390,7 @@ def _interpolate_stock_to_index(
     combined = combined.ffill().bfill()
     return combined
 
+
 def _infer_period_gap_from_global_dates(
     period_end: pd.Timestamp,
     filing_dates: list[pd.Timestamp],
@@ -1390,6 +1419,7 @@ def _infer_period_gap_from_global_dates(
 
     # Cap at 730 days (2 years max) to avoid runaway estimates
     return min(inferred_gap, 730)
+
 
 def _distribute_flow_to_index(
     filing_values: pd.Series,
@@ -1482,6 +1512,7 @@ def _distribute_flow_to_index(
     result = result.ffill().bfill()
     return result
 
+
 def _compute_interpolation_confidence(
     target_index: pd.DatetimeIndex,
     filing_dates: list[pd.Timestamp],
@@ -1537,6 +1568,7 @@ def _compute_interpolation_confidence(
 
     confidence = (base_conf * distance_decay * type_mult).clip(0.1, 0.95)
     return confidence
+
 
 def interpolate_statement_to_frequency(
     stmt_indexed: pd.DataFrame,
@@ -1645,6 +1677,7 @@ def interpolate_statement_to_frequency(
     )
 
     return result, confidence
+
 
 def interpolate_statement_to_daily(
     stmt_indexed: pd.DataFrame,
@@ -1757,9 +1790,11 @@ ANNUAL_ONLY_MARKETS: frozenset[str] = frozenset(
     }
 )
 
+
 def is_annual_only_market(market_id: str) -> bool:
     """Check if a market only provides annual financial statements."""
     return market_id in ANNUAL_ONLY_MARKETS
+
 
 _OHLCV_COLS = {"open", "high", "low", "close", "volume", "adjusted_close", "vwap"}
 
@@ -1784,6 +1819,7 @@ _FLOW_VARIABLES = {
     "rd_expenses",
 }
 
+
 @dataclass
 class ResampledCache:
     """Container for a resampled cache at a specific frequency."""
@@ -1797,6 +1833,7 @@ class ResampledCache:
     original_daily_rows: int
     resampled_rows: int
     data_source: str = "unknown"
+
 
 def resample_cache_to_frequency(
     daily_cache: pd.DataFrame,
@@ -1929,6 +1966,7 @@ def resample_cache_to_frequency(
         data_source="resampled_daily",
     )
 
+
 def _resample_dataframe(
     df: pd.DataFrame,
     rule: str,
@@ -2011,6 +2049,7 @@ def _resample_dataframe(
 
     return result
 
+
 def _is_last_period_partial(ref_ts: pd.Timestamp, frequency: str) -> bool:
     """Check if the reference date falls before the end of its period."""
     if frequency == "W":
@@ -2035,6 +2074,7 @@ def _is_last_period_partial(ref_ts: pd.Timestamp, frequency: str) -> bool:
         year_end = pd.Timestamp(ref_ts.year, 12, 31)
         return ref_ts.date() < year_end.date()
     return False
+
 
 def build_cache_from_raw_filings(
     income_df: pd.DataFrame | None = None,
@@ -2296,6 +2336,7 @@ def build_cache_from_raw_filings(
         data_source="raw_filings",
     )
 
+
 def detect_native_filing_frequency(
     income_df: pd.DataFrame | None = None,
     balance_df: pd.DataFrame | None = None,
@@ -2334,6 +2375,7 @@ def detect_native_filing_frequency(
         return "S"
     else:
         return "A"
+
 
 def detect_all_filing_frequencies(
     income_df: pd.DataFrame | None = None,
@@ -2380,9 +2422,11 @@ def detect_all_filing_frequencies(
 
     return frequencies
 
+
 def get_frequencies_slow_to_fast() -> list[str]:
     """Return frequency codes in execution order: Annual -> Daily."""
     return ["A", "Q", "M", "W", "D"]
+
 
 def get_frequency_config(frequency: str) -> dict[str, Any]:
     """Return configuration for a frequency."""
@@ -2398,6 +2442,7 @@ _FREQ_PRIORITY = ["quarterly", "semiannual", "annual"]
 
 _config_cache: dict[str, Any] | None = None
 
+
 def _load_freq_config() -> dict[str, Any]:
     """Load and cache frequency separator config."""
     global _config_cache
@@ -2410,6 +2455,7 @@ def _load_freq_config() -> dict[str, Any]:
     except Exception:
         _config_cache = {}
     return _config_cache
+
 
 def separate_by_period_type(
     stmt_df: pd.DataFrame,
@@ -2499,6 +2545,7 @@ def separate_by_period_type(
 
     _log_separation(groups)
     return groups
+
 
 def backfill_from_lower_frequency(
     high_freq_df: pd.DataFrame,
@@ -2615,6 +2662,7 @@ def backfill_from_lower_frequency(
 
     return result
 
+
 def build_highest_frequency_statement(
     freq_groups: dict[str, pd.DataFrame],
     date_col: str = "report_date",
@@ -2661,6 +2709,7 @@ def build_highest_frequency_statement(
     result = _reconcile_disaggregated(result, freq_groups, date_col)
 
     return result
+
 
 def _deduplicate_amendments(
     stmt_df: pd.DataFrame,
@@ -2722,6 +2771,7 @@ def _deduplicate_amendments(
         logger.info("Removed %d duplicate/amended filings", removed)
 
     return df
+
 
 def _bayesian_classify_gaps(
     gaps: list[int],
@@ -2790,7 +2840,9 @@ def _bayesian_classify_gaps(
 
     return labels
 
+
 _tempdisagg_available: bool | None = None
+
 
 def _check_tempdisagg() -> bool:
     """Check if tempdisagg library is available."""
@@ -2805,6 +2857,7 @@ def _check_tempdisagg() -> bool:
         _tempdisagg_available = False
         logger.debug("tempdisagg not available -- falling back to revenue-ratio scaling")
     return _tempdisagg_available
+
 
 def _disaggregate_flow_chow_lin(
     low_freq_df: pd.DataFrame,
@@ -2923,6 +2976,7 @@ def _disaggregate_flow_chow_lin(
         logger.debug("Chow-Lin disaggregation failed for '%s': %s", col, exc)
         return None
 
+
 def _benchmark_stock_denton(
     low_freq_df: pd.DataFrame,
     high_freq_df: pd.DataFrame,
@@ -3010,6 +3064,7 @@ def _benchmark_stock_denton(
         logger.debug("Denton-Cholette benchmarking failed for '%s': %s", col, exc)
         return None
 
+
 def _reconcile_disaggregated(
     result_df: pd.DataFrame,
     freq_groups: dict[str, pd.DataFrame],
@@ -3085,6 +3140,7 @@ def _reconcile_disaggregated(
 
     return result
 
+
 def _compute_revenue_ratio(
     high_freq_df: pd.DataFrame,
     low_freq_df: pd.DataFrame,
@@ -3138,6 +3194,7 @@ def _compute_revenue_ratio(
 
     return pd.DataFrame(ratios)
 
+
 def _scale_flow_by_revenue_ratio(
     low_values: pd.DataFrame,
     revenue_ratio: pd.DataFrame,
@@ -3175,6 +3232,7 @@ def _scale_flow_by_revenue_ratio(
         return None
 
     return pd.DataFrame(result_rows)
+
 
 def _merge_column_vectorized(
     target: pd.DataFrame,
@@ -3216,6 +3274,7 @@ def _merge_column_vectorized(
 
     return target
 
+
 def _period_type_aliases(normalized: str) -> set[str]:
     """Return all string variants that map to a normalized period type."""
     aliases = {
@@ -3225,10 +3284,12 @@ def _period_type_aliases(normalized: str) -> set[str]:
     }
     return aliases.get(normalized, {normalized})
 
+
 def _log_separation(groups: dict[str, pd.DataFrame]) -> None:
     """Log the frequency separation result."""
     parts = [f"{k}: {len(v)} rows" for k, v in groups.items()]
     logger.info("Frequency separation: %s", ", ".join(parts))
+
 
 # ==========================================================================
 # The handler layer (Qlib structure)
@@ -3544,7 +3605,9 @@ class CacheHandler:
             reference_date=self.reference_date,
         )
 
-    def separate(self, stmt_df: pd.DataFrame, date_col: str = "report_date") -> dict[str, pd.DataFrame]:
+    def separate(
+        self, stmt_df: pd.DataFrame, date_col: str = "report_date"
+    ) -> dict[str, pd.DataFrame]:
         """Split a mixed-frequency statement into per-frequency groups."""
         return separate_by_period_type(stmt_df, date_col=date_col, market_id=self.market_id)
 

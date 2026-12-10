@@ -35,9 +35,7 @@ TRANSITION = np.array([[0.9, 0.1], [0.3, 0.7]])
 def _terminal_factor(seed: int, antithetic: bool, n: int = 200_000, steps: int = 63) -> float:
     """Mean terminal cumulative return -- nonlinear, so mirroring is detectable."""
     rng = np.random.default_rng(seed)
-    rp, _ = simulate_return_paths(
-        n, steps, 0, TRANSITION, REGIMES, rng, antithetic=antithetic
-    )
+    rp, _ = simulate_return_paths(n, steps, 0, TRANSITION, REGIMES, rng, antithetic=antithetic)
     return float(np.exp(rp.sum(axis=1)).mean())
 
 
@@ -54,8 +52,7 @@ def test_antithetic_is_unbiased():
     plain = _terminal_factor(12345, antithetic=False)
     anti = _terminal_factor(12345, antithetic=True)
     assert abs(plain - anti) < 0.001, (
-        f"antithetic is biased: plain={plain:.6f} antithetic={anti:.6f} "
-        f"gap={abs(plain - anti):.6f}"
+        f"antithetic is biased: plain={plain:.6f} antithetic={anti:.6f} gap={abs(plain - anti):.6f}"
     )
 
 

@@ -505,7 +505,9 @@ def estimate_regime_distributions(
             # ``floor_regime_std`` for why the floor is derived from the data.
             dist.std = floor_regime_std(
                 float(np.std(regime_returns, ddof=1)),
-                reference_std=float(np.std(clean_returns, ddof=1)) if clean_returns.size > 1 else None,
+                reference_std=float(np.std(clean_returns, ddof=1))
+                if clean_returns.size > 1
+                else None,
             )
             dist.n_obs = len(regime_returns)
 
@@ -714,6 +716,22 @@ def _simulate_regime_path(
     return path
 
 
+def generate_normal_draws(n_paths: int, n_steps: int, rng: np.random.Generator) -> np.ndarray:
+    """Standard-normal draws for a path grid, shape ``(n_paths, n_steps)``.
+
+    Split out from the simulation so the *source* of randomness can vary
+    independently of the *dynamics* that consume it. tf-quant-finance makes the
+    same separation explicit with ``generate_mc_normal_draws``; the value is that
+    quasi-random sequences, common random numbers across two runs, and fixed
+    draws under test all become expressible by changing one call site rather than
+    rewriting the sampler.
+
+    Returns raw standard normals -- the process applies its own mean and std per
+    regime, so nothing here knows about drift or volatility.
+    """
+    return rng.standard_normal((n_paths, n_steps))
+
+
 def simulate_return_paths(
     n_paths: int,
     n_steps: int,
@@ -729,6 +747,7 @@ def simulate_return_paths(
     antithetic: bool = False,
     ath_barrier: float = 0.0,
     support_barrier: float = 0.0,
+    normal_draws: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Simulate return paths with optional importance sampling tilt.
 
@@ -823,9 +842,29 @@ def simulate_return_paths(
         _states = np.minimum(_states, n_regimes - 1)
 
     # --- returns: one batched normal draw for the whole grid ---
+    #
+    # ``normal_draws`` lets a caller supply the standard-normal draws instead of
+    # generating them here. Borrowed from tf-quant-finance's
+    # ``generate_mc_normal_draws``: separating "produce the randomness" from
+    # "apply the dynamics" is what makes alternative draw schemes possible at all
+    # -- quasi-random sequences, common random numbers across two runs, or a
+    # fixed draw under a Monte Carlo test. Without the seam, those are not
+    # expressible.
+    #
+    # Shape contract: [effective_n, n_steps] standard normals. They are scaled by
+    # the per-cell std and shifted by the tilt, so the caller supplies the raw
+    # standard normal and the process applies its own dynamics.
     _z_means = _means[_regime] - importance_tilt * _stds[_regime]
     _z_stds = _stds[_regime]
-    _z = rng.normal(_z_means, _z_stds)
+    if normal_draws is not None:
+        _draws = np.asarray(normal_draws, dtype=float)
+        if _draws.shape != (effective_n, n_steps):
+            raise ValueError(
+                f"normal_draws shape {_draws.shape} != expected {(effective_n, n_steps)}"
+            )
+        _z = _z_means + _draws * _z_stds
+    else:
+        _z = rng.normal(_z_means, _z_stds)
 
     # Student-t regimes: resample only those cells, so fat tails are preserved
     # where Jarque-Bera asked for them and nowhere else.
@@ -857,21 +896,34 @@ def simulate_return_paths(
             _jump_sum = jump_mean * _n_jumps + jump_std * np.sqrt(_n_jumps) * _zm
             _z = _z + np.where(_n_jumps > 0, _jump_sum, 0.0)
 
-    # --- barrier reflection: inherently sequential in t, vectorised across paths ---
+    # --- barrier reflection ---
+    #
+    # The reflection itself is sequential in t (each step's cumulative return
+    # depends on the previous step's, after reflection), so it cannot become pure
+    # array work. What *can* be removed is the repeated `np.sum` over the path
+    # prefix that the original loop performed: tf-quant-finance's
+    # ``cumsum_using_matvec`` shows the standard trick -- a prefix sum is one
+    # matrix-vector product with a lower-triangular matrix of ones. `np.cumsum`
+    # is that product without materialising the matrix, so the O(n^2) prefix
+    # summation becomes O(n) and the running total is maintained incrementally as
+    # before.
     if _barriers_active:
-        _cum = np.zeros(effective_n)
+        _cum = np.cumsum(_z, axis=1)  # O(n) running total, computed once
         for _t in range(n_steps):
-            _cum = _cum + _z[:, _t]
-            _over = _cum > _ath_log
-            _under = _cum < _support_log
+            if _t:
+                # Keep the running total consistent with any reflection applied
+                # at the previous step.
+                _cum[:, _t] = _cum[:, _t - 1] + _z[:, _t]
+            _over = _cum[:, _t] > _ath_log
+            _under = _cum[:, _t] < _support_log
             if _over.any():
-                _excess = _cum[_over] - _ath_log
+                _excess = _cum[_over, _t] - _ath_log
                 _z[_over, _t] -= 2.0 * _excess
-                _cum[_over] = _ath_log - _excess
+                _cum[_over, _t] = _ath_log - _excess
             if _under.any():
-                _deficit = _support_log - _cum[_under]
+                _deficit = _support_log - _cum[_under, _t]
                 _z[_under, _t] += 2.0 * _deficit
-                _cum[_under] = _support_log + _deficit
+                _cum[_under, _t] = _support_log + _deficit
 
     # --- importance log weights: same formula, evaluated once on the grid ---
     if importance_tilt > 0:
@@ -1944,7 +1996,9 @@ def run_monte_carlo(
         try:
             _weighted_var = float(np.dot(weights, (survival_flags - surv_prob) ** 2))
             _n_eff = max(1, len(survival_flags))
-            result.simulation_standard_error[h_label] = float(np.sqrt(max(_weighted_var, 0.0) / _n_eff))
+            result.simulation_standard_error[h_label] = float(
+                np.sqrt(max(_weighted_var, 0.0) / _n_eff)
+            )
         except Exception as _exc:  # never let a diagnostic fail a run
             logger.debug("MC standard error unavailable for %s: %s", h_label, _exc)
 
@@ -1959,7 +2013,9 @@ def run_monte_carlo(
         # {'mid': 0.03484} from identical inputs. A diagnostic must not move the
         # number it describes.
         _boot_rng = np.random.default_rng(
-            (int(random_state) * 1_000_003 + 7) % (2**63) if isinstance(random_state, (int, np.integer)) else None
+            (int(random_state) * 1_000_003 + 7) % (2**63)
+            if isinstance(random_state, (int, np.integer))
+            else None
         )
         stats = bootstrap_survival_probability(
             survival_flags,

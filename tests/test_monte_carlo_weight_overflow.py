@@ -53,12 +53,8 @@ def _cache(days: int = 500, *, spikes: bool = False, seed: int = 42) -> pd.DataF
         {
             "close": 100 + np.cumsum(returns * 100),
             "return_1d": returns,
-            "volatility_21d": np.concatenate(
-                [np.full(mid, 0.08), np.full(days - mid, 0.25)]
-            ),
-            "regime_label": np.concatenate(
-                [np.full(mid, "bull"), np.full(days - mid, "bear")]
-            ),
+            "volatility_21d": np.concatenate([np.full(mid, 0.08), np.full(days - mid, 0.25)]),
+            "regime_label": np.concatenate([np.full(mid, "bull"), np.full(days - mid, "bear")]),
             "current_ratio": 1.5 + np.cumsum(rng.normal(0, 0.005, days)),
             "debt_to_equity_abs": 1.0 + np.cumsum(rng.normal(0, 0.003, days)),
             "fcf_yield": 0.05 + np.cumsum(rng.normal(0, 0.001, days)),
@@ -105,9 +101,7 @@ def test_no_overflow_warning_is_emitted():
     # would make this test fail precisely when the fix works. Record instead.
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
-        run_monte_carlo(
-            cache, n_paths=60, n_bootstrap=20, burnout_distributions=_floored_burnout()
-        )
+        run_monte_carlo(cache, n_paths=60, n_bootstrap=20, burnout_distributions=_floored_burnout())
     overflow = [w for w in record if "overflow" in str(w.message).lower()]
     assert not overflow, f"overflow still raised: {[str(w.message) for w in overflow]}"
 
@@ -173,9 +167,9 @@ def test_survival_probabilities_unchanged_on_ordinary_data():
     """
     cache = _cache(spikes=False)
     probs = [
-        run_monte_carlo(cache, n_paths=60, n_bootstrap=20, random_state=seed)
-        .survival_probability
-        .get("252d", float("nan"))
+        run_monte_carlo(
+            cache, n_paths=60, n_bootstrap=20, random_state=seed
+        ).survival_probability.get("252d", float("nan"))
         for seed in range(4)
     ]
     assert all(np.isfinite(p) for p in probs), f"ordinary data produced non-finite: {probs}"
