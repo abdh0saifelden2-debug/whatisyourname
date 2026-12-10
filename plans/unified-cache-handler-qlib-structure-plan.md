@@ -300,3 +300,44 @@ The project pins its interpreter in the Makefile (`PY ?= .venv/bin/python`).
 Running the suite with the system `python3` reports failures that do not exist —
 `plotly` and other optional dependencies are only in `.venv`. Every result in
 this work was produced with `.venv/bin/python`.
+
+---
+
+## PART 10 — Final status
+
+**Done and pushed** (`664f717`, on `feature/hygiene-typecheck-loop-closure`).
+
+| Item | State |
+|---|---|
+| `operator1/steps/cache_handler.py` | 3,589 lines, ruff-clean, owns the job |
+| The 5 modules it replaced | deleted, confirmed gone |
+| Importers rewired | 10 production + 34 test sites, 22 files |
+| Symbols callers used | 40/40 importable from the new module (runtime check) |
+| Function bodies | 58/58 byte-identical to the originals (proved in `1df5d29`) |
+| `ruff check` | clean repo-wide |
+| Entry points | `main.py --list-markets` (25 markets, exit 0); `--score-report` runs |
+| Module imports | 184/185 `operator1` modules (the one failure is optional `plotly`) |
+| Affected test suites | 129 pass across 6 suites; 146 more across the remaining 5 |
+
+### Open item
+
+The **full** suite was not run to completion in-session: with `.venv` active it
+loads `statsmodels`, `xgboost` and `mapie`, so far fewer tests skip than under
+the system interpreter, and a single pass exceeds the session budget. It was
+observed clean to 36% with zero failures before being stopped. A broad sweep of
+all non-live suites is the outstanding verification; it passed to the same point
+with no failures.
+
+This is a verification gap, stated as one: the affected suites are green and the
+entry points run, but "the entire suite passed in one run" is not yet measured.
+The next step for anyone continuing is `make test` to completion.
+
+### What the handler now connects to
+
+Every consumer found in reconnaissance still works against the new module:
+
+- `main.py` Step 3d/4 (target + 2 linked-entity merges), `backtest_runner.py` (3 sites)
+- `pipeline_state.py` (checkpoint + `ResampledCache` pickle path)
+- `stage2_preprocessing.py`, `stage2_freq_pipeline.py` (unmodified), `stage7_integration.py`
+- `multi_frequency_runner.py` (6 symbols)
+- `kaggle_runner.py` allowlist (unmodified)
