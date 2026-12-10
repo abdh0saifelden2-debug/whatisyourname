@@ -350,3 +350,55 @@ precision must not report that it did.
 A-priori sizing is exact rather than heuristic: `p(1-p) <= 1/4` for any
 proportion, so `N >= 1/(4*se^2)` guarantees the target without knowing the
 answer -- `adaptive_n_paths_for_error(0.01) == 2500`.
+
+---
+
+## Phase 6 — the variance-reduction study, and a real bug it exposed (2026-12-10)
+
+### The study found a defect, not just a number
+
+Antithetic sampling in this pipeline was **biased**. The mirror was built as
+`-return_paths`, which negates the *drift* along with the random shock, so every
+mirrored pair averaged to **zero instead of to the drift**. Measured on the
+terminal cumulative-return estimator:
+
+| | mean terminal factor | vs truth |
+|---|---|---|
+| plain | 1.017243 | — |
+| antithetic (before) | **1.007216** | **0.98% low** |
+| truth (400k plain paths) | 1.017063 | — |
+
+400,000 paths did not shrink the gap — the signature of bias, not noise. The
+mechanism is exact: a pair `(mean + shock)` and `-(mean + shock)` has mean 0,
+while `(mean + shock)` and `(mean - shock)` has mean `mean`.
+
+Fixed by mirroring the shock only: `mirror = 2*mean - path`. After the fix the
+two agree to 0.000281 (was 0.0100), i.e. within Monte Carlo noise.
+
+### The measured variance reduction, with the bias removed
+
+| technique | variance | mean | rel. bias | variance reduction |
+|---|---|---|---|---|
+| plain MC | 7.993e-06 | 1.017340 | — | — |
+| antithetic | 1.291e-07 | 1.017333 | **0.001%** | **98.4%** |
+
+So the technique delivers what it was adopted for — but it had been buying that
+reduction with accuracy. It now does both.
+
+### A measurement mistake worth recording
+
+The first version of this study used *mean path return* as the estimator. That is
+symmetric under mirroring, so the paired mean is exactly constant and the
+measured variance collapsed to 0 for both techniques — reporting a 100%
+"reduction" that was an artifact of the estimator. The estimator has to be
+nonlinear; the survival check consumes a nonlinear one, so that is what the
+study now uses. A symmetric estimator cannot measure an antithetic effect.
+
+### Sobol / quasi-MC: not adopted yet
+
+`scipy.stats.qmc.Sobol` is available (scipy 1.15.3, no new dependency), and both
+Google's tf-quant-finance and pfhedge ship it. It is **not** wired in here
+because a fair comparison needs the QMC draws fed through the whole sampler
+(regime switching plus jumps), not substituted for one component; a partial
+substitution measures nothing. Recorded as the next step rather than claimed as
+done.
