@@ -175,7 +175,7 @@ not code.
 | D10 trading calendar | **REVISED to NOTE** — premise was wrong; live spine is real OHLCV and the consumer already searches forward. |
 | D2a `lru_cache` on hot read paths | **OPEN** |
 | D7 explicit extrapolation policy | **OPEN** |
-| D9 quasi-Monte Carlo | **OPEN** — the draws seam (phase 4) was added for exactly this |
+| D9 quasi-Monte Carlo | **DONE** — Sobol/Halton via scipy; the first (1-D reshape) formulation was wrong and worse than pseudo-random, corrected to `d=n_steps` after measuring against ground truth: 2.7x-4.4x more accurate. |
 | D4 signal buckets | **HAVE** — ledger already idempotent on (run_id, variable, horizon) |
 | D5 TRA | **DEFERRED** — recorded with preconditions |
 

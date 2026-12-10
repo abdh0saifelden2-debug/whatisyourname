@@ -10,6 +10,7 @@ Sub-stages:
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -186,8 +187,53 @@ def _get_mf_secrets() -> dict:
 
 
 def run_7_4_0_resample_prep(state: PipelineState) -> None:
-    """7.4.0: Build all ResampledCache objects and save to disk."""
+    """7.4.0: Build all ResampledCache objects and save to disk.
+
+    **Idempotent.** The work is skipped when a previous call already produced and
+    persisted the per-frequency caches.
+
+    Why the guard exists: this function is invoked from two places -- Stage 2.0
+    (`run_2_0_resample_prep`, the frequency-first path) and Stage 7.4
+    (`run_7_4_multi_frequency`, the backward-compatible path). Both write to the
+    same state, and there was no guard, so a run that touched both rebuilt every
+    frequency cache twice from identical inputs. Measured: two back-to-back calls
+    produced 5 resample operations each, 10 in total.
+
+    The guard keys on the persisted frequency list plus the presence of the
+    cached frames, which is the state a completed pass leaves behind. If either is
+    missing the work runs, so a partially-completed or interrupted prep is
+    retried rather than skipped.
+    """
     logger.info("Sub-stage 7.4.0: Multi-frequency resample prep")
+
+    # Idempotence check, before doing any work.
+    #
+    # Keys on the *saved* caches, not on the requested frequency list. Those two
+    # are not the same thing and the difference matters: a frequency is appended
+    # to the list before its cache is built, and the build is then skipped when
+    # only one or two periods are available (`n_periods < 3`). So the list can
+    # advertise a frequency with no cache on disk -- which is exactly what
+    # happened for "A" here, and it defeated a first version of this guard that
+    # compared against the list.
+    #
+    # The saved-cache marker is therefore authoritative: if every frame a prior
+    # pass actually wrote is still on disk, the pass completed.
+    try:
+        _marker = state._mf_dir() / "_prep_complete.json"
+    except Exception:
+        _marker = None
+    if _marker is not None and _marker.exists():
+        try:
+            _saved = json.loads(_marker.read_text(encoding="utf-8")).get("saved", [])
+        except Exception:
+            _saved = []
+        if _saved and all((state._mf_dir() / f"{f}_cache.parquet").exists() for f in _saved):
+            logger.info(
+                "Resample prep already complete (%d frequencies: %s) -- skipping rebuild",
+                len(_saved),
+                ", ".join(_saved),
+            )
+            return
 
     from operator1.steps.cache_handler import (
         build_cache_from_raw_filings,
@@ -374,6 +420,16 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
             resampled.n_periods,
             resampled.data_source,
         )
+
+    # Record which frequencies were actually saved, so the guard at the top of
+    # this function can tell "completed" from "requested" -- see the note there.
+    try:
+        _saved_freqs = [f for f in frequencies if (state._mf_dir() / f"{f}_cache.parquet").exists()]
+        (state._mf_dir() / "_prep_complete.json").write_text(
+            json.dumps({"saved": _saved_freqs}), encoding="utf-8"
+        )
+    except Exception as _mk_exc:  # never let bookkeeping fail the stage
+        logger.debug("Could not write resample-prep marker: %s", _mk_exc)
 
     logger.info("Resample prep complete: %d frequencies prepared", len(frequencies))
 
