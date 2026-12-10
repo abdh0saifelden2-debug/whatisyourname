@@ -163,6 +163,23 @@ not code.
 
 ## PART C — The decisions, in priority order
 
+## PART C-STATUS — progress log
+
+| Item | Status |
+|---|---|
+| D1 covariance shrinkage / correlation guard | **DONE** — guard fixed for both branches, tolerance widened (fired 0/300 -> 300/300). Shrinkage declined with the measurement recorded. |
+| D2b DataFrame fragmentation | **DONE** — defragment at both sources; 160 warnings -> 0; blocks 160 -> 2. |
+| D3 IC and ICIR in the ledger | **DONE** — time-series IC + ICIR, period-collapsed. |
+| D6 prediction autocorrelation | **DONE** — constant/stale detection with `constant` and `n_distinct` flags. |
+| D8 `segment_cumsum` | **DONE** — vectorised (4.6x/2.8x/1.1x); both reset-per-segment sites replaced and verified identical. |
+| D10 trading calendar | **REVISED to NOTE** — premise was wrong; live spine is real OHLCV and the consumer already searches forward. |
+| D2a `lru_cache` on hot read paths | **OPEN** |
+| D7 explicit extrapolation policy | **OPEN** |
+| D9 quasi-Monte Carlo | **OPEN** — the draws seam (phase 4) was added for exactly this |
+| D4 signal buckets | **HAVE** — ledger already idempotent on (run_id, variable, horizon) |
+| D5 TRA | **DEFERRED** — recorded with preconditions |
+
+
 ### D1. Covariance shrinkage for Monte Carlo correlation (small, low risk)
 `run_multivariate_monte_carlo` uses a raw sample `.corr()`. With few observations
 that matrix is ill-conditioned, and we already patch it after the fact
