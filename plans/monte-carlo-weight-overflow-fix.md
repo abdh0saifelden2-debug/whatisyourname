@@ -1,0 +1,162 @@
+# Monte Carlo importance-weight overflow — the focused fix plan
+
+*2026-12-10. Target: `operator1/models/monte_carlo.py`. Supersedes PART 1 of
+`plans/monte-carlo-industry-methods-adoption-plan.md` with the exact edit.*
+
+## The defect, restated in one line
+
+`run_monte_carlo` converts per-path log importance weights to linear weights with
+a bare `exp`, so a log-weight above ~709 (float64's `exp` limit) becomes `inf`,
+the normaliser divides `inf/inf`, and the published survival probability for that
+horizon becomes **`nan`**.
+
+```python
+# operator1/models/monte_carlo.py:1061-1062
+# Importance weight = exp(log_weight).
+all_weights.append(float(np.exp(lw_is[i])))
+```
+
+The normalisation that then fails:
+
+```python
+# :1066-1068
+w_sum = weight_arr.sum()
+weight_arr = weight_arr / w_sum if w_sum > 0 else np.ones(len(weight_arr)) / len(weight_arr)
+```
+
+## Why it happens (measured, not reasoned)
+
+The tilt contributes `1.5u + 1.125` per step where `u = (z - mean)/std`, so a
+plain tilt is *safe and self-correcting*: with ordinary regime stds the summed
+log-weight is strongly negative (−217 to −283 over 252 steps).
+
+The overflow needs the **jump** term against a **floored** regime std:
+
+| Configuration, 252 steps, tilt 1.5 | max log-weight | `exp` |
+|---|---|---|
+| tilt only, ordinary stds | −217 | finite |
+| tilt only, crisis regime at the `1e-6` floor | −283 | finite |
+| **+ jump (`jump_std=0.01`) vs floored std** | **+5285** | **overflow → `inf` → `nan`** |
+
+A jump of `0.01` over `std = 1e-6` gives `u = 10_000`, so a single jumped step
+contributes ~15_000 to the log-weight.
+
+Reproduced through the real entry point, not the sampler in isolation:
+
+```
+run_monte_carlo(cache_with_spikes, burnout_distributions={regime: std=1e-6, n_obs=50})
+  -> survival_probability = {'1d': 0.9999…, '5d': 0.9999…, '21d': nan, '252d': nan}
+  -> RuntimeWarning: overflow encountered in exp
+  -> effective_sample_size = 0.0
+```
+
+Both conditions occur together in production: `stage5_forward.py:212` passes
+`burnout_distributions` whenever the burn-out model calibrated, and
+`run_monte_carlo` auto-calibrates jumps from `jump_spike_flag`. Note the short
+horizons stay finite — the failure is horizon-dependent, so it hides.
+
+## The two implicated sites
+
+| Line | Code | Role |
+|---|---|---|
+| 1062 | `np.exp(lw_is[i])` | the overflow |
+| 436 | `dist.std = 1e-6` | floor when a regime's realised std is ~0 |
+| 1555 | `std=max(_bo_std, 1e-6)` | floor for burn-out-injected regimes |
+| 1072 | `ess = 1/(Σw²)` | computed, never consumed (see below) |
+
+---
+
+## The fix
+
+### Change 1 — stabilise the exponentiation (required, exact)
+
+Subtract the batch maximum before exponentiating, in **log space**, before any
+`exp` happens. The subsequent normalisation divides by the sum, so the result is
+mathematically identical.
+
+```python
+# Replace the per-path exp with a batch computation, then log-sum-exp.
+lw = np.asarray(lw_is, dtype=float)
+if lw.size:
+    lw = lw - lw.max()          # <= 0 everywhere, so exp cannot overflow
+all_weights.extend(np.exp(lw).tolist())
+```
+
+**Why this is exact, not approximate.** For any constant `m`,
+`exp(lw_i − m) / Σ exp(lw_j − m) == exp(lw_i) / Σ exp(lw_j)`: `m` cancels. The
+only difference is that the numerator can no longer reach `inf`.
+
+Measured:
+
+```
+safe batch  [-3.0, -1.5, -0.7, -2.2]
+  direct      [0.05655657 0.25346895 0.56410552 0.12586896]
+  stabilised  [0.05655657 0.25346895 0.56410552 0.12586896]
+  max abs diff = 1.11e-16   (machine epsilon)
+
+failing batch [-283.0, -217.5, -900.0, 5285.47]
+  direct      [0. 0. 0. nan]        <- inf/inf
+  stabilised  [0. 0. 0. 1.]         <- finite and correct
+```
+
+The stabilised result on the failing batch is *correct*: one path with a
+log-weight 5500 above the rest genuinely carries all the weight, which is exactly
+what the effective-sample-size warning below is for.
+
+### Change 2 — a return-scale floor for `RegimeDistribution.std` (required)
+
+`1e-6` is four orders of magnitude below any plausible **daily return** std. A
+regime whose realised std is that small is not a low-volatility regime, it is a
+degenerate fit. Derive the floor from the data rather than a magic constant: a
+small fraction of the cross-regime return std, clamped to a sane minimum.
+
+This is a **modelling change** and is treated as one: it alters numbers, so it
+gets its own before/after measurement (below), not a silent edit.
+
+### Change 3 — consume the effective sample size (the missing alarm)
+
+`run_simulation` computes `ess = 1/(Σw²)`; `MonteCarloResult.effective_sample_size`
+is populated; **nothing reads it** (verified by grep across `operator1/`). ESS is
+precisely the diagnostic that makes Change 2's degenerate regime visible: it
+answers "is this one path drowning out the other 9,999?".
+
+Add a warning when `ess / n_paths` falls below a threshold, and keep the value on
+the result. This is additive.
+
+---
+
+## What this changes about published numbers
+
+Stated plainly, because the earlier revert was right to insist on it:
+
+| Regime | Before | After |
+|---|---|---|
+| Ordinary data (no jumps, normal stds) | finite, correct | **identical to machine epsilon** |
+| Jump + floored std | **`nan`** | finite probability |
+| Degenerate regime (Change 2) | flat-`nan` regime contributes noise | floor changes its std → numbers move |
+
+So two of the three rows either do not move or replace `nan` with a number. Only
+Change 2 moves a previously-finite value, and only for degenerate regimes.
+
+## Verification plan
+
+1. **Equality on safe data.** Over ~12 seeds on a fixture *without* spikes, the
+   survival probabilities before and after are equal to machine epsilon. This
+   proves the stabilisation is a no-op when nothing overflows. Negative control:
+   the same fixture *with* spikes and a floored burnout regime goes `nan` → finite.
+2. **Positive control for Change 2.** A synthetic regime with `std=1e-6` is
+   floored; assert the resulting std is above the floor and the survival
+   probability is finite.
+3. **ESS alarm.** The pre-fix degenerate batch raises the warning; a healthy
+   weight vector does not.
+4. **Horizon coverage.** The repro must be checked at `21d` and `252d` (the two
+   that go `nan`), not only where it already passes.
+
+## Explicitly out of scope
+
+- **Vectorising the sampler.** Real (373× measured) and the earlier revert was
+  right that doing it *before* this fix turns a lucky `0.0` into a `nan`. It is
+  Phase 4 of the adoption plan and must land **after** this.
+- **The bootstrap-vs-error-bar question.** `sqrt(variance/N)` is a separate
+  addition (Phase 2 there); this plan only removes the `nan`.
+- **Any change to the tilt, the jump model, or the survival thresholds.**
