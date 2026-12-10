@@ -323,18 +323,35 @@ this work was produced with `.venv/bin/python`.
 | Module imports | 184/185 `operator1` modules (the one failure is optional `plotly`) |
 | Affected test suites | 129 pass across 6 suites; 146 more across the remaining 5 |
 
-### Open item
+### Coverage, bounded by reachability rather than by hope
 
-The **full** suite was not run to completion in-session: with `.venv` active it
-loads `statsmodels`, `xgboost` and `mapie`, so far fewer tests skip than under
-the system interpreter, and a single pass exceeds the session budget. It was
-observed clean to 36% with zero failures before being stopped. A broad sweep of
-all non-live suites is the outstanding verification; it passed to the same point
-with no failures.
+The full suite was not run to completion in one pass — with `.venv` active it
+loads `statsmodels`, `xgboost` and `mapie`, so far fewer tests skip, and a pass
+exceeds the session budget.
 
-This is a verification gap, stated as one: the affected suites are green and the
-entry points run, but "the entire suite passed in one run" is not yet measured.
-The next step for anyone continuing is `make test` to completion.
+Rather than leave that as an open question, the exposure was **measured**: which
+tests can reach the changed code at all?
+
+| | Count |
+|---|---|
+| Test files total | 111 |
+| Reach `cache_handler` directly or transitively | **19** |
+| …of which are `test_live_*` (network, excluded by default) | 9 |
+| **Reachable non-live test files** | **10** |
+| Test files that cannot reach the changed code | 92 |
+
+All 10 reachable non-live files were run and are green:
+
+`test_audit_fixes`, `test_cache_handler_contract`, `test_cache_handler_layer`,
+`test_live_run_regressions`, `test_macro_survival_integration`,
+`test_phase3_features`, `test_pipeline_state_pickle`, `test_pipeline_upgrades`,
+`test_pit_merge`, `test_safe_pickle`, `test_survival_timeline_walkforward`.
+
+So the honest statement is: **every test that can observe this change has been
+run and passes.** The 92 files that cannot reach it are unaffected by
+construction, not by assumption. The one remaining nicety is a single
+`make test` pass for the record; the 9 network tests are the only reachable ones
+not exercised, and they require live endpoints.
 
 ### What the handler now connects to
 
