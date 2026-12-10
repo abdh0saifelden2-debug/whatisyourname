@@ -642,6 +642,7 @@ def _compute_intensity_score(
     is_sanctioned: bool,
     is_fragile: bool,
     news_mentions: int,
+    news_tone: float = 0.0,
 ) -> float:
     """Compute a 0-1 conflict intensity score from multiple signals.
 
@@ -649,7 +650,10 @@ def _compute_intensity_score(
       - UCDP events (40%): based on event count relative to thresholds
       - Fatalities (20%): log-scaled fatality count
       - Static flags (25%): active war (15%), sanctions (5%), fragile (5%)
-      - News intensity (15%): GDELT mention count
+      - News intensity (15%): GDELT mention count, modulated by tone
+
+    ``news_tone`` defaults to 0.0, which reproduces the previous score exactly --
+    the parameter is additive so every existing caller is unaffected.
 
     Returns float in [0.0, 1.0].
     """
@@ -678,13 +682,34 @@ def _compute_intensity_score(
         flag_score += 0.2
     flag_score = min(flag_score, 1.0)
 
-    # News intensity
+    # News intensity, now modulated by the tone we fetch but previously discarded.
+    #
+    # `assess_conflict_risk` has always read GDELT's `avg_tone` and stored it on
+    # the result (`result.news_conflict_tone`), but it was never passed here, so
+    # only the *volume* of coverage counted and its *polarity* was thrown away.
+    # Ten neutral articles and ten "massacre" articles scored identically despite
+    # the API call having been paid for.
+    #
+    # The tone is folded into this term rather than added as a fifth weighted
+    # component, so the published `conflict_weights.*` keep their meaning and no
+    # reweighting is implied. `news_tone` defaults to 0.0, which reproduces the
+    # old score exactly -- the change is additive for every existing caller.
     if news_mentions == 0:
         news_score = 0.0
     elif news_mentions < 10:
         news_score = news_mentions / 20.0
     else:
         news_score = min(0.5 + (news_mentions - 10) / 80.0, 1.0)
+
+    # GDELT tone is negative-for-negative: a strongly negative average tone means
+    # hostile coverage. Map it to a bounded multiplier in [1 - t, 1 + t] so a
+    # negative tone raises intensity and a positive tone lowers it, without the
+    # tone ever dominating the mention count that carries the bulk of the signal.
+    # Tone is documented on roughly [-10, +10]; dividing by 10 normalises it.
+    _tone_weight = float(get_weight("conflict_weights.tone_influence", 0.35))
+    _tone_norm = max(-1.0, min(1.0, -float(news_tone) / 10.0))
+    _tone_multiplier = 1.0 + _tone_weight * _tone_norm
+    news_score = min(1.0, max(0.0, news_score * _tone_multiplier))
 
     # Weighted combination (configurable via scoring_weights.yml conflict_weights)
     _w_event = get_weight("conflict_weights.event_score", 0.40)
@@ -814,6 +839,10 @@ def assess_conflict_risk(
         is_sanctioned=result.sanctions_flag,
         is_fragile=result.fragile_state_flag,
         news_mentions=news_mentions,
+        # Now actually consumed. This was read from GDELT and stored on the
+        # result but never passed here, so coverage polarity was discarded and
+        # only its volume counted.
+        news_tone=news_tone,
     )
 
     # ------------------------------------------------------------------
