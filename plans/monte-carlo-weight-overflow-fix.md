@@ -272,3 +272,52 @@ Two boundary facts recorded so they are not re-learned:
   variance that does not exist. The measured value is the correct one.
 - `[1.0, 1e-12, ...]` is a *healthy* weight vector after normalisation. A
   degenerate fixture needs one huge weight among many ordinary ones.
+
+---
+
+## Phase 4 — the sampler is vectorised (2026-12-10)
+
+Replaced the Python double loop over `n_paths x n_steps` with array work. The
+regime path still walks sequentially in `t` (a Markov chain has to), but it now
+advances all paths together, so the loop is `n_steps` iterations instead of
+`n_paths x n_steps`.
+
+### Gate G-VEC — distribution equivalence (PASS)
+
+Measured against the serial oracle captured *before* the change, 12 seeds each:
+
+| config | vec mean | oracle mean | diff | noise band | vec std | oracle std | pass |
+|---|---|---|---|---|---|---|---|
+| plain | 0.000170 | 0.000183 | 1.31e-05 | 5.00e-05 | 0.014807 | 0.014786 | yes |
+| tilted | −0.021134 | −0.021111 | 2.28e-05 | 6.68e-05 | 0.016215 | 0.016188 | yes |
+| jumps | 0.000170 | 0.000193 | 2.24e-05 | 7.87e-05 | 0.014808 | 0.014824 | yes |
+
+Every difference is inside the seed-to-seed noise band of the serial reference
+itself, which is the standard the earlier revert demanded (a single-fixture match
+is not sufficient).
+
+### Gate G-SPEED (PASS)
+
+```
+10,000 paths x 252 steps: 0.415s   (serial measured at ~103s -> 248x)
+```
+
+The whole MC test suite also went from ~600s to 91s.
+
+### A bug in my own vectorisation, caught before it shipped
+
+The first draft computed the jump magnitude as
+`jump_mean*n_jumps + N(jump_mean, jump_std, size=n_jumps)`, which double-counts
+the mean. It passed the equivalence check only because `jump_mean` defaults to
+`0.0`. Measured directly:
+
+```
+serial   mean=0.35002 sd=0.02640   (theory 0.35000, 0.02646)
+my buggy mean=0.48229 sd=0.02649
+correct  mean=0.35000 sd=0.02649
+```
+
+The correct form is `jump_mean*n_jumps + jump_std*sqrt(n_jumps)*Z` with a
+*standard* normal `Z`. Fixed, and the reason is recorded in the code comment.
+This is the second time in this work that a default of `0.0` hid a mean-handling
+error -- worth remembering.
