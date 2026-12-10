@@ -18,9 +18,7 @@ from operator1.models.monte_carlo import (
     adaptive_n_paths_for_error,
     run_monte_carlo_adaptive,
 )
-
 from tests.test_phase6_monte_carlo import _make_stressed_cache
-
 
 # ---------------------------------------------------------------------------
 # The a-priori bound
