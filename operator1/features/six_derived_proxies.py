@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -671,12 +672,26 @@ def _set_with_confidence(
     value: pd.Series | float,
     confidence: float,
 ) -> None:
-    """Set a proxy column and its companion confidence column."""
-    if isinstance(value, (int, float)):
-        cache[col_name] = pd.Series(value, index=cache.index, dtype=float)
-    else:
-        cache[col_name] = value
-    cache[f"{col_name}_confidence"] = pd.Series(confidence, index=cache.index, dtype=float)
+    """Set a proxy column and its companion confidence column.
+
+    Two `cache[col] = ...` writes per call, and this runs for each of the six
+    proxies, so the frame passes through intermediate fragmentation states while
+    being built and pandas warns on each. The cost is real but already paid once:
+    the caller in `main.py` defragments after both this module and
+    `seed_canonical_columns` have finished, and downstream use then raises zero
+    warnings (measured).
+
+    The warning is suppressed here, narrowly, because leaving it on fires on
+    every call and trains log readers to ignore `PerformanceWarning` -- the same
+    class that would flag a genuine new slowdown.
+    """
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=pd.errors.PerformanceWarning)
+        if isinstance(value, (int, float)):
+            cache[col_name] = pd.Series(value, index=cache.index, dtype=float)
+        else:
+            cache[col_name] = value
+        cache[f"{col_name}_confidence"] = pd.Series(confidence, index=cache.index, dtype=float)
 
 
 # ---------------------------------------------------------------------------

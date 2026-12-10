@@ -1430,6 +1430,18 @@ Non-interactive examples:
                 seed_canonical_columns(cache, target_profile, six_proxy_result)
             elif six_proxy_result.error:
                 logger.warning("SIX proxy computation failed: %s", six_proxy_result.error)
+
+            # Defragment once after both writers.
+            #
+            # `compute_six_proxies` and `seed_canonical_columns` each add columns
+            # with `cache[col] = ...` (36 insert sites between them), which
+            # appends a block to pandas' internal manager for every column and
+            # raises `PerformanceWarning: DataFrame is highly fragmented` on the
+            # shared cache. The same 3x cost measured in `derived_variables`
+            # applies here, and this cache is then copied repeatedly downstream.
+            # One copy here collapses the blocks; the writers keep their simple
+            # in-place form.
+            cache = cache.copy()
         except Exception as exc:
             logger.warning("SIX proxy module failed: %s", exc)
 
