@@ -78,7 +78,7 @@ mathematically identical.
 # Replace the per-path exp with a batch computation, then log-sum-exp.
 lw = np.asarray(lw_is, dtype=float)
 if lw.size:
-    lw = lw - lw.max()          # <= 0 everywhere, so exp cannot overflow
+    lw = lw - lw.max()  # <= 0 everywhere, so exp cannot overflow
 all_weights.extend(np.exp(lw).tolist())
 ```
 

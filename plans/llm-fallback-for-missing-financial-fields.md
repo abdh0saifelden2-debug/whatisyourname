@@ -31,15 +31,13 @@ In [`backtest_runner.py`](backtest_runner.py) after the keyword auto-discovery b
 ```python
 # Tier 3: LLM concept resolution for still-missing fields
 _still_missing_after_auto = [
-    f for f in _all_critical_fields
-    if f not in cache.columns or cache[f].isna().all()
+    f for f in _all_critical_fields if f not in cache.columns or cache[f].isna().all()
 ]
 if _still_missing_after_auto and state._llm_client is not None:
     try:
         from operator1.clients.canonical_translator import resolve_unmapped_concepts_llm
-        _llm_mappings = resolve_unmapped_concepts_llm(
-            _still_missing_after_auto, state._llm_client
-        )
+
+        _llm_mappings = resolve_unmapped_concepts_llm(_still_missing_after_auto, state._llm_client)
         # _llm_mappings: {canonical_name: xbrl_concept_name}
         for _field, _concept in _llm_mappings.items():
             if _concept and _field in _still_missing_after_auto:
@@ -70,8 +68,11 @@ In [`backtest_runner.py`](backtest_runner.py) or in [`estimator.py`](operator1/e
 
 ```python
 _ZERO_DEFAULT_FIELDS = {
-    "goodwill", "intangible_assets", "inventory",
-    "dividends_paid", "stock_buybacks",
+    "goodwill",
+    "intangible_assets",
+    "inventory",
+    "dividends_paid",
+    "stock_buybacks",
 }
 for _field in _ZERO_DEFAULT_FIELDS:
     if _field not in cache.columns or cache[_field].isna().all():

@@ -83,7 +83,7 @@ for label, stmt_df in statements:
 Store in PipelineState:
 ```python
 source_frequencies: dict = {}  # {"income": "quarterly", "balance": "quarterly", "cashflow": "quarterly"}
-native_freqs: set = set()       # {"Q", "A"} -- which freqs have native data
+native_freqs: set = set()  # {"Q", "A"} -- which freqs have native data
 ```
 
 ### Phase 2: Build Per-Frequency Caches (new module or extend frequency_resampler.py)

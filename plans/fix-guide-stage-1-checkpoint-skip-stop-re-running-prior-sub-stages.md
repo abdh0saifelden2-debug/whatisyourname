@@ -24,16 +24,25 @@ The setup code at lines 96-115 MUST always run -- it creates `state._secrets`, `
 ```python
 def run_stage1(state: PipelineState, substage: str = "all") -> None:
     # ... existing setup (lines 96-115) stays unchanged ...
-    
+
     # ---------------------------------------------------------------
     # Fast-path: skip prior sub-stages by loading dependency checkpoint
     # ---------------------------------------------------------------
     _SUBSTAGE_ORDER = [
-        "1.1", "1.2", "1.3", "1.4a", "1.4b", "1.5",
-        "1.6a", "1.6b", "1.7", "1.8a", "1.8b",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4a",
+        "1.4b",
+        "1.5",
+        "1.6a",
+        "1.6b",
+        "1.7",
+        "1.8a",
+        "1.8b",
     ]
     _skip_to = None  # when set, skip all sections before this substage
-    
+
     if substage != "all" and substage in _SUBSTAGE_ORDER:
         _idx = _SUBSTAGE_ORDER.index(substage)
         if _idx > 0:
@@ -43,17 +52,18 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             if _dep_pkl.exists():
                 logger.info(
                     "Fast-path: loading checkpoint '%s', skipping to '%s'",
-                    _dep, substage,
+                    _dep,
+                    substage,
                 )
                 state.load_checkpoint(_dep)
                 _skip_to = substage
-                
+
                 # Recover local variables from loaded state
                 cache = state.cache
                 ticker = state.target_profile.get("ticker", state.company)
                 company_name = state.target_profile.get("name", ticker)
                 identifier = state.target_profile.get("cik", ticker)
-                
+
                 # Rebuild _entity_groups from state.relationships
                 # (not stored in state directly, built during 1.6b)
                 _entity_groups = {}
@@ -70,7 +80,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                 if _eid:
                                     _ids.append(_eid)
                         _entity_groups[_grp] = _ids
-    
+
     # ---------------------------------------------------------------
     # Section guards: skip prior sections when fast-pathing
     # ---------------------------------------------------------------

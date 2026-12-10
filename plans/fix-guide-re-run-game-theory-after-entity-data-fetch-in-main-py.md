@@ -53,29 +53,32 @@ Add a game_theory re-run after Step 5f.2 (line ~2072), using competitor-filtered
 **File: `main.py` -- add after line ~2072 (after ownership contagion block)**
 
 ```python
-            # Re-run game_theory with actual competitor financial data.
-            # The initial run at Step 5e has empty linked_caches (data not
-            # yet fetched). Now that linked_caches are populated, re-run
-            # with competitor-only caches for accurate market structure.
-            try:
-                _competitor_caches = {eid: linked_caches[eid]
-                                     for eid in _entity_groups.get("competitors", [])
-                                     if eid in linked_caches}
-                if _competitor_caches:
-                    from operator1.models.game_theory import analyze_competitive_dynamics
-                    game_theory_result = analyze_competitive_dynamics(
-                        target_cache=cache,
-                        target_name=target_profile.get("name", "target"),
-                        competitor_caches=_competitor_caches,
-                    )
-                    logger.info(
-                        "Game theory re-run with %d competitors: %s, pressure=%.3f",
-                        len(_competitor_caches),
-                        game_theory_result.market_structure,
-                        game_theory_result.competitive_pressure,
-                    )
-            except Exception as exc:
-                logger.debug("Game theory re-run failed: %s", exc)
+# Re-run game_theory with actual competitor financial data.
+# The initial run at Step 5e has empty linked_caches (data not
+# yet fetched). Now that linked_caches are populated, re-run
+# with competitor-only caches for accurate market structure.
+try:
+    _competitor_caches = {
+        eid: linked_caches[eid]
+        for eid in _entity_groups.get("competitors", [])
+        if eid in linked_caches
+    }
+    if _competitor_caches:
+        from operator1.models.game_theory import analyze_competitive_dynamics
+
+        game_theory_result = analyze_competitive_dynamics(
+            target_cache=cache,
+            target_name=target_profile.get("name", "target"),
+            competitor_caches=_competitor_caches,
+        )
+        logger.info(
+            "Game theory re-run with %d competitors: %s, pressure=%.3f",
+            len(_competitor_caches),
+            game_theory_result.market_structure,
+            game_theory_result.competitive_pressure,
+        )
+except Exception as exc:
+    logger.debug("Game theory re-run failed: %s", exc)
 ```
 
 ### Where to Insert

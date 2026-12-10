@@ -189,15 +189,17 @@ def _fit_global_lightgbm(cache, available_vars, n_forecast):
     for var in available_vars:
         series = cache[var].dropna()
         for i in range(lookback, len(series)):
-            rows.append({
-                "var_id": var,
-                "lag_1": series.iloc[i-1],
-                "lag_5": series.iloc[i-5] if i >= 5 else np.nan,
-                "lag_21": series.iloc[i-21] if i >= 21 else np.nan,
-                "rolling_mean_21": series.iloc[max(0,i-21):i].mean(),
-                "rolling_std_21": series.iloc[max(0,i-21):i].std(),
-                "target": series.iloc[i],
-            })
+            rows.append(
+                {
+                    "var_id": var,
+                    "lag_1": series.iloc[i - 1],
+                    "lag_5": series.iloc[i - 5] if i >= 5 else np.nan,
+                    "lag_21": series.iloc[i - 21] if i >= 21 else np.nan,
+                    "rolling_mean_21": series.iloc[max(0, i - 21) : i].mean(),
+                    "rolling_std_21": series.iloc[max(0, i - 21) : i].std(),
+                    "target": series.iloc[i],
+                }
+            )
     df = pd.DataFrame(rows)
     df["var_id"] = df["var_id"].astype("category")
 

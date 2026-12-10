@@ -35,6 +35,7 @@ OHLCV Request for {market_id}
 **Verbatim usage** (from README):
 ```python
 from pykrx import stock
+
 df = stock.get_market_ohlcv("20220720", "20220810", "005930")
 # Returns: DataFrame with date, open, high, low, close, volume, trade_value
 ```
@@ -56,7 +57,8 @@ df = stock.get_market_ohlcv("20220720", "20220810", "005930")
 **Verbatim usage** (from README):
 ```python
 import twstock
-s = twstock.Stock('2330')
+
+s = twstock.Stock("2330")
 # s.price, s.high, s.low, s.open, s.capacity, s.date
 s.fetch_from(2020, 1)
 ```
@@ -79,6 +81,7 @@ s.fetch_from(2020, 1)
 **Verbatim usage** (from fallback-wrappers-batch research):
 ```python
 import akshare as ak
+
 df = ak.stock_zh_a_hist(symbol="600519", period="daily", start_date="20200101", end_date="20251231")
 # Returns: date, open, close, high, low, volume, turnover, amplitude, change_pct, change_amount, turnover_rate
 ```
@@ -101,7 +104,8 @@ df = ak.stock_zh_a_hist(symbol="600519", period="daily", start_date="20200101", 
 ```python
 from jugaad_data.nse import stock_df
 from datetime import date
-df = stock_df(symbol="TCS", from_date=date(2020,1,1), to_date=date(2025,12,31), series="EQ")
+
+df = stock_df(symbol="TCS", from_date=date(2020, 1, 1), to_date=date(2025, 12, 31), series="EQ")
 # Returns: DATE, OPEN, HIGH, LOW, CLOSE, LTP, VOLUME, etc.
 ```
 
@@ -156,6 +160,7 @@ These markets don't have specific free wrappers. yfinance is both primary and fa
 
 ```python
 import yfinance as yf
+
 df = yf.download(ticker, period="5y", auto_adjust=False, progress=False)
 ```
 

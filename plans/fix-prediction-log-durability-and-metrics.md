@@ -42,8 +42,9 @@ behaviour, each proven by a reproduction, and none had any test coverage
 
 ```python
 # before
-with open(_LOG_PATH, "w", encoding="utf-8") as f:   # truncates first
-    for rec in records: f.write(...)
+with open(_LOG_PATH, "w", encoding="utf-8") as f:  # truncates first
+    for rec in records:
+        f.write(...)
 ```
 
 `open(..., "w")` truncates immediately. A crash, a full disk, or a `BaseException`
@@ -57,7 +58,7 @@ record of past forecasts, so this is unrecoverable data loss.
 for line in f:
     line = line.strip()
     if line:
-        records.append(json.loads(line))   # raises -> whole try block exits
+        records.append(json.loads(line))  # raises -> whole try block exits
 ```
 
 One malformed line (a crash mid-append) raises, the `except` logs and returns

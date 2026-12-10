@@ -209,11 +209,11 @@ def _interval_width_cap(
     Returns (half_width_cap, kind) where kind is a short tag recorded in
     ``interval_source`` so a clamped interval is auditable downstream.
     """
-    cfg = _prediction_interval_cfg()          # reads global_config.yml
+    cfg = _prediction_interval_cfg()  # reads global_config.yml
     if cfg.get("cap_mode") == "off":
         return None, "off"
 
-    k = float(cfg.get("cap_sigma_multiple", 6.0))   # 6 sigma of realized change
+    k = float(cfg.get("cap_sigma_multiple", 6.0))  # 6 sigma of realized change
     # 1) Preferred: realized dispersion of the variable itself.
     if cache is not None and var_name in getattr(cache, "columns", ()):
         s = pd.to_numeric(cache[var_name], errors="coerce").dropna()
@@ -249,15 +249,19 @@ Note the deliberate change of the last-resort factor from `0.50` to `3.0`: a
 Place immediately before `pred = HorizonPrediction(` at `:3394`:
 
 ```python
-            # Final invariant: the pair handed to HorizonPrediction must be
-            # ordered and must bracket the (possibly re-pointed) forecast.
-            # Every earlier guard runs before the P2 clamp, QR bounds and the
-            # constrained-point optimiser, all of which mutate one side only.
-            lower, upper, point, interval_source = _finalize_interval(
-                point, lower, upper, interval_source,
-                var_name=var_name, horizon=h_label,
-                min_hw_pct=_MIN_HW_PCT,
-            )
+# Final invariant: the pair handed to HorizonPrediction must be
+# ordered and must bracket the (possibly re-pointed) forecast.
+# Every earlier guard runs before the P2 clamp, QR bounds and the
+# constrained-point optimiser, all of which mutate one side only.
+lower, upper, point, interval_source = _finalize_interval(
+    point,
+    lower,
+    upper,
+    interval_source,
+    var_name=var_name,
+    horizon=h_label,
+    min_hw_pct=_MIN_HW_PCT,
+)
 ```
 
 ```python
@@ -298,7 +302,10 @@ def _finalize_interval(
     if repair:
         logger.warning(
             "Interval repaired for %s/%s (source=%s, point=%.6g)",
-            var_name or "?", horizon or "?", interval_source, point,
+            var_name or "?",
+            horizon or "?",
+            interval_source,
+            point,
         )
     return point, lower, upper, interval_source
 ```
@@ -334,6 +341,7 @@ requires a name argument, so `load_config()` is **not** callable with no args:
 def _prediction_interval_cfg() -> dict:
     try:
         from operator1.config_loader import get_global_config
+
         return dict(get_global_config().get("prediction_intervals", {}) or {})
     except Exception:
         return {}

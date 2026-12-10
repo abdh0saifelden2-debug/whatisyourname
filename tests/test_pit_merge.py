@@ -360,8 +360,7 @@ def test_dashboard_only_passes_flags_main_py_accepts():
     accepted = {
         arg.value
         for node in ast.walk(ast.parse(main_src))
-        if isinstance(node, ast.Call)
-        and getattr(node.func, "attr", "") == "add_argument"
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add_argument"
         for arg in node.args
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
     }

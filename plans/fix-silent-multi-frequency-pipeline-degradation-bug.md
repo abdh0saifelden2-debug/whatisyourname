@@ -15,9 +15,9 @@ _has_raw = any(df is not None and not df.empty for df in [income_df, balance_df,
 
 for freq in frequencies:  # ["A", "Q", "M", "W", "D"]
     if freq in ("Q", "A", "W", "M", "S") and _has_raw:
-        resampled = build_cache_from_raw_filings(...)     # CORRECT path
+        resampled = build_cache_from_raw_filings(...)  # CORRECT path
     else:
-        resampled = resample_cache_to_frequency(cache, ...) # SILENT FALLBACK
+        resampled = resample_cache_to_frequency(cache, ...)  # SILENT FALLBACK
 ```
 
 When `_has_raw` is False, ALL non-daily frequencies take the fallback branch.

@@ -22,7 +22,7 @@ The DCF Monte Carlo valuation in the HF engine samples WACC from `N(0.09, 0.01)`
 ```python
 # Inside _compute_dcf():
 wacc = np.random.normal(0.09, 0.01)  # hardcoded
-terminal_growth = ...                  # inline calculation
+terminal_growth = ...  # inline calculation
 ```
 
 The `dcf_calibration` key in `scoring_weights.yml` has configurable values but `engine.py` never imports `get_weight()`.
@@ -61,7 +61,7 @@ Geographic concentration and China revenue exposure thresholds are hardcoded:
 
 ```python
 # Inside compute_geographic_metrics():
-china_rev += abs(value) * 0.5   # hardcoded weight
+china_rev += abs(value) * 0.5  # hardcoded weight
 # HHI computation uses raw values with no configurable threshold
 ```
 

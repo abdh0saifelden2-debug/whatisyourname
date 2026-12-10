@@ -34,7 +34,9 @@ Before calling `interpolate_statement_to_daily()`, forward-fill the raw statemen
 for col in ncols:
     filing_col = f"{col}_filing"
     if filing_col not in cache.columns:
-        _raw = si[col].reindex(cache.index.union(si.index).sort_values()).ffill().reindex(cache.index)
+        _raw = (
+            si[col].reindex(cache.index.union(si.index).sort_values()).ffill().reindex(cache.index)
+        )
         cache[filing_col] = _raw
 ```
 

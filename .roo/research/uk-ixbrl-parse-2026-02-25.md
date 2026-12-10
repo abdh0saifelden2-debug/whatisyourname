@@ -80,7 +80,7 @@ from lxml import etree as ET
 from ixbrl_parse.ixbrl import parse
 
 # Parse an iXBRL file
-tree = ET.parse('accts.html')
+tree = ET.parse("accts.html")
 ixbrl = parse(tree)
 
 # Get data in various formats
@@ -270,6 +270,7 @@ The mapping will need to handle multiple taxonomy variants.
 ```python
 # VERBATIM from yfinance -- fetch UK OHLCV
 import yfinance as yf
+
 df = yf.download("BP.L", period="5y", auto_adjust=False, progress=False)
 ```
 **Ticker suffix for UK**: `.L`
@@ -280,6 +281,7 @@ df = yf.download("BP.L", period="5y", auto_adjust=False, progress=False)
 ```python
 # VERBATIM from wbgapi -- fetch UK macro indicators
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
     economy="GBR",

@@ -22,7 +22,7 @@ Great Expectations defines data quality checks as JSON-serializable "expectation
 # GE approach: declarative expectations stored as JSON
 {
     "expectation_type": "expect_column_values_to_be_between",
-    "kwargs": {"column": "revenue", "min_value": 0, "max_value": 1e12}
+    "kwargs": {"column": "revenue", "min_value": 0, "max_value": 1e12},
 }
 ```
 
@@ -63,7 +63,7 @@ GE separates the validation engine from the data source. Validators receive a ba
 Deepchecks' `conftest.py` uses session-scoped fixtures that load real datasets (iris, diabetes), split them, fit a model, and make the fitted model available to all tests. This avoids re-fitting models in each test:
 
 ```python
-@pytest.fixture(scope='session')
+@pytest.fixture(scope="session")
 def diabetes_model(diabetes):
     clf = GradientBoostingRegressor(random_state=0)
     train, _ = diabetes
@@ -74,9 +74,10 @@ def diabetes_model(diabetes):
 **What we can adopt:** For Layer 3 temporal model tests, create a session-scoped fixture that runs forecasting on the golden AAPL cache once, then reuses the `ForecastResult` across all downstream tests (MC, conformal, prediction aggregator). This converts a 5-minute test suite into a 30-second one.
 
 ```python
-@pytest.fixture(scope='session')
+@pytest.fixture(scope="session")
 def aapl_forecast(aapl_cache):
     from operator1.models.forecasting import run_forecasting
+
     _, result = run_forecasting(aapl_cache, extra_variables=[...])
     return result
 ```
@@ -86,7 +87,7 @@ def aapl_forecast(aapl_cache):
 Deepchecks uses PyHamcrest matchers (`close_to`, `greater_than`, `has_entries`) instead of raw `assert`. This produces much more readable test output on failure:
 
 ```python
-assert_that(result['scores']['f1_score']['Origin'], close_to(0.94, 0.05))
+assert_that(result["scores"]["f1_score"]["Origin"], close_to(0.94, 0.05))
 ```
 
 **What we can adopt:** Use `pytest.approx()` (built-in, no extra dependency) for numerical range checks. For structured dict checks, use helper functions that produce informative failure messages.
@@ -162,13 +163,16 @@ def test_get_number_of_all_pandas_missed_values(dataset, expected_missed):
 **What we can adopt:** For fault injection tests, use parametrized test cases instead of separate test functions. One parametrized test for "FH with partial data" covers 5 edge cases in 10 lines:
 
 ```python
-@pytest.mark.parametrize("missing_cols,expected_min", [
-    ([], 40),                      # full data
-    (["revenue"], 20),             # missing profitability input
-    (["close", "volume"], 15),     # no OHLCV
-    (["current_ratio"], 25),       # missing liquidity
-    (["total_assets"], 10),        # missing solvency
-])
+@pytest.mark.parametrize(
+    "missing_cols,expected_min",
+    [
+        ([], 40),  # full data
+        (["revenue"], 20),  # missing profitability input
+        (["close", "volume"], 15),  # no OHLCV
+        (["current_ratio"], 25),  # missing liquidity
+        (["total_assets"], 10),  # missing solvency
+    ],
+)
 def test_fh_with_missing_data(aapl_cache, missing_cols, expected_min):
     cache = aapl_cache.drop(columns=missing_cols, errors="ignore")
     _, result = compute_financial_health(cache)
@@ -186,7 +190,7 @@ def test_all_result_classes_serializable():
     """Every *Result dataclass should serialize without error."""
     for cls in discover_result_classes():
         instance = create_minimal_instance(cls)
-        d = instance.to_dict() if hasattr(instance, 'to_dict') else vars(instance)
+        d = instance.to_dict() if hasattr(instance, "to_dict") else vars(instance)
         json.dumps(d, default=str)  # Must be JSON-serializable
 ```
 
@@ -207,7 +211,9 @@ whylogs defines constraints as composable factories with human-readable names:
 builder.add_constraint(is_in_range(column_name="weight", lower=1.1, upper=3.2))
 builder.add_constraint(is_non_negative(column_name="legs"))
 builder.add_constraint(mean_between_range(column_name="age", lower=20, upper=80))
-builder.add_constraint(quantile_between_range(column_name="score", quantile=0.95, lower=0, upper=100))
+builder.add_constraint(
+    quantile_between_range(column_name="score", quantile=0.95, lower=0, upper=100)
+)
 ```
 
 Each constraint produces a report: `{name: "weight is in range [1.1,3.2]", passed: 0/1, failed: 1/0}`.
@@ -266,6 +272,7 @@ def test_profile_structure(snapshot):
     structure = extract_structure(profile)  # {key: type_name, nested...}
     assert structure == snapshot
 
+
 def test_profile_values(aapl_cache):
     # Range assertions for values (separate from structure test)
     assert profile["financial_health"]["latest_composite"] > 40
@@ -321,7 +328,8 @@ class PipelineRegressionParams:
     market_id: str
     expected: dict[str, tuple[float, float]]  # metric -> (min, max)
     expected_status: str = "completed"
-    
+
+
 AAPL_REGRESSION = PipelineRegressionParams(
     company="AAPL",
     market_id="us_sec_edgar",
@@ -347,6 +355,7 @@ def test_cache_column_count_regression(aapl_cache):
     """Cache should have ~400+ columns after feature engineering."""
     n_cols = len(aapl_cache.columns)
     assert n_cols > 350, f"Column count regressed: {n_cols} (expected >350)"
+
 
 def test_cache_nan_rate_regression(aapl_cache):
     """Core columns should have <20% NaN."""

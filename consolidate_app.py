@@ -19,8 +19,7 @@ def extract_file_from_branch(branch_name, file_path):
     # because git show branch:/absolute/path will always fail
     if os.path.isabs(file_path):
         raise ValueError(
-            "file_path must be relative to the repository root, not absolute. "
-            f"Got: {file_path}"
+            f"file_path must be relative to the repository root, not absolute. Got: {file_path}"
         )
 
     try:

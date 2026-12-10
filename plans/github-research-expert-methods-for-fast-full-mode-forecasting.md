@@ -85,8 +85,7 @@ From the v2 GitHub research: joblib's `Parallel(backend="threading")` is the rig
 from joblib import Parallel, delayed
 
 results = Parallel(n_jobs=4, backend="threading")(
-    delayed(_forecast_single_var)(var, series, tier, ...)
-    for var in available_vars
+    delayed(_forecast_single_var)(var, series, tier, ...) for var in available_vars
 )
 ```
 
@@ -100,7 +99,9 @@ Ray's object store lets workers access the cache DataFrame without serialization
 
 ```python
 import ray
+
 cache_ref = ray.put(cache)  # zero-copy shared memory
+
 
 @ray.remote
 def forecast_var(cache_ref, var_name):

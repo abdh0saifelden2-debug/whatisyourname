@@ -164,7 +164,7 @@ Alternatively, after Stage 2.F, we could re-run survival with a SPECIAL "post-fu
 
 ```python
 # In run_2_F_fusion(), after forward-fill:
-cache["company_survival_mode_flag"] = compute_company_survival_flag(cache, freq="Q")  
+cache["company_survival_mode_flag"] = compute_company_survival_flag(cache, freq="Q")
 # Use Q trigger set since ratios are now at Q-quality on the daily cache
 cache["survival_probability"] = compute_survival_probability(cache)
 cache = compute_hierarchy_weights(cache)
@@ -180,20 +180,50 @@ The `freq` parameter already exists. The per-frequency trigger selection needs t
 
 ```python
 _FREQ_TRIGGERS = {
-    "D": {"current_ratio", "debt_to_equity_abs", "drawdown_252d", 
-           "inst_flow_momentum", "inst_crowding", "conflict", "sanctions",
-           "merton_dd", "vol_of_vol_21d"},
-    "W": {"current_ratio", "debt_to_equity_abs", "drawdown_252d",
-           "conflict", "sanctions"},
-    "M": {"current_ratio", "debt_to_equity_abs", "drawdown_252d",
-           "conflict", "sanctions"},
-    "Q": {"current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d",
-           "conflict", "sanctions", "revenue_growth_yoy", "fh_altman_z_score",
-           "gross_margin"},
-    "S": {"current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d",
-           "conflict", "sanctions", "revenue_growth_yoy", "fh_altman_z_score"},
-    "A": {"current_ratio", "debt_to_equity_abs", "fcf_yield", "drawdown_252d",
-           "conflict", "sanctions", "revenue_growth_yoy", "fh_altman_z_score"},
+    "D": {
+        "current_ratio",
+        "debt_to_equity_abs",
+        "drawdown_252d",
+        "inst_flow_momentum",
+        "inst_crowding",
+        "conflict",
+        "sanctions",
+        "merton_dd",
+        "vol_of_vol_21d",
+    },
+    "W": {"current_ratio", "debt_to_equity_abs", "drawdown_252d", "conflict", "sanctions"},
+    "M": {"current_ratio", "debt_to_equity_abs", "drawdown_252d", "conflict", "sanctions"},
+    "Q": {
+        "current_ratio",
+        "debt_to_equity_abs",
+        "fcf_yield",
+        "drawdown_252d",
+        "conflict",
+        "sanctions",
+        "revenue_growth_yoy",
+        "fh_altman_z_score",
+        "gross_margin",
+    },
+    "S": {
+        "current_ratio",
+        "debt_to_equity_abs",
+        "fcf_yield",
+        "drawdown_252d",
+        "conflict",
+        "sanctions",
+        "revenue_growth_yoy",
+        "fh_altman_z_score",
+    },
+    "A": {
+        "current_ratio",
+        "debt_to_equity_abs",
+        "fcf_yield",
+        "drawdown_252d",
+        "conflict",
+        "sanctions",
+        "revenue_growth_yoy",
+        "fh_altman_z_score",
+    },
 }
 ```
 

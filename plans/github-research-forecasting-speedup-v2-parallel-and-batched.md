@@ -50,10 +50,12 @@ The key insight: `_forecast_local()` still processes series sequentially in Pyth
 # fugue-based parallel execution
 from fugue import transform
 
+
 def _forecast_group(df: pd.DataFrame) -> pd.DataFrame:
     model = AutoETS()
     model.fit(df["y"].values)
     return model.predict(h=horizon)
+
 
 result = transform(
     stacked_df,
@@ -92,8 +94,7 @@ joblib's `backend="threading"` uses ThreadPoolExecutor internally -- same as our
 from joblib import Parallel, delayed
 
 results = Parallel(n_jobs=4, backend="threading")(
-    delayed(_forecast_single_variable)(var_name, series, tier, ...)
-    for var_name in available_vars
+    delayed(_forecast_single_variable)(var_name, series, tier, ...) for var_name in available_vars
 )
 ```
 
@@ -155,10 +156,15 @@ from joblib import Parallel, delayed
 
 raw_results = Parallel(n_jobs=_n_workers, backend="threading", prefer="threads")(
     delayed(_forecast_single_variable)(
-        var_name, _extract_series(var_name),
+        var_name,
+        _extract_series(var_name),
         _get_tier_for_variable(var_name, tier_map),
-        max_horizon, random_state, _lstm_enabled,
-        _get_model_features, cache, extra_variables,
+        max_horizon,
+        random_state,
+        _lstm_enabled,
+        _get_model_features,
+        cache,
+        extra_variables,
     )
     for var_name in available_vars
 )
@@ -400,18 +406,15 @@ class MultiOutputLSTM(nn.Module):
             batch_first=True,
         )
         # Shared hidden -> per-variable per-horizon output
-        self.heads = nn.ModuleList([
-            nn.Linear(hidden_size, n_horizons)
-            for _ in range(n_variables)
-        ])
+        self.heads = nn.ModuleList([nn.Linear(hidden_size, n_horizons) for _ in range(n_variables)])
 
     def forward(self, x):
         # x: (n_variables, seq_len, 1)
         encoded, _ = self.encoder(x)  # (n_variables, seq_len, hidden)
         last_hidden = encoded[:, -1, :]  # (n_variables, hidden)
-        forecasts = torch.stack([
-            head(last_hidden[i]) for i, head in enumerate(self.heads)
-        ])  # (n_variables, n_horizons)
+        forecasts = torch.stack(
+            [head(last_hidden[i]) for i, head in enumerate(self.heads)]
+        )  # (n_variables, n_horizons)
         return forecasts
 ```
 
@@ -469,7 +472,7 @@ class MLForecast:
 4. **Direct multi-horizon alternative:** `max_horizon=N` trains N separate models, one per horizon. Avoids error accumulation:
 
 ```python
-mlf = MLForecast(models=[LGBMRegressor()], freq=1, lags=[1,5,21])
+mlf = MLForecast(models=[LGBMRegressor()], freq=1, lags=[1, 5, 21])
 mlf.fit(df, max_horizon=4)  # trains 4 models (1d, 5d, 21d, 252d)
 ```
 
@@ -553,15 +556,17 @@ def _fit_global_lightgbm(cache, available_vars, n_forecast, horizons):
         series = cache[var].dropna().values
         n = len(series)
         for i in range(21, n):  # need 21 lags
-            rows.append({
-                "var_id": var,
-                "lag_1": series[i-1],
-                "lag_5": series[i-5],
-                "lag_21": series[i-21],
-                "roll_mean_21": np.mean(series[max(0,i-21):i]),
-                "roll_std_21": np.std(series[max(0,i-21):i]),
-                "target": series[i],
-            })
+            rows.append(
+                {
+                    "var_id": var,
+                    "lag_1": series[i - 1],
+                    "lag_5": series[i - 5],
+                    "lag_21": series[i - 21],
+                    "roll_mean_21": np.mean(series[max(0, i - 21) : i]),
+                    "roll_std_21": np.std(series[max(0, i - 21) : i]),
+                    "target": series[i],
+                }
+            )
 
     df = pd.DataFrame(rows)
     df["var_id"] = df["var_id"].astype("category")

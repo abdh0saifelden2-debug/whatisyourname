@@ -113,8 +113,11 @@ if "close" in cache.columns and cache["close"].notna().sum() >= 252:
                     logger.info(
                         "Mean-reversion shrinkage at %s: trailing_12m=%.1f%%, "
                         "shrinkage=%.2f, pred_return=%.1f%%->%.1f%%",
-                        _h_label, _trailing_12m * 100, _shrinkage,
-                        _pred_return * 100, _adj_return * 100,
+                        _h_label,
+                        _trailing_12m * 100,
+                        _shrinkage,
+                        _pred_return * 100,
+                        _adj_return * 100,
                     )
 ```
 

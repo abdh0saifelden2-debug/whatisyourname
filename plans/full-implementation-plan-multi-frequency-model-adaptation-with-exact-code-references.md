@@ -15,6 +15,7 @@ Every model replaces hardcoded 252 with:
     from operator1.freq_constants import get_periods_per_year
     ann = get_periods_per_year()  # returns 252 for D, 52 for W, 4 for Q, etc.
 """
+
 import threading
 
 _freq_context = threading.local()
@@ -47,23 +48,30 @@ MIN_OBS = {
     "var": {"D": 50, "W": 20, "M": 0, "Q": 0, "A": 0},
 }
 
+
 def set_freq(freq: str) -> None:
     _freq_context.freq = freq.upper()
+
 
 def get_freq() -> str:
     return getattr(_freq_context, "freq", "D")
 
+
 def get_periods_per_year(freq: str | None = None) -> int:
     return PERIODS_PER_YEAR.get(freq or get_freq(), 252)
+
 
 def get_vol_annualization(freq: str | None = None) -> float:
     return VOL_ANNUALIZATION.get(freq or get_freq(), 252**0.5)
 
+
 def get_rolling_quarter(freq: str | None = None) -> int:
     return max(1, int(PERIODS_PER_QUARTER.get(freq or get_freq(), 63)))
 
+
 def get_rolling_year(freq: str | None = None) -> int:
     return max(1, get_periods_per_year(freq))
+
 
 def should_skip(model_name: str, freq: str | None = None) -> bool:
     f = freq or get_freq()
@@ -173,6 +181,7 @@ Before running each model in `run_single_frequency_pipeline()`, check `should_sk
 
 ```python
 from operator1.freq_constants import should_skip
+
 if should_skip("pattern_detector", freq):
     logger.info("[%s] Skipping pattern_detector (D-only model)", freq)
 else:
@@ -186,6 +195,7 @@ Add skip guards for freq-incompatible sub-stages. Example for 3.6 (pattern detec
 ```python
 def run_3_6_pattern(state):
     from operator1.freq_constants import should_skip, get_freq
+
     if should_skip("pattern_detector"):
         logger.info("Skipping pattern detection at freq=%s", get_freq())
         return
@@ -204,7 +214,7 @@ from operator1.freq_constants import get_periods_per_year
 H = cache.get("hurst_exponent", pd.Series(0.5, index=cache.index))
 H_latest = float(H.iloc[-1]) if H.notna().any() else 0.5
 ppy = get_periods_per_year()
-vol_annualized = vol_daily * (ppy ** H_latest)
+vol_annualized = vol_daily * (ppy**H_latest)
 ```
 
 Apply in: `advanced_methods.py`, `adaptive_model_params.py`, `monte_carlo.py`, `prediction_aggregator.py`, `copula.py`

@@ -172,8 +172,8 @@ For multi-day horizons (week/month/year), instead of iterating day-by-day with r
 for day_i in range(n_days):
     # Slice MC paths at step day_i
     step_returns = mc_paths[:, day_i]  # all 10K paths at this step
-    step_prices = last_close * np.exp(np.cumsum(mc_paths[:, :day_i+1], axis=1)[:, -1])
-    
+    step_prices = last_close * np.exp(np.cumsum(mc_paths[:, : day_i + 1], axis=1)[:, -1])
+
     candle_close = float(np.median(step_prices))
     candle_high = float(np.percentile(step_prices, 95))
     candle_low = float(np.percentile(step_prices, 5))

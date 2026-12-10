@@ -16,11 +16,13 @@ structures and a 149-line `if name == "..."` dispatch.
 Registrations are **code references**, not strings:
 
 ```python
-MODELS.register(Component(
-    name="fit_ets",
-    call=lambda data, **kw: fit_ets(data, n_forecast=kw.get("n_forecast", 21)),
-    input_kind="series",
-))
+MODELS.register(
+    Component(
+        name="fit_ets",
+        call=lambda data, **kw: fit_ets(data, n_forecast=kw.get("n_forecast", 21)),
+        input_kind="series",
+    )
+)
 ```
 
 ## Consequences

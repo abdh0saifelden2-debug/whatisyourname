@@ -1784,9 +1784,9 @@ Most variables come directly from the final 2-year cache DataFrame:
 current = cache.iloc[-1]
 
 # Historical aggregations
-historical_return = (cache['close'].iloc[-1] / cache['close'].iloc[0]) - 1
-max_drawdown = cache['drawdown_252d'].min()
-volatility_annualized = cache['volatility_21d'].mean() * np.sqrt(252)
+historical_return = (cache["close"].iloc[-1] / cache["close"].iloc[0]) - 1
+max_drawdown = cache["drawdown_252d"].min()
+volatility_annualized = cache["volatility_21d"].mean() * np.sqrt(252)
 ```
 
 **Step 2: Extract from Temporal Analysis Metadata**
@@ -1798,8 +1798,8 @@ Model performance metrics are stored during temporal analysis:
 accuracy_tier1 = 1 - mean(errors_by_tier[1][-20:])  # Last 20 days
 
 # From burn-out
-best_patterns = burn_out_results['best_patterns']
-iterations = burn_out_results['iterations_count']
+best_patterns = burn_out_results["best_patterns"]
+iterations = burn_out_results["iterations_count"]
 ```
 
 **Step 3: Extract from Prediction Outputs**
@@ -1819,7 +1819,7 @@ Linked variables come from aggregating peer/competitor caches:
 ```python
 # Sector median
 sector_peers_caches = [c for c in linked_caches if c.sector == target.sector]
-sector_median_return = np.median([c['return_21d'].iloc[-1] for c in sector_peers_caches])
+sector_median_return = np.median([c["return_21d"].iloc[-1] for c in sector_peers_caches])
 ```
 
 **Step 5: Extract from FRED Cache**
@@ -1828,8 +1828,8 @@ Macro variables come from FRED:
 
 ```python
 # From country-specific FRED cache
-inflation_rate = fred_cache['inflation_rate'].iloc[-1]
-policy_rate = fred_cache['policy_rate'].iloc[-1]
+inflation_rate = fred_cache["inflation_rate"].iloc[-1]
+policy_rate = fred_cache["policy_rate"].iloc[-1]
 ```
 
 **Step 6: Compute Derived Profile Variables**
@@ -1838,13 +1838,13 @@ Some profile variables require additional computation:
 
 ```python
 # Regime breakdown
-regime_counts = cache['regime_label'].value_counts().to_dict()
+regime_counts = cache["regime_label"].value_counts().to_dict()
 
 # Survival episodes
-survival_episodes = detect_episodes(cache['company_survival_mode_flag'])
+survival_episodes = detect_episodes(cache["company_survival_mode_flag"])
 
 # Relative strength
-rel_strength = current['return_21d'] - sector_median_return
+rel_strength = current["return_21d"] - sector_median_return
 ```
 
 #### F.3) Complete Profile Structure Template
@@ -2345,16 +2345,16 @@ Example pseudo-interface:
 
 ```python
 profile = fetch_profile(isin)
-quotes  = fetch_quotes(isin, start, end)
-inc     = fetch_income_statement(isin, start_period, end_period)
-bs      = fetch_balance_sheet(isin, start_period, end_period)
-cf      = fetch_cashflow_statement(isin, start_period, end_period)
+quotes = fetch_quotes(isin, start, end)
+inc = fetch_income_statement(isin, start_period, end_period)
+bs = fetch_balance_sheet(isin, start_period, end_period)
+cf = fetch_cashflow_statement(isin, start_period, end_period)
 
 profile_norm = normalize_profile(profile)
-quotes_norm  = normalize_quotes(quotes)
-inc_norm     = normalize_income(inc)
-bs_norm      = normalize_balance_sheet(bs)
-cf_norm      = normalize_cashflow(cf)
+quotes_norm = normalize_quotes(quotes)
+inc_norm = normalize_income(inc)
+bs_norm = normalize_balance_sheet(bs)
+cf_norm = normalize_cashflow(cf)
 ```
 
 #### 3.2 Canonical field dictionary

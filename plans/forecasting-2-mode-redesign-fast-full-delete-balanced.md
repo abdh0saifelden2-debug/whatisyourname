@@ -12,11 +12,11 @@ if _mode == "express":
     _fast_tiers = {3, 4, 5}
     _lstm_enabled = False
 elif _mode == "full":
-    _fast_tiers = set()           # no fast path
-    _lstm_enabled = True          # SLOW: 30-60s per var, sequential
+    _fast_tiers = set()  # no fast path
+    _lstm_enabled = True  # SLOW: 30-60s per var, sequential
 else:  # balanced
     _fast_tiers = {3, 4, 5}
-    _lstm_enabled = False         # IDENTICAL TO EXPRESS
+    _lstm_enabled = False  # IDENTICAL TO EXPRESS
 ```
 
 **Problems:**
@@ -70,8 +70,8 @@ if _mode == "fast":
     _parallel = False
 else:  # full
     _fast_tiers = set()  # all vars go through cascade
-    _use_lstm = True     # batched multi-output LSTM
-    _parallel = True     # parallel per-variable cascade
+    _use_lstm = True  # batched multi-output LSTM
+    _parallel = True  # parallel per-variable cascade
 ```
 
 ### Change 2: Extract `_forecast_single_variable()` for parallel execution
@@ -95,6 +95,7 @@ In full mode, run `_forecast_single_variable()` in parallel:
 ```python
 if _parallel:
     from concurrent.futures import ThreadPoolExecutor, as_completed
+
     with ThreadPoolExecutor(max_workers=_n_workers) as pool:
         futures = {
             pool.submit(_forecast_single_variable, var_name, ...): var_name
@@ -106,8 +107,7 @@ if _parallel:
 else:
     # Fast mode: sequential (already fast enough at ~13s)
     raw_results = {
-        var_name: _forecast_single_variable(var_name, ...)
-        for var_name in available_vars
+        var_name: _forecast_single_variable(var_name, ...) for var_name in available_vars
     }
 
 # Phase 2: sequential post-processing for ALL modes

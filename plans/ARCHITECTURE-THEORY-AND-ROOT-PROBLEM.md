@@ -131,8 +131,16 @@ So `forecasts.get("return_5d", {})` always returns `{}`, `val` is always `None`,
 to the hardcoded grade table:
 
 ```python
-_grade_alpha = {"A+": 0.08, "A": 0.06, "B+": 0.03, "B": 0.01,
-                "C+": -0.005, "C": -0.015, "D": -0.04, "F": -0.08}
+_grade_alpha = {
+    "A+": 0.08,
+    "A": 0.06,
+    "B+": 0.03,
+    "B": 0.01,
+    "C+": -0.005,
+    "C": -0.015,
+    "D": -0.04,
+    "F": -0.08,
+}
 ```
 
 The same dead read is in `fusion.py` path at `engine.py:1809`

@@ -29,7 +29,7 @@ quantiles = [0.05, 0.25, 0.50, 0.75, 0.95]
 quantile_forecasts = {}
 
 for q in quantiles:
-    model = GradientBoostingRegressor(loss='quantile', alpha=q, n_estimators=100)
+    model = GradientBoostingRegressor(loss="quantile", alpha=q, n_estimators=100)
     model.fit(X_train, y_train)
     quantile_forecasts[q] = model.predict(X_latest)
 
@@ -61,14 +61,14 @@ Instead of predicting a single number, predict the **parameters of a probability
 from sklearn.ensemble import GradientBoostingRegressor
 
 # Train two models: one for mean, one for variance
-mean_model = GradientBoostingRegressor(loss='squared_error')
+mean_model = GradientBoostingRegressor(loss="squared_error")
 mean_model.fit(X_train, y_train)
 mu = mean_model.predict(X_latest)
 
 # Variance model: train on squared residuals
 residuals = y_train - mean_model.predict(X_train)
-var_model = GradientBoostingRegressor(loss='squared_error')
-var_model.fit(X_train, residuals ** 2)
+var_model = GradientBoostingRegressor(loss="squared_error")
+var_model.fit(X_train, residuals**2)
 sigma2 = max(var_model.predict(X_latest), 1e-6)
 
 # Bounds: mu +/- z * sqrt(sigma2)
@@ -99,6 +99,7 @@ subject to  lower_bound <= forecast <= upper_bound
 ```python
 from scipy.optimize import minimize
 
+
 def objective(forecast, last_close, momentum, model_pred, iv_half_width):
     # Multi-objective: balance model accuracy + momentum + mean reversion
     model_loss = (forecast - model_pred) ** 2
@@ -106,11 +107,13 @@ def objective(forecast, last_close, momentum, model_pred, iv_half_width):
     mean_rev_loss = (forecast - last_close) ** 2 * 0.1  # penalize extreme moves
     return model_loss + momentum_loss + mean_rev_loss
 
+
 result = minimize(
-    objective, x0=model_pred,
+    objective,
+    x0=model_pred,
     args=(last_close, momentum_5d, model_pred, iv_half_width),
     bounds=[(lower_bound, upper_bound)],  # BANDS AS CONSTRAINTS
-    method='L-BFGS-B'
+    method="L-BFGS-B",
 )
 optimal_forecast = result.x[0]
 ```
@@ -161,17 +164,34 @@ weights /= weights.sum()
 
 # Step 3: Scenario-weighted forecast
 point = last_close * np.average(mc_paths, weights=weights)
-p5 = last_close * np.percentile(mc_paths, 5)   # NOT weighted -- worst case
+p5 = last_close * np.percentile(mc_paths, 5)  # NOT weighted -- worst case
 p95 = last_close * np.percentile(mc_paths, 95)  # NOT weighted -- best case
 
 # Step 4: Scenario decomposition for the profile
 scenarios = [
-    {"label": "bull", "prob": weights[mc_paths > np.percentile(mc_paths, 75)].sum(),
-     "target": last_close * np.average(mc_paths[mc_paths > np.percentile(mc_paths, 75)])},
-    {"label": "base", "prob": weights[(mc_paths >= np.percentile(mc_paths, 25)) & (mc_paths <= np.percentile(mc_paths, 75))].sum(),
-     "target": last_close * np.average(mc_paths[(mc_paths >= np.percentile(mc_paths, 25)) & (mc_paths <= np.percentile(mc_paths, 75))])},
-    {"label": "bear", "prob": weights[mc_paths < np.percentile(mc_paths, 25)].sum(),
-     "target": last_close * np.average(mc_paths[mc_paths < np.percentile(mc_paths, 25)])},
+    {
+        "label": "bull",
+        "prob": weights[mc_paths > np.percentile(mc_paths, 75)].sum(),
+        "target": last_close * np.average(mc_paths[mc_paths > np.percentile(mc_paths, 75)]),
+    },
+    {
+        "label": "base",
+        "prob": weights[
+            (mc_paths >= np.percentile(mc_paths, 25)) & (mc_paths <= np.percentile(mc_paths, 75))
+        ].sum(),
+        "target": last_close
+        * np.average(
+            mc_paths[
+                (mc_paths >= np.percentile(mc_paths, 25))
+                & (mc_paths <= np.percentile(mc_paths, 75))
+            ]
+        ),
+    },
+    {
+        "label": "bear",
+        "prob": weights[mc_paths < np.percentile(mc_paths, 25)].sum(),
+        "target": last_close * np.average(mc_paths[mc_paths < np.percentile(mc_paths, 25)]),
+    },
 ]
 ```
 
@@ -190,33 +210,31 @@ When a stock approaches ATH (upper boundary) or major support (lower boundary), 
 **Implementation:**
 
 ```python
-def reflected_brownian_forecast(
-    last_close, mu, sigma, upper_barrier, lower_barrier, horizon_days
-):
+def reflected_brownian_forecast(last_close, mu, sigma, upper_barrier, lower_barrier, horizon_days):
     """Forecast with reflecting barriers at ATH and support."""
     # Method of images (Karlin & Taylor 1975)
     # The PDF at time t is a sum of Gaussian PDFs reflected at each barrier
-    
+
     dt = horizon_days / 252.0
     drift = mu * dt
     vol = sigma * np.sqrt(dt)
-    
+
     # Generate paths with reflection
     n_paths = 10000
     paths = np.zeros(n_paths)
     price = last_close
-    
+
     for day in range(horizon_days):
         shock = np.random.normal(mu / 252, sigma / np.sqrt(252), n_paths)
         paths = paths + shock * price
-        
+
         # Reflect at barriers
         above = (price + paths) > upper_barrier
         paths[above] = 2 * (upper_barrier - price) - paths[above]
-        
+
         below = (price + paths) < lower_barrier
         paths[below] = 2 * (lower_barrier - price) - paths[below]
-    
+
     final_prices = price + paths
     return np.median(final_prices), np.percentile(final_prices, 5), np.percentile(final_prices, 95)
 ```
@@ -239,19 +257,19 @@ Instead of picking one model or blending deterministically, treat model selectio
 def bayesian_model_average(model_forecasts, model_rmses):
     """BMA: weight models by their likelihood (inverse RMSE ^ 2)."""
     # Log-likelihood proxy: -0.5 * (1/rmse^2)
-    log_likes = [-0.5 / (rmse ** 2 + 1e-8) for rmse in model_rmses]
+    log_likes = [-0.5 / (rmse**2 + 1e-8) for rmse in model_rmses]
     # Normalize to posterior weights
     max_ll = max(log_likes)
     weights = np.exp([ll - max_ll for ll in log_likes])
     weights /= weights.sum()
-    
+
     # Posterior predictive: mixture of Gaussians
     mu = sum(w * f for w, f in zip(weights, model_forecasts))
     # Variance = within-model variance + between-model variance
-    within_var = sum(w * rmse ** 2 for w, rmse in zip(weights, model_rmses))
+    within_var = sum(w * rmse**2 for w, rmse in zip(weights, model_rmses))
     between_var = sum(w * (f - mu) ** 2 for w, f in zip(weights, model_forecasts))
     total_var = within_var + between_var
-    
+
     sigma = np.sqrt(total_var)
     return mu, mu - 1.645 * sigma, mu + 1.645 * sigma
 ```

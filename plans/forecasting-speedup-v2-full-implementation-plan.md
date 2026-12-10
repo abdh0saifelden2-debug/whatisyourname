@@ -123,7 +123,7 @@ def _forecast_single_variable(
     # Feature extraction needs these:
     cache_columns: list[str],
     multivariate_df: pd.DataFrame | None,  # pre-extracted for VAR
-    feature_df: pd.DataFrame | None,       # pre-extracted for Tree
+    feature_df: pd.DataFrame | None,  # pre-extracted for Tree
     has_returns: bool,
     regime_data: dict | None,  # pre-extracted regime columns
 ) -> dict:
@@ -170,7 +170,8 @@ def _forecast_single_variable(
     if tier in ("tier1", "tier2"):
         if regime_data is not None:
             fcast, met = fit_kalman_per_regime(
-                series, regime_data["labels"],
+                series,
+                regime_data["labels"],
                 regime_probs=regime_data.get("probs"),
                 n_forecast=max_horizon,
             )
@@ -213,7 +214,10 @@ def _forecast_single_variable(
     # Tree ensemble
     if best_forecast is None and feature_df is not None and not feature_df.empty:
         fcast, met = fit_tree_ensemble(
-            feature_df, var_name, n_forecast=max_horizon, random_state=random_state,
+            feature_df,
+            var_name,
+            n_forecast=max_horizon,
+            random_state=random_state,
         )
         met.variable = var_name
         metrics_list.append(met)
@@ -236,8 +240,15 @@ def _forecast_single_variable(
     # Burnout refinement (only for Kalman)
     if best_forecast is not None and best_model_name == "kalman":
         burnout_fcast, burnout_met = _burnout_refit(series, fit_kalman, n_forecast=max_horizon)
-        if (burnout_fcast is not None and not np.isnan(burnout_met.rmse)
-                and (best_metrics is None or np.isnan(best_metrics.rmse) or burnout_met.rmse < best_metrics.rmse)):
+        if (
+            burnout_fcast is not None
+            and not np.isnan(burnout_met.rmse)
+            and (
+                best_metrics is None
+                or np.isnan(best_metrics.rmse)
+                or burnout_met.rmse < best_metrics.rmse
+            )
+        ):
             best_forecast = burnout_fcast
             best_model_name = f"{best_model_name}_burnout"
             best_metrics = burnout_met
@@ -258,10 +269,7 @@ def _forecast_single_variable(
 def _build_horizon_dict(forecast, horizons):
     if forecast is None:
         return {}
-    return {
-        label: float(forecast[min(h - 1, len(forecast) - 1)])
-        for label, h in horizons.items()
-    }
+    return {label: float(forecast[min(h - 1, len(forecast) - 1)]) for label, h in horizons.items()}
 ```
 
 ---
@@ -296,14 +304,21 @@ for var_name in available_vars:
     if tier in ("tier1", "tier2"):
         _regime_labels_arr = cache.get("regime_label")
         if _regime_labels_arr is not None and has_returns:
-            _rl = _regime_labels_arr.values if hasattr(_regime_labels_arr, "values") else _regime_labels_arr
+            _rl = (
+                _regime_labels_arr.values
+                if hasattr(_regime_labels_arr, "values")
+                else _regime_labels_arr
+            )
             _rp = None
             _prob_cols = [c for c in cache.columns if c.startswith("regime_hmm_prob_")]
             if _prob_cols and len(cache) > 0:
                 _last_probs = cache[_prob_cols].iloc[-1]
                 _regime_map = {0: "bull", 1: "bear", 2: "high_vol", 3: "low_vol"}
-                _rp = {_regime_map.get(i, str(i)): float(_last_probs.iloc[i])
-                       for i in range(len(_last_probs)) if not np.isnan(_last_probs.iloc[i])}
+                _rp = {
+                    _regime_map.get(i, str(i)): float(_last_probs.iloc[i])
+                    for i in range(len(_last_probs))
+                    if not np.isnan(_last_probs.iloc[i])
+                }
             regime_data = {"labels": _rl, "probs": _rp}
 
     _var_data[var_name] = {
@@ -367,9 +382,12 @@ else:
     for var_name in available_vars:
         vd = _var_data[var_name]
         raw_results_dict[var_name] = _forecast_single_variable(
-            var_name=var_name, series=vd["series"],
-            tier=vd["tier"], max_horizon=max_horizon,
-            tier_num=vd["tier_num"], fast_tiers=_fast_tiers,
+            var_name=var_name,
+            series=vd["series"],
+            tier=vd["tier"],
+            max_horizon=max_horizon,
+            tier_num=vd["tier_num"],
+            fast_tiers=_fast_tiers,
             fast_path_excluded=_fast_path_excluded,
             lstm_enabled=_lstm_enabled,
             distributional_vars=_distributional_vars,
@@ -382,7 +400,9 @@ else:
         )
 
 # Merge model flags
-kalman_attempted = any(r.get("model_flags", {}).get("kalman_failed") for r in raw_results_dict.values())
+kalman_attempted = any(
+    r.get("model_flags", {}).get("kalman_failed") for r in raw_results_dict.values()
+)
 # ... etc for var_attempted, lstm_attempted, tree_attempted ...
 
 # Phase B: Sequential post-processing (reads cache, writes to result)

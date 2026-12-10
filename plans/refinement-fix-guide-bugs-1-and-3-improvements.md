@@ -11,8 +11,10 @@
 Line 1441 in `derived_variables.py` has a complex COGS scaling expression:
 
 ```python
-_cogs_for_ccc = (_ttm_rev.astype(float) - _ttm_gp.astype(float) * 
-    (_ttm_rev / revenue.where(revenue.abs() > eps)).fillna(1.0)).clip(lower=eps)
+_cogs_for_ccc = (
+    _ttm_rev.astype(float)
+    - _ttm_gp.astype(float) * (_ttm_rev / revenue.where(revenue.abs() > eps)).fillna(1.0)
+).clip(lower=eps)
 ```
 
 This scales daily gross_profit to TTM level via `GP_daily * (TTM_Rev / Daily_Rev)`, then subtracts from TTM_Rev. It's mathematically valid but:
@@ -119,12 +121,15 @@ if state.target_holders:
             except Exception:
                 pass
         from operator1.models.ownership_contagion import (
-            compute_ownership_contagion, inject_contagion_into_cache,
+            compute_ownership_contagion,
+            inject_contagion_into_cache,
             get_ownership_edge_weights,
         )
+
         state.contagion_result = compute_ownership_contagion(
             target_holders=state.target_holders,
-            competitor_holders=_comp_holders, cache=cache,
+            competitor_holders=_comp_holders,
+            cache=cache,
         )
         if state.contagion_result and state.contagion_result.available:
             cache = inject_contagion_into_cache(cache, state.contagion_result)
@@ -132,10 +137,13 @@ if state.target_holders:
             _ow = get_ownership_edge_weights(state.contagion_result)
             if _ow and state.graph_risk_result:
                 from operator1.models.graph_risk import compute_graph_risk_metrics as _grc
+
                 state.graph_risk_result = _grc(
                     target_isin=state.target_profile.get("isin", ticker),
-                    relationships=rel_dicts, edge_weights=_ow,
-                    target_cache=cache, linked_caches=state.linked_caches or None,
+                    relationships=rel_dicts,
+                    edge_weights=_ow,
+                    target_cache=cache,
+                    linked_caches=state.linked_caches or None,
                 )
     except Exception:
         pass

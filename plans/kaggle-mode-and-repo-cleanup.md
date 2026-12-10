@@ -243,7 +243,7 @@ for f in _COPY_FILES:
     p = REPO_ROOT / f
     if p.is_file():
         digest.update(f.encode())
-        digest.update(p.read_bytes())          # <-- was missing
+        digest.update(p.read_bytes())  # <-- was missing
 ```
 
 ```python
@@ -386,17 +386,35 @@ print("Installing Operator 1 extras (image already has numpy/pandas/torch)...", 
 REQ = "requirements-kaggle.txt"
 if pathlib.Path(REQ).exists():
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q",
-         "--timeout", "300", "--retries", "3", "--no-input", "-r", REQ],
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-q",
+            "--timeout",
+            "300",
+            "--retries",
+            "3",
+            "--no-input",
+            "-r",
+            REQ,
+        ],
         check=False,
     )
 else:
     # Fallback to the laptop's staged files if the Kaggle subset is missing.
-    for stage in ("requirements/stage1-core.txt", "requirements/stage2-ml.txt",
-                  "requirements/stage3-deeplearning.txt", "requirements/stage4-wrappers.txt"):
+    for stage in (
+        "requirements/stage1-core.txt",
+        "requirements/stage2-ml.txt",
+        "requirements/stage3-deeplearning.txt",
+        "requirements/stage4-wrappers.txt",
+    ):
         if pathlib.Path(stage).exists():
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q",
-                            "--timeout", "300", "-r", stage], check=False)
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-q", "--timeout", "300", "-r", stage],
+                check=False,
+            )
 ```
 
 Also **verify the install** instead of assuming it worked — a missing optional is
@@ -417,8 +435,13 @@ This turns a silent 40-minute failure into an exit code the poller can report.
 **File: `kaggle_runner.py`**
 
 ```python
-_PUBLISH_ALLOW = ("company_profile.json", "estimation_coverage.json",
-                  "data_quality_report.json", "report")
+_PUBLISH_ALLOW = (
+    "company_profile.json",
+    "estimation_coverage.json",
+    "data_quality_report.json",
+    "report",
+)
+
 
 def _publish_artifacts(artifacts_dir: Path, target: Path = Path("cache")) -> list[str]:
     """Copy a finished kernel's outputs into the dashboard's cache/.
@@ -440,9 +463,16 @@ def _publish_artifacts(artifacts_dir: Path, target: Path = Path("cache")) -> lis
         published.append(name)
     if published:
         (KAGGLE_DIR / "last_published.json").write_text(
-            json.dumps({"at": datetime.now().astimezone().isoformat(),
-                        "from": str(artifacts_dir), "files": published}, indent=2),
-            encoding="utf-8")
+            json.dumps(
+                {
+                    "at": datetime.now().astimezone().isoformat(),
+                    "from": str(artifacts_dir),
+                    "files": published,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
     return published
 ```
 
@@ -466,8 +496,7 @@ def _report_sources() -> list[Path]:
     sources = [Path("cache")]
     kdir = Path("cache/kaggle")
     if kdir.is_dir():
-        cands = [c for c in kdir.iterdir()
-                 if c.is_dir() and (c / "company_profile.json").exists()]
+        cands = [c for c in kdir.iterdir() if c.is_dir() and (c / "company_profile.json").exists()]
         cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         sources.extend(cands)
     return sources

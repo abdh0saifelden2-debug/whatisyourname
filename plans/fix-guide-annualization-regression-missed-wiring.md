@@ -25,12 +25,22 @@ Multiplying by 252 on daily data makes every ratio WORSE than the original broke
 ```python
 # BEFORE (WRONG):
 _ANNUALIZE_MULT: dict[str, float] = {
-    "D": 252.0, "W": 52.0, "M": 12.0, "Q": 4.0, "S": 2.0, "A": 1.0,
+    "D": 252.0,
+    "W": 52.0,
+    "M": 12.0,
+    "Q": 4.0,
+    "S": 2.0,
+    "A": 1.0,
 }
 
 # AFTER (CORRECT):
 _ANNUALIZE_MULT: dict[str, float] = {
-    "D": 1.0, "W": 1.0, "M": 1.0, "Q": 4.0, "S": 2.0, "A": 1.0,
+    "D": 1.0,
+    "W": 1.0,
+    "M": 1.0,
+    "Q": 4.0,
+    "S": 2.0,
+    "A": 1.0,
 }
 ```
 
@@ -70,7 +80,7 @@ _annualize = {"D": 1.0, "W": 1.0, "M": 1.0, "Q": 4.0, "S": 2.0, "A": 1.0}
 
 ```python
 # BEFORE (WRONG):
-_months_in_period = {"A": 12.0, "S": 6.0, "Q": 3.0, "M": 1.0, "W": 7/30, "D": 1/30}
+_months_in_period = {"A": 12.0, "S": 6.0, "Q": 3.0, "M": 1.0, "W": 7 / 30, "D": 1 / 30}
 
 # AFTER (CORRECT):
 _months_in_period = {"A": 12.0, "S": 6.0, "Q": 3.0, "M": 1.0, "W": 1.0, "D": 12.0}

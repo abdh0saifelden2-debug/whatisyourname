@@ -57,10 +57,12 @@ The `_CURRENT_FREQ` global was already replaced with `threading.local` (`_freq_c
 
 ```python
 import threading
+
 _freq_context = threading.local()
 
+
 def _get_freq() -> str:
-    return getattr(_freq_context, 'freq', 'D')
+    return getattr(_freq_context, "freq", "D")
 ```
 
 Verified: new threads get default "D", setting freq in one thread doesn't affect others.
@@ -114,17 +116,18 @@ Replace sequential `run_2_A_annual`, `run_2_Q_quarterly`, etc. with a parallel d
 ```python
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+
 def run_2_wave1_native(state: PipelineState) -> None:
     """2.W1: Run A/Q/S pipelines in parallel (native filing frequencies)."""
     logger.info("Stage 2.W1: Wave 1 -- native freq pipelines in parallel")
-    
+
     freqs = state.load_mf_frequencies()
     native_freqs = [f for f in freqs if f in ("A", "Q", "S")]
-    
+
     if not native_freqs:
         logger.info("No native frequencies to run")
         return
-    
+
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {}
         for freq in native_freqs:
@@ -132,7 +135,7 @@ def run_2_wave1_native(state: PipelineState) -> None:
             if resampled is None:
                 continue
             futures[pool.submit(_run_freq_isolated, state, freq, resampled)] = freq
-        
+
         for future in as_completed(futures):
             freq = futures[future]
             try:
@@ -145,10 +148,10 @@ def run_2_wave1_native(state: PipelineState) -> None:
 def run_2_wave2_interpolated(state: PipelineState) -> None:
     """2.W2: Run M/W/D pipelines in parallel (interpolated frequencies)."""
     logger.info("Stage 2.W2: Wave 2 -- interpolated freq pipelines in parallel")
-    
+
     freqs = state.load_mf_frequencies()
     interp_freqs = [f for f in freqs if f in ("M", "W", "D")]
-    
+
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {}
         for freq in interp_freqs:
@@ -156,7 +159,7 @@ def run_2_wave2_interpolated(state: PipelineState) -> None:
             if resampled is None:
                 continue
             futures[pool.submit(_run_freq_isolated, state, freq, resampled)] = freq
-        
+
         for future in as_completed(futures):
             freq = futures[future]
             try:
@@ -169,7 +172,7 @@ def run_2_wave2_interpolated(state: PipelineState) -> None:
 def _run_freq_isolated(state, freq, resampled):
     """Run a single frequency pipeline in an isolated thread."""
     from operator1.steps.multi_frequency_runner import run_single_frequency_pipeline
-    
+
     # Load cascading context from prior frequency (if available)
     frequencies = state.load_mf_frequencies()
     idx = frequencies.index(freq) if freq in frequencies else -1
@@ -177,14 +180,15 @@ def _run_freq_isolated(state, freq, resampled):
     if idx > 0:
         prior_freq = frequencies[idx - 1]
         prior_context = state.load_mf_context(prior_freq)
-    
+
     secrets = {}
     try:
         from operator1.secrets_loader import load_secrets
+
         secrets = load_secrets()
     except Exception:
         pass
-    
+
     result = run_single_frequency_pipeline(
         resampled=resampled,
         prior_context=prior_context,
@@ -193,7 +197,7 @@ def _run_freq_isolated(state, freq, resampled):
         ticker=state.company,
         skip_models=False,
     )
-    
+
     # Save to disk (unique file paths per freq -- no contention)
     state.save_mf_result(freq, result)
     state.save_mf_context(freq, result.context_for_next)
@@ -216,7 +220,7 @@ STAGE_2_FREQ_SUBSTAGES = [
 # New (parallel waves):
 STAGE_2_FREQ_SUBSTAGES = [
     ("2.0", run_2_0_resample_prep),
-    ("2.W1", run_2_wave1_native),       # A + Q + S in parallel
+    ("2.W1", run_2_wave1_native),  # A + Q + S in parallel
     ("2.W2", run_2_wave2_interpolated),  # M + W + D in parallel
     ("2.F", run_2_F_fusion),
 ]
@@ -226,10 +230,10 @@ STAGE_2_FREQ_SUBSTAGES = [
 
 ```python
 # Replace individual freq entries with wave entries:
-("2.0", "Freq Pipeline: Resample Prep"),
-("2.W1", "Freq Pipeline: Wave 1 -- A/Q/S in parallel"),
-("2.W2", "Freq Pipeline: Wave 2 -- M/W/D in parallel"),
-("2.F", "Freq Pipeline: Fusion + forward-fill"),
+(("2.0", "Freq Pipeline: Resample Prep"),)
+(("2.W1", "Freq Pipeline: Wave 1 -- A/Q/S in parallel"),)
+(("2.W2", "Freq Pipeline: Wave 2 -- M/W/D in parallel"),)
+(("2.F", "Freq Pipeline: Fusion + forward-fill"),)
 ```
 
 ## Cascading Context in Parallel

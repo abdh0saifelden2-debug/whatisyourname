@@ -288,11 +288,13 @@ def propose_linked_entities(
                         name = v.get("name", "")
                         if name:
                             # Preserve full dict with market routing info
-                            entities.append({
-                                "name": str(name),
-                                "market_id": str(v.get("market_id", "")),
-                                "ticker": str(v.get("ticker", "")),
-                            })
+                            entities.append(
+                                {
+                                    "name": str(name),
+                                    "market_id": str(v.get("market_id", "")),
+                                    "ticker": str(v.get("ticker", "")),
+                                }
+                            )
                     elif isinstance(v, str):
                         entities.append(v)
                 if entities:
@@ -310,7 +312,8 @@ def propose_linked_entities(
 ```python
 # In the fallback at line 858:
 return self.propose_linked_entities(
-    target_profile, sector_hints=sector_hints,
+    target_profile,
+    sector_hints=sector_hints,
     available_markets=available_markets,
 )
 ```
@@ -323,6 +326,7 @@ return self.propose_linked_entities(
 @dataclass
 class LinkedEntity:
     """A resolved linked entity with match metadata and temporal context."""
+
     isin: str
     ticker: str
     name: str
@@ -342,10 +346,14 @@ class LinkedEntity:
 ```python
 progress["resolved"][group] = [
     {
-        "isin": e.isin, "ticker": e.ticker, "name": e.name,
-        "country": e.country, "sector": e.sector,
+        "isin": e.isin,
+        "ticker": e.ticker,
+        "name": e.name,
+        "country": e.country,
+        "sector": e.sector,
         "relationship_group": e.relationship_group,
-        "match_score": e.match_score, "market_cap": e.market_cap,
+        "match_score": e.match_score,
+        "market_cap": e.market_cap,
         "market_id": e.market_id,  # NEW
     }
     for e in resolved
@@ -377,12 +385,14 @@ def _resolve_entity_direct(
 
     # Validate market_id against registry
     from operator1.clients.pit_registry import MARKETS
+
     if market_id not in MARKETS:
         logger.debug("LLM returned unknown market_id '%s' for '%s'", market_id, name)
         return None
 
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         # Search by ticker first (more precise), then by name
@@ -393,7 +403,9 @@ def _resolve_entity_direct(
             entity.market_id = market_id
             logger.info(
                 "  Direct-routed: '%s' -> %s via %s (1 API call)",
-                name, entity.ticker or entity.isin, market_id,
+                name,
+                entity.ticker or entity.isin,
+                market_id,
             )
             return entity
 
@@ -419,13 +431,15 @@ Add available_markets to LLM call (around line 544-563):
 _available_markets = ""
 try:
     from operator1.clients.pit_registry import get_market_summary_for_llm
+
     _available_markets = get_market_summary_for_llm()
 except Exception:
     pass
 
 # ... then in the single-call path (line 561):
 proposals = llm_client.propose_linked_entities(
-    target_profile, sector_hints=sector_hints,
+    target_profile,
+    sector_hints=sector_hints,
     available_markets=_available_markets,
 )
 ```
@@ -464,14 +478,21 @@ for group in RELATIONSHIP_GROUPS:
         if entity_market_id:
             entity = _resolve_entity_direct(
                 {"name": name, "market_id": entity_market_id, "ticker": entity_ticker},
-                group, secrets, target_country, target_sector,
+                group,
+                secrets,
+                target_country,
+                target_sector,
             )
 
         # Path B: Fallback to cross-region search
         if entity is None:
             entity = _resolve_entity_cross_region(
-                name, group, pit_client, all_clients,
-                target_country, target_sector,
+                name,
+                group,
+                pit_client,
+                all_clients,
+                target_country,
+                target_sector,
             )
 
         group_calls += 1
@@ -494,12 +515,14 @@ if hasattr(ent, "market_id"):
 elif isinstance(ent, dict):
     _ent_market_id = ent.get("market_id", "")
 
-_all_linked.append({
-    "id": ent_id,
-    "name": getattr(ent, "name", "") if hasattr(ent, "name") else ent.get("name", ""),
-    "group": group_name,
-    "market_id": _ent_market_id,  # NEW
-})
+_all_linked.append(
+    {
+        "id": ent_id,
+        "name": getattr(ent, "name", "") if hasattr(ent, "name") else ent.get("name", ""),
+        "group": group_name,
+        "market_id": _ent_market_id,  # NEW
+    }
+)
 ```
 
 **4b. Modify `_fetch_linked_entity()`** (line 1893-1944):

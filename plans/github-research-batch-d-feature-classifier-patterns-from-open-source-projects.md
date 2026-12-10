@@ -59,6 +59,7 @@ sklearn's `VarianceThreshold` removes features where `variance < threshold`. Wit
 
 ```python
 from sklearn.feature_selection import VarianceThreshold
+
 sel = VarianceThreshold(threshold=0.01)
 X_reduced = sel.fit_transform(X)
 ```
@@ -119,10 +120,10 @@ featuretools models data as "entity sets" where entities can have different upda
 
 ```python
 ENTITY_MAP = {
-    "daily": ["return_1d", "close", "volume", "macd", ...],       # changes every day
-    "quarterly": ["current_ratio", "gross_margin", "PE", ...],     # changes at filing freq
-    "annual": ["gdp_growth", "inflation_rate", ...],               # changes yearly
-    "static": ["conflict_flag", "sector_score", "geo_hhi", ...],   # rarely changes
+    "daily": ["return_1d", "close", "volume", "macd", ...],  # changes every day
+    "quarterly": ["current_ratio", "gross_margin", "PE", ...],  # changes at filing freq
+    "annual": ["gdp_growth", "inflation_rate", ...],  # changes yearly
+    "static": ["conflict_flag", "sector_score", "geo_hhi", ...],  # rarely changes
 }
 ```
 
@@ -213,30 +214,54 @@ This is a richer classification than binary tick/periodic -- it tells WHICH temp
 
 from enum import Enum
 
+
 class FeatureClass(Enum):
-    TICK = "tick"          # changes most trading days
+    TICK = "tick"  # changes most trading days
     PERIODIC = "periodic"  # changes at filing frequency
-    STATIC = "static"      # changes rarely or never
+    STATIC = "static"  # changes rarely or never
+
 
 class FeatureClassifier:
     """Classify cache columns by temporal resolution for model routing.
-    
+
     Three classification methods, in priority order:
     1. Name-based heuristics (Pattern 8: entity map, instant)
     2. Suffix-based inference (Pattern 9/11/12: _zscore, _change, _percentile are TICK)
     3. Variance-based detection (Pattern 3/4: sklearn VarianceThreshold, for unknowns)
     """
-    
-    TICK_PREFIXES = ("return_", "log_return", "volatility_", "volume", "close_frac_diff",
-                     "macd", "rsi", "adx", "obv", "bb_", "sma_", "online_change",
-                     "sentiment_score", "benchmark_return")
-    
-    STATIC_PREFIXES = ("country_conflict", "company_conflict", "sanctions_flag",
-                       "fragile_state", "conflict_type", "geo_hhi", "china_revenue",
-                       "macro_quadrant", "fuzzy_protection", "fuzzy_sector")
-    
+
+    TICK_PREFIXES = (
+        "return_",
+        "log_return",
+        "volatility_",
+        "volume",
+        "close_frac_diff",
+        "macd",
+        "rsi",
+        "adx",
+        "obv",
+        "bb_",
+        "sma_",
+        "online_change",
+        "sentiment_score",
+        "benchmark_return",
+    )
+
+    STATIC_PREFIXES = (
+        "country_conflict",
+        "company_conflict",
+        "sanctions_flag",
+        "fragile_state",
+        "conflict_type",
+        "geo_hhi",
+        "china_revenue",
+        "macro_quadrant",
+        "fuzzy_protection",
+        "fuzzy_sector",
+    )
+
     TICK_SUFFIXES = ("_zscore_63d", "_percentile_252d", "_change_21d", "_regime_zscore")
-    
+
     def classify(self, col_name: str, series: pd.Series) -> FeatureClass:
         # 1. Name-based (instant, covers ~90% of known features)
         col_lower = col_name.lower()
@@ -244,11 +269,11 @@ class FeatureClassifier:
             return FeatureClass.TICK
         if any(col_lower.startswith(p) for p in self.STATIC_PREFIXES):
             return FeatureClass.STATIC
-        
+
         # 2. Suffix-based (normalized versions of periodic features ARE tick)
         if any(col_lower.endswith(s) for s in self.TICK_SUFFIXES):
             return FeatureClass.TICK
-        
+
         # 3. Variance-based (sklearn Pattern 3)
         recent = series.tail(63).dropna()
         if len(recent) < 10:
@@ -259,7 +284,7 @@ class FeatureClassifier:
         elif change_rate > 0.02:
             return FeatureClass.PERIODIC
         return FeatureClass.STATIC
-    
+
     def build_model_feature_sets(self, cache, extra_vars, filing_frequency="quarterly"):
         """Route features to model-appropriate subsets (sktime Pattern 10)."""
         tick, periodic_norm, static = [], [], []
@@ -280,14 +305,14 @@ class FeatureClassifier:
                     periodic_norm.append(var)
             else:
                 static.append(var)
-        
+
         return {
-            "lstm": tick,                         # TICK only (Pattern 7: stationary preferred)
-            "tree": tick + periodic_norm,          # TICK + normalized periodic (Pattern 5)
-            "var": [v for v in tick if ...],       # TICK + stationary (Pattern 10)
-            "kalman": [],                          # single variable (no extra features)
-            "baseline": [],                        # no features
-            "all": extra_vars,                     # backward compat
+            "lstm": tick,  # TICK only (Pattern 7: stationary preferred)
+            "tree": tick + periodic_norm,  # TICK + normalized periodic (Pattern 5)
+            "var": [v for v in tick if ...],  # TICK + stationary (Pattern 10)
+            "kalman": [],  # single variable (no extra features)
+            "baseline": [],  # no features
+            "all": extra_vars,  # backward compat
         }
 ```
 

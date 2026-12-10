@@ -46,8 +46,11 @@ append-only JSONL, best-effort, never able to fail a run.
 SCHEMA_VERSION = 1
 PROVENANCE_PATH = Path("cache") / "run_provenance.jsonl"
 
+
 def capture(
-    *, run_id: str = "", argv: list[str] | None = None,
+    *,
+    run_id: str = "",
+    argv: list[str] | None = None,
     extra: dict[str, Any] | None = None,
     path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -96,6 +99,7 @@ staged-runner block, and **not** inside any `try` that would swallow it:
 
 ```python
 from operator1.monitoring.provenance import capture as _capture_provenance
+
 _capture_provenance(run_id=os.path.basename(_run_dir), argv=sys.argv)
 ```
 
@@ -158,8 +162,9 @@ types we persist:
 # offending module and how to opt out.
 class RestrictedUnpickler(pickle.Unpickler): ...
 
+
 def restricted_load(fileobj_or_path) -> Any: ...
-def load_trusted(fileobj_or_path) -> Any: ...   # explicit escape hatch
+def load_trusted(fileobj_or_path) -> Any: ...  # explicit escape hatch
 ```
 
 Behaviour, taken from Qlib:
@@ -243,8 +248,9 @@ class Segments:
     one place to live: a training window must not include data from after the
     day being predicted.
     """
+
     train_start: pd.Timestamp
-    train_end: pd.Timestamp | None   # None = expanding window
+    train_end: pd.Timestamp | None  # None = expanding window
     valid: tuple[pd.Timestamp, pd.Timestamp] | None = None
 
     def train_slice(self, at: pd.Timestamp) -> slice: ...

@@ -109,21 +109,23 @@ def aapl_statements():
 
 # ---- Layer 1: Feature Engineering ----
 
+
 class TestL1Features:
     def test_derived_variables_no_nan_in_core(self, aapl_cache):
         """Core derived variables should not be all-NaN."""
-        core = ["return_1d", "volatility_21d", "current_ratio", 
-                "gross_margin", "pe_ratio_calc"]
+        core = ["return_1d", "volatility_21d", "current_ratio", "gross_margin", "pe_ratio_calc"]
         for col in core:
             if col in aapl_cache.columns:
-                assert aapl_cache[col].notna().sum() > 100, \
+                assert aapl_cache[col].notna().sum() > 100, (
                     f"{col} has fewer than 100 non-NaN values"
+                )
 
     def test_returns_are_return_scale(self, aapl_cache):
         """return_1d should be in [-0.5, 0.5] range, not price-scale."""
         r = aapl_cache["return_1d"].dropna()
-        assert r.abs().max() < 0.5, \
+        assert r.abs().max() < 0.5, (
             f"return_1d max={r.abs().max()}, likely price-scale not return-scale"
+        )
 
     def test_no_future_data_leak(self, aapl_cache):
         """Derived variables should not reference future dates."""
@@ -133,59 +135,66 @@ class TestL1Features:
 
 # ---- Layer 2: Analysis ----
 
+
 class TestL2Analysis:
     def test_financial_health_apple_not_distressed(self, aapl_cache):
         """Apple should score above 40 on financial health.
-        
-        Apple has: 77% gross margins, $30B+ quarterly FCF, 
-        $160B+ cash, interest coverage >29x. Any score below 40 
+
+        Apple has: 77% gross margins, $30B+ quarterly FCF,
+        $160B+ cash, interest coverage >29x. Any score below 40
         indicates the scoring methodology is broken.
         """
         from operator1.models.financial_health import compute_financial_health
+
         cache, result = compute_financial_health(aapl_cache)
-        assert result.latest_composite > 40, \
-            f"Apple FH={result.latest_composite} (expected >40). " \
-            f"Tier scores: L={result.tier_means.get('fh_liquidity_score')}, " \
-            f"S={result.tier_means.get('fh_solvency_score')}, " \
-            f"St={result.tier_means.get('fh_stability_score')}, " \
-            f"P={result.tier_means.get('fh_profitability_score')}, " \
+        assert result.latest_composite > 40, (
+            f"Apple FH={result.latest_composite} (expected >40). "
+            f"Tier scores: L={result.tier_means.get('fh_liquidity_score')}, "
+            f"S={result.tier_means.get('fh_solvency_score')}, "
+            f"St={result.tier_means.get('fh_stability_score')}, "
+            f"P={result.tier_means.get('fh_profitability_score')}, "
             f"G={result.tier_means.get('fh_growth_score')}"
+        )
 
     def test_survival_probability_apple_healthy(self, aapl_cache):
         """Apple should have >80% survival probability at all horizons."""
         from operator1.analysis.survival_mode import (
-            compute_company_survival_flag, compute_survival_probability,
+            compute_company_survival_flag,
+            compute_survival_probability,
         )
+
         flag = compute_company_survival_flag(aapl_cache)
         prob = compute_survival_probability(aapl_cache)
         # Apple should not be in survival mode for >10% of days
-        assert flag.sum() / len(flag) < 0.1, \
+        assert flag.sum() / len(flag) < 0.1, (
             f"Apple flagged as survival {flag.sum()}/{len(flag)} days"
+        )
         # Latest probability should be high
         latest_prob = float(prob.dropna().iloc[-1])
-        assert latest_prob > 0.7, \
-            f"Apple survival prob={latest_prob} (expected >0.7)"
+        assert latest_prob > 0.7, f"Apple survival prob={latest_prob} (expected >0.7)"
 
 
 # ---- Layer 3: Temporal Models ----
+
 
 class TestL3TemporalModels:
     def test_mc_no_nan_drawdown(self, aapl_cache):
         """MC drawdown should never be NaN at any horizon."""
         from operator1.models.monte_carlo import run_monte_carlo
+
         mc = run_monte_carlo(aapl_cache, n_paths=1000)  # fewer paths for speed
         for h in ["1d", "5d", "21d", "252d"]:
             dd = mc.max_drawdown_distribution.get(h, {})
             if dd:
-                assert not np.isnan(dd.get("median", float("nan"))), \
-                    f"MC drawdown NaN at {h}"
+                assert not np.isnan(dd.get("median", float("nan"))), f"MC drawdown NaN at {h}"
 
     def test_mc_survival_monotonic(self, aapl_cache):
         """Survival probability should be monotonically non-increasing.
-        
+
         P(survive 1 day) >= P(survive 5 days) >= P(survive 21 days) >= P(survive 252 days)
         """
         from operator1.models.monte_carlo import run_monte_carlo
+
         mc = run_monte_carlo(aapl_cache, n_paths=1000)
         probs = []
         for h in ["1d", "5d", "21d", "252d"]:
@@ -196,12 +205,12 @@ class TestL3TemporalModels:
                 probs.append(float(sp))
         if len(probs) >= 2:
             for i in range(len(probs) - 1):
-                assert probs[i] >= probs[i+1] - 0.05, \
-                    f"Non-monotonic survival: {probs}"
+                assert probs[i] >= probs[i + 1] - 0.05, f"Non-monotonic survival: {probs}"
 
     def test_burnout_distributions_return_scale(self, aapl_cache):
         """Burn-out regime distributions should be return-scale (|mean|<0.1)."""
         from operator1.models.forecasting import run_forward_pass, run_burnout
+
         # This is expensive -- only run if forward pass result exists
         # In practice, load from cached state
         pass  # Placeholder -- requires forward_pass_result
@@ -209,22 +218,26 @@ class TestL3TemporalModels:
     def test_ohlc_year_end_within_range(self, aapl_cache):
         """OHLC year-end prediction should be within +/-50% of current price."""
         from operator1.models.ohlc_predictor import predict_ohlc_series
+
         ohlc = predict_ohlc_series(aapl_cache)
         if ohlc.fitted and ohlc.next_year:
             last_close = float(aapl_cache["close"].dropna().iloc[-1])
             year_end_close = ohlc.next_year[-1].close
             pct_change = abs(year_end_close - last_close) / last_close
-            assert pct_change < 0.50, \
-                f"OHLC year-end ${year_end_close:.2f} is {pct_change:.0%} " \
+            assert pct_change < 0.50, (
+                f"OHLC year-end ${year_end_close:.2f} is {pct_change:.0%} "
                 f"from current ${last_close:.2f}"
+            )
 
 
 # ---- Layer 4: Hedge Fund ----
+
 
 class TestL4HedgeFund:
     def test_hf_scorecard_apple_not_F(self, aapl_cache, aapl_statements):
         """Apple should not receive an F grade from the HF scorecard."""
         from operator1.hedge_fund.engine import run_hedge_fund_analysis
+
         hf = run_hedge_fund_analysis(
             income_df=aapl_statements["income"],
             balance_df=aapl_statements["balance"],
@@ -234,57 +247,64 @@ class TestL4HedgeFund:
         )
         if hf.available and hf.scorecard:
             grade = hf.scorecard.investment_grade
-            assert grade not in ("F", "D"), \
-                f"Apple HF grade={grade} (expected B or better)"
+            assert grade not in ("F", "D"), f"Apple HF grade={grade} (expected B or better)"
 
 
 # ---- Cross-Layer: Threshold Consistency ----
 
+
 class TestThresholdConsistency:
     def test_survival_and_mc_agree(self, aapl_cache):
         """survival_mode and monte_carlo should use the same thresholds.
-        
+
         If survival_mode says 'normal', MC should show >50% survival.
         If survival_mode says 'distress', MC should show <50% survival.
         """
         from operator1.analysis.survival_mode import compute_company_survival_flag
         from operator1.models.monte_carlo import run_monte_carlo
-        
+
         flag = compute_company_survival_flag(aapl_cache)
         mc = run_monte_carlo(aapl_cache, n_paths=1000)
-        
+
         latest_flag = int(flag.iloc[-1])
         mc_1d = mc.survival_probability.get("1d", {})
         mc_1d_mean = mc_1d.get("mean", 1.0) if isinstance(mc_1d, dict) else float(mc_1d)
-        
+
         if latest_flag == 0:  # normal
-            assert mc_1d_mean > 0.5, \
-                f"survival_mode says normal but MC 1d survival={mc_1d_mean}"
+            assert mc_1d_mean > 0.5, f"survival_mode says normal but MC 1d survival={mc_1d_mean}"
         elif latest_flag == 1:  # distress
-            assert mc_1d_mean < 0.8, \
-                f"survival_mode says distress but MC 1d survival={mc_1d_mean}"
+            assert mc_1d_mean < 0.8, f"survival_mode says distress but MC 1d survival={mc_1d_mean}"
 
 
 # ---- Fault Injection ----
 
+
 class TestGracefulDegradation:
     def test_fh_with_missing_columns(self):
         """FH should produce a score even with minimal data."""
-        cache = pd.DataFrame({
-            "close": [100.0] * 100,
-            "current_ratio": [1.5] * 100,
-        }, index=pd.date_range("2024-01-01", periods=100, freq="B"))
+        cache = pd.DataFrame(
+            {
+                "close": [100.0] * 100,
+                "current_ratio": [1.5] * 100,
+            },
+            index=pd.date_range("2024-01-01", periods=100, freq="B"),
+        )
         from operator1.models.financial_health import compute_financial_health
+
         cache, result = compute_financial_health(cache)
         assert result.latest_composite > 0, "FH should produce >0 with partial data"
 
     def test_mc_with_no_regime_labels(self):
         """MC should run without regime labels (single 'unknown' regime)."""
-        cache = pd.DataFrame({
-            "close": np.random.lognormal(5, 0.01, 300),
-            "return_1d": np.random.normal(0, 0.01, 300),
-        }, index=pd.date_range("2024-01-01", periods=300, freq="B"))
+        cache = pd.DataFrame(
+            {
+                "close": np.random.lognormal(5, 0.01, 300),
+                "return_1d": np.random.normal(0, 0.01, 300),
+            },
+            index=pd.date_range("2024-01-01", periods=300, freq="B"),
+        )
         from operator1.models.monte_carlo import run_monte_carlo
+
         mc = run_monte_carlo(cache, n_paths=100)
         assert mc.survival_probability is not None
 ```

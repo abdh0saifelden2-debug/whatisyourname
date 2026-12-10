@@ -13,7 +13,7 @@ This means:
 
 The frequency separator ALREADY does the hard work. `separate_by_period_type()` at line 849 produces:
 ```python
-freq_groups = {"quarterly": df_quarterly, "annual": df_annual}  
+freq_groups = {"quarterly": df_quarterly, "annual": df_annual}
 # or {"quarterly": df_q, "semiannual": df_s, "annual": df_a}
 ```
 

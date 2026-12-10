@@ -8,6 +8,7 @@ non-linear GUI built with NiceGUI.
 Usage:
     python dashboard.py
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -55,6 +56,7 @@ def _mount_static(url_path: str, directory: Path) -> bool:
         return False
     _STATIC_MOUNTS.add(key)
     return True
+
 
 # ---------------------------------------------------------------------------
 # State management
@@ -128,10 +130,12 @@ state = DashboardState()
 # Global config helpers (read/write global_config.yml from dashboard)
 # ---------------------------------------------------------------------------
 
+
 def _get_config_value(key: str, subkey: str | None = None, default: str = "") -> str:
     """Read a value from global_config.yml."""
     try:
         from operator1.config_loader import get_global_config
+
         cfg = get_global_config()
         if subkey:
             return str(cfg.get(key, {}).get(subkey, default))
@@ -144,6 +148,7 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
     """Write a value to global_config.yml and invalidate cache."""
     try:
         import yaml
+
         config_path = Path("config/global_config.yml")
         with open(config_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
@@ -157,6 +162,7 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
             yaml.dump(cfg, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
         # Invalidate config cache so next pipeline run picks up new value
         from operator1.config_loader import _cache
+
         _cache.pop("global_config", None)
     except Exception as exc:
         logging.getLogger(__name__).warning("Failed to save config: %s", exc)
@@ -168,23 +174,37 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
 
 DEPENDENCY_STAGES = {
     "Stage 1 (Core)": [
-        ("numpy", "numpy"), ("pandas", "pandas"), ("pyarrow", "pyarrow"),
-        ("scipy", "scipy"), ("requests", "requests"), ("yaml", "pyyaml"),
-        ("matplotlib", "matplotlib"), ("pytest", "pytest"),
+        ("numpy", "numpy"),
+        ("pandas", "pandas"),
+        ("pyarrow", "pyarrow"),
+        ("scipy", "scipy"),
+        ("requests", "requests"),
+        ("yaml", "pyyaml"),
+        ("matplotlib", "matplotlib"),
+        ("pytest", "pytest"),
     ],
     "Stage 2 (ML)": [
-        ("sklearn", "scikit-learn"), ("statsmodels", "statsmodels"),
-        ("xgboost", "xgboost"), ("ruptures", "ruptures"),
-        ("hmmlearn", "hmmlearn"), ("arch", "arch"),
-        ("shap", "shap"), ("mapie", "mapie"),
+        ("sklearn", "scikit-learn"),
+        ("statsmodels", "statsmodels"),
+        ("xgboost", "xgboost"),
+        ("ruptures", "ruptures"),
+        ("hmmlearn", "hmmlearn"),
+        ("arch", "arch"),
+        ("shap", "shap"),
+        ("mapie", "mapie"),
     ],
     "Stage 3 (Deep Learning)": [
-        ("torch", "torch"), ("arviz", "arviz"), ("pymc", "pymc"),
+        ("torch", "torch"),
+        ("arviz", "arviz"),
+        ("pymc", "pymc"),
     ],
     "Stage 4 (Wrappers)": [
-        ("edgar", "edgartools"), ("yfinance", "yfinance"),
-        ("wbgapi", "wbgapi"), ("fredapi", "fredapi"),
-        ("dart_fss", "dart-fss"), ("pykrx", "pykrx"),
+        ("edgar", "edgartools"),
+        ("yfinance", "yfinance"),
+        ("wbgapi", "wbgapi"),
+        ("fredapi", "fredapi"),
+        ("dart_fss", "dart-fss"),
+        ("pykrx", "pykrx"),
     ],
 }
 
@@ -214,6 +234,7 @@ def check_dependencies() -> tuple[dict[str, bool], dict[str, str], float]:
 # Env key loading
 # ---------------------------------------------------------------------------
 
+
 def load_env_keys() -> dict[str, str]:
     """Load API keys from .env and environment."""
     keys: dict[str, str] = {}
@@ -228,9 +249,16 @@ def load_env_keys() -> dict[str, str]:
             v = v.strip().strip('"').strip("'")
             if k and v and not v.startswith("your_"):
                 keys[k] = v
-    for key_name in ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY",
-                     "EDGAR_IDENTITY", "COMPANIES_HOUSE_API_KEY", "DART_API_KEY",
-                     "JQUANTS_API_KEY", "FRED_API_KEY"]:
+    for key_name in [
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY",
+        "EDGAR_IDENTITY",
+        "COMPANIES_HOUSE_API_KEY",
+        "DART_API_KEY",
+        "JQUANTS_API_KEY",
+        "FRED_API_KEY",
+    ]:
         env_val = os.environ.get(key_name, "")
         if env_val and key_name not in keys:
             keys[key_name] = env_val
@@ -247,9 +275,11 @@ def mask_key(key: str) -> str:
 # Market data helpers
 # ---------------------------------------------------------------------------
 
+
 def get_regions() -> list[str]:
     try:
         from operator1.clients.pit_registry import get_regions as _gr
+
         return _gr()
     except Exception:
         return ["North America", "Europe", "Asia", "South America"]
@@ -258,9 +288,12 @@ def get_regions() -> list[str]:
 def get_markets_for_region(region: str) -> list[dict]:
     try:
         from operator1.clients.pit_registry import get_markets_by_region
+
         markets = get_markets_by_region(region)
-        return [{"id": m.market_id, "label": f"{m.country} -- {m.pit_api_name}",
-                 "country": m.country} for m in markets]
+        return [
+            {"id": m.market_id, "label": f"{m.country} -- {m.pit_api_name}", "country": m.country}
+            for m in markets
+        ]
     except Exception:
         return []
 
@@ -282,6 +315,7 @@ def get_llm_providers(keys: dict) -> list[dict]:
 # UI: Splash screen
 # ---------------------------------------------------------------------------
 
+
 def create_splash(on_complete):
     """Create splash screen with dependency loading bar."""
     with ui.column().classes("w-full h-screen items-center justify-center bg-monokai-base"):
@@ -295,7 +329,9 @@ def create_splash(on_complete):
 
         with ui.column().classes("mt-4 w-96"):
             for stage_name in DEPENDENCY_STAGES:
-                stage_labels[stage_name] = ui.label(f"  {stage_name}").classes("text-sm text-gray-600")
+                stage_labels[stage_name] = ui.label(f"  {stage_name}").classes(
+                    "text-sm text-gray-600"
+                )
 
     async def run_checks():
         total = sum(len(pkgs) for pkgs in DEPENDENCY_STAGES.values()) + 2
@@ -366,6 +402,7 @@ def create_splash(on_complete):
 # UI: Main layout
 # ---------------------------------------------------------------------------
 
+
 def create_main_layout():
     """Create the main dashboard with browser-style top tab navigation."""
 
@@ -395,6 +432,7 @@ def create_main_layout():
             for host, port in hosts:
                 try:
                     import time as _t
+
                     t0 = _t.time()
                     s = _sock.create_connection((host, port), timeout=3)
                     elapsed = int((_t.time() - t0) * 1000)
@@ -472,6 +510,7 @@ def create_main_layout():
 # Page: Home
 # ---------------------------------------------------------------------------
 
+
 def render_home():
     """Home page -- last analysis or welcome screen."""
     _render_live_run_banner()
@@ -497,10 +536,22 @@ def render_home():
                 mc = profile.get("monte_carlo", {})
                 fh = profile.get("financial_health", {})
 
-                _card("Health Score", f"{fh.get('latest_composite', 'N/A'):.0f}/100" if isinstance(fh.get('latest_composite'), (int, float)) else "N/A",
-                      fh.get("latest_label", ""), "favorite")
-                _card("Survival Prob", f"{mc.get('survival_probability_mean', 0):.0%}" if mc.get('survival_probability_mean') else "N/A",
-                      "", "shield")
+                _card(
+                    "Health Score",
+                    f"{fh.get('latest_composite', 'N/A'):.0f}/100"
+                    if isinstance(fh.get("latest_composite"), (int, float))
+                    else "N/A",
+                    fh.get("latest_label", ""),
+                    "favorite",
+                )
+                _card(
+                    "Survival Prob",
+                    f"{mc.get('survival_probability_mean', 0):.0%}"
+                    if mc.get("survival_probability_mean")
+                    else "N/A",
+                    "",
+                    "shield",
+                )
                 _card("Regime", survival.get("survival_regime", "unknown"), "", "timeline")
 
             # Position Signal card
@@ -509,8 +560,15 @@ def render_home():
                 with ui.row().classes("gap-4 mt-2"):
                     _signal_val = pos.get("signal", 0)
                     _signal_label = pos.get("label", "hold").upper()
-                    _signal_color = "green" if _signal_val > 0.3 else "red" if _signal_val < -0.3 else "orange"
-                    _card("Position Signal", f"{_signal_val:+.2f} ({_signal_label})", "", "trending_up")
+                    _signal_color = (
+                        "green" if _signal_val > 0.3 else "red" if _signal_val < -0.3 else "orange"
+                    )
+                    _card(
+                        "Position Signal",
+                        f"{_signal_val:+.2f} ({_signal_label})",
+                        "",
+                        "trending_up",
+                    )
 
             # USS + Scenario row
             uss = profile.get("unified_survival_system", {})
@@ -525,8 +583,18 @@ def render_home():
                     if scenario.get("available"):
                         _orderly = scenario.get("orderly", {})
                         _catastrophic = scenario.get("catastrophic", {})
-                        _card("Orderly Surv", f"{_orderly.get('survival_prob_252d', 0):.0%}", "252d", "check_circle")
-                        _card("Catastrophic", f"{_catastrophic.get('survival_prob_252d', 0):.0%}", "252d", "dangerous")
+                        _card(
+                            "Orderly Surv",
+                            f"{_orderly.get('survival_prob_252d', 0):.0%}",
+                            "252d",
+                            "check_circle",
+                        )
+                        _card(
+                            "Catastrophic",
+                            f"{_catastrophic.get('survival_prob_252d', 0):.0%}",
+                            "252d",
+                            "dangerous",
+                        )
 
             # Predicted regime shifts
             shifts = profile.get("predicted_regime_shifts", {})
@@ -535,8 +603,15 @@ def render_home():
                 ui.label("Regime Shift Prediction").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
                     _card("P(Exit 21d)", f"{shifts.get('prob_exit_21d', 0):.0%}", "", "swap_horiz")
-                    _card("P(Exit 252d)", f"{shifts.get('prob_exit_252d', 0):.0%}", "", "swap_horiz")
-                    _card("Expected Days", f"{shifts.get('expected_days_to_shift', 0):.0f}", f"Next: {shifts.get('most_probable_next_regime', '?')}", "schedule")
+                    _card(
+                        "P(Exit 252d)", f"{shifts.get('prob_exit_252d', 0):.0%}", "", "swap_horiz"
+                    )
+                    _card(
+                        "Expected Days",
+                        f"{shifts.get('expected_days_to_shift', 0):.0f}",
+                        f"Next: {shifts.get('most_probable_next_regime', '?')}",
+                        "schedule",
+                    )
 
             # Multi-frequency fusion
             mf = profile.get("multi_frequency", {})
@@ -546,8 +621,18 @@ def render_home():
                 ui.separator()
                 ui.label("Multi-Frequency Fusion").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("Consensus", _rc.get("consensus_regime", "?"), f"{_rc.get('agreement_ratio', 0):.0%} agreement", "merge_type")
-                    _card("Fused Survival", f"{_sv.get('fused_probability', 0):.0%}", f"Weakest: {_sv.get('weakest_frequency', '?')}", "link")
+                    _card(
+                        "Consensus",
+                        _rc.get("consensus_regime", "?"),
+                        f"{_rc.get('agreement_ratio', 0):.0%} agreement",
+                        "merge_type",
+                    )
+                    _card(
+                        "Fused Survival",
+                        f"{_sv.get('fused_probability', 0):.0%}",
+                        f"Weakest: {_sv.get('weakest_frequency', '?')}",
+                        "link",
+                    )
 
             # Product Segments
             ps = profile.get("product_segments", {})
@@ -555,9 +640,19 @@ def render_home():
                 ui.separator()
                 ui.label("Product Segments").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("Segments", str(ps.get("n_segments", 0)), ps.get("dominant_segment", ""), "category")
+                    _card(
+                        "Segments",
+                        str(ps.get("n_segments", 0)),
+                        ps.get("dominant_segment", ""),
+                        "category",
+                    )
                     _dom_pct = ps.get("dominant_segment_pct", 0)
-                    _card("Dominant Share", f"{_dom_pct:.0%}" if _dom_pct else "N/A", ps.get("source", ""), "pie_chart")
+                    _card(
+                        "Dominant Share",
+                        f"{_dom_pct:.0%}" if _dom_pct else "N/A",
+                        ps.get("source", ""),
+                        "pie_chart",
+                    )
 
             # Signal IC
             sig_ic = profile.get("signal_ic", {})
@@ -565,8 +660,18 @@ def render_home():
                 ui.separator()
                 ui.label("Signal Quality").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("Best Signal", sig_ic.get("best_signal", "?"), f"IC={sig_ic.get('best_ic', 0):.4f}", "trending_up")
-                    _card("Strong Signals", str(len(sig_ic.get("strong_signals", []))), f"Weak: {len(sig_ic.get('weak_signals', []))}", "filter_alt")
+                    _card(
+                        "Best Signal",
+                        sig_ic.get("best_signal", "?"),
+                        f"IC={sig_ic.get('best_ic', 0):.4f}",
+                        "trending_up",
+                    )
+                    _card(
+                        "Strong Signals",
+                        str(len(sig_ic.get("strong_signals", []))),
+                        f"Weak: {len(sig_ic.get('weak_signals', []))}",
+                        "filter_alt",
+                    )
 
             # Model Diagnostics
             diag = profile.get("model_diagnostics", {})
@@ -574,7 +679,12 @@ def render_home():
                 ui.separator()
                 ui.label("Model Diagnostics").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("On Track", f"{diag.get('n_models_on_track', 0)}/{diag.get('n_models_assessed', 0)}", diag.get("overall_robustness", ""), "verified")
+                    _card(
+                        "On Track",
+                        f"{diag.get('n_models_on_track', 0)}/{diag.get('n_models_assessed', 0)}",
+                        diag.get("overall_robustness", ""),
+                        "verified",
+                    )
 
             # Ensemble Distress + CVaR (from financial_health)
             _fh = profile.get("financial_health", {})
@@ -588,7 +698,9 @@ def render_home():
                     if _ens_prob is not None:
                         _card("Ensemble Distress", f"{_ens_prob:.0%}", _ens_label or "", "warning")
                     if _cvar is not None:
-                        _card("CVaR Composite", f"{_cvar:.1f}/100", "Worst-30% tier avg", "assessment")
+                        _card(
+                            "CVaR Composite", f"{_cvar:.1f}/100", "Worst-30% tier avg", "assessment"
+                        )
 
             # DuPont + Kelly (from hedge_fund)
             _hf = profile.get("hedge_fund", {})
@@ -604,7 +716,9 @@ def render_home():
                         _card("DuPont Driver", str(_dupont), "ROE decomposition", "analytics")
                     if _kelly is not None:
                         _half_kelly = _pos.get("half_kelly_size", _kelly / 2)
-                        _card("Kelly Size", f"{_half_kelly:.1%}", f"Full Kelly: {_kelly:.1%}", "speed")
+                        _card(
+                            "Kelly Size", f"{_half_kelly:.1%}", f"Full Kelly: {_kelly:.1%}", "speed"
+                        )
 
             # Cross-Frequency Momentum (from multi_frequency)
             _mf = profile.get("multi_frequency", {})
@@ -615,7 +729,12 @@ def render_home():
                 ui.separator()
                 ui.label("Cross-Frequency Momentum").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("MF Momentum", f"{_cfm:+.2f}", f"Agreement: {_cfd:.0%}" if _cfd else "", "sync")
+                    _card(
+                        "MF Momentum",
+                        f"{_cfm:+.2f}",
+                        f"Agreement: {_cfd:.0%}" if _cfd else "",
+                        "sync",
+                    )
                     if _rev:
                         _card("Reversal Signal", "ACTIVE", "Long/short term disagree", "swap_horiz")
 
@@ -625,9 +744,19 @@ def render_home():
                 ui.separator()
                 ui.label("Filing Calendar").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("Coverage", f"{fc.get('coverage_ratio', 0):.0%}", f"{fc.get('actual_filings_2yr', 0)}/{fc.get('expected_filings_2yr', 0)} filings", "calendar_month")
+                    _card(
+                        "Coverage",
+                        f"{fc.get('coverage_ratio', 0):.0%}",
+                        f"{fc.get('actual_filings_2yr', 0)}/{fc.get('expected_filings_2yr', 0)} filings",
+                        "calendar_month",
+                    )
                     _stale_icon = "warning" if fc.get("is_stale") else "check"
-                    _card("Staleness", f"{fc.get('latest_filing_age_days', 0)}d", "STALE" if fc.get("is_stale") else "Fresh", _stale_icon)
+                    _card(
+                        "Staleness",
+                        f"{fc.get('latest_filing_age_days', 0)}d",
+                        "STALE" if fc.get("is_stale") else "Fresh",
+                        _stale_icon,
+                    )
 
             # Macro Indicators
             macro_ind = profile.get("macro_indicators", {})
@@ -637,9 +766,12 @@ def render_home():
                 with ui.row().classes("gap-4 flex-wrap"):
                     for ind_name, ind_data in list(macro_ind.items())[:5]:
                         if isinstance(ind_data, dict):
-                            _card(ind_name.replace("_", " ").title(),
-                                  f"{ind_data.get('latest_value', 0):.2f}",
-                                  ind_data.get("latest_date", ""), "analytics")
+                            _card(
+                                ind_name.replace("_", " ").title(),
+                                f"{ind_data.get('latest_value', 0):.2f}",
+                                ind_data.get("latest_date", ""),
+                                "analytics",
+                            )
 
             # Market Buying Power + Product Catalysts + Supply Chain
             bp = profile.get("market_buying_power", {})
@@ -650,19 +782,36 @@ def render_home():
                 ui.label("Market Context").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
                     if bp.get("available"):
-                        _card("Buying Power", f"{bp.get('buying_power_index', 0):.0f}", bp.get("demand_risk_flag", ""), "shopping_cart")
+                        _card(
+                            "Buying Power",
+                            f"{bp.get('buying_power_index', 0):.0f}",
+                            bp.get("demand_risk_flag", ""),
+                            "shopping_cart",
+                        )
                     if cats.get("available"):
-                        _card("Catalyst", f"{cats.get('catalyst_score', 0):.2f}", cats.get("catalyst_type", ""), "rocket_launch")
+                        _card(
+                            "Catalyst",
+                            f"{cats.get('catalyst_score', 0):.2f}",
+                            cats.get("catalyst_type", ""),
+                            "rocket_launch",
+                        )
                     if scs.get("available"):
                         _stress_flag = "YES" if scs.get("supply_chain_stress_flag") else "NO"
-                        _card("Supply Chain Stress", _stress_flag, f"Score: {scs.get('supply_chain_stress_score', 0):.2f}", "local_shipping")
+                        _card(
+                            "Supply Chain Stress",
+                            _stress_flag,
+                            f"Score: {scs.get('supply_chain_stress_score', 0):.2f}",
+                            "local_shipping",
+                        )
 
             # Institutional holders summary
             inst = profile.get("institutional_holders", {})
             if inst.get("available"):
                 ui.separator()
                 ui.label("Institutional Holders").classes("text-lg font-bold mt-3")
-                ui.label(f"{inst.get('total_holders', 0)} holders tracked").classes("text-sm text-gray-400")
+                ui.label(f"{inst.get('total_holders', 0)} holders tracked").classes(
+                    "text-sm text-gray-400"
+                )
 
             # Corporate Structure
             corp = profile.get("corporate_structure", {})
@@ -671,8 +820,12 @@ def render_home():
                 ui.label("Corporate Structure (GLEIF)").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
                     _card("Parents", str(corp.get("n_parents", 0)), "", "account_tree")
-                    _card("Subsidiaries", str(corp.get("n_subsidiaries", 0)),
-                          f"{len(corp.get('subsidiaries_countries', []))} countries", "account_tree")
+                    _card(
+                        "Subsidiaries",
+                        str(corp.get("n_subsidiaries", 0)),
+                        f"{len(corp.get('subsidiaries_countries', []))} countries",
+                        "account_tree",
+                    )
 
             # OHLC Predictions
             ohlc = profile.get("ohlc_predictions", {})
@@ -726,7 +879,12 @@ def render_home():
                 ui.separator()
                 ui.label("Prediction Track Record").classes("text-lg font-bold mt-3")
                 with ui.row().classes("gap-4"):
-                    _card("Hit Rate", f"{plog.get('hit_rate', 0):.0%}", f"{plog.get('n_filled', 0)} predictions evaluated", "fact_check")
+                    _card(
+                        "Hit Rate",
+                        f"{plog.get('hit_rate', 0):.0%}",
+                        f"{plog.get('n_filled', 0)} predictions evaluated",
+                        "fact_check",
+                    )
                     _card("Realized IC", f"{plog.get('realized_ic', 0):.4f}", "", "analytics")
 
             # Forward Signals (Options, Cross-Asset, Event Calendar, Regime Shifts)
@@ -741,23 +899,38 @@ def render_home():
                     if _opt.get("available"):
                         _pcr = _opt.get("put_call_ratio")
                         _pcr_str = f"{_pcr:.2f}" if _pcr is not None else "N/A"
-                        _stress = sum([
-                            1 if _pcr is not None and _pcr > 1.0 else 0,
-                            1 if (_opt.get("risk_reversal_25d") or 0) < -0.02 else 0,
-                            1 if (_opt.get("variance_risk_premium") or 0) > 0.05 else 0,
-                        ])
-                        _badge = "RISK OFF" if _stress >= 2 else "RISK ON" if _stress == 0 else "NEUTRAL"
+                        _stress = sum(
+                            [
+                                1 if _pcr is not None and _pcr > 1.0 else 0,
+                                1 if (_opt.get("risk_reversal_25d") or 0) < -0.02 else 0,
+                                1 if (_opt.get("variance_risk_premium") or 0) > 0.05 else 0,
+                            ]
+                        )
+                        _badge = (
+                            "RISK OFF" if _stress >= 2 else "RISK ON" if _stress == 0 else "NEUTRAL"
+                        )
                         _card("Options", _badge, f"PCR={_pcr_str}", "show_chart")
                     if _ca.get("available"):
                         _rank = _ca.get("sector_rank_12m")
                         _stress_idx = _ca.get("cross_asset_stress")
                         _rank_str = f"#{_rank}/11" if _rank is not None else "N/A"
-                        _card("Sector Rank", _rank_str, f"Stress: {_stress_idx:.2f}" if _stress_idx else "", "leaderboard")
+                        _card(
+                            "Sector Rank",
+                            _rank_str,
+                            f"Stress: {_stress_idx:.2f}" if _stress_idx else "",
+                            "leaderboard",
+                        )
                     if _ev.get("available"):
                         _days = _ev.get("days_to_next_event")
                         _density = _ev.get("event_density_30d")
                         _days_str = f"{int(_days)}d" if _days is not None else "N/A"
-                        _dens_lbl = "busy" if _density and _density > 5 else "quiet" if _density and _density <= 2 else "moderate"
+                        _dens_lbl = (
+                            "busy"
+                            if _density and _density > 5
+                            else "quiet"
+                            if _density and _density <= 2
+                            else "moderate"
+                        )
                         _card("Next Event", _days_str, f"Calendar: {_dens_lbl}", "event")
                     if _rs.get("available"):
                         _p21 = _rs.get("prob_exit_21d")
@@ -774,7 +947,12 @@ def render_home():
                 pos = hf.get("position", {})
                 with ui.row().classes("gap-4"):
                     if sc.get("available"):
-                        _card("Grade", sc.get("investment_grade", "N/A"), f"Conviction {sc.get('conviction', 0)}/10", "school")
+                        _card(
+                            "Grade",
+                            sc.get("investment_grade", "N/A"),
+                            f"Conviction {sc.get('conviction', 0)}/10",
+                            "school",
+                        )
                     if pos.get("available"):
                         _sig = pos.get("signal", 0)
                         _lbl = pos.get("label", "hold").upper()
@@ -785,38 +963,68 @@ def render_home():
                         _fused = fusion.get("fused_signal", 0)
                         _flbl = fusion.get("fused_label", "hold").upper()
                         _fconv = fusion.get("fused_conviction", 0)
-                        _card("Fused Signal", f"{_fused:+.2f} ({_flbl})",
-                              f"Conviction: {_fconv:.0%}", "merge_type")
+                        _card(
+                            "Fused Signal",
+                            f"{_fused:+.2f} ({_flbl})",
+                            f"Conviction: {_fconv:.0%}",
+                            "merge_type",
+                        )
                     dcf = hf.get("dcf", {})
                     if dcf.get("available") and dcf.get("intrinsic_p50"):
-                        _card("Intrinsic", f"${dcf['intrinsic_p50']:.2f}", f"vs ${dcf.get('current_price', 0):.2f}" if dcf.get("current_price") else "", "calculate")
+                        _card(
+                            "Intrinsic",
+                            f"${dcf['intrinsic_p50']:.2f}",
+                            f"vs ${dcf.get('current_price', 0):.2f}"
+                            if dcf.get("current_price")
+                            else "",
+                            "calculate",
+                        )
                     vq = hf.get("valuation_quality", {})
                     if vq.get("available"):
-                        _card("Quality", f"{vq.get('quality_score', 0):.0f}/100", vq.get("quadrant", "").replace("_", " ").title(), "diamond")
+                        _card(
+                            "Quality",
+                            f"{vq.get('quality_score', 0):.0f}/100",
+                            vq.get("quadrant", "").replace("_", " ").title(),
+                            "diamond",
+                        )
                 # Advanced methods row
                 adv = hf.get("advanced", {})
                 if adv.get("available"):
                     with ui.row().classes("gap-4 mt-2"):
-                        _card("Piotroski", f"{adv.get('piotroski_f_score', 0)}/9", adv.get("piotroski_label", ""), "checklist")
+                        _card(
+                            "Piotroski",
+                            f"{adv.get('piotroski_f_score', 0)}/9",
+                            adv.get("piotroski_label", ""),
+                            "checklist",
+                        )
                         z_dp = adv.get("altman_z_double_prime")
                         if z_dp:
-                            _card("Altman Z''", f"{z_dp:.2f}", adv.get("altman_z_dp_zone", ""), "assessment")
+                            _card(
+                                "Altman Z''",
+                                f"{z_dp:.2f}",
+                                adv.get("altman_z_dp_zone", ""),
+                                "assessment",
+                            )
                         torp = adv.get("earnings_torpedo", {})
                         if torp.get("torpedo_risk", 0) > 25:
-                            _card("Torpedo Risk", f"{torp['torpedo_risk']}%", f"{len(torp.get('flags', []))} flags", "warning")
+                            _card(
+                                "Torpedo Risk",
+                                f"{torp['torpedo_risk']}%",
+                                f"{len(torp.get('flags', []))} flags",
+                                "warning",
+                            )
 
             # Extended models summary
             ext = profile.get("extended_models", {})
             if ext:
                 available_count = sum(
-                    1 for v in ext.values()
-                    if isinstance(v, dict) and v.get("available")
+                    1 for v in ext.values() if isinstance(v, dict) and v.get("available")
                 )
                 ui.separator()
                 ui.label("Advanced Model Results").classes("text-lg font-bold mt-4")
-                ui.label(
-                    f"{available_count} of {len(ext)} models produced results"
-                ).classes("monokai-muted text-sm")
+                ui.label(f"{available_count} of {len(ext)} models produced results").classes(
+                    "monokai-muted text-sm"
+                )
 
                 _model_labels = {
                     "transfer_entropy": "Transfer Entropy",
@@ -865,11 +1073,13 @@ def render_home():
                         detail = f"{data.get('n_significant_pairs', 0)} causal links"
                     elif key == "copula" and avail:
                         detail = f"Best: {data.get('best_copula', '?')}"
-                    rows.append({
-                        "model": label,
-                        "status": "OK" if avail else "--",
-                        "detail": detail,
-                    })
+                    rows.append(
+                        {
+                            "model": label,
+                            "status": "OK" if avail else "--",
+                            "detail": detail,
+                        }
+                    )
                 if rows:
                     ui.table(columns=columns, rows=rows).classes("w-full mt-2")
 
@@ -884,10 +1094,12 @@ def render_home():
     ui.label("25 markets | $95T+ coverage | 25+ math models").classes("text-gray-500")
 
     with ui.row().classes("gap-4 mt-6"):
-        ui.button("Start New Analysis", icon="search",
-                  on_click=lambda: None).classes("bg-monokai-purple")
-        ui.button("Configure API Keys", icon="key",
-                  on_click=lambda: None).classes("bg-monokai-surface")
+        ui.button("Start New Analysis", icon="search", on_click=lambda: None).classes(
+            "bg-monokai-purple"
+        )
+        ui.button("Configure API Keys", icon="key", on_click=lambda: None).classes(
+            "bg-monokai-surface"
+        )
 
     # History table
     if state.history:
@@ -948,11 +1160,7 @@ class _LogFollower:
             stat = os.stat(path)
         except OSError:
             return []
-        if (
-            path != self._path
-            or stat.st_ino != self._inode
-            or stat.st_size < self._offset
-        ):
+        if path != self._path or stat.st_ino != self._inode or stat.st_size < self._offset:
             self._path = path
             self._inode = stat.st_ino
             self._offset = max(0, stat.st_size - self._TAIL_BYTES)
@@ -1088,7 +1296,8 @@ def render_run_monitor(compact: bool = False) -> _RunMonitor:
         heartbeat_age = st.get("heartbeat_age_s")
         if state_name == "running":
             age_text = (
-                "no heartbeat" if heartbeat_age is None
+                "no heartbeat"
+                if heartbeat_age is None
                 else f"heartbeat {rc.format_elapsed(heartbeat_age)} ago"
             )
             timing_parts.append(age_text)
@@ -1155,7 +1364,9 @@ def _render_live_run_banner() -> None:
         pid = current.get("pid")
         parts = [text]
         if stage:
-            parts.append(stage + (f" — {stage_label}" if stage_label and stage_label not in stage else ""))
+            parts.append(
+                stage + (f" — {stage_label}" if stage_label and stage_label not in stage else "")
+            )
         if pid:
             parts.append(f"pid {pid}")
         label.set_text(" · ".join(parts))
@@ -1176,6 +1387,7 @@ def _render_live_run_banner() -> None:
 # ---------------------------------------------------------------------------
 # Page: New Analysis
 # ---------------------------------------------------------------------------
+
 
 def render_analyze():
     """New Analysis page -- non-linear form."""
@@ -1232,18 +1444,30 @@ def render_analyze():
     # Options
     ui.label("Pipeline Options").classes("text-lg font-bold mt-4")
     with ui.column().classes("gap-2"):
-        ui.switch("Discover linked entities (competitors, suppliers)",
-                  value=not state.skip_linked,
-                  on_change=lambda e: setattr(state, "skip_linked", not e.value))
-        ui.switch("Run temporal models (forecasting, burn-out)",
-                  value=not state.skip_models,
-                  on_change=lambda e: setattr(state, "skip_models", not e.value))
-        ui.switch("Generate PDF report",
-                  value=state.gen_pdf,
-                  on_change=lambda e: setattr(state, "gen_pdf", e.value))
+        ui.switch(
+            "Discover linked entities (competitors, suppliers)",
+            value=not state.skip_linked,
+            on_change=lambda e: setattr(state, "skip_linked", not e.value),
+        )
+        ui.switch(
+            "Run temporal models (forecasting, burn-out)",
+            value=not state.skip_models,
+            on_change=lambda e: setattr(state, "skip_models", not e.value),
+        )
+        ui.switch(
+            "Generate PDF report",
+            value=state.gen_pdf,
+            on_change=lambda e: setattr(state, "gen_pdf", e.value),
+        )
 
     # Advanced options (expandable)
-    _adv = {"years": 2.0, "end_date": "", "output_dir": "cache", "verbose": False, "skip_report": False}
+    _adv = {
+        "years": 2.0,
+        "end_date": "",
+        "output_dir": "cache",
+        "verbose": False,
+        "skip_report": False,
+    }
 
     with (
         ui.expansion("Advanced Options", icon="settings").classes("w-full mt-2"),
@@ -1251,31 +1475,41 @@ def render_analyze():
     ):
         with ui.row().classes("items-center gap-4"):
             ui.label("Lookback years").classes("w-40 text-sm")
-            ui.number(value=_adv["years"], step=0.5, format="%.1f",
-                      on_change=lambda e: _adv.update({"years": e.value})).classes("w-24")
+            ui.number(
+                value=_adv["years"],
+                step=0.5,
+                format="%.1f",
+                on_change=lambda e: _adv.update({"years": e.value}),
+            ).classes("w-24")
         with ui.row().classes("items-center gap-4"):
             ui.label("End date (backtest)").classes("w-40 text-sm")
-            ui.input(value="", placeholder="YYYY-MM-DD (empty = today)",
-                     on_change=lambda e: _adv.update({"end_date": e.value})).classes("w-48")
+            ui.input(
+                value="",
+                placeholder="YYYY-MM-DD (empty = today)",
+                on_change=lambda e: _adv.update({"end_date": e.value}),
+            ).classes("w-48")
         with ui.row().classes("items-center gap-4"):
             ui.label("PIT alignment").classes("w-40 text-sm")
             # There is no longer a switch: `main.py` removed `--pit-mode` and
             # the shared merge is always point-in-time. The old select still
             # sent `--pit-mode report_date`, which argparse rejected outright,
             # so every Dashboard "Run Analysis" failed before starting.
-            ui.label("Filing date (strict PIT, no override)").classes(
-                "text-xs text-green-400"
-            )
+            ui.label("Filing date (strict PIT, no override)").classes("text-xs text-green-400")
         with ui.row().classes("items-center gap-4"):
             ui.label("Output directory").classes("w-40 text-sm")
-            ui.input(value="cache",
-                     on_change=lambda e: _adv.update({"output_dir": e.value})).classes("w-48")
-        ui.switch("Skip report generation",
-                  value=False,
-                  on_change=lambda e: _adv.update({"skip_report": e.value}))
-        ui.switch("Verbose debug logging",
-                  value=False,
-                  on_change=lambda e: _adv.update({"verbose": e.value}))
+            ui.input(
+                value="cache", on_change=lambda e: _adv.update({"output_dir": e.value})
+            ).classes("w-48")
+        ui.switch(
+            "Skip report generation",
+            value=False,
+            on_change=lambda e: _adv.update({"skip_report": e.value}),
+        )
+        ui.switch(
+            "Verbose debug logging",
+            value=False,
+            on_change=lambda e: _adv.update({"verbose": e.value}),
+        )
 
         ui.separator().classes("my-2")
         ui.label("Performance Settings").classes("text-sm font-bold text-gray-300")
@@ -1329,11 +1563,16 @@ def render_analyze():
             return
 
         cmd = [
-            sys.executable, "main.py",
-            "--market", state.market_id,
-            "--company", state.company,
-            "--years", str(_adv.get("years", 2.0)),
-            "--output-dir", _adv.get("output_dir", "cache"),
+            sys.executable,
+            "main.py",
+            "--market",
+            state.market_id,
+            "--company",
+            state.company,
+            "--years",
+            str(_adv.get("years", 2.0)),
+            "--output-dir",
+            _adv.get("output_dir", "cache"),
         ]
         if state.skip_linked:
             cmd.append("--skip-linked")
@@ -1364,20 +1603,26 @@ def render_analyze():
             kaggle_args = list(cmd[2:])  # drop "python main.py"
             for _i, _a in enumerate(kaggle_args):
                 if _a == "--output-dir" and _i + 1 < len(kaggle_args):
-                    del kaggle_args[_i:_i + 2]
+                    del kaggle_args[_i : _i + 2]
                     break
             job_path.write_text(
-                json.dumps({
-                    "market": state.market_id,
-                    "company": state.company,
-                    "main_args": kaggle_args,
-                    "created_at": datetime.now().astimezone().isoformat(),
-                }, indent=2),
+                json.dumps(
+                    {
+                        "market": state.market_id,
+                        "company": state.company,
+                        "main_args": kaggle_args,
+                        "created_at": datetime.now().astimezone().isoformat(),
+                    },
+                    indent=2,
+                ),
                 encoding="utf-8",
             )
             kaggle_cmd = [
-                sys.executable, "-m", "operator1.monitoring.kaggle_runner",
-                "--job", str(job_path),
+                sys.executable,
+                "-m",
+                "operator1.monitoring.kaggle_runner",
+                "--job",
+                str(job_path),
             ]
             result = rc.start_run(
                 kaggle_cmd,
@@ -1393,15 +1638,18 @@ def render_analyze():
                 return
             ui.notify(
                 f"Kaggle run started (pid {result['pid']}). Pushing dataset + kernel...",
-                type="positive", timeout=8000,
+                type="positive",
+                timeout=8000,
             )
-            state.add_history({
-                "company": state.company,
-                "market": state.market_id,
-                "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "status": "Running on Kaggle",
-                "pid": result["pid"],
-            })
+            state.add_history(
+                {
+                    "company": state.company,
+                    "market": state.market_id,
+                    "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "status": "Running on Kaggle",
+                    "pid": result["pid"],
+                }
+            )
             monitor.refresh()
             return
 
@@ -1425,13 +1673,15 @@ def render_analyze():
             return
 
         ui.notify(f"Pipeline started (pid {result['pid']}).", type="positive")
-        state.add_history({
-            "company": state.company,
-            "market": state.market_id,
-            "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "status": "Running",
-            "pid": result["pid"],
-        })
+        state.add_history(
+            {
+                "company": state.company,
+                "market": state.market_id,
+                "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "status": "Running",
+                "pid": result["pid"],
+            }
+        )
         monitor.refresh()
 
     with ui.row().classes("items-center gap-3 mt-4"):
@@ -1443,7 +1693,6 @@ def render_analyze():
             icon="stop",
             on_click=lambda: _stop_and_notify(),
         ).props("outline color=negative")
-
 
 
 def _update_markets(region: str, market_select):
@@ -1526,9 +1775,9 @@ def _accuracy_no_data_panel(report: dict) -> None:
     with ui.card().classes("p-4 max-w-3xl"):
         ui.label("No scored predictions yet").classes("text-lg font-bold")
         if not report:
-            ui.label(
-                "No metrics file found. Scoring has not been run in this workspace."
-            ).classes("text-sm text-gray-400")
+            ui.label("No metrics file found. Scoring has not been run in this workspace.").classes(
+                "text-sm text-gray-400"
+            )
         else:
             ui.label(
                 f"Scoring has run, but {n} predictions have realised outcomes so far."
@@ -1539,9 +1788,9 @@ def _accuracy_no_data_panel(report: dict) -> None:
         ).classes("text-sm text-gray-400 mt-2")
         ui.label("To score what is due now:").classes("text-sm mt-3")
         ui.code("make score\nmake score-report       # metrics only, no fetch")
-        ui.label(
-            "Charts appear here once at least one prediction has been scored."
-        ).classes("text-sm text-gray-400 mt-2")
+        ui.label("Charts appear here once at least one prediction has been scored.").classes(
+            "text-sm text-gray-400 mt-2"
+        )
 
 
 def _accuracy_charts_panel(report: dict) -> None:
@@ -1586,10 +1835,11 @@ def _accuracy_charts_panel(report: dict) -> None:
     # Cross-sectional metrics need several companies on the same target date.
     # Say so rather than leaving two blank panels, which reads as a bug.
     cs = report.get("cross_sectional") or {}
-    cs_usable = any(
-        isinstance(b, dict) and b.get("n_cross_sections")
-        for b in cs.values()
-    ) if isinstance(cs, dict) else False
+    cs_usable = (
+        any(isinstance(b, dict) and b.get("n_cross_sections") for b in cs.values())
+        if isinstance(cs, dict)
+        else False
+    )
     if not cs_usable:
         ui.label(
             "Cross-sectional IC is not shown: it needs at least 5 companies scored "
@@ -1630,6 +1880,7 @@ def render_accuracy():
 # Page: Report
 # ---------------------------------------------------------------------------
 
+
 def _report_base_dir() -> Path:
     """Where the newest analysis results live.
 
@@ -1643,8 +1894,7 @@ def _report_base_dir() -> Path:
     kdir = Path("cache") / "kaggle"
     if kdir.is_dir():
         candidates = [
-            c for c in kdir.iterdir()
-            if c.is_dir() and (c / "company_profile.json").exists()
+            c for c in kdir.iterdir() if c.is_dir() and (c / "company_profile.json").exists()
         ]
         if candidates:
             candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1702,7 +1952,9 @@ def render_report():
                 try:
                     profile = json.loads(profile_path.read_text())
                     identity = profile.get("identity", {})
-                    ui.label(f"{identity.get('name', '?')} ({identity.get('ticker', '?')})").classes("text-xl font-bold")
+                    ui.label(
+                        f"{identity.get('name', '?')} ({identity.get('ticker', '?')})"
+                    ).classes("text-xl font-bold")
 
                     current = profile.get("current_state", {})
                     if current.get("available"):
@@ -1719,7 +1971,11 @@ def render_report():
                                     ui.label(tier_name).classes("font-bold text-sm")
                                     for k, v in list(tier_data.items())[:4]:
                                         if v is not None:
-                                            ui.label(f"{k}: {v:,.2f}" if isinstance(v, float) else f"{k}: {v}").classes("text-xs text-gray-400")
+                                            ui.label(
+                                                f"{k}: {v:,.2f}"
+                                                if isinstance(v, float)
+                                                else f"{k}: {v}"
+                                            ).classes("text-xs text-gray-400")
 
                     # Key results summary cards
                     survival = profile.get("survival", {})
@@ -1730,12 +1986,24 @@ def render_report():
                     ui.label("Key Results").classes("text-lg mt-4")
                     with ui.row().classes("gap-4 flex-wrap"):
                         if fh.get("latest_composite") is not None:
-                            _card("Health Score", f"{fh['latest_composite']:.0f}/100", fh.get("latest_label", ""), "favorite")
+                            _card(
+                                "Health Score",
+                                f"{fh['latest_composite']:.0f}/100",
+                                fh.get("latest_label", ""),
+                                "favorite",
+                            )
                         if mc.get("survival_probability_mean"):
-                            _card("Survival", f"{mc['survival_probability_mean']:.0%}", "", "shield")
+                            _card(
+                                "Survival", f"{mc['survival_probability_mean']:.0%}", "", "shield"
+                            )
                         _card("Regime", survival.get("survival_regime", "unknown"), "", "timeline")
                         if pos.get("available"):
-                            _card("Signal", f"{pos.get('signal', 0):+.2f} ({pos.get('label', 'hold').upper()})", "", "trending_up")
+                            _card(
+                                "Signal",
+                                f"{pos.get('signal', 0):+.2f} ({pos.get('label', 'hold').upper()})",
+                                "",
+                                "trending_up",
+                            )
 
                     # USS + regime shift + diagnostics
                     uss = profile.get("unified_survival_system", {})
@@ -1746,16 +2014,51 @@ def render_report():
 
                     _extra_cards = []
                     if uss.get("available"):
-                        _extra_cards.append(("USS Regime", uss.get("current_regime", "?").replace("_", " ").title(), "", "shield"))
+                        _extra_cards.append(
+                            (
+                                "USS Regime",
+                                uss.get("current_regime", "?").replace("_", " ").title(),
+                                "",
+                                "shield",
+                            )
+                        )
                     if shifts.get("available"):
-                        _extra_cards.append(("P(Exit 21d)", f"{shifts.get('prob_exit_21d', 0):.0%}", "", "swap_horiz"))
+                        _extra_cards.append(
+                            (
+                                "P(Exit 21d)",
+                                f"{shifts.get('prob_exit_21d', 0):.0%}",
+                                "",
+                                "swap_horiz",
+                            )
+                        )
                     if diag.get("available"):
-                        _extra_cards.append(("Models OK", f"{diag.get('n_models_on_track', 0)}/{diag.get('n_models_assessed', 0)}", "", "verified"))
+                        _extra_cards.append(
+                            (
+                                "Models OK",
+                                f"{diag.get('n_models_on_track', 0)}/{diag.get('n_models_assessed', 0)}",
+                                "",
+                                "verified",
+                            )
+                        )
                     if mf.get("available"):
                         _rc = mf.get("regime_consensus", {})
-                        _extra_cards.append(("Freq Consensus", _rc.get("consensus_regime", "?"), f"{_rc.get('agreement_ratio', 0):.0%}", "merge_type"))
+                        _extra_cards.append(
+                            (
+                                "Freq Consensus",
+                                _rc.get("consensus_regime", "?"),
+                                f"{_rc.get('agreement_ratio', 0):.0%}",
+                                "merge_type",
+                            )
+                        )
                     if sig.get("available"):
-                        _extra_cards.append(("Best Signal", sig.get("best_signal", "?"), f"IC={sig.get('best_ic', 0):.4f}", "trending_up"))
+                        _extra_cards.append(
+                            (
+                                "Best Signal",
+                                sig.get("best_signal", "?"),
+                                f"IC={sig.get('best_ic', 0):.4f}",
+                                "trending_up",
+                            )
+                        )
 
                     # Forward signals from Gap 1/3/4
                     _opt_s = profile.get("options_signals", {})
@@ -1763,19 +2066,27 @@ def render_report():
                     _ev_s = profile.get("event_calendar_signals", {})
                     if _opt_s.get("available"):
                         _pcr_v = _opt_s.get("put_call_ratio")
-                        _sc = sum([
-                            1 if _pcr_v is not None and _pcr_v > 1.0 else 0,
-                            1 if (_opt_s.get("risk_reversal_25d") or 0) < -0.02 else 0,
-                            1 if (_opt_s.get("variance_risk_premium") or 0) > 0.05 else 0,
-                        ])
+                        _sc = sum(
+                            [
+                                1 if _pcr_v is not None and _pcr_v > 1.0 else 0,
+                                1 if (_opt_s.get("risk_reversal_25d") or 0) < -0.02 else 0,
+                                1 if (_opt_s.get("variance_risk_premium") or 0) > 0.05 else 0,
+                            ]
+                        )
                         _b = "RISK OFF" if _sc >= 2 else "RISK ON" if _sc == 0 else "NEUTRAL"
-                        _extra_cards.append(("Options", _b, f"PCR={_pcr_v:.2f}" if _pcr_v else "", "show_chart"))
+                        _extra_cards.append(
+                            ("Options", _b, f"PCR={_pcr_v:.2f}" if _pcr_v else "", "show_chart")
+                        )
                     if _ca_s.get("available"):
                         _rk = _ca_s.get("sector_rank_12m")
-                        _extra_cards.append(("Sector Rank", f"#{_rk}/11" if _rk else "N/A", "", "leaderboard"))
+                        _extra_cards.append(
+                            ("Sector Rank", f"#{_rk}/11" if _rk else "N/A", "", "leaderboard")
+                        )
                     if _ev_s.get("available"):
                         _dn = _ev_s.get("days_to_next_event")
-                        _extra_cards.append(("Next Event", f"{int(_dn)}d" if _dn else "N/A", "", "event"))
+                        _extra_cards.append(
+                            ("Next Event", f"{int(_dn)}d" if _dn else "N/A", "", "event")
+                        )
 
                     if _extra_cards:
                         ui.label("Advanced Analytics").classes("text-lg mt-4")
@@ -1790,11 +2101,15 @@ def render_report():
         if interactive_path.exists():
             with ui.tab_panel(tab_interactive):
                 ui.label("Interactive Financial Dashboard").classes("text-lg font-bold")
-                ui.label("Zoom, pan, and hover over charts for details.").classes("text-sm text-gray-400 mb-2")
+                ui.label("Zoom, pan, and hover over charts for details.").classes(
+                    "text-sm text-gray-400 mb-2"
+                )
                 # Serve the HTML file and embed via iframe
                 _mount_static("/report_assets", report_dir)
-                ui.html('<iframe src="/report_assets/interactive_dashboard.html" '
-                        'style="width:100%; height:800px; border:none; border-radius:8px;"></iframe>')
+                ui.html(
+                    '<iframe src="/report_assets/interactive_dashboard.html" '
+                    'style="width:100%; height:800px; border:none; border-radius:8px;"></iframe>'
+                )
 
         with ui.tab_panel(tab_charts):
             # Candlestick chart (from DearPyGui GPU chart concept)
@@ -1858,10 +2173,14 @@ def render_report():
         if tearsheet_path.exists():
             with ui.tab_panel(tab_tearsheet):
                 ui.label("Performance Tearsheet (quantstats)").classes("text-lg font-bold")
-                ui.label("40+ performance metrics: Sharpe, Sortino, max drawdown, rolling returns, and more.").classes("text-sm text-gray-400 mb-2")
+                ui.label(
+                    "40+ performance metrics: Sharpe, Sortino, max drawdown, rolling returns, and more."
+                ).classes("text-sm text-gray-400 mb-2")
                 _mount_static("/report_assets", report_dir)
-                ui.html('<iframe src="/report_assets/tearsheet.html" '
-                        'style="width:100%; height:800px; border:none; border-radius:8px; background:white;"></iframe>')
+                ui.html(
+                    '<iframe src="/report_assets/tearsheet.html" '
+                    'style="width:100%; height:800px; border:none; border-radius:8px; background:white;"></iframe>'
+                )
 
     # Download buttons (at the bottom of the Report page)
     ui.separator()
@@ -1878,8 +2197,11 @@ def render_report():
 
         # Markdown download
         if report_path and report_path.exists():
-            ui.button("Download Markdown", icon="description",
-                      on_click=lambda: ui.download(str(report_path))).classes("bg-monokai-purple text-white")
+            ui.button(
+                "Download Markdown",
+                icon="description",
+                on_click=lambda: ui.download(str(report_path)),
+            ).classes("bg-monokai-purple text-white")
 
         # Interactive dashboard download
         if interactive_path.exists():
@@ -1901,8 +2223,11 @@ def render_report():
 
         # JSON profile download
         if profile_path.exists():
-            ui.button("Download JSON Profile", icon="data_object",
-                      on_click=lambda: ui.download(str(profile_path))).classes("bg-monokai-surface text-white")
+            ui.button(
+                "Download JSON Profile",
+                icon="data_object",
+                on_click=lambda: ui.download(str(profile_path)),
+            ).classes("bg-monokai-surface text-white")
 
 
 # ---------------------------------------------------------------------------
@@ -1912,6 +2237,7 @@ def render_report():
 # ---------------------------------------------------------------------------
 # Page: Scoring Weights
 # ---------------------------------------------------------------------------
+
 
 def render_scoring_weights():
     """Scoring weights panel -- view and edit all tweakable model parameters."""
@@ -1934,8 +2260,10 @@ def render_scoring_weights():
     config_path = Path("config/scoring_weights.yml")
     if config_path.exists():
         import os
+
         mtime = os.path.getmtime(config_path)
         from datetime import datetime
+
         mtime_str = datetime.fromtimestamp(mtime, tz=UTC).strftime("%Y-%m-%d %H:%M UTC")
         status_label.text = f"Loaded from config/scoring_weights.yml (last modified: {mtime_str})"
         status_label.classes(replace="text-sm mb-4 monokai-green")
@@ -1964,11 +2292,12 @@ def render_scoring_weights():
         wt_affinity = ui.tab("Affinity", icon="auto_graph")
 
     with ui.tab_panels(weight_tabs, value=wt_survival).classes("w-full"):
-
         # --- Survival Thresholds ---
         with ui.tab_panel(wt_survival):
             ui.label("Survival Mode Thresholds").classes("text-lg font-bold mb-2")
-            ui.label("Company enters survival mode when ANY threshold is breached.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Company enters survival mode when ANY threshold is breached.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             thresholds = sw.get("survival_thresholds", {})
             _thresh_desc = {
                 "current_ratio": ("Current Ratio <", "Liquidity crisis"),
@@ -1978,8 +2307,14 @@ def render_scoring_weights():
                 "conflict_intensity": ("Conflict Intensity >", "Geopolitical crisis"),
                 "inst_flow_momentum": ("Inst. Flow Momentum <", "Institutional exodus"),
             }
-            for key, default in [("current_ratio", 1.0), ("debt_to_equity", 3.0), ("fcf_yield", 0.0),
-                                 ("drawdown_252d", -0.40), ("conflict_intensity", 0.70), ("inst_flow_momentum", -0.15)]:
+            for key, default in [
+                ("current_ratio", 1.0),
+                ("debt_to_equity", 3.0),
+                ("fcf_yield", 0.0),
+                ("drawdown_252d", -0.40),
+                ("conflict_intensity", 0.70),
+                ("inst_flow_momentum", -0.15),
+            ]:
                 desc = _thresh_desc.get(key, (key, ""))
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(f"{desc[0]}").classes("w-48 text-sm")
@@ -2000,24 +2335,40 @@ def render_scoring_weights():
                 value=_blend_adaptive["active"],
                 on_change=lambda e: _blend_adaptive.update({"active": e.value}),
             ).classes("mb-2")
-            ui.label("When adaptive is ON, these values are initial defaults only -- the pipeline recalibrates from data.").classes("text-xs text-gray-500 mb-2")
+            ui.label(
+                "When adaptive is ON, these values are initial defaults only -- the pipeline recalibrates from data."
+            ).classes("text-xs text-gray-500 mb-2")
             with ui.row().classes("items-center gap-4"):
                 ui.label("Sigmoid weight").classes("w-48 text-sm")
-                inp_sig = ui.number(value=blend.get("sigmoid_weight", 0.4), step=0.05, format="%.2f").classes("w-32")
+                inp_sig = ui.number(
+                    value=blend.get("sigmoid_weight", 0.4), step=0.05, format="%.2f"
+                ).classes("w-32")
                 weight_inputs["survival_blend.sigmoid_weight"] = inp_sig
             with ui.row().classes("items-center gap-4"):
                 ui.label("Cox PH weight").classes("w-48 text-sm")
-                inp_cox = ui.number(value=blend.get("cox_weight", 0.6), step=0.05, format="%.2f").classes("w-32")
+                inp_cox = ui.number(
+                    value=blend.get("cox_weight", 0.6), step=0.05, format="%.2f"
+                ).classes("w-32")
                 weight_inputs["survival_blend.cox_weight"] = inp_cox
 
         # --- Hierarchy Weights ---
         with ui.tab_panel(wt_hierarchy):
             ui.label("Hierarchy Tier Weights").classes("text-lg font-bold mb-2")
-            ui.label("Per-regime weights for 5 tiers (Liquidity, Solvency, Stability, Profitability, Growth).").classes("text-gray-400 text-sm mb-3")
+            ui.label(
+                "Per-regime weights for 5 tiers (Liquidity, Solvency, Stability, Profitability, Growth)."
+            ).classes("text-gray-400 text-sm mb-3")
             hw = sw.get("hierarchy_weights", {})
-            tier_names = ["T1 Liquidity", "T2 Solvency", "T3 Stability", "T4 Profitability", "T5 Growth"]
+            tier_names = [
+                "T1 Liquidity",
+                "T2 Solvency",
+                "T3 Stability",
+                "T4 Profitability",
+                "T5 Growth",
+            ]
             for regime in ["normal", "company_survival", "modified_survival", "extreme_survival"]:
-                ui.label(regime.replace("_", " ").title()).classes("text-md font-bold mt-3 mb-1 monokai-purple")
+                ui.label(regime.replace("_", " ").title()).classes(
+                    "text-md font-bold mt-3 mb-1 monokai-purple"
+                )
                 vals = hw.get(regime, [20, 20, 20, 20, 20])
                 with ui.row().classes("gap-3"):
                     for i, tname in enumerate(tier_names):
@@ -2041,13 +2392,17 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-64 text-sm")
-                    inp = ui.number(value=fh.get(key, default), step=0.01, format="%.2f").classes("w-32")
+                    inp = ui.number(value=fh.get(key, default), step=0.01, format="%.2f").classes(
+                        "w-32"
+                    )
                     weight_inputs[f"financial_health.{key}"] = inp
 
         # --- Conflict ---
         with ui.tab_panel(wt_conflict):
             ui.label("Conflict Risk Weights").classes("text-lg font-bold mb-2")
-            ui.label("Component weights for conflict intensity formula (should sum to 1.0).").classes("text-gray-400 text-sm mb-3")
+            ui.label(
+                "Component weights for conflict intensity formula (should sum to 1.0)."
+            ).classes("text-gray-400 text-sm mb-3")
             cw = sw.get("conflict_weights", {})
             for key, default, label in [
                 ("event_score", 0.40, "Event score (UCDP armed conflict events)"),
@@ -2057,13 +2412,17 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-64 text-sm")
-                    inp = ui.number(value=cw.get(key, default), step=0.05, format="%.2f").classes("w-32")
+                    inp = ui.number(value=cw.get(key, default), step=0.05, format="%.2f").classes(
+                        "w-32"
+                    )
                     weight_inputs[f"conflict_weights.{key}"] = inp
 
         # --- Vanity ---
         with ui.tab_panel(wt_vanity):
             ui.label("Vanity Component Weights").classes("text-lg font-bold mb-2")
-            ui.label("Capital allocation quality scoring (should sum to 1.0).").classes("text-gray-400 text-sm mb-3")
+            ui.label("Capital allocation quality scoring (should sum to 1.0).").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             vw = sw.get("vanity_weights", {})
             for key, default, label in [
                 ("rnd_mismatch", 0.15, "R&D Mismatch"),
@@ -2074,24 +2433,39 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-48 text-sm")
-                    inp = ui.number(value=vw.get(key, default), step=0.05, format="%.2f").classes("w-32")
+                    inp = ui.number(value=vw.get(key, default), step=0.05, format="%.2f").classes(
+                        "w-32"
+                    )
                     weight_inputs[f"vanity_weights.{key}"] = inp
 
         # --- Plane Weights ---
         with ui.tab_panel(wt_planes):
             ui.label("Plane-Aware Model Weight Adjustments").classes("text-lg font-bold mb-2")
-            ui.label("Multipliers on base weight of 1.0 per economic plane.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Multipliers on base weight of 1.0 per economic plane.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             pw = sw.get("plane_weights", {})
-            models = ["forecasting", "monte_carlo", "transformer", "cycle_decomposition",
-                       "pattern_detector", "copula", "particle_filter", "dtw_analogs",
-                       "granger_causality", "transfer_entropy"]
+            models = [
+                "forecasting",
+                "monte_carlo",
+                "transformer",
+                "cycle_decomposition",
+                "pattern_detector",
+                "copula",
+                "particle_filter",
+                "dtw_analogs",
+                "granger_causality",
+                "transfer_entropy",
+            ]
             for plane in ["supply", "manufacturing", "consumption", "logistics", "finance"]:
                 ui.label(plane.title()).classes("text-md font-bold mt-3 mb-1 monokai-purple")
                 plane_vals = pw.get(plane, {})
                 with ui.row().classes("flex-wrap gap-3"):
                     for model in models:
                         with ui.column().classes("items-center"):
-                            ui.label(model.replace("_", " ").title()[:12]).classes("text-xs text-gray-400")
+                            ui.label(model.replace("_", " ").title()[:12]).classes(
+                                "text-xs text-gray-400"
+                            )
                             inp = ui.number(
                                 value=plane_vals.get(model, 1.0),
                                 step=0.1,
@@ -2102,7 +2476,9 @@ def render_scoring_weights():
         # --- Graph Risk ---
         with ui.tab_panel(wt_graph):
             ui.label("Graph Risk Edge Weights").classes("text-lg font-bold mb-2")
-            ui.label("Higher weight = stronger contagion channel.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Higher weight = stronger contagion channel.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             gw = sw.get("graph_edge_weights", {})
             for key, default, label in [
                 ("parent_companies", 2.8, "Parent companies"),
@@ -2116,7 +2492,9 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-48 text-sm")
-                    inp = ui.number(value=gw.get(key, default), step=0.1, format="%.1f").classes("w-32")
+                    inp = ui.number(value=gw.get(key, default), step=0.1, format="%.1f").classes(
+                        "w-32"
+                    )
                     weight_inputs[f"graph_edge_weights.{key}"] = inp
 
         # --- Monte Carlo ---
@@ -2129,7 +2507,9 @@ def render_scoring_weights():
                 value=_mc_adaptive["active"],
                 on_change=lambda e: _mc_adaptive.update({"active": e.value}),
             ).classes("mb-2")
-            ui.label("When adaptive is ON, n_paths and importance_tilt are computed from data precision requirements.").classes("text-xs text-gray-500 mb-2")
+            ui.label(
+                "When adaptive is ON, n_paths and importance_tilt are computed from data precision requirements."
+            ).classes("text-xs text-gray-500 mb-2")
             for key, default, label, step in [
                 ("n_paths", 10000, "Number of simulation paths", 1000),
                 ("importance_tilt", 1.5, "Importance sampling tilt", 0.1),
@@ -2144,7 +2524,9 @@ def render_scoring_weights():
             se = sw.get("scenario_engine", {})
             for scenario in ["orderly", "muddle_through", "catastrophic"]:
                 sc = se.get(scenario, {})
-                ui.label(scenario.replace("_", " ").title()).classes("text-sm font-bold mt-2 monokai-purple")
+                ui.label(scenario.replace("_", " ").title()).classes(
+                    "text-sm font-bold mt-2 monokai-purple"
+                )
                 with ui.row().classes("gap-3"):
                     for key, default, label in [
                         ("revenue_shift", 0.0, "Revenue shift"),
@@ -2152,7 +2534,9 @@ def render_scoring_weights():
                     ]:
                         with ui.column().classes("items-center"):
                             ui.label(label).classes("text-xs text-gray-400")
-                            inp = ui.number(value=sc.get(key, default), step=0.01, format="%.3f").classes("w-24")
+                            inp = ui.number(
+                                value=sc.get(key, default), step=0.01, format="%.3f"
+                            ).classes("w-24")
                             weight_inputs[f"scenario_engine.{scenario}.{key}"] = inp
 
         # --- Ensemble ---
@@ -2168,7 +2552,9 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-56 text-sm")
-                    inp = ui.number(value=ens.get(key, default), step=step, format=fmt).classes("w-32")
+                    inp = ui.number(value=ens.get(key, default), step=step, format=fmt).classes(
+                        "w-32"
+                    )
                     weight_inputs[f"ensemble.{key}"] = inp
 
         # --- Conformal ---
@@ -2181,7 +2567,9 @@ def render_scoring_weights():
                 value=_conf_adaptive["active"],
                 on_change=lambda e: _conf_adaptive.update({"active": e.value}),
             ).classes("mb-2")
-            ui.label("When adaptive is ON, PID gains (Kp/Ki/Kd) are derived from data. Target coverage is always tweakable.").classes("text-xs text-gray-500 mb-2")
+            ui.label(
+                "When adaptive is ON, PID gains (Kp/Ki/Kd) are derived from data. Target coverage is always tweakable."
+            ).classes("text-xs text-gray-500 mb-2")
             for key, default, label in [
                 ("target_coverage", 0.90, "Target coverage"),
                 ("pid_kp", 0.01, "PID Kp (proportional)"),
@@ -2191,13 +2579,17 @@ def render_scoring_weights():
             ]:
                 with ui.row().classes("items-center gap-4 mb-2"):
                     ui.label(label).classes("w-48 text-sm")
-                    inp = ui.number(value=conf.get(key, default), step=0.001, format="%.4f").classes("w-32")
+                    inp = ui.number(
+                        value=conf.get(key, default), step=0.001, format="%.4f"
+                    ).classes("w-32")
                     weight_inputs[f"conformal.{key}"] = inp
 
         # --- Frequency Fusion ---
         with ui.tab_panel(wt_freq):
             ui.label("Frequency Fusion Horizon Weights").classes("text-lg font-bold mb-2")
-            ui.label("Contribution of each frequency to each prediction horizon.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Contribution of each frequency to each prediction horizon.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             ff = sw.get("frequency_fusion", {})
             freq_labels = ["D", "W", "M", "Q", "A"]
             for horizon in ["1d", "5d", "1w", "21d", "1m", "3m", "6m", "1y", "2y"]:
@@ -2215,11 +2607,15 @@ def render_scoring_weights():
         # --- USS ---
         with ui.tab_panel(wt_uss):
             ui.label("USS Dimension Parameters").classes("text-lg font-bold mb-2")
-            ui.label("Model switching parameters per survival regime.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Model switching parameters per survival regime.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             uss_ms = sw.get("uss_model_switching", {})
             for regime in ["normal", "company_survival", "extreme_survival"]:
                 params = uss_ms.get(regime, {})
-                ui.label(regime.replace("_", " ").title()).classes("text-md font-bold mt-3 mb-1 monokai-purple")
+                ui.label(regime.replace("_", " ").title()).classes(
+                    "text-md font-bold mt-3 mb-1 monokai-purple"
+                )
                 with ui.row().classes("gap-3"):
                     for key, default, label in [
                         ("kalman_noise_mult", 1.0, "Kalman noise"),
@@ -2235,7 +2631,9 @@ def render_scoring_weights():
         # --- Fuzzy Protection ---
         with ui.tab_panel(wt_fuzzy):
             ui.label("Fuzzy Protection Parameters").classes("text-lg font-bold mb-2")
-            ui.label("Sector strategicness membership and defuzzification settings.").classes("text-gray-400 text-sm mb-3")
+            ui.label("Sector strategicness membership and defuzzification settings.").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             fp = sw.get("fuzzy_protection", {})
             for key, default, label in [
                 ("sector_high_threshold", 0.7, "Sector high threshold"),
@@ -2249,17 +2647,23 @@ def render_scoring_weights():
                     if isinstance(default, str):
                         inp = ui.input(value=fp.get(key, default)).classes("w-32")
                     else:
-                        inp = ui.number(value=fp.get(key, default), step=0.01, format="%.3f").classes("w-32")
+                        inp = ui.number(
+                            value=fp.get(key, default), step=0.01, format="%.3f"
+                        ).classes("w-32")
                     weight_inputs[f"fuzzy_protection.{key}"] = inp
 
         # --- MC Survival Overrides ---
         with ui.tab_panel(wt_mc_surv):
             ui.label("Monte Carlo Survival Overrides").classes("text-lg font-bold mb-2")
-            ui.label("Per-regime MC parameter overrides (paths, tilt, horizons).").classes("text-gray-400 text-sm mb-3")
+            ui.label("Per-regime MC parameter overrides (paths, tilt, horizons).").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             mc_ov = sw.get("monte_carlo_survival_overrides", {})
             for regime in ["company_survival", "extreme_survival"]:
                 params = mc_ov.get(regime, {})
-                ui.label(regime.replace("_", " ").title()).classes("text-md font-bold mt-3 mb-1 monokai-purple")
+                ui.label(regime.replace("_", " ").title()).classes(
+                    "text-md font-bold mt-3 mb-1 monokai-purple"
+                )
                 with ui.row().classes("gap-3"):
                     for key, default, label in [
                         ("n_paths", 20000, "MC paths"),
@@ -2267,23 +2671,31 @@ def render_scoring_weights():
                     ]:
                         with ui.column().classes("items-center"):
                             ui.label(label).classes("text-xs text-gray-400")
-                            inp = ui.number(value=params.get(key, default), step=1 if key == "n_paths" else 0.1).classes("w-24")
+                            inp = ui.number(
+                                value=params.get(key, default), step=1 if key == "n_paths" else 0.1
+                            ).classes("w-24")
                             weight_inputs[f"monte_carlo_survival_overrides.{regime}.{key}"] = inp
 
         # --- Model Regime Affinity ---
         with ui.tab_panel(wt_affinity):
             ui.label("Model Regime Affinity Weights").classes("text-lg font-bold mb-2")
-            ui.label("Per-model weight multiplier by regime (1.0 = neutral).").classes("text-gray-400 text-sm mb-3")
+            ui.label("Per-model weight multiplier by regime (1.0 = neutral).").classes(
+                "text-gray-400 text-sm mb-3"
+            )
             mra = sw.get("model_regime_affinity", {})
             models = ["kalman", "garch", "var", "lstm", "tree", "baseline"]
             for regime in ["normal", "company_survival", "extreme_survival"]:
                 regime_vals = mra.get(regime, {})
-                ui.label(regime.replace("_", " ").title()).classes("text-md font-bold mt-3 mb-1 monokai-purple")
+                ui.label(regime.replace("_", " ").title()).classes(
+                    "text-md font-bold mt-3 mb-1 monokai-purple"
+                )
                 with ui.row().classes("gap-3"):
                     for model in models:
                         with ui.column().classes("items-center"):
                             ui.label(model.title()[:8]).classes("text-xs text-gray-400")
-                            inp = ui.number(value=regime_vals.get(model, 1.0), step=0.1, format="%.1f").classes("w-16")
+                            inp = ui.number(
+                                value=regime_vals.get(model, 1.0), step=0.1, format="%.1f"
+                            ).classes("w-16")
                             weight_inputs[f"model_regime_affinity.{regime}.{model}"] = inp
 
     # --- Save / Reset buttons ---
@@ -2326,7 +2738,9 @@ def render_scoring_weights():
             if "frequency_fusion" in dotted_key and len(parts) == 3:
                 horizon = parts[1]
                 freq = parts[2]
-                updated.setdefault("frequency_fusion", {}).setdefault(horizon, {})[freq] = float(val)
+                updated.setdefault("frequency_fusion", {}).setdefault(horizon, {})[freq] = float(
+                    val
+                )
                 continue
 
             # Handle plane_weights which are 3-deep
@@ -2341,7 +2755,9 @@ def render_scoring_weights():
                 regime = parts[1]
                 param = parts[2]
                 updated.setdefault("uss_model_switching", {}).setdefault(regime, {})[param] = (
-                    int(val) if param in ("lstm_lookback", "mc_paths", "tree_max_depth") else float(val)
+                    int(val)
+                    if param in ("lstm_lookback", "mc_paths", "tree_max_depth")
+                    else float(val)
                 )
                 continue
 
@@ -2349,7 +2765,9 @@ def render_scoring_weights():
             if "scenario_engine" in dotted_key and len(parts) == 3:
                 scenario = parts[1]
                 param = parts[2]
-                updated.setdefault("scenario_engine", {}).setdefault(scenario, {})[param] = float(val)
+                updated.setdefault("scenario_engine", {}).setdefault(scenario, {})[param] = float(
+                    val
+                )
                 continue
 
             # Standard 2-level nesting
@@ -2373,16 +2791,23 @@ def render_scoring_weights():
         reload_scoring_weights()
         save_status.text = "Reloaded from disk"
         save_status.classes(replace="text-sm monokai-amber")
-        ui.notify("Weights reloaded from disk (refresh page to see changes)", type="info", position="top")
+        ui.notify(
+            "Weights reloaded from disk (refresh page to see changes)", type="info", position="top"
+        )
 
     with ui.row().classes("gap-4"):
-        ui.button("Save All Weights", icon="save", on_click=_collect_and_save).props("color=primary")
-        ui.button("Reload from Disk", icon="refresh", on_click=_reset_defaults).props("color=grey outline")
+        ui.button("Save All Weights", icon="save", on_click=_collect_and_save).props(
+            "color=primary"
+        )
+        ui.button("Reload from Disk", icon="refresh", on_click=_reset_defaults).props(
+            "color=grey outline"
+        )
 
 
 # ---------------------------------------------------------------------------
 # Page: Health
 # ---------------------------------------------------------------------------
+
 
 def render_health():
     """Health monitoring dashboard."""
@@ -2407,11 +2832,19 @@ def render_health():
         with ui.row().classes("items-center justify-between"):
             pct = (healthy / total * 100) if total > 0 else 0
             ui.label(f"{pct:.0f}% operational").classes("text-lg font-bold")
-            ui.label(f"Last check: {last_check[:16] if len(last_check) > 16 else last_check}").classes("text-sm text-gray-400")
+            ui.label(
+                f"Last check: {last_check[:16] if len(last_check) > 16 else last_check}"
+            ).classes("text-sm text-gray-400")
             with ui.row().classes("gap-2"):
-                ui.button("Run Full Check", icon="refresh", on_click=_run_health_check).classes("bg-monokai-purple")
-                ui.button("Run Kaggle Check", icon="cloud", on_click=_run_kaggle_health_check).classes("bg-monokai-teal")
-                ui.switch("Kaggle Mode", value=False).bind_value(state, "kaggle_mode").classes("mt-1")
+                ui.button("Run Full Check", icon="refresh", on_click=_run_health_check).classes(
+                    "bg-monokai-purple"
+                )
+                ui.button(
+                    "Run Kaggle Check", icon="cloud", on_click=_run_kaggle_health_check
+                ).classes("bg-monokai-teal")
+                ui.switch("Kaggle Mode", value=False).bind_value(state, "kaggle_mode").classes(
+                    "mt-1"
+                )
                 ui.tooltip("Run health checks on Kaggle dataset mirrors and Cloudflare fallbacks")
 
         ui.linear_progress(value=healthy / total if total > 0 else 0).classes("mt-2")
@@ -2435,7 +2868,9 @@ def render_health():
             markets = health_data.get("markets", {})
 
             if not markets:
-                ui.label("No health data available. Click 'Run Full Check' to scan all 25 markets.").classes("text-gray-400 mt-4")
+                ui.label(
+                    "No health data available. Click 'Run Full Check' to scan all 25 markets."
+                ).classes("text-gray-400 mt-4")
             else:
                 _render_market_table(markets)
 
@@ -2466,10 +2901,13 @@ def render_health():
         with ui.tab_panel(tab_kaggle):
             markets = health_data.get("markets", {})
             # Filter for Kaggle-specific entries
-            kaggle_markets = {k: v for k, v in markets.items()
-                            if k.startswith(("kaggle_", "br_cvm_kaggle"))}
+            kaggle_markets = {
+                k: v for k, v in markets.items() if k.startswith(("kaggle_", "br_cvm_kaggle"))
+            }
             if not kaggle_markets:
-                ui.label("No Kaggle mirror data available. Click 'Run Kaggle Check' to test dataset mirrors.").classes("text-gray-400 mt-4")
+                ui.label(
+                    "No Kaggle mirror data available. Click 'Run Kaggle Check' to test dataset mirrors."
+                ).classes("text-gray-400 mt-4")
             else:
                 _render_market_table(kaggle_markets)
 
@@ -2479,7 +2917,9 @@ def render_health():
                 ok_count = sum(1 for _, p in packages if state.dep_status.get(p, False))
                 total_count = len(packages)
                 ui.label(f"{stage_name}").classes("font-bold mt-3")
-                ui.linear_progress(value=ok_count / total_count if total_count else 0).classes("w-96")
+                ui.linear_progress(value=ok_count / total_count if total_count else 0).classes(
+                    "w-96"
+                )
 
                 columns = [
                     {"name": "package", "label": "Package", "field": "package"},
@@ -2489,11 +2929,13 @@ def render_health():
                 rows = []
                 for _, pip_name in packages:
                     ok = state.dep_status.get(pip_name, False)
-                    rows.append({
-                        "package": pip_name,
-                        "version": state.dep_versions.get(pip_name, "?"),
-                        "status": "OK" if ok else "MISSING",
-                    })
+                    rows.append(
+                        {
+                            "package": pip_name,
+                            "version": state.dep_versions.get(pip_name, "?"),
+                            "status": "OK" if ok else "MISSING",
+                        }
+                    )
                 ui.table(columns=columns, rows=rows).classes("w-full mt-1")
 
 
@@ -2511,10 +2953,14 @@ def _render_market_table(markets: dict):
     rows = []
     for mid, data in markets.items():
         status = data.get("status", "unknown")
-        icons = {"healthy": "check_circle", "degraded": "warning",
-                 "critical": "error", "unknown": "help"}
+        icons = {
+            "healthy": "check_circle",
+            "degraded": "warning",
+            "critical": "error",
+            "unknown": "help",
+        }
         icon = icons.get(status, "help")
-        
+
         # Extract deep probe info
         probes = data.get("probes", [])
         deep_probe = None
@@ -2522,29 +2968,35 @@ def _render_market_table(markets: dict):
             if isinstance(p, dict) and p.get("level") == "L4_deep":
                 deep_probe = p
                 break
-        
+
         pattern = deep_probe.get("pattern", "") if deep_probe else ""
         dp_status = deep_probe.get("status", "") if deep_probe else ""
         drift = "DRIFT" if deep_probe and deep_probe.get("schema_drift") else ""
-        
-        rows.append({
-            "status_icon": f"<span style='color: {'green' if status=='healthy' else 'orange' if status=='degraded' else 'red' if status=='critical' else 'gray'};'>{icon}</span>",
-            "market": mid,
-            "level": data.get("level_passed", "--"),
-            "latency": data.get("latency_ms", 0),
-            "pattern": pattern.upper() if pattern else "-",
-            "deep_status": dp_status if dp_status else "-",
-            "drift": drift,
-        })
-    
+
+        rows.append(
+            {
+                "status_icon": f"<span style='color: {'green' if status == 'healthy' else 'orange' if status == 'degraded' else 'red' if status == 'critical' else 'gray'};'>{icon}</span>",
+                "market": mid,
+                "level": data.get("level_passed", "--"),
+                "latency": data.get("latency_ms", 0),
+                "pattern": pattern.upper() if pattern else "-",
+                "deep_status": dp_status if dp_status else "-",
+                "drift": drift,
+            }
+        )
+
     ui.table(columns=columns, rows=rows, row_key="market").classes("w-full")
 
 
 def _health_card(market_id: str, data: dict):
     """Single market health card with deep probe details."""
     status = data.get("status", "unknown")
-    colors = {"healthy": "bg-green-800", "degraded": "bg-yellow-800",
-              "critical": "bg-red-800", "unknown": "bg-gray-700"}
+    colors = {
+        "healthy": "bg-green-800",
+        "degraded": "bg-yellow-800",
+        "critical": "bg-red-800",
+        "unknown": "bg-gray-700",
+    }
     color = colors.get(status, "bg-gray-700")
     level = data.get("level_passed", "--")
     latency = data.get("latency_ms", 0)
@@ -2560,8 +3012,12 @@ def _health_card(market_id: str, data: dict):
 
     with ui.card().classes(f"min-w-32 {color} rounded"):
         with ui.row().classes("items-center gap-2"):
-            icons = {"healthy": "check_circle", "degraded": "warning",
-                     "critical": "error", "unknown": "help"}
+            icons = {
+                "healthy": "check_circle",
+                "degraded": "warning",
+                "critical": "error",
+                "unknown": "help",
+            }
             ui.icon(icons.get(status, "help")).classes("text-white")
             ui.label(short_id).classes("font-bold text-white")
             ui.label(f"{level} {latency}ms").classes("text-xs text-gray-300")
@@ -2570,11 +3026,16 @@ def _health_card(market_id: str, data: dict):
             if deep_probe:
                 pattern = deep_probe.get("pattern", "")
                 pattern_colors = {
-                    "waf": "red", "session": "orange", "referer": "yellow",
-                    "free_api": "green", "api_key": "blue",
+                    "waf": "red",
+                    "session": "orange",
+                    "referer": "yellow",
+                    "free_api": "green",
+                    "api_key": "blue",
                 }
                 if pattern:
-                    ui.badge(pattern.upper(), color=pattern_colors.get(pattern, "gray")).classes("text-xs")
+                    ui.badge(pattern.upper(), color=pattern_colors.get(pattern, "gray")).classes(
+                        "text-xs"
+                    )
 
                 # Schema drift indicator
                 if deep_probe.get("schema_drift"):
@@ -2583,9 +3044,12 @@ def _health_card(market_id: str, data: dict):
                 # Deep probe status
                 dp_status = deep_probe.get("status", "")
                 dp_colors = {
-                    "working": "green", "restructured": "orange",
-                    "down": "red", "waf_blocked": "red",
-                    "geo_blocked": "yellow", "partial": "orange",
+                    "working": "green",
+                    "restructured": "orange",
+                    "down": "red",
+                    "waf_blocked": "red",
+                    "geo_blocked": "yellow",
+                    "partial": "orange",
                 }
                 if dp_status and dp_status != status:
                     ui.badge(dp_status, color=dp_colors.get(dp_status, "gray")).classes("text-xs")
@@ -2626,7 +3090,10 @@ async def _run_health_check():
     _safe_notify("Running health check on all 25 markets...", type="info")
     try:
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "operator1.monitoring.health_check", "--json",
+            sys.executable,
+            "-m",
+            "operator1.monitoring.health_check",
+            "--json",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -2640,10 +3107,16 @@ async def _run_health_check():
 
 
 async def _run_kaggle_health_check():
-    _safe_notify("Running Kaggle health check (dataset mirrors, Cloudflare fallbacks)...", type="info")
+    _safe_notify(
+        "Running Kaggle health check (dataset mirrors, Cloudflare fallbacks)...", type="info"
+    )
     try:
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "operator1.monitoring.health_check", "--json", "--kaggle",
+            sys.executable,
+            "-m",
+            "operator1.monitoring.health_check",
+            "--json",
+            "--kaggle",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -2659,6 +3132,7 @@ async def _run_kaggle_health_check():
 # ---------------------------------------------------------------------------
 # Page: Model Tests
 # ---------------------------------------------------------------------------
+
 
 def render_model_tests():
     """Model smoke tests -- tests all 45 analytical models (not wrappers).
@@ -2690,7 +3164,9 @@ def render_model_tests():
 
         if not results:
             with results_container:
-                ui.label("No test results yet. Click 'Run All Tests' to start.").classes("text-gray-400")
+                ui.label("No test results yet. Click 'Run All Tests' to start.").classes(
+                    "text-gray-400"
+                )
             return
 
         # Count stats
@@ -2712,9 +3188,21 @@ def render_model_tests():
             layers.setdefault(r.layer, []).append(r)
 
         layer_meta = {
-            "features": {"icon": "data_object", "label": "Feature Engineering", "desc": "11 modules -- transforms cache into model-ready features"},
-            "analysis": {"icon": "analytics", "label": "Analysis", "desc": "10 modules -- survival flags, fuzzy logic, adaptive calibration"},
-            "temporal": {"icon": "timeline", "label": "Temporal Models", "desc": "24 modules -- forecasting, regime detection, Monte Carlo, ML"},
+            "features": {
+                "icon": "data_object",
+                "label": "Feature Engineering",
+                "desc": "11 modules -- transforms cache into model-ready features",
+            },
+            "analysis": {
+                "icon": "analytics",
+                "label": "Analysis",
+                "desc": "10 modules -- survival flags, fuzzy logic, adaptive calibration",
+            },
+            "temporal": {
+                "icon": "timeline",
+                "label": "Temporal Models",
+                "desc": "24 modules -- forecasting, regime detection, Monte Carlo, ML",
+            },
         }
 
         with results_container:
@@ -2731,12 +3219,18 @@ def render_model_tests():
                     _render_results_table(results)
 
                 # Per-layer tabs
-                for layer_key, tab in [("features", tab_features), ("analysis", tab_analysis), ("temporal", tab_temporal)]:
+                for layer_key, tab in [
+                    ("features", tab_features),
+                    ("analysis", tab_analysis),
+                    ("temporal", tab_temporal),
+                ]:
                     with ui.tab_panel(tab):
                         meta = layer_meta.get(layer_key, {})
                         with ui.row().classes("items-center gap-2 mb-2"):
                             ui.icon(meta.get("icon", "")).classes("text-xl monokai-purple")
-                            ui.label(meta.get("label", layer_key.title())).classes("text-lg font-bold")
+                            ui.label(meta.get("label", layer_key.title())).classes(
+                                "text-lg font-bold"
+                            )
                         ui.label(meta.get("desc", "")).classes("text-sm text-gray-400 mb-2")
 
                         layer_results = layers.get(layer_key, [])
@@ -2744,7 +3238,9 @@ def render_model_tests():
                         ui.linear_progress(
                             value=layer_ok / len(layer_results) if layer_results else 0,
                         ).classes("w-96 mb-2")
-                        ui.label(f"{layer_ok}/{len(layer_results)} passed").classes("text-sm text-gray-400 mb-2")
+                        ui.label(f"{layer_ok}/{len(layer_results)} passed").classes(
+                            "text-sm text-gray-400 mb-2"
+                        )
 
                         _render_results_table(layer_results)
 
@@ -2752,10 +3248,14 @@ def render_model_tests():
                 with ui.tab_panel(tab_failures):
                     failures = [r for r in results if r.status == "fail"]
                     if failures:
-                        ui.label(f"{len(failures)} models failed:").classes("text-lg font-bold text-red-400 mb-2")
+                        ui.label(f"{len(failures)} models failed:").classes(
+                            "text-lg font-bold text-red-400 mb-2"
+                        )
                         _render_results_table(failures)
                     else:
-                        ui.label("No failures -- all models passed!").classes("text-lg monokai-green")
+                        ui.label("No failures -- all models passed!").classes(
+                            "text-lg monokai-green"
+                        )
 
     def _render_results_table(results: list):
         """Render a table of test results."""
@@ -2770,14 +3270,16 @@ def render_model_tests():
         rows = []
         for r in results:
             icon = "+" if r.status == "ok" else "X" if r.status == "fail" else "~"
-            rows.append({
-                "status_icon": icon,
-                "name": r.name,
-                "layer": r.layer,
-                "status": r.status.upper(),
-                "latency": r.latency_ms,
-                "detail": r.error[:100] if r.error else r.detail[:100],
-            })
+            rows.append(
+                {
+                    "status_icon": icon,
+                    "name": r.name,
+                    "layer": r.layer,
+                    "status": r.status.upper(),
+                    "latency": r.latency_ms,
+                    "detail": r.error[:100] if r.error else r.detail[:100],
+                }
+            )
         ui.table(columns=columns, rows=rows, row_key="name").classes("w-full")
 
     async def _run_all_tests():
@@ -2811,9 +3313,11 @@ def render_model_tests():
 
                 # Run test in thread to avoid blocking UI
                 import functools
+
                 loop = asyncio.get_event_loop()
                 r = await loop.run_in_executor(
-                    None, functools.partial(run_single_test, name, cache),
+                    None,
+                    functools.partial(run_single_test, name, cache),
                 )
                 results.append(r)
 
@@ -2821,7 +3325,9 @@ def render_model_tests():
                 await asyncio.sleep(0.01)
 
             progress.value = 1.0
-            progress_label.text = f"Done -- {sum(1 for r in results if r.status == 'ok')}/{total} passed"
+            progress_label.text = (
+                f"Done -- {sum(1 for r in results if r.status == 'ok')}/{total} passed"
+            )
 
             _test_state["results"] = results
             _render_results(results)
@@ -2857,10 +3363,7 @@ def render_model_tests():
                 run_single_test,
             )
 
-            names = [
-                name for name, cfg in MODEL_TESTS.items()
-                if cfg["layer"] == layer
-            ]
+            names = [name for name, cfg in MODEL_TESTS.items() if cfg["layer"] == layer]
             if layer == "temporal":
                 names += list(_IMPORT_ONLY_TESTS.keys())
 
@@ -2873,15 +3376,19 @@ def render_model_tests():
                 progress.value = i / total
 
                 import functools
+
                 loop = asyncio.get_event_loop()
                 r = await loop.run_in_executor(
-                    None, functools.partial(run_single_test, name, cache),
+                    None,
+                    functools.partial(run_single_test, name, cache),
                 )
                 results.append(r)
                 await asyncio.sleep(0.01)
 
             progress.value = 1.0
-            progress_label.text = f"Done -- {sum(1 for r in results if r.status == 'ok')}/{total} passed"
+            progress_label.text = (
+                f"Done -- {sum(1 for r in results if r.status == 'ok')}/{total} passed"
+            )
 
             _test_state["results"] = results
             _render_results(results)
@@ -2896,12 +3403,15 @@ def render_model_tests():
         ui.button("Run All Tests", icon="play_arrow", on_click=_run_all_tests).classes(
             "bg-monokai-purple text-white"
         )
-        ui.button("Features Only", icon="data_object",
-                  on_click=lambda: _run_layer_tests("features")).classes("bg-monokai-surface text-white")
-        ui.button("Analysis Only", icon="analytics",
-                  on_click=lambda: _run_layer_tests("analysis")).classes("bg-monokai-surface text-white")
-        ui.button("Temporal Only", icon="timeline",
-                  on_click=lambda: _run_layer_tests("temporal")).classes("bg-monokai-surface text-white")
+        ui.button(
+            "Features Only", icon="data_object", on_click=lambda: _run_layer_tests("features")
+        ).classes("bg-monokai-surface text-white")
+        ui.button(
+            "Analysis Only", icon="analytics", on_click=lambda: _run_layer_tests("analysis")
+        ).classes("bg-monokai-surface text-white")
+        ui.button(
+            "Temporal Only", icon="timeline", on_click=lambda: _run_layer_tests("temporal")
+        ).classes("bg-monokai-surface text-white")
 
     ui.separator()
 
@@ -2912,6 +3422,7 @@ def render_model_tests():
 # ---------------------------------------------------------------------------
 # Page: Config
 # ---------------------------------------------------------------------------
+
 
 def render_config():
     """Configuration page."""
@@ -2957,6 +3468,7 @@ def render_config():
 
     def clear_cache():
         import shutil
+
         if cache_dir.exists():
             shutil.rmtree(cache_dir)
             cache_dir.mkdir()
@@ -2978,6 +3490,7 @@ def render_config():
 # Uses ECharts which renders similar GPU-accelerated charts in browser
 # ---------------------------------------------------------------------------
 
+
 def render_candlestick_chart(container=None):
     """Render an OHLCV candlestick chart with volume bars and regime bands.
 
@@ -2991,6 +3504,7 @@ def render_candlestick_chart(container=None):
     for parquet in cache_dir.rglob("quotes.parquet"):
         try:
             import pandas as _pd
+
             ohlcv_data = _pd.read_parquet(parquet)
             break
         except Exception:
@@ -3020,51 +3534,56 @@ def render_candlestick_chart(container=None):
         candles.append([o, c, lo, h])
         volumes.append(v)
 
-    ui.echart({
-        "title": {"text": "Price (Last 120 Trading Days)", "left": "center",
-                  "textStyle": {"color": "#ccc"}},
-        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}},
-        "grid": [
-            {"left": "10%", "right": "8%", "height": "50%"},
-            {"left": "10%", "right": "8%", "top": "68%", "height": "16%"},
-        ],
-        "xAxis": [
-            {"type": "category", "data": dates, "gridIndex": 0,
-             "axisLabel": {"show": False}},
-            {"type": "category", "data": dates, "gridIndex": 1},
-        ],
-        "yAxis": [
-            {"scale": True, "gridIndex": 0, "splitArea": {"show": True}},
-            {"scale": True, "gridIndex": 1, "splitNumber": 2},
-        ],
-        "series": [
-            {
-                "type": "candlestick",
-                "data": candles,
-                "xAxisIndex": 0,
-                "yAxisIndex": 0,
-                "itemStyle": {
-                    "color": "#00b894",       # up candle (Proton green)
-                    "color0": "#e17055",      # down candle (Monokai coral)
-                    "borderColor": "#00b894",
-                    "borderColor0": "#e17055",
+    ui.echart(
+        {
+            "title": {
+                "text": "Price (Last 120 Trading Days)",
+                "left": "center",
+                "textStyle": {"color": "#ccc"},
+            },
+            "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}},
+            "grid": [
+                {"left": "10%", "right": "8%", "height": "50%"},
+                {"left": "10%", "right": "8%", "top": "68%", "height": "16%"},
+            ],
+            "xAxis": [
+                {"type": "category", "data": dates, "gridIndex": 0, "axisLabel": {"show": False}},
+                {"type": "category", "data": dates, "gridIndex": 1},
+            ],
+            "yAxis": [
+                {"scale": True, "gridIndex": 0, "splitArea": {"show": True}},
+                {"scale": True, "gridIndex": 1, "splitNumber": 2},
+            ],
+            "series": [
+                {
+                    "type": "candlestick",
+                    "data": candles,
+                    "xAxisIndex": 0,
+                    "yAxisIndex": 0,
+                    "itemStyle": {
+                        "color": "#00b894",  # up candle (Proton green)
+                        "color0": "#e17055",  # down candle (Monokai coral)
+                        "borderColor": "#00b894",
+                        "borderColor0": "#e17055",
+                    },
                 },
-            },
-            {
-                "type": "bar",
-                "data": volumes,
-                "xAxisIndex": 1,
-                "yAxisIndex": 1,
-                "itemStyle": {"color": "#a29bfe", "opacity": 0.5},
-            },
-        ],
-        "backgroundColor": "transparent",
-    }).classes("w-full h-96")
+                {
+                    "type": "bar",
+                    "data": volumes,
+                    "xAxisIndex": 1,
+                    "yAxisIndex": 1,
+                    "itemStyle": {"color": "#a29bfe", "opacity": 0.5},
+                },
+            ],
+            "backgroundColor": "transparent",
+        }
+    ).classes("w-full h-96")
 
 
 # ---------------------------------------------------------------------------
 # Feature: 5-tier radar chart (from DearPyGui's polar plot concept)
 # ---------------------------------------------------------------------------
+
 
 def render_radar_chart():
     """Render a 5-tier financial health radar chart.
@@ -3092,36 +3611,43 @@ def render_radar_chart():
     except Exception:
         values = [50, 50, 50, 50, 50]
 
-    ui.echart({
-        "radar": {
-            "indicator": [
-                {"name": "Liquidity", "max": 100},
-                {"name": "Solvency", "max": 100},
-                {"name": "Stability", "max": 100},
-                {"name": "Profitability", "max": 100},
-                {"name": "Growth", "max": 100},
+    ui.echart(
+        {
+            "radar": {
+                "indicator": [
+                    {"name": "Liquidity", "max": 100},
+                    {"name": "Solvency", "max": 100},
+                    {"name": "Stability", "max": 100},
+                    {"name": "Profitability", "max": 100},
+                    {"name": "Growth", "max": 100},
+                ],
+                "shape": "polygon",
+                "splitArea": {"show": True, "areaStyle": {"opacity": 0.1}},
+                "axisName": {"color": "#ccc"},
+            },
+            "series": [
+                {
+                    "type": "radar",
+                    "data": [
+                        {
+                            "value": values,
+                            "name": "Financial Health",
+                            "areaStyle": {"opacity": 0.3},
+                            "lineStyle": {"width": 2},
+                        }
+                    ],
+                    "itemStyle": {"color": "#6c5ce7"},
+                }
             ],
-            "shape": "polygon",
-            "splitArea": {"show": True, "areaStyle": {"opacity": 0.1}},
-            "axisName": {"color": "#ccc"},
-        },
-        "series": [{
-            "type": "radar",
-            "data": [{
-                "value": values,
-                "name": "Financial Health",
-                "areaStyle": {"opacity": 0.3},
-                "lineStyle": {"width": 2},
-            }],
-            "itemStyle": {"color": "#6c5ce7"},
-        }],
-        "backgroundColor": "transparent",
-    }).classes("w-80 h-80")
+            "backgroundColor": "transparent",
+        }
+    ).classes("w-80 h-80")
 
 
 # ---------------------------------------------------------------------------
 # Feature: Status bar (from Textual's footer status concept)
 # ---------------------------------------------------------------------------
+
 
 def create_status_bar():
     """Bottom status bar showing system state at a glance.
@@ -3157,8 +3683,11 @@ def create_status_bar():
 
             # LLM status
             keys = state.keys or load_env_keys()
-            llm_count = sum(1 for k in ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]
-                           if keys.get(k))
+            llm_count = sum(
+                1
+                for k in ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]
+                if keys.get(k)
+            )
             ui.label(f"LLM: {llm_count} providers").classes(
                 "text-green-400" if llm_count > 0 else "text-red-400"
             )
@@ -3176,9 +3705,7 @@ def create_status_bar():
                 if state_name == "idle":
                     run_status.set_text("Run: idle")
                 else:
-                    run_status.set_text(
-                        f"Run: {text.lower()}" + (f" {stage}" if stage else "")
-                    )
+                    run_status.set_text(f"Run: {text.lower()}" + (f" {stage}" if stage else ""))
                 run_status.classes(replace=f"text-xs {color}")
 
             _refresh_run_status()
@@ -3192,6 +3719,7 @@ def create_status_bar():
 # ---------------------------------------------------------------------------
 # Feature: Command palette (from Textual's Ctrl+P command palette)
 # ---------------------------------------------------------------------------
+
 
 def create_command_palette():
     """Quick command palette triggered by Ctrl+K.
@@ -3210,9 +3738,13 @@ def create_command_palette():
             # The dialog is deliberately not `persistent`, but a visible
             # close button still matters: Escape is easy to miss.
             ui.button(icon="close", on_click=dialog.close).props("flat round dense")
-        search_input = ui.input(
-            placeholder="Type a command... (market name, company, action)",
-        ).classes("w-full").props("autofocus outlined dense dark")
+        search_input = (
+            ui.input(
+                placeholder="Type a command... (market name, company, action)",
+            )
+            .classes("w-full")
+            .props("autofocus outlined dense dark")
+        )
 
         results_container = ui.column().classes("mt-2 max-h-64 overflow-auto")
 
@@ -3233,16 +3765,21 @@ def create_command_palette():
                 ]
                 for name, icon, _action in actions:
                     if query in name.lower():
-                        with ui.row().classes("items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"):
+                        with ui.row().classes(
+                            "items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"
+                        ):
                             ui.icon(icon).classes("monokai-purple")
                             ui.label(name)
 
                 # Search markets
                 try:
                     from operator1.clients.pit_registry import MARKETS
+
                     for mid, minfo in MARKETS.items():
                         if query in minfo.country.lower() or query in mid.lower():
-                            with ui.row().classes("items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"):
+                            with ui.row().classes(
+                                "items-center gap-2 p-2 hover:bg-gray-700 cursor-pointer rounded"
+                            ):
                                 ui.icon("flag").classes("text-green-400")
                                 ui.label(f"{minfo.country} ({mid})")
                 except Exception:
@@ -3251,7 +3788,11 @@ def create_command_palette():
         search_input.on("update:model-value", on_search)
 
     # Register Ctrl+K keyboard shortcut
-    ui.keyboard(on_key=lambda e: dialog.open() if e.key == "k" and e.action.keydown and e.modifiers.ctrl else None)
+    ui.keyboard(
+        on_key=lambda e: (
+            dialog.open() if e.key == "k" and e.action.keydown and e.modifiers.ctrl else None
+        )
+    )
 
     return dialog
 
@@ -3259,6 +3800,7 @@ def create_command_palette():
 # ---------------------------------------------------------------------------
 # Feature: Notification toasts with auto-dismiss (from ttkbootstrap's Toasts)
 # ---------------------------------------------------------------------------
+
 
 def toast_success(msg: str):
     """Green success toast (from ttkbootstrap's Toast widget concept)."""
@@ -3280,8 +3822,10 @@ def toast_error(msg: str):
 # Renders circular progress meters for key financial indicators
 # ---------------------------------------------------------------------------
 
-def render_meter(label: str, value: float, max_val: float = 100,
-                 color: str = "#42a5f5", suffix: str = ""):
+
+def render_meter(
+    label: str, value: float, max_val: float = 100, color: str = "#42a5f5", suffix: str = ""
+):
     """Circular meter gauge (concept from ttkbootstrap's Meter widget).
 
     Uses ECharts gauge series for a clean, modern circular indicator.
@@ -3296,46 +3840,51 @@ def render_meter(label: str, value: float, max_val: float = 100,
     else:
         color = "#e17055"  # Monokai coral
 
-    ui.echart({
-        "series": [{
-            "type": "gauge",
-            "radius": "100%",
-            "startAngle": 200,
-            "endAngle": -20,
-            "min": 0,
-            "max": max_val,
-            "pointer": {"show": False},
-            "progress": {
-                "show": True,
-                "width": 12,
-                "roundCap": True,
-                "itemStyle": {"color": color},
-            },
-            "axisLine": {"lineStyle": {"width": 12, "color": [[1, "#333"]]}},
-            "axisTick": {"show": False},
-            "splitLine": {"show": False},
-            "axisLabel": {"show": False},
-            "title": {
-                "show": True,
-                "offsetCenter": [0, "70%"],
-                "fontSize": 12,
-                "color": "#aaa",
-            },
-            "detail": {
-                "fontSize": 24,
-                "offsetCenter": [0, "0%"],
-                "color": color,
-                "formatter": f"{{value}}{suffix}",
-            },
-            "data": [{"value": round(value, 1), "name": label}],
-        }],
-        "backgroundColor": "transparent",
-    }).classes("w-40 h-40")
+    ui.echart(
+        {
+            "series": [
+                {
+                    "type": "gauge",
+                    "radius": "100%",
+                    "startAngle": 200,
+                    "endAngle": -20,
+                    "min": 0,
+                    "max": max_val,
+                    "pointer": {"show": False},
+                    "progress": {
+                        "show": True,
+                        "width": 12,
+                        "roundCap": True,
+                        "itemStyle": {"color": color},
+                    },
+                    "axisLine": {"lineStyle": {"width": 12, "color": [[1, "#333"]]}},
+                    "axisTick": {"show": False},
+                    "splitLine": {"show": False},
+                    "axisLabel": {"show": False},
+                    "title": {
+                        "show": True,
+                        "offsetCenter": [0, "70%"],
+                        "fontSize": 12,
+                        "color": "#aaa",
+                    },
+                    "detail": {
+                        "fontSize": 24,
+                        "offsetCenter": [0, "0%"],
+                        "color": color,
+                        "formatter": f"{{value}}{suffix}",
+                    },
+                    "data": [{"value": round(value, 1), "name": label}],
+                }
+            ],
+            "backgroundColor": "transparent",
+        }
+    ).classes("w-40 h-40")
 
 
 # ---------------------------------------------------------------------------
 # App entry point (enhanced with features from all 4 platforms)
 # ---------------------------------------------------------------------------
+
 
 @ui.page("/")
 def main_page():
@@ -3370,7 +3919,8 @@ def _inject_monokai_theme():
       - Text secondary: #b2bec3 (muted gray)
       - Accent:         #e84393 (Monokai pink for highlights)
     """
-    ui.add_head_html("""
+    ui.add_head_html(
+        """
     <style>
       /* Proton.me Monokai base */
       body, .q-page, .q-layout, .nicegui-content {
@@ -3490,7 +4040,9 @@ def _inject_monokai_theme():
       .bg-monokai-base { background-color: #1a1a2e !important; }
       .bg-monokai-purple { background-color: #6c5ce7 !important; }
     </style>
-    """, shared=True)
+    """,
+        shared=True,
+    )
 
 
 if __name__ == "__main__":

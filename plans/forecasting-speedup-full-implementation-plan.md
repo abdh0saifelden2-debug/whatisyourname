@@ -87,9 +87,16 @@ if _tier_num in _fast_tiers:
 **New function to add** (before `run_forecasting`, ~line 2140):
 
 ```python
-_KEY_DISTRIBUTIONAL_VARS = frozenset({
-    "close", "return_1d", "volatility_21d", "revenue", "fcf_yield",
-})
+_KEY_DISTRIBUTIONAL_VARS = frozenset(
+    {
+        "close",
+        "return_1d",
+        "volatility_21d",
+        "revenue",
+        "fcf_yield",
+    }
+)
+
 
 def _fit_fast_ensemble(
     series: np.ndarray,
@@ -104,7 +111,7 @@ def _fit_fast_ensemble(
     """
     met = ModelMetrics()
     met.model_name = "fast_ensemble"
-    
+
     y = np.asarray(series, dtype=float)
     valid = y[~np.isnan(y)]
     if len(valid) < 10:
@@ -112,7 +119,7 @@ def _fit_fast_ensemble(
         return None, met
 
     forecasts = []
-    
+
     # Model 1: ETS (already a dependency via statsforecast)
     try:
         fcast_ets, met_ets = fit_ets(valid, n_forecast=n_forecast)
@@ -120,24 +127,24 @@ def _fit_fast_ensemble(
             forecasts.append(fcast_ets[:n_forecast])
     except Exception:
         pass
-    
+
     # Model 2: Naive (last value carry-forward)
     forecasts.append(np.full(n_forecast, valid[-1]))
-    
+
     # Model 3: Window average (21-day mean)
     window = min(21, len(valid))
     forecasts.append(np.full(n_forecast, np.mean(valid[-window:])))
-    
+
     # Model 4: Linear drift
     if len(valid) >= 5:
         slope = (valid[-1] - valid[-5]) / 5
         drift = valid[-1] + slope * np.arange(1, n_forecast + 1)
         forecasts.append(drift)
-    
+
     if not forecasts:
         met.error = "All ensemble models failed"
         return None, met
-    
+
     # Pad to same length and average
     max_len = n_forecast
     padded = []
@@ -145,16 +152,16 @@ def _fit_fast_ensemble(
         if len(f) < max_len:
             f = np.concatenate([f, np.full(max_len - len(f), f[-1])])
         padded.append(f[:max_len])
-    
+
     ensemble = np.mean(padded, axis=0)
-    
+
     # Compute metrics on held-out portion
     train, test = _split_train_test(valid)
     if len(test) > 0:
-        test_fcast = ensemble[:len(test)]
+        test_fcast = ensemble[: len(test)]
         met.mae, met.rmse = _compute_metrics(test, test_fcast)
         met.test_residuals = _compute_residuals(test, test_fcast)
-    
+
     met.fitted = True
     return ensemble, met
 ```

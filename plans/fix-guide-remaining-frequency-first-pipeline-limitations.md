@@ -20,9 +20,11 @@ if multi_frequency_result is not None and multi_frequency_result.available:
         cache["survival_probability"] = compute_survival_probability(cache)
         cache = compute_hierarchy_weights(cache)
         cache, fh_result = compute_financial_health(cache, hierarchy_weights=weights, freq="Q")
-        logger.info("Post-MF recalibration: survival=%.3f, FH=%.1f",
-                     float(cache["survival_probability"].dropna().iloc[-1]),
-                     fh_result.latest_composite)
+        logger.info(
+            "Post-MF recalibration: survival=%.3f, FH=%.1f",
+            float(cache["survival_probability"].dropna().iloc[-1]),
+            fh_result.latest_composite,
+        )
     except Exception as exc:
         logger.debug("Post-MF recalibration failed: %s", exc)
 ```
@@ -39,10 +41,13 @@ if multi_frequency_result is not None and multi_frequency_result.available:
 
 ```python
 import threading
+
 _freq_context = threading.local()
 
+
 def _get_freq() -> str:
-    return getattr(_freq_context, 'freq', 'D')
+    return getattr(_freq_context, "freq", "D")
+
 
 def compute_derived_variables(df, freq="D"):
     _freq_context.freq = freq.upper() if freq else "D"
@@ -68,6 +73,7 @@ And replace all `_CURRENT_FREQ` reads with `_get_freq()`.
 # Also re-run financial health with correct Q/A ratios
 try:
     from operator1.models.financial_health import compute_financial_health
+
     cache, _fh = compute_financial_health(cache, freq="Q")
     state.fh_result = _fh
     logger.info("Post-fusion FH re-run: composite=%.1f", _fh.latest_composite)

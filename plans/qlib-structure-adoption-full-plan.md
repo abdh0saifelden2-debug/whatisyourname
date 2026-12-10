@@ -51,17 +51,17 @@ string):
 @dataclass(frozen=True)
 class Component:
     name: str
-    call: Callable[..., Any]          # the adapter that builds the real call
+    call: Callable[..., Any]  # the adapter that builds the real call
     input_kind: Literal["series", "cache", "none"]
     slow: bool = False
     stateful: bool = False
     expected_model_name: str | None = None
-    description: str = ""             # one line, shown by the CLI
+    description: str = ""  # one line, shown by the CLI
 
 
 class Registry:
     def register(self, component: Component) -> None: ...
-    def get(self, name: str) -> Component: ...          # KeyError naming close matches
+    def get(self, name: str) -> Component: ...  # KeyError naming close matches
     def names(self, *, kind: str | None = None) -> list[str]: ...
     def __contains__(self, name: object) -> bool: ...
     def __iter__(self) -> Iterator[Component]: ...
@@ -75,12 +75,14 @@ Registration sits next to each model's adapter, or in one block at the bottom of
 `model_probe.py`:
 
 ```python
-MODELS.register(Component(
-    name="fit_ets",
-    call=lambda data, **kw: fit_ets(data, n_forecast=kw.get("n_forecast", 21)),
-    input_kind="series",
-    description="Holt-Winters ETS on a price series",
-))
+MODELS.register(
+    Component(
+        name="fit_ets",
+        call=lambda data, **kw: fit_ets(data, n_forecast=kw.get("n_forecast", 21)),
+        input_kind="series",
+        description="Holt-Winters ETS on a price series",
+    )
+)
 ```
 
 ### Why `call` is a lambda and not a dotted string
@@ -280,7 +282,7 @@ built from them at module scope. Removing the module-level names would break
 → The plan's alias requirement is mandatory, not optional:
 ```python
 _SERIES_MODELS = frozenset(c.name for c in MODELS if c.input_kind == "series")
-_CACHE_MODELS  = frozenset(c.name for c in MODELS if c.input_kind == "cache")
+_CACHE_MODELS = frozenset(c.name for c in MODELS if c.input_kind == "cache")
 _NO_INPUT_MODELS = frozenset(c.name for c in MODELS if c.input_kind == "none")
 SLOW = frozenset(c.name for c in MODELS if c.slow)
 STATEFUL = frozenset(c.name for c in MODELS if c.stateful)
@@ -358,7 +360,7 @@ The six legacy names are kept as **derived** aliases so `test_model_probe.py`
 imports still work and there remains exactly one source of truth:
 
 ```python
-_SERIES_MODELS = frozenset(MODELS.names(kind="series"))    # etc.
+_SERIES_MODELS = frozenset(MODELS.names(kind="series"))  # etc.
 ```
 
 ## Phase 2 — Entry points: DONE

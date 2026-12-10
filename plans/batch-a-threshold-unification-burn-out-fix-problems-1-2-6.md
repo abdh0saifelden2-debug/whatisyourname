@@ -126,6 +126,7 @@ if not filtered:
 - After adaptive thresholds are computed, create ThresholdRegistry:
 ```python
 from operator1.analysis.threshold_registry import ThresholdRegistry
+
 threshold_registry = ThresholdRegistry(
     base_config=scoring_weights,
     sector=target_profile.get("sector", ""),

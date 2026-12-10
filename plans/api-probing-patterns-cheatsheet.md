@@ -23,11 +23,19 @@ Paste this into any new chat to restore context instantly.
 session = requests.Session()
 session.get(SEARCH_PAGE_URL, timeout=30)  # get cookies
 for from_date, to_date in date_windows:
-    resp = session.get(API_ENDPOINT, params={
-        "fromDate": from_yyyymmdd, "toDate": to_yyyymmdd,
-        "searchType": "1", "title": "results",
-        "stockId": "-1", "rowRange": "5000", "lang": "E",
-    }, headers={"X-Requested-With": "XMLHttpRequest", "Referer": SEARCH_PAGE})
+    resp = session.get(
+        API_ENDPOINT,
+        params={
+            "fromDate": from_yyyymmdd,
+            "toDate": to_yyyymmdd,
+            "searchType": "1",
+            "title": "results",
+            "stockId": "-1",
+            "rowRange": "5000",
+            "lang": "E",
+        },
+        headers={"X-Requested-With": "XMLHttpRequest", "Referer": SEARCH_PAGE},
+    )
 ```
 
 ---
@@ -47,10 +55,12 @@ for from_date, to_date in date_windows:
 **Code location:** `operator1/clients/sg_sgx.py`
 
 ```python
-resp = requests.get(f"{BASE}/securities/v1.1",
+resp = requests.get(
+    f"{BASE}/securities/v1.1",
     params={"type": "stocks", "pagestart": "0", "pagesize": "2000"},
     headers={"User-Agent": CHROME_UA, "Accept": "application/json"},
-    timeout=30)
+    timeout=30,
+)
 stocks = resp.json()["data"]["prices"]
 ```
 
@@ -74,15 +84,22 @@ stocks = resp.json()["data"]["prices"]
 # Token acquisition
 session = requests.Session()
 session.get(BASE_URL, timeout=15)  # cookies
-resp = session.get(TOKEN_URL, headers={
-    "Referer": f"{BASE_URL}/", "Accept": "application/json",
-    "X-Requested-With": "XMLHttpRequest"})
+resp = session.get(
+    TOKEN_URL,
+    headers={
+        "Referer": f"{BASE_URL}/",
+        "Accept": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+    },
+)
 token = resp.json()["response"]["access_token"]
 
 # Search
-resp = session.post(SEARCH_URL, json={
-    "lang": "en", "payload": {"term": query, "searchType": "busquedaClaveCotizacion"}
-}, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+resp = session.post(
+    SEARCH_URL,
+    json={"lang": "en", "payload": {"term": query, "searchType": "busquedaClaveCotizacion"}},
+    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+)
 ```
 
 ---
@@ -104,17 +121,23 @@ resp = session.post(SEARCH_URL, json={
 
 ```python
 from curl_cffi import requests as cf_requests
+
 s = cf_requests.Session(impersonate="chrome")
 
 # Directory fetch
-r = s.get(f"{BASE}/tadawul.eportal.theme.helper/ThemeSearchUtilityServlet",
-    params={"searchText": ""}, timeout=20)
+r = s.get(
+    f"{BASE}/tadawul.eportal.theme.helper/ThemeSearchUtilityServlet",
+    params={"searchText": ""},
+    timeout=20,
+)
 companies = r.json()
 
 # WPS financial data
 s.get(profile_url, timeout=25)  # WPS session init
-r = s.get(profile_base + "p0/IZ7_.../NJstatementsTabData=/",
-    params={"statementType": "6", "reportType": "Q", "symbol": symbol})
+r = s.get(
+    profile_base + "p0/IZ7_.../NJstatementsTabData=/",
+    params={"statementType": "6", "reportType": "Q", "symbol": symbol},
+)
 ```
 
 ---
@@ -136,27 +159,32 @@ r = s.get(profile_base + "p0/IZ7_.../NJstatementsTabData=/",
 
 ```python
 # Directory fetch (full list, client-side search)
-resp = requests.get(f"{MARKIT_BASE}/companies/directory",
+resp = requests.get(
+    f"{MARKIT_BASE}/companies/directory",
     params={"page": 0, "itemsPerPage": 2500},
     headers={"Accept": "application/json", "User-Agent": "Operator1/1.0"},
-    timeout=20)
+    timeout=20,
+)
 items = resp.json()["data"]["items"]
 
 # Profile from header endpoint
-resp = requests.get(f"{MARKIT_BASE}/companies/{ticker}/header",
-    headers=HEADERS, timeout=10)
+resp = requests.get(f"{MARKIT_BASE}/companies/{ticker}/header", headers=HEADERS, timeout=10)
 data = resp.json()["data"]
 # Fields: displayName, sector, industryGroup, marketCap, dateListed
 
 # Announcement-based filing discovery
-resp = requests.get(f"{MARKIT_BASE}/companies/{ticker}/announcements",
+resp = requests.get(
+    f"{MARKIT_BASE}/companies/{ticker}/announcements",
     params={"count": "50"},
-    headers=HEADERS, timeout=15)
+    headers=HEADERS,
+    timeout=15,
+)
 items = resp.json()["data"]["items"]
 # Filter: headline contains "substantial", "annual report", "appendix 3y"
 
 # Holder extraction from announcement headlines
 import re
+
 for item in items:
     headline = item["headline"]
     name_match = re.search(r"(?:from|by|for)\s+([A-Z][\w\s&]+?)(?:\s*-|\s*$)", headline)
@@ -184,23 +212,23 @@ A single probe script might use:
 import requests
 from curl_cffi import requests as cf_requests
 
-BASE = 'https://api.sgx.com'
-SITE = 'https://www.sgx.com'
+BASE = "https://api.sgx.com"
+SITE = "https://www.sgx.com"
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 ... Chrome/120',
-    'Accept': 'application/json',
-    'Referer': f'{SITE}/',
-    'X-Requested-With': 'XMLHttpRequest',
+    "User-Agent": "Mozilla/5.0 ... Chrome/120",
+    "Accept": "application/json",
+    "Referer": f"{SITE}/",
+    "X-Requested-With": "XMLHttpRequest",
 }
 
 # Phase 1: Probe with plain requests (Pattern 2)
-for endpoint in ['/shareholders/v1.0', '/disclosures/v1.0', ...]:
+for endpoint in ["/shareholders/v1.0", "/disclosures/v1.0", ...]:
     r = requests.get(BASE + endpoint, headers=HEADERS, timeout=10)
-    print(f'{r.status_code} | {endpoint} | {r.text[:100]}')
+    print(f"{r.status_code} | {endpoint} | {r.text[:100]}")
 
 # Phase 2: If 403, retry with curl_cffi (Pattern 4)
 if r.status_code == 403:
-    s = cf_requests.Session(impersonate='chrome')
+    s = cf_requests.Session(impersonate="chrome")
     r = s.get(BASE + endpoint, timeout=10)
 
 # Phase 3: If empty, try date-windowed (Pattern 1)
@@ -208,7 +236,7 @@ if r.status_code == 403:
 
 # Phase 5: Probe the website itself for server-rendered HTML tables
 # (like Tadawul's foreign ownership page)
-r = requests.get(f'{SITE}/some/page', headers=HEADERS)
+r = requests.get(f"{SITE}/some/page", headers=HEADERS)
 # Parse HTML tables with pd.read_html() or regex
 
 # Phase 6: Check for undocumented JSON endpoints behind AJAX

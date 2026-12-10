@@ -43,15 +43,15 @@ price_mom_score = 50.0  # neutral default
 if cache is not None and "close" in cache.columns:
     closes = cache["close"].dropna()
     if len(closes) >= 63:
-        ret_63d = (closes.iloc[-1] / closes.iloc[-63] - 1)
+        ret_63d = closes.iloc[-1] / closes.iloc[-63] - 1
         # Also check 252d if available
         ret_252d = (closes.iloc[-1] / closes.iloc[-252] - 1) if len(closes) >= 252 else ret_63d
         # 12-1 momentum (skip most recent month to avoid reversal)
         ret_12_1 = (closes.iloc[-21] / closes.iloc[-252] - 1) if len(closes) >= 252 else ret_63d
-        
+
         # Normalize: +20% annual return -> score 80, -20% -> score 20
         price_mom_score = normalize_score(50 + ret_63d * 200, 0, 100)
-        
+
         result.price_momentum_63d = ret_63d
         result.price_momentum_252d = ret_252d
 ```
@@ -97,7 +97,7 @@ if cache is not None and "close" in cache.columns:
     closes = cache["close"].dropna()
     if len(closes) >= 63:
         ret_63d = float(closes.iloc[-1] / closes.iloc[-63] - 1)
-        
+
         # Strong uptrend guard: if 63d return > +8%, floor signal at -0.1 (weak hold)
         if ret_63d > 0.08 and result.signal < -0.1:
             result.signal = -0.1
@@ -105,9 +105,9 @@ if cache is not None and "close" in cache.columns:
             result.momentum_override = True
             result.momentum_override_reason = (
                 f"Signal clamped from {raw:.2f} to -0.10: "
-                f"63d return +{ret_63d*100:.1f}% overrides quality-driven sell"
+                f"63d return +{ret_63d * 100:.1f}% overrides quality-driven sell"
             )
-        
+
         # Strong downtrend guard: if 63d return < -15%, cap signal at +0.1 (weak hold)
         elif ret_63d < -0.15 and result.signal > 0.1:
             result.signal = 0.1
@@ -115,7 +115,7 @@ if cache is not None and "close" in cache.columns:
             result.momentum_override = True
             result.momentum_override_reason = (
                 f"Signal clamped from {raw:.2f} to +0.10: "
-                f"63d return {ret_63d*100:.1f}% overrides quality-driven buy"
+                f"63d return {ret_63d * 100:.1f}% overrides quality-driven buy"
             )
 ```
 

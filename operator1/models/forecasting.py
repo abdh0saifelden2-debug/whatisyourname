@@ -1250,25 +1250,68 @@ def fit_lstm(
         optimizer = torch.optim.Adam(model.parameters(), lr=lr)
         criterion = nn.MSELoss()
 
-        # Training with early stop.
-        best_loss = float("inf")
+        # Training with early stopping on a HELD-OUT split.
+        #
+        # This loop used to early-stop on the *training* loss, which is
+        # monotonically decreasing by construction -- so the patience counter
+        # could only ever fire when the optimiser stalled, never when the model
+        # began to overfit. The 15% holdout above (X_test/y_test) was computed
+        # and then used only for reporting, so overfitting was undetectable.
+        # It also kept the *last* epoch's weights rather than the best ones.
+        #
+        # Qlib's LSTM does all three correctly (`pytorch_lstm.py`): evaluate a
+        # validation score each epoch, stop when it fails to improve for
+        # `early_stop` epochs, and restore the best-seen `state_dict` before
+        # predicting. Copied here, including the deep copy of the best weights.
+        import copy as _copy
+
+        best_val = float("inf")
+        best_state = None
         patience_counter = 0
+        _have_val = len(X_test) > 0
+        _X_val_t = torch.from_numpy(X_test).unsqueeze(-1) if _have_val else None
+        _y_val_t = torch.from_numpy(y_test) if _have_val else None
+
         for _epoch in range(epochs):
             model.train()
             optimizer.zero_grad()
             pred = model(X_train_t)
             loss = criterion(pred, y_train_t)
             loss.backward()
+            # Qlib clips gradients to 3.0 before stepping; without it a single
+            # bad batch can blow up an LSTM and the run silently reports a
+            # worse model.
+            torch.nn.utils.clip_grad_value_(model.parameters(), 3.0)
             optimizer.step()
 
-            loss_val = loss.item()
-            if loss_val < best_loss - 1e-6:
-                best_loss = loss_val
+            # Validation loss drives the stopping decision. With no holdout the
+            # training loss is the only available signal, which is the degenerate
+            # case -- stated rather than silently assumed.
+            if _have_val:
+                model.eval()
+                with torch.no_grad():
+                    _val_loss = float(criterion(model(_X_val_t), _y_val_t).item())
+                model.train()
+            else:
+                _val_loss = float(loss.item())
+
+            if _val_loss < best_val - 1e-6:
+                best_val = _val_loss
+                best_state = _copy.deepcopy(model.state_dict())
                 patience_counter = 0
             else:
                 patience_counter += 1
-                if patience_counter >= _EARLY_STOP_PATIENCE * 3:
+                if patience_counter >= _EARLY_STOP_PATIENCE:
+                    logger.info(
+                        "LSTM early stop at epoch %d (best val %.6f)",
+                        _epoch,
+                        best_val,
+                    )
                     break
+
+        # Restore the best weights, not the last ones.
+        if best_state is not None:
+            model.load_state_dict(best_state)
 
         # Validation.
         model.eval()
@@ -1435,6 +1478,21 @@ def fit_transformer(
         loss_fn = nn.MSELoss()
 
         model.train()
+        # Early stopping on the held-out split, restoring the best weights.
+        #
+        # This loop previously trained for a fixed `epochs` regardless of
+        # whether the model was improving or overfitting, even though an 80/20
+        # holdout (X_test/y_test) was already computed above for reporting.
+        # Same root cause as the LSTM loop: a validation set existed and was not
+        # consulted. Qlib's transformer (`pytorch_transformer.py`) early-stops on
+        # a validation score and keeps the best `state_dict`; copied here.
+        import copy as _copy
+
+        best_val = float("inf")
+        best_state = None
+        patience_counter = 0
+        _have_val = len(X_test) > 0
+
         for _ep in range(epochs):
             optimiser.zero_grad()
             pred = model(X_train)
@@ -1442,6 +1500,27 @@ def fit_transformer(
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimiser.step()
+
+            if _have_val:
+                model.eval()
+                with torch.no_grad():
+                    _val_loss = float(loss_fn(model(X_test), y_test).item())
+                model.train()
+            else:
+                _val_loss = float(loss.item())
+
+            if _val_loss < best_val - 1e-6:
+                best_val = _val_loss
+                best_state = _copy.deepcopy(model.state_dict())
+                patience_counter = 0
+            else:
+                patience_counter += 1
+                if patience_counter >= _EARLY_STOP_PATIENCE:
+                    logger.info("Transformer early stop at epoch %d (best val %.6f)", _ep, best_val)
+                    break
+
+        if best_state is not None:
+            model.load_state_dict(best_state)
 
         # Evaluate
         model.eval()
@@ -2427,6 +2506,13 @@ def fit_batched_lstm(
 
     X_train = X_all[:, :train_len, :]
     Y_train = Y_all[:, :train_len, :]
+    # The 15% tail above was split off and then never used: the stopping
+    # decision keyed on the *training* loss, which decreases monotonically by
+    # construction, so overfitting was undetectable. Same root cause as the LSTM
+    # and transformer loops. The split-off tail is now the validation signal.
+    X_val = X_all[:, train_len:, :]
+    Y_val = Y_all[:, train_len:, :]
+    _have_val = X_val.shape[1] > 0
 
     # 4. Build model
     lstm = nn.LSTM(input_size=1, hidden_size=hidden_size, num_layers=num_layers, batch_first=True)
@@ -2457,8 +2543,18 @@ def fit_batched_lstm(
         optimizer.step()
         scheduler.step(loss.item())
 
-        if loss.item() < best_loss * 0.999:
-            best_loss = loss.item()
+        # Stop on the validation loss, not the training loss.
+        if _have_val:
+            lstm.eval()
+            with torch.no_grad():
+                _v_out, _ = lstm(X_val)
+                _val_loss = float(F.mse_loss(decoder(_v_out), Y_val).item())
+            lstm.train()
+        else:
+            _val_loss = loss.item()
+
+        if _val_loss < best_loss * 0.999:
+            best_loss = _val_loss
             patience_counter = 0
         else:
             patience_counter += 1

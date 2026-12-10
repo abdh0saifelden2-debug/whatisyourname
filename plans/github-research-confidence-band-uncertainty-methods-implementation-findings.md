@@ -162,6 +162,7 @@ Actually, scipy doesn't have a direct Hodges-Lehmann function. But the implement
 import numpy as np
 from itertools import combinations
 
+
 def hodges_lehmann(forecasts):
     """Median of all pairwise means -- robust location estimator."""
     pairs = list(combinations(forecasts, 2))

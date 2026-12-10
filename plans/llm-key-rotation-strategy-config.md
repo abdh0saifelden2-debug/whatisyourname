@@ -64,37 +64,31 @@ Replace the hardcoded auto-detection block at lines 384-395:
 
 **Before:**
 ```python
-    # Detect free-tier OpenRouter: enable proactive rotation so each
-    # successful call advances to the next key before it gets a 429.
-    _proactive = (
-        provider == "openrouter"
-        and len(primary_clients) > 1
-        and all(
-            ":free" in getattr(c, "_model", "")
-            for c in primary_clients
-        )
-    )
+# Detect free-tier OpenRouter: enable proactive rotation so each
+# successful call advances to the next key before it gets a 429.
+_proactive = (
+    provider == "openrouter"
+    and len(primary_clients) > 1
+    and all(":free" in getattr(c, "_model", "") for c in primary_clients)
+)
 ```
 
 **After:**
 ```python
-    # Determine key rotation strategy from config
-    cfg = get_global_config()
-    _rotation_mode = str(cfg.get("llm_key_rotation", "auto")).strip().lower()
+# Determine key rotation strategy from config
+cfg = get_global_config()
+_rotation_mode = str(cfg.get("llm_key_rotation", "auto")).strip().lower()
 
-    if _rotation_mode == "per_call":
-        _proactive = True
-    elif _rotation_mode == "on_failure":
-        _proactive = False
-    else:  # "auto" -- original auto-detection logic
-        _proactive = (
-            provider == "openrouter"
-            and len(primary_clients) > 1
-            and all(
-                ":free" in getattr(c, "_model", "")
-                for c in primary_clients
-            )
-        )
+if _rotation_mode == "per_call":
+    _proactive = True
+elif _rotation_mode == "on_failure":
+    _proactive = False
+else:  # "auto" -- original auto-detection logic
+    _proactive = (
+        provider == "openrouter"
+        and len(primary_clients) > 1
+        and all(":free" in getattr(c, "_model", "") for c in primary_clients)
+    )
 ```
 
 ## Data Flow

@@ -31,10 +31,10 @@ def _route_by_hurst(hurst: float, tier: int) -> str:
     if tier <= 2:
         return "kalman"  # unchanged for survival-critical vars
     if hurst > 0.55:
-        return "ets"     # trending: ETS captures momentum
+        return "ets"  # trending: ETS captures momentum
     if hurst < 0.45:
-        return "ar1"     # mean-reverting: AR(1) is optimal
-    return "baseline"    # random walk: no model beats naive
+        return "ar1"  # mean-reverting: AR(1) is optimal
+    return "baseline"  # random walk: no model beats naive
 ```
 
 **Useful pattern from sktime:** `sktime.registry.all_estimators(filter_tags={"capability:pred_int": True})` shows how to query model capabilities. We could add a `"best_for_hurst_range"` tag to our model wrappers.
@@ -108,9 +108,9 @@ from statsmodels.tsa.statespace.structural import UnobservedComponents
 
 model = UnobservedComponents(
     endog=series,
-    level='llevel',     # local level
-    trend=False,        # no trend component (financial data is noisy)
-    irregular=True,     # observation noise
+    level="llevel",  # local level
+    trend=False,  # no trend component (financial data is noisy)
+    irregular=True,  # observation noise
 )
 result = model.fit(disp=False, maxiter=50)
 forecast = result.forecast(steps=h)
@@ -138,11 +138,13 @@ mlforecast's architecture is exactly what we need:
 
 ```python
 # How mlforecast structures multi-series data:
-df = pd.DataFrame({
-    'unique_id': ['close'] * 500 + ['revenue'] * 500 + ...,
-    'ds': dates * 31,
-    'y': all_values,
-})
+df = pd.DataFrame(
+    {
+        "unique_id": ["close"] * 500 + ["revenue"] * 500 + ...,
+        "ds": dates * 31,
+        "y": all_values,
+    }
+)
 ```
 
 **Lag feature construction:** `mlforecast/lag_transforms.py` provides:
@@ -211,13 +213,13 @@ The core SSA algorithm in ~100 lines:
 **Key code patterns:**
 ```python
 # Embedding: Hankel matrix construction
-X = linalg.hankel(ts, np.zeros(L)).T[:,:K]
+X = linalg.hankel(ts, np.zeros(L)).T[:, :K]
 
 # Decomposition: SVD
 U, s, Vt = np.linalg.svd(X, full_matrices=False)
 
 # Reconstruction: select top-r components
-X_reconstructed = sum(s[i] * np.outer(U[:,i], Vt[i,:]) for i in range(r))
+X_reconstructed = sum(s[i] * np.outer(U[:, i], Vt[i, :]) for i in range(r))
 
 # Diagonal averaging: convert back to time series
 reconstructed_series = diagonal_averaging(X_reconstructed)
@@ -263,17 +265,17 @@ class NaiveEnsembleModel(EnsembleModel):
 from statsforecast.models import AutoETS, Theta, Naive, WindowAverage
 
 models = [
-    AutoETS(season_length=1),           # ~0.05s
-    Theta(season_length=1),             # ~0.03s  
-    Naive(),                            # ~0.001s
-    WindowAverage(window_size=21),      # ~0.001s
+    AutoETS(season_length=1),  # ~0.05s
+    Theta(season_length=1),  # ~0.03s
+    Naive(),  # ~0.001s
+    WindowAverage(window_size=21),  # ~0.001s
 ]
 
 # Fit all, average predictions
 forecasts = []
 for model in models:
     model.fit(y)
-    forecasts.append(model.predict(h=horizon)['mean'])
+    forecasts.append(model.predict(h=horizon)["mean"])
 ensemble_forecast = np.mean(forecasts, axis=0)
 ```
 
@@ -316,7 +318,7 @@ result = model.predict(h=5, level=[90])
 mlforecast supports `max_horizon=N` which trains N separate models, one per horizon. This is better than recursive multi-step forecasting (our current approach in `recursive_aggregator.py`) because it avoids error accumulation:
 
 ```python
-mlf = MLForecast(models=[LGBMRegressor()], freq=1, lags=[1,5,21])
+mlf = MLForecast(models=[LGBMRegressor()], freq=1, lags=[1, 5, 21])
 mlf.fit(df, max_horizon=5)  # trains 5 models
 forecasts = mlf.predict(h=5)  # each horizon from its own model
 ```
