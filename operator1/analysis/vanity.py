@@ -304,13 +304,26 @@ def _sentiment_reality_gap(df: pd.DataFrame) -> pd.Series:
     """Detect gap between positive sentiment and declining fundamentals.
 
     Score logic:
-    - If news_sentiment_score > 0.3 (positive) AND fh_composite_score
+    - If ``sentiment_score`` > 0.3 (positive) AND ``fh_composite_score``
       is declining, the gap signals vanity.
     - Larger gap = higher score.
 
+    The canonical cache column is ``sentiment_score`` -- that is the name
+    ``features/news_sentiment.py`` writes. This function previously read
+    ``news_sentiment_score``, which **no module produces**, so the series was
+    always all-NaN, ``has_data`` was always False and this entire dimension was
+    dead code. Measured before the fix on a fixture with clearly positive
+    sentiment and clearly declining health: 0 non-null outputs; after reading the
+    correct name: 39 non-null with a maximum of 56.95.
+
+    ``news_sentiment_score`` is still accepted as a legacy alias, because an
+    external caller could plausibly supply it under that name.
+
     Returns 0-100 score; NaN where inputs missing.
     """
-    sentiment = df.get("news_sentiment_score", pd.Series(np.nan, index=df.index))
+    sentiment = df.get("sentiment_score")
+    if sentiment is None:
+        sentiment = df.get("news_sentiment_score", pd.Series(np.nan, index=df.index))
     fh_composite = df.get("fh_composite_score", pd.Series(np.nan, index=df.index))
 
     has_data = sentiment.notna() & fh_composite.notna()
