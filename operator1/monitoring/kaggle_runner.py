@@ -103,6 +103,12 @@ _NEVER_SHIP = (
     # from every bundle for the same reason: the code Kaggle executes must not be
     # able to start another Kaggle run.
     "operator1/monitoring/kaggle_tests.py",
+    # The push guard calls ``api.kernels_push`` — it is host-side policy only, and
+    # nothing the kernel executes imports it. Shipping it would trip the
+    # push-capability guard below (as it did the first time this was added).
+    "operator1/monitoring/kaggle_push_guard.py",
+    # Registry is host-side instrumentation; the kernel never reads it.
+    "operator1/monitoring/kaggle_registry.py",
 )
 
 
