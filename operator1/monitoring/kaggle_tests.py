@@ -137,23 +137,36 @@ def _test_kernel_script(pytest_args: list[str]) -> str:
         "\n"
         "def find_and_stage() -> int:\n"
         "    WORK.mkdir(parents=True, exist_ok=True)\n"
+        "    # Kaggle has mounted datasets at both /kaggle/input/<slug> and\n"
+        "    # /kaggle/input/datasets/<owner>/<slug> across platform revisions, and a\n"
+        "    # prior pytest kernel here ERRORed in 7 s because it assumed one layout\n"
+        "    # and found nothing. So: search recursively for the zip, and print the\n"
+        "    # real tree on failure instead of exiting blind.\n"
         "    found = None\n"
-        "    for zp in INPUT_ROOT.rglob('*.zip'):\n"
-        "        try:\n"
-        "            with zipfile.ZipFile(zp) as a:\n"
-        "                if any(n.endswith('main.py') for n in a.namelist()):\n"
+        "    for pat in ('*.zip', '*/*.zip', '*/*/*.zip', '*/*/*/*.zip'):\n"
+        "        for zp in INPUT_ROOT.glob(pat):\n"
+        "            try:\n"
+        "                with zipfile.ZipFile(zp) as a:\n"
+        "                    names = a.namelist()\n"
+        "                if any(n == 'main.py' or n.endswith('/main.py') for n in names):\n"
         "                    found = zp\n"
         "                    break\n"
-        "        except Exception:\n"
-        "            continue\n"
+        "            except Exception as exc:\n"
+        "                print('  skip', zp, type(exc).__name__, flush=True)\n"
+        "                continue\n"
+        "        if found is not None:\n"
+        "            break\n"
         "    if found is None:\n"
-        "        print('No source zip under /kaggle/input. Tree:', flush=True)\n"
-        "        for p in sorted(INPUT_ROOT.rglob('*')):\n"
-        "            print('  ', p, flush=True)\n"
+        "        print('STAGING FAILED: no source zip under', INPUT_ROOT, flush=True)\n"
+        "        for p in sorted(INPUT_ROOT.rglob('*'))[:200]:\n"
+        "            print('  mount:', p, flush=True)\n"
         "        return 2\n"
+        "    print('staging from', found, flush=True)\n"
         "    with zipfile.ZipFile(found) as a:\n"
         "        a.extractall(WORK)\n"
-        "    return 0\n"
+        "    have_tests = (WORK / 'tests').is_dir()\n"
+        "    print('staged; tests/ present:', have_tests, flush=True)\n"
+        "    return 0 if have_tests else 3\n"
         "\n"
         "\n"
         "def install_deps() -> None:\n"
@@ -237,6 +250,34 @@ def _movie_progress(percent: int, message: str, *, kind: str | None = None) -> N
     print("ALPHACODE_PROGRESS " + json.dumps(payload), flush=True)
 
 
+def _format_kernel_log(raw: str) -> str:
+    """Turn Kaggle's log payload into readable lines.
+
+    Measured from a real kernel: ``kernels_logs`` returns a JSON *array* of
+    ``{"stream_name", "time", "data"}`` records, not plain text. Printing it raw
+    buries a pytest summary inside JSON escapes, which is how a previous failure
+    here went unread.
+    """
+    text = raw.strip()
+    if not text.startswith("["):
+        return raw
+    try:
+        records = json.loads(text)
+    except json.JSONDecodeError:
+        return raw
+    if not isinstance(records, list):
+        return raw
+    lines = []
+    for rec in records:
+        if isinstance(rec, dict):
+            data = str(rec.get("data", "")).rstrip("\n")
+            if data:
+                lines.append(data)
+        elif isinstance(rec, str):
+            lines.append(rec)
+    return "\n".join(lines) if lines else raw
+
+
 def monitor_tests(api: Any, kernel_ref: str, *, poll_interval_s: int = 15) -> int:
     """Poll the kernel to completion, emitting session progress as it goes.
 
@@ -273,7 +314,15 @@ def monitor_tests(api: Any, kernel_ref: str, *, poll_interval_s: int = 15) -> in
             break
         time.sleep(poll_interval_s)
 
-    kr._flush_kernel_log(api, kernel_ref)
+    try:
+        raw = api.kernels_logs(kernel_ref)
+    except Exception:
+        raw = ""
+    if raw:
+        print("----- Kaggle kernel log -----", flush=True)
+        print(_format_kernel_log(raw), flush=True)
+        print("----- end kernel log -----", flush=True)
+
     _movie_progress(100, f"Kaggle kernel finished: {status}")
     return 0 if status == "COMPLETE" else 1
 
