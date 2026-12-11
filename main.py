@@ -3511,6 +3511,17 @@ Non-interactive examples:
         if linked_conflict and isinstance(linked_conflict, dict):
             profile.setdefault("conflict_risk", {})["linked_conflict"] = linked_conflict
 
+        # Record which conflict dimensions were actually measured. The score
+        # excludes a dimension whose API did not answer (UCDP/GDELT) rather than
+        # counting it as zero, so a report must be able to say the score was
+        # built from static evidence alone. Kept in the profile, not in the
+        # cache: these are constant per-run, and a constant column would enter
+        # the model feature set as a zero-variance feature.
+        if conflict_result is not None:
+            _cr = profile.setdefault("conflict_risk", {})
+            _cr["ucdp_data_available"] = conflict_result.ucdp_data_available
+            _cr["gdelt_data_available"] = conflict_result.gdelt_data_available
+
         # Inject institutional/major holders
         if target_holders:
             profile["institutional_holders"] = {
