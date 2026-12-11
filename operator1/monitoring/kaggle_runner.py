@@ -97,7 +97,13 @@ _IGNORE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp"}
 # run must not have. Shipping it would put "start a new Kaggle run" code inside
 # the code Kaggle executes. Nothing on Kaggle imports it -- the kernel script
 # calls main.py or model_probe directly -- so excluding it costs nothing.
-_NEVER_SHIP = ("operator1/monitoring/kaggle_runner.py",)
+_NEVER_SHIP = (
+    "operator1/monitoring/kaggle_runner.py",
+    # The pytest orchestrator holds the same push capability, so it is excluded
+    # from every bundle for the same reason: the code Kaggle executes must not be
+    # able to start another Kaggle run.
+    "operator1/monitoring/kaggle_tests.py",
+)
 
 
 def _is_ignored(rel: Path) -> bool:

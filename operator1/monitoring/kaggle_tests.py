@@ -1,0 +1,272 @@
+"""Run the test suite on Kaggle instead of on the local laptop.
+
+The full suite does not finish on a weak laptop -- it exceeds the session budget
+and, as the cache-handler plan records, loading ``statsmodels``/``xgboost``/
+``mapie`` in ``.venv`` makes a pass far more expensive than on a machine with
+more cores. This module pushes the repository plus its ``tests/`` directory to a
+private Kaggle dataset, runs ``pytest`` in a kernel, and polls to completion,
+exactly as :mod:`operator1.monitoring.kaggle_runner` does for ``main.py``.
+
+It deliberately reuses that module's machinery rather than re-implementing it:
+``build_repo_zip`` for the bundle, ``_credentials``/``_write_dataset_metadata``
+for auth, ``_poll_kernel`` for the monitor loop. The only differences are
+
+* ``tests/`` is included in the bundle (the pipeline runner excludes it), and
+* the kernel runs ``pytest`` instead of ``main.py``.
+
+Usage::
+
+    python -m operator1.monitoring.kaggle_tests                    # whole suite
+    python -m operator1.monitoring.kaggle_tests tests/test_x.py -k name
+    python -m operator1.monitoring.kaggle_tests -x -q
+
+The extra arguments are passed through to pytest verbatim. Exit code mirrors the
+remote pytest: 0 when the suite passes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from operator1.monitoring import kaggle_runner as kr
+
+# A separate dataset and kernel slug so a test push never clobbers the pipeline
+# source dataset (`operator1-src`) or its kernel.
+TESTS_DATASET_SLUG = "operator1-tests"
+TESTS_DATASET_TITLE = "Operator 1 tests"
+TESTS_KERNEL_SLUG = "operator1-pytest"
+
+# Extra directories the test bundle needs beyond what the pipeline ships.
+# `tests/` holds the suite; `pyproject.toml` carries the pytest config
+# (addopts, markers, `--strict-markers`) that must match the local run.
+_TESTS_COPY_DIRS = (*kr._COPY_DIRS, "tests")
+_TESTS_COPY_FILES = (*kr._COPY_FILES, "pyproject.toml", "pytest.ini", "conftest.py")
+
+
+def build_tests_zip(dest: Path) -> None:
+    """Zip the repo *including* ``tests/`` for the private dataset.
+
+    Mirrors :func:`kaggle_runner.build_repo_zip` but adds the suite. The same
+    push-capability guard is applied: the uploaded code must not be able to
+    start another Kaggle run.
+    """
+    ignored = kr._IGNORE_DIRS - {"tests", "plans"}
+
+    def is_ignored(rel: Path) -> bool:
+        if rel.as_posix() in kr._NEVER_SHIP:
+            return True
+        if any(part in ignored for part in rel.parts):
+            return True
+        return rel.suffix in kr._IGNORE_SUFFIXES
+
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in _TESTS_COPY_DIRS:
+            base = kr.REPO_ROOT / d
+            if not base.is_dir():
+                continue
+            for p in base.rglob("*"):
+                if not p.is_file():
+                    continue
+                arc = p.relative_to(kr.REPO_ROOT)
+                if not is_ignored(arc):
+                    z.write(p, arc)
+        for f in _TESTS_COPY_FILES:
+            p = kr.REPO_ROOT / f
+            if p.is_file():
+                z.write(p, f)
+
+        members = z.namelist()
+        if not any(n == "main.py" for n in members):
+            raise RuntimeError(
+                "Refusing to upload a test bundle with no main.py; the suite "
+                f"imports the package through the repo root. {len(members)} file(s)."
+            )
+        if not any(n.startswith("tests/") for n in members):
+            raise RuntimeError(
+                "Refusing to upload a test bundle with no tests/. The pytest run "
+                "would collect nothing and report success."
+            )
+
+        offenders = []
+        for name in members:
+            if not name.endswith(".py"):
+                continue
+            # The suite legitimately references the push API names -- that is how
+            # kaggle_runner's own push path is unit-tested -- and every such
+            # reference is mock-backed, so running the suite cannot push. The
+            # guard still applies to production code, where a stray real call
+            # would live. The two orchestrators are excluded from the bundle
+            # entirely via `_NEVER_SHIP`.
+            if name.startswith("tests/"):
+                continue
+            body = z.read(name).decode("utf-8", "replace")
+            hits = [api for api in ("kernels_push", "dataset_create_new") if api in body]
+            if hits:
+                offenders.append(f"{name} ({', '.join(hits)})")
+        if offenders:
+            raise RuntimeError(
+                "Refusing to upload code that can start a new Kaggle run: " + "; ".join(offenders)
+            )
+
+
+def _test_kernel_script(pytest_args: list[str]) -> str:
+    """Kernel script that unpacks the source and runs pytest."""
+    args_json = json.dumps(pytest_args)
+    return (
+        '"""Kaggle kernel generated by operator1.monitoring.kaggle_tests."""\n'
+        "import pathlib\n"
+        "import shutil\n"
+        "import subprocess\n"
+        "import sys\n"
+        "import zipfile\n"
+        "\n"
+        f"PYTEST_ARGS = {args_json}\n"
+        'INPUT_ROOT = pathlib.Path("/kaggle/input")\n'
+        'WORK = pathlib.Path("/kaggle/working/operator1")\n'
+        "\n"
+        "\n"
+        "def find_and_stage() -> int:\n"
+        "    WORK.mkdir(parents=True, exist_ok=True)\n"
+        "    found = None\n"
+        "    for zp in INPUT_ROOT.rglob('*.zip'):\n"
+        "        try:\n"
+        "            with zipfile.ZipFile(zp) as a:\n"
+        "                if any(n.endswith('main.py') for n in a.namelist()):\n"
+        "                    found = zp\n"
+        "                    break\n"
+        "        except Exception:\n"
+        "            continue\n"
+        "    if found is None:\n"
+        "        print('No source zip under /kaggle/input. Tree:', flush=True)\n"
+        "        for p in sorted(INPUT_ROOT.rglob('*')):\n"
+        "            print('  ', p, flush=True)\n"
+        "        return 2\n"
+        "    with zipfile.ZipFile(found) as a:\n"
+        "        a.extractall(WORK)\n"
+        "    return 0\n"
+        "\n"
+        "\n"
+        "def main() -> int:\n"
+        "    rc = find_and_stage()\n"
+        "    if rc != 0:\n"
+        "        return rc\n"
+        "    cmd = [sys.executable, '-m', 'pytest', *PYTEST_ARGS]\n"
+        "    print('RUN:', ' '.join(cmd), flush=True)\n"
+        "    proc = subprocess.run(cmd, cwd=str(WORK))\n"
+        "    print('PYTEST_EXIT', proc.returncode, flush=True)\n"
+        "    return proc.returncode\n"
+        "\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    sys.exit(main())\n"
+    )
+
+
+def _write_tests_dataset_metadata(folder: Path, username: str) -> None:
+    metadata = {
+        "title": TESTS_DATASET_TITLE,
+        "id": f"{username}/{TESTS_DATASET_SLUG}",
+        "licenses": [{"name": "CC0-1.0"}],
+        "description": "Private source+tests snapshot for running the Operator 1 suite on Kaggle.",
+    }
+    (folder / "dataset-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+
+def _write_tests_kernel_metadata(folder: Path, username: str, pytest_args: list[str]) -> None:
+    metadata = {
+        "id": f"{username}/{TESTS_KERNEL_SLUG}",
+        "title": TESTS_KERNEL_SLUG.replace("-", " "),
+        "code_file": "run.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": True,
+        "enable_gpu": False,
+        "enable_tpu": False,
+        "enable_internet": True,
+        "dataset_sources": [f"{username}/{TESTS_DATASET_SLUG}"],
+        "competition_sources": [],
+        "kernel_sources": [],
+        "model_sources": [],
+    }
+    (folder / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    (folder / "run.py").write_text(_test_kernel_script(pytest_args), encoding="utf-8")
+
+
+def push_tests(pytest_args: list[str]) -> dict[str, Any]:
+    """Build the dataset, push the pytest kernel, and monitor it to completion."""
+    username, key = kr._credentials()
+    os.environ["KAGGLE_USERNAME"] = username
+    os.environ["KAGGLE_KEY"] = key
+
+    try:
+        from kaggle.api.kaggle_api_extended import KaggleApi
+    except ImportError as exc:  # pragma: no cover - dependency is pinned
+        return {"ok": False, "reason": f"kaggle package missing: {exc}"}
+
+    api = KaggleApi()
+    api.authenticate()
+
+    dataset_ref = f"{username}/{TESTS_DATASET_SLUG}"
+    kernel_ref = f"{username}/{TESTS_KERNEL_SLUG}"
+
+    workdir = Path(tempfile.mkdtemp(prefix="op1-tests-"))
+    dataset_dir = workdir / "dataset"
+    kernel_dir = workdir / "kernel"
+    dataset_dir.mkdir()
+    kernel_dir.mkdir()
+
+    print("Packaging repository + tests...", flush=True)
+    build_tests_zip(dataset_dir / "operator1-tests.zip")
+    _write_tests_dataset_metadata(dataset_dir, username)
+    _write_tests_kernel_metadata(kernel_dir, username, pytest_args)
+
+    # Create or version the dataset.
+    exists = kr._dataset_exists(api, dataset_ref)
+    print(f"{'Versioning' if exists else 'Creating'} dataset {dataset_ref}...", flush=True)
+    if exists:
+        api.dataset_create_version(
+            str(dataset_dir), version_notes="pytest bundle", quiet=False, dir_mode="zip"
+        )
+    else:
+        api.dataset_create_new(str(dataset_dir), quiet=False, dir_mode="zip")
+
+    if not kr._wait_dataset_ready(api, dataset_ref):
+        print("Dataset did not report ready in time; pushing anyway.", flush=True)
+
+    print("Pushing pytest kernel...", flush=True)
+    api.kernels_push(str(kernel_dir))
+    print("Kernel pushed; monitoring to completion.", flush=True)
+    rc = kr._poll_kernel(api, kernel_ref, emit_done=False)
+
+    report = {"ok": rc == 0, "kernel": kernel_ref, "exit": rc, "pytest_args": pytest_args}
+    out = Path("cache") / "kaggle" / "last_test_run.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="Arguments passed to pytest verbatim, e.g. tests/test_x.py -k name -x",
+    )
+    args = parser.parse_args(argv)
+    pytest_args = [a for a in args.pytest_args if a != "--"] or ["-q", "tests/"]
+    report = push_tests(pytest_args)
+    if not report.get("ok"):
+        print("TEST RUN FAILED:", report.get("reason") or f"exit {report.get('exit')}", flush=True)
+        return 1
+    print("TEST RUN PASSED", flush=True)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
