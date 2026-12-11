@@ -225,3 +225,32 @@ v1 (no_run upload) -> ERROR   <- nbconvert artefact, no code executed
 
 Rule for the tooling: never treat a `no_run` version's `ERROR` as a test result.
 Assert on the version pushed to run, and ignore the upload version's status.
+
+---
+
+## PART 9 -- The correct shape, observed end to end
+
+One notebook, two versions -- which is what the earlier runs should have produced:
+
+```
+Uploaded AbduK5/operator1-pytest version 1 (not run).     <- kernels_push(no_run=True)
+Kaggle push for abduk5 waits 599s                        <- guard spacing
+Pushed AbduK5/operator1-pytest version 2; monitoring.    <- executing push
+```
+
+Object count did not grow: the same notebook gained a version. That is the
+difference from the three-notebook mistake, and it is now the normal path.
+
+Verified immediately after the push:
+
+```
+kaggle kernels status abduk5/operator1-pytest/2
+  -> KernelWorkerStatus.QUEUED
+```
+
+`QUEUED` at this point is the expected state, not a fault: the version exists and
+is waiting for a session slot. The next observable transitions are `RUNNING` then
+`COMPLETE` or `ERROR`, and the decisive evidence will be the kernel log showing
+`staged; main.py: True tests/: True` followed by a pytest summary.
+
+Not yet verified: the suite result itself.
