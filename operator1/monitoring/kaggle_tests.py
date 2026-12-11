@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -218,6 +219,60 @@ def _write_tests_kernel_metadata(folder: Path, username: str, pytest_args: list[
     (folder / "run.py").write_text(_test_kernel_script(pytest_args), encoding="utf-8")
 
 
+def _movie_progress(percent: int, message: str, *, kind: str | None = None) -> None:
+    """Emit an ``ALPHACODE_PROGRESS`` line the session harness can parse.
+
+    The pipeline runner emits dashboard telemetry instead; a long remote test run
+    driven from a chat session needs the progress protocol, or the run is silent
+    for its whole duration.
+    """
+    payload: dict[str, Any] = {"percent": max(0, min(100, percent)), "message": message}
+    if kind:
+        payload["kind"] = kind
+    print("ALPHACODE_PROGRESS " + json.dumps(payload), flush=True)
+
+
+def monitor_tests(api: Any, kernel_ref: str, *, poll_interval_s: int = 15) -> int:
+    """Poll the kernel to completion, emitting session progress as it goes.
+
+    Reuses :func:`kaggle_runner._kernel_status` for the status string and
+    ``_flush_kernel_log`` for the final log, so the two runners cannot drift on
+    how they read Kaggle.
+    """
+    started = time.time()
+    _movie_progress(0, "Pushed to Kaggle; waiting for the kernel to start", kind="indeterminate")
+    last = ""
+    while True:
+        try:
+            status = kr._kernel_status(api, kernel_ref)
+        except Exception:
+            status = last or "UNKNOWN"
+        if status != last:
+            elapsed = int(time.time() - started)
+            _movie_progress(
+                0,
+                f"Kaggle kernel {status} ({elapsed}s elapsed)",
+                kind="indeterminate",
+            )
+            last = status
+        else:
+            # Heartbeat so the session is not silent for minutes at a time.
+            elapsed = int(time.time() - started)
+            print(
+                "ALPHACODE_PROGRESS "
+                + json.dumps({"kind": "indeterminate", "message": f"still {status} ({elapsed}s)"}),
+                flush=True,
+            )
+
+        if status in {"COMPLETE", "ERROR", "CANCEL_ACKNOWLEDGED"}:
+            break
+        time.sleep(poll_interval_s)
+
+    kr._flush_kernel_log(api, kernel_ref)
+    _movie_progress(100, f"Kaggle kernel finished: {status}")
+    return 0 if status == "COMPLETE" else 1
+
+
 def push_tests(pytest_args: list[str]) -> dict[str, Any]:
     """Build the dataset, push the pytest kernel, and monitor it to completion."""
     username, key = kr._credentials()
@@ -262,7 +317,7 @@ def push_tests(pytest_args: list[str]) -> dict[str, Any]:
     print("Pushing pytest kernel...", flush=True)
     api.kernels_push(str(kernel_dir))
     print("Kernel pushed; monitoring to completion.", flush=True)
-    rc = kr._poll_kernel(api, kernel_ref, emit_done=False)
+    rc = monitor_tests(api, kernel_ref)
 
     report = {"ok": rc == 0, "kernel": kernel_ref, "exit": rc, "pytest_args": pytest_args}
     out = Path("cache") / "kaggle" / "last_test_run.json"
@@ -271,14 +326,33 @@ def push_tests(pytest_args: list[str]) -> dict[str, Any]:
     return report
 
 
+def _attach() -> int:
+    """Monitor the last-pushed kernel without pushing a new one."""
+    username, key = kr._credentials()
+    os.environ["KAGGLE_USERNAME"] = username
+    os.environ["KAGGLE_KEY"] = key
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    api = KaggleApi()
+    api.authenticate()
+    return monitor_tests(api, f"{username}/{TESTS_KERNEL_SLUG}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--monitor",
+        action="store_true",
+        help="Only watch the existing pytest kernel; do not push a new bundle.",
+    )
     parser.add_argument(
         "pytest_args",
         nargs=argparse.REMAINDER,
         help="Arguments passed to pytest verbatim, e.g. tests/test_x.py -k name -x",
     )
     args = parser.parse_args(argv)
+    if args.monitor:
+        return _attach()
     pytest_args = [a for a in args.pytest_args if a != "--"] or ["-q", "tests/"]
     report = push_tests(pytest_args)
     if not report.get("ok"):
