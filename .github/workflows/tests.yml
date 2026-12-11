@@ -1,0 +1,92 @@
+name: Tests
+
+# Replaces integration-tests.yml, which never executed a test.
+#
+# Two measured bugs in the old file:
+#   1. jdx/mise-action@v2 died with "No GitHub artifact attestations found for
+#      python@3.12.3", so nothing after setup ran.
+#   2. The test step had no `run:` key -- the pytest command was indented as step
+#      keys -- so even with setup fixed, zero tests would have executed.
+#
+# pytest is already in requirements/stage1-core.txt, so mise was only ever
+# providing a Python interpreter that actions/setup-python provides natively.
+#
+# Requirements and limits for this file: plans/github-actions-requirements.md
+
+on:
+  push:
+    branches:
+      - main
+      - feature/hygiene-typecheck-loop-closure
+  pull_request:
+  # Manual trigger: a way to ask for a full run on demand.
+  workflow_dispatch:
+
+# Deny by default; the jobs below grant only what they need (the pandas pattern).
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# A failure part-way through a pipe must still fail the step.
+defaults:
+  run:
+    shell: bash -euox pipefail {0}
+
+jobs:
+  tests:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      # One leg failing must not hide the other leg's result.
+      fail-fast: false
+      matrix:
+        include:
+          - name: core
+            requirements: requirements/stage1-core.txt
+            # The only two files that import the heavy ML stack; running them
+            # here would fail on missing imports and tell us nothing.
+            ignore: >-
+              --ignore=tests/test_phase6_forecasting.py
+              --ignore=tests/test_vae_imputer.py
+          - name: ml
+            requirements: requirements/stage1-core.txt
+            ignore: ""
+    name: pytest (${{ matrix.name }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          # Requirements in this repo are pinned, so the cache key will hit.
+          cache: pip
+          cache-dependency-path: |
+            requirements/stage1-core.txt
+            requirements/stage2-ml.txt
+
+      - name: Install stage 1 (core) dependencies
+        run: pip install -r requirements/stage1-core.txt
+
+      - name: Install stage 2 (ml) dependencies
+        if: matrix.name == 'ml'
+        run: pip install -r requirements/stage2-ml.txt
+
+      - name: Run tests
+        run: |
+          python -m pytest tests/ -q ${{ matrix.ignore }} \
+            --junitxml=junit-${{ matrix.name }}.xml
+
+      - name: Upload test results
+        # Keep the report even when the tests fail -- that is when it matters.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.name }}
+          path: junit-${{ matrix.name }}.xml
+          if-no-files-found: ignore
