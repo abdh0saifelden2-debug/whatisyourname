@@ -399,7 +399,9 @@ def write_report(path: Path | str | None = None) -> dict:
     metrics_json = target_dir / METRICS_JSON.name
     metrics_md = target_dir / METRICS_MD.name
 
-    metrics_json.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    metrics_json.write_text(
+        json.dumps(pl.json_safe(report), indent=2, default=str), encoding="utf-8"
+    )
     metrics_md.write_text(pl.render_report_markdown(report), encoding="utf-8")
 
     # Append to the history so coverage can be tracked across scoring runs. A
