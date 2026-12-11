@@ -217,3 +217,46 @@ must produce a version the registry records; `delete` must leave quota unchanged
   image provides it (`tests/test_pytest.py` exists in `Kaggle/docker-python`).
 - **Assumed (to be re-measured):** that spacing is sufficient to get RUNNING; that
   the delete clears the queue for our account.
+
+---
+
+## PART 7 — What is built and verified (as opposed to planned)
+
+| Item | State | Evidence |
+|---|---|---|
+| `kaggle_push_guard.py` | **DONE** | 600/60/10 s spacing, paused list, interrupted-push handling; 23 tests with a fake clock |
+| `kaggle_registry.py` | **DONE** | append-only `~/.kaggle/kernel-registry/events.jsonl`; `status` reads it |
+| Upload separate from run | **DONE** | `kernels_push(no_run=True)`; verified live |
+| Distinct slug per attempt | **DONE** | timestamped, e.g. `operator1-pytest-20261211-221414` |
+| Delete a stuck kernel | **DONE** | `kaggle kernels delete` cleared the QUEUED kernel (`deleted successfully`) |
+| Registry status command | **DONE** | prints ref / status / version |
+| Bundle excludes push code | **DONE** | 4 host-side modules in `_NEVER_SHIP`; 366-member bundle verified |
+| Guard actually engages | **DONE** | live log: `Kaggle push for abduk5 waits 557s` |
+
+### The first autonomous upload (measured)
+
+```
+Versioning dataset AbduK5/operator1-tests...
+Upload successful: operator1-tests.zip (17MB)
+Uploading kernel AbduK5/operator1-pytest-20261211-221414 (no_run=True)...
+Uploaded AbduK5/operator1-pytest-20261211-221414 version 1 (not run).
+```
+
+Dataset versioned, kernel saved, **no session started** — the split works, and the
+version is recorded in the registry.
+
+### A defect found in the score files while checking the outlet
+
+`cache/prediction_metrics.json` contained **15 bare `NaN` tokens** — not valid
+JSON. Python's `json.load` and `jq` tolerate it, which is why it went unnoticed,
+but a browser's `JSON.parse()` throws, so the dashboard could not read the file.
+Fixed with `json_safe()` at all three writers; the on-disk file now strict-parses.
+This is a real pre-existing bug, not a change in policy: the report's "nan when the
+sample is too small" contract is preserved, only its encoding changed (`null`).
+
+### Still open
+
+- **The run half has not yet produced a result.** The guard is enforcing the
+  10-minute spacing (log: `waits 557s`) before the executing push. Until a kernel
+  reaches COMPLETE with a real pytest summary, "the suite passes on Kaggle" is
+  **unverified** — the local evidence is the 176-test scoring-suite pass.
