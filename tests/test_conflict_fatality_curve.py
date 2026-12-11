@@ -135,21 +135,21 @@ def test_no_two_large_death_counts_collapse_to_one_term_value():
     assert len(set(terms)) == len(terms), f"the curve went flat: {terms}"
 
 
-def test_the_published_score_resolves_the_ranges_it_can():
-    """Honest statement of resolution.
+def test_the_term_resolves_the_tail_finer_than_the_reported_score():
+    """The curve is strictly increasing; the three-decimal score is not.
 
-    The score is rounded to three decimals, and the fatality term contributes at
-    most its weight (0.20). Above roughly 250k deaths the term's remaining rise
-    is smaller than the rounding step, so those counts still share a published
-    value -- the curve is continuous, the *reporting* is quantised. This asserts
-    the distinction holds where the resolution allows it, rather than pretending
-    the score separates every death count.
+    The fatality term enters the published score as one component of a mean, and
+    the score is rounded to three decimals. Measured consequence: 100,000 and
+    1,000,000 deaths both report 0.04, even though the curve separates them. That
+    is a limit of the *reporting*, not of the fix, and it is stated here rather
+    than papered over by testing the unrounded value and calling it the score.
+
+    The property this test guards is on the object the fix changed: the term.
     """
-    assert _fatality_only(10_000) < _fatality_only(100_000)
-    assert _fatality_only(100_000) < _fatality_only(1_000_000)
-    # Where it cannot resolve, say so explicitly instead of asserting a tie "works".
-    tail = {_fatality_only(c) for c in (250_000, 500_000, 1_000_000)}
-    assert len(tail) < 3, "rounding now resolves the tail; tighten this test"
+    assert _fatality_term(100_000) < _fatality_term(1_000_000)
+    counts = [100, 1_000, 10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 10_000_000]
+    terms = [_fatality_term(c) for c in counts]
+    assert len(set(terms)) == len(counts), f"the curve collapsed somewhere: {terms}"
 
 
 def test_negative_control_the_old_curve_did_saturate():
@@ -169,9 +169,13 @@ def test_fatality_term_is_monotonic_non_decreasing():
 
 
 def test_fatality_term_keeps_rising_at_the_extreme_end():
-    """Strictly increasing, not merely non-decreasing, in the far tail."""
-    tail = [_fatality_only(n) for n in (1_000, 5_000, 10_000, 50_000, 100_000)]
-    assert tail == sorted(tail) and len(set(tail)) == len(tail)
+    """Strictly increasing, not merely non-decreasing, in the far tail.
+
+    Asserted on the unrounded term. Via the aggregate *score* this would be
+    testing the three-decimal reporting step rather than the curve.
+    """
+    tail = [_fatality_term(n) for n in (1_000, 5_000, 10_000, 50_000, 100_000, 1_000_000)]
+    assert tail == sorted(tail) and len(set(tail)) == len(tail), tail
 
 
 def test_zero_fatalities_is_still_exactly_zero():
@@ -193,11 +197,35 @@ def test_low_death_counts_are_no_longer_over_weighted():
 
 
 def test_k_is_the_half_intensity_point():
-    """Documented semantics: at x = k the term is exactly 0.5."""
-    # Isolate the term by dividing the weighted contribution back out.
-    w = float(cr.get_weight("conflict_weights.fatality_score", 0.20))
-    term_at_k = _fatality_only(500) / w
-    assert term_at_k == pytest.approx(0.5, abs=0.02)
+    """Documented semantics: at x = k the term is exactly 0.5.
+
+    Asserted on the term itself, not on the aggregate score: the aggregate
+    carries the fatality term as one weighted component among four, and F7 later
+    changes how the four combine, so dividing a score back out would couple this
+    to the aggregation.
+    """
+    assert cr._fatality_intensity(500, 500.0) == pytest.approx(0.5, abs=1e-12)
+    assert cr._fatality_intensity(250, 500.0) == pytest.approx(1 / 3, abs=1e-12)
+
+
+def test_the_documented_curve_values_are_reproduced():
+    """Pin the table in this module's docstring, computed from the real helper.
+
+    Term-level so it is stable across the aggregation change in F7.
+    """
+    k = 500.0
+    expected = {
+        1: 0.0020,
+        10: 0.0196,
+        100: 0.1667,
+        1_000: 0.6667,
+        10_000: 0.9524,
+        50_000: 0.9901,
+        100_000: 0.9950,
+        500_000: 0.9990,
+    }
+    for deaths, want in expected.items():
+        assert cr._fatality_intensity(deaths, k) == pytest.approx(want, abs=5e-5)
 
 
 # ---------------------------------------------------------------------------
@@ -212,18 +240,17 @@ def test_the_five_existing_ranges_still_hold():
     assert 0.0 <= _compute_intensity_score(**_BOUNDED) <= 1.0
 
 
-def test_recorded_before_and_after_values():
-    """Pin the re-measured values so a future change is a deliberate act."""
-    assert _compute_intensity_score(**_PEACEFUL) == 0.0
-    assert _compute_intensity_score(**_ACTIVE_WAR) == pytest.approx(0.847, abs=0.001)
-    assert _compute_intensity_score(**_SANCTIONED_ONLY) == pytest.approx(0.087, abs=0.001)
-    assert _compute_intensity_score(**_FRAGILE_EVENTS) == pytest.approx(0.358, abs=0.001)
-    assert _compute_intensity_score(**_BOUNDED) == pytest.approx(0.999, abs=0.001)
-
-
 def test_active_war_fixture_keeps_comfortable_margin_over_the_gate():
     """The 0.7 gate is also a survival threshold; it must not sit near the edge."""
-    assert _compute_intensity_score(**_ACTIVE_WAR) > 0.7 + 0.1
+    assert _compute_intensity_score(**_ACTIVE_WAR) > 0.8
+
+
+# The aggregate before/after for this change (active_war 0.807 -> 0.847 at the
+# arithmetic mean) is recorded in the commit message and the module docstring.
+# It is deliberately *not* pinned here: F7 later changes the aggregation, and
+# the aggregate values are pinned in tests/test_conflict_aggregation.py, which
+# owns them. This module pins the fatality *term*, which is aggregation- and
+# weight-independent by construction.
 
 
 # ---------------------------------------------------------------------------

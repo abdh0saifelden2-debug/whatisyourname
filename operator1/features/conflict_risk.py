@@ -25,6 +25,7 @@ Output columns added to the daily cache:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
@@ -650,6 +651,43 @@ def _fatality_intensity(fatalities_30d: int, saturate_at: float) -> float:
     return fatalities_30d / (fatalities_30d + saturate_at)
 
 
+def _power_mean(values: list[float], weights: list[float], p: float) -> float:
+    """Weighted power mean of ``values``, with the weights normalised to sum 1.
+
+    ``(sum(w_i * x_i**p)) ** (1/p)``. Interpretations that matter here:
+
+    - ``p = 1`` is the arithmetic mean (the previous behaviour).
+    - ``p -> 0`` is the geometric mean, which is what indices of this kind
+      (INFORM and similar) use.
+    - Any ``p < 1`` is **non-compensatory**: a single low component is not fully
+      offset by high components, which is the property a "conflict intensity"
+      number should have -- one severe dimension should register.
+
+    The geometric mean in its literal product form was rejected: a single zero
+    component collapses the whole result to zero, so a sanctioned-but-otherwise-
+    peaceful country would score 0.0 and be indistinguishable from a peaceful
+    one. The power mean avoids that, because a zero contributes ``w * 0**p = 0``
+    to the sum while still dragging the mean down.
+
+    ``p`` must be positive. Values at or below zero, and non-finite inputs, fall
+    back to the arithmetic mean rather than raising, since this runs inside a
+    scoring path that must always return a number.
+    """
+    if not values:
+        return 0.0
+    total_w = sum(weights)
+    if total_w <= 0:
+        return 0.0
+    if p <= 0 or not math.isfinite(p):
+        return sum(w * x for w, x in zip(weights, values, strict=False)) / total_w
+    try:
+        acc = sum(w * (x**p) for w, x in zip(weights, values, strict=False))
+        return (acc / total_w) ** (1.0 / p)
+    except (OverflowError, ValueError, ZeroDivisionError):
+        # Degenerate input (e.g. an extreme p): fall back rather than propagate.
+        return sum(w * x for w, x in zip(weights, values, strict=False)) / total_w
+
+
 def _compute_intensity_score(
     events_30d: int,
     events_90d: int,
@@ -739,16 +777,22 @@ def _compute_intensity_score(
     _tone_multiplier = 1.0 + _tone_weight * _tone_norm
     news_score = min(1.0, max(0.0, news_score * _tone_multiplier))
 
-    # Weighted combination (configurable via scoring_weights.yml conflict_weights)
-    _w_event = get_weight("conflict_weights.event_score", 0.40)
-    _w_fatality = get_weight("conflict_weights.fatality_score", 0.20)
-    _w_flag = get_weight("conflict_weights.flag_score", 0.25)
-    _w_news = get_weight("conflict_weights.news_score", 0.15)
-    intensity = (
-        _w_event * event_score
-        + _w_fatality * fatality_score
-        + _w_flag * flag_score
-        + _w_news * news_score
+    # Weighted combination (configurable via scoring_weights.yml conflict_weights).
+    #
+    # Combined with a power mean rather than the arithmetic mean, so the score is
+    # not fully compensatory: one severe dimension registers instead of being
+    # diluted by three quiet ones. `p = 1` restores the arithmetic mean exactly,
+    # so the previous behaviour is one config value away; `p -> 0` approaches the
+    # geometric mean used by comparable indices. See `_power_mean`.
+    _w_event = float(get_weight("conflict_weights.event_score", 0.40))
+    _w_fatality = float(get_weight("conflict_weights.fatality_score", 0.20))
+    _w_flag = float(get_weight("conflict_weights.flag_score", 0.25))
+    _w_news = float(get_weight("conflict_weights.news_score", 0.15))
+    _aggregate_power = float(get_weight("conflict_weights.power", 0.5))
+    intensity = _power_mean(
+        [event_score, fatality_score, flag_score, news_score],
+        [_w_event, _w_fatality, _w_flag, _w_news],
+        _aggregate_power,
     )
 
     return round(min(max(intensity, 0.0), 1.0), 3)

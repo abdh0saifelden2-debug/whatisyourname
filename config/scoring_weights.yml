@@ -67,6 +67,12 @@ conflict_weights:
   fatality_score: 0.2
   flag_score: 0.25
   news_score: 0.15
+  # Aggregation exponent for the weighted power mean that combines the four
+  # components above: (sum w_i x_i^p)^(1/p). p = 1 is the arithmetic mean (the
+  # old behaviour); p < 1 is non-compensatory, so one severe dimension is not
+  # diluted by three quiet ones. p -> 0 approaches the geometric mean used by
+  # comparable indices. Below 1.0 by choice; the knee is tunable here.
+  power: 0.5
   # Half-intensity point of the fatality curve x/(x+k): at k deaths the term
   # is 0.5. Replaces the old log10 curve that saturated (reached 1.0) at
   # 10,000 deaths, making 50k and 500k indistinguishable.
