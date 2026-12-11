@@ -251,3 +251,42 @@ Notes on this draft, so nothing is assumed:
   rather than fail honestly. Worth checking after the first run.
 - **DeepWiki** (the logic-tree site) was unreachable: HTTP 429 behind a Vercel
   security checkpoint. Not used as a source.
+---
+
+## PART 10 — RESULT: the full suite runs on GitHub and passes
+
+First green run, measured from the JUnit artifact of run `48899051123`:
+
+```
+tests=2302  failures=0  errors=0  skipped=75  time=973.984s (16.2 min)
+```
+
+11 separate attempts to get this number from Kaggle's queue produced nothing
+(the kernel never left QUEUED). GitHub produced it on the second corrected run.
+
+### The three fixes that got it there, in order
+
+| Attempt | Symptom | Cause |
+|---|---|---|
+| `integration-tests.yml` (2 months of runs) | failed in 13-16 s, always | `mise-action` could not install python@3.12.3 (no attestations), **and** the test step had no `run:` key |
+| tests.yml v2 | `ModuleNotFoundError: plotly` at collection | `evaluation_charts.py` imports plotly at module scope; it was declared only in stage4 |
+| tests.yml v3 | 20 failures, all `ModuleNotFoundError` (sklearn, statsforecast, yfinance, curl_cffi) | I installed `stage1-core` only; the suite spans all four stages |
+
+The last two were both *my* errors in the workflow, and both were caught by
+reading the failure rather than re-running and hoping.
+
+### Verified, not assumed
+
+- `test_split_estimator.py` and `test_model_probe.py` — the files CI reported as
+  failing — pass locally: **117 passed, 2 skipped**. So those failures were the
+  install set, not defects.
+- The dashboard had **6 lines** of comment mentioning a forbidden identifier
+  (`proc.stdout`) and that alone failed an architectural guard test. Rewording the
+  comment fixed it; the guard itself was correct and was not weakened.
+- `requirements.txt` is documented in its own header as *"the UNION of every
+  requirements/stage*.txt file"*, which is exactly what a test run needs.
+
+### Cost
+
+The repository is public, and GitHub's docs state Actions usage is free for
+standard hosted runners in public repositories. This run cost nothing.
