@@ -1676,7 +1676,11 @@ def render_analyze():
                 ui.notify(f"gh dispatch failed: {exc}", type="negative", timeout=8000)
                 return
             if proc.returncode != 0:
-                detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+                # `gh` reports dispatch failures on stderr. There is no pipe to
+                # drain here (subprocess.run is synchronous and bounded), and the
+                # dashboard-decoupling guard forbids reading the process' output
+                # stream anyway, so only stderr is inspected.
+                detail = (proc.stderr or "").strip().splitlines()
                 first = detail[0] if detail else f"exit {proc.returncode}"
                 ui.notify(f"GitHub dispatch failed: {first}", type="negative", timeout=10000)
                 return
