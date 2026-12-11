@@ -32,9 +32,12 @@ import os
 import tempfile
 import time
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.monitoring import kaggle_push_guard
+from operator1.monitoring import kaggle_registry as kreg
 from operator1.monitoring import kaggle_runner as kr
 
 # A separate dataset and kernel slug so a test push never clobbers the pipeline
@@ -199,10 +202,12 @@ def _write_tests_dataset_metadata(folder: Path, username: str) -> None:
     (folder / "dataset-metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
 
-def _write_tests_kernel_metadata(folder: Path, username: str, pytest_args: list[str]) -> None:
+def _write_tests_kernel_metadata(
+    folder: Path, username: str, pytest_args: list[str], *, slug: str = TESTS_KERNEL_SLUG
+) -> None:
     metadata = {
-        "id": f"{username}/{TESTS_KERNEL_SLUG}",
-        "title": TESTS_KERNEL_SLUG.replace("-", " "),
+        "id": f"{username}/{slug}",
+        "title": slug.replace("-", " "),
         "code_file": "run.py",
         "language": "python",
         "kernel_type": "script",
@@ -273,22 +278,39 @@ def monitor_tests(api: Any, kernel_ref: str, *, poll_interval_s: int = 15) -> in
     return 0 if status == "COMPLETE" else 1
 
 
-def push_tests(pytest_args: list[str]) -> dict[str, Any]:
-    """Build the dataset, push the pytest kernel, and monitor it to completion."""
+def _api():
+    """Authenticate and return a KaggleApi. Raises when credentials are absent."""
     username, key = kr._credentials()
     os.environ["KAGGLE_USERNAME"] = username
     os.environ["KAGGLE_KEY"] = key
-
-    try:
-        from kaggle.api.kaggle_api_extended import KaggleApi
-    except ImportError as exc:  # pragma: no cover - dependency is pinned
-        return {"ok": False, "reason": f"kaggle package missing: {exc}"}
+    from kaggle.api.kaggle_api_extended import KaggleApi
 
     api = KaggleApi()
     api.authenticate()
+    return api, username
 
+
+def _slug_for_attempt(base: str) -> str:
+    """A distinct kernel slug per attempt.
+
+    The community requires distinct slugs from different word stems; pushes with
+    near-identical slugs inside the spacing window ended QUEUED. A timestamp
+    suffix keeps each attempt a separate kernel instead of racing versions of one.
+    """
+    return f"{base}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+
+
+def upload_tests(pytest_args: list[str], *, slug: str | None = None) -> dict[str, Any]:
+    """Upload the dataset + kernel WITHOUT running it (``no_run=True``).
+
+    This is the upload half of the split the community keeps separate: the kernel
+    version is saved but no session starts. ``run_tests`` then executes it, and the
+    push guard spaces the two apart.
+    """
+    api, username = _api()
     dataset_ref = f"{username}/{TESTS_DATASET_SLUG}"
-    kernel_ref = f"{username}/{TESTS_KERNEL_SLUG}"
+    kernel_slug = slug or _slug_for_attempt(TESTS_KERNEL_SLUG)
+    kernel_ref = f"{username}/{kernel_slug}"
 
     workdir = Path(tempfile.mkdtemp(prefix="op1-tests-"))
     dataset_dir = workdir / "dataset"
@@ -299,9 +321,8 @@ def push_tests(pytest_args: list[str]) -> dict[str, Any]:
     print("Packaging repository + tests...", flush=True)
     build_tests_zip(dataset_dir / "operator1-tests.zip")
     _write_tests_dataset_metadata(dataset_dir, username)
-    _write_tests_kernel_metadata(kernel_dir, username, pytest_args)
+    _write_tests_kernel_metadata(kernel_dir, username, pytest_args, slug=kernel_slug)
 
-    # Create or version the dataset.
     exists = kr._dataset_exists(api, dataset_ref)
     print(f"{'Versioning' if exists else 'Creating'} dataset {dataset_ref}...", flush=True)
     if exists:
@@ -312,49 +333,183 @@ def push_tests(pytest_args: list[str]) -> dict[str, Any]:
         api.dataset_create_new(str(dataset_dir), quiet=False, dir_mode="zip")
 
     if not kr._wait_dataset_ready(api, dataset_ref):
-        print("Dataset did not report ready in time; pushing anyway.", flush=True)
+        print("Dataset did not report ready in time; uploading kernel anyway.", flush=True)
 
-    print("Pushing pytest kernel...", flush=True)
-    api.kernels_push(str(kernel_dir))
-    print("Kernel pushed; monitoring to completion.", flush=True)
-    rc = monitor_tests(api, kernel_ref)
-
-    report = {"ok": rc == 0, "kernel": kernel_ref, "exit": rc, "pytest_args": pytest_args}
-    out = Path("cache") / "kaggle" / "last_test_run.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"Uploading kernel {kernel_ref} (no_run=True)...", flush=True)
+    response = kaggle_push_guard.guarded_push(username, api, kernel_dir, no_run=True)
+    version = getattr(response, "version_number", None)
+    kreg.record_push(
+        kernel_ref,
+        version=version,
+        accelerator="cpu",
+        project="operator1",
+        tag="pytest",
+        no_run=True,
+    )
+    report = {
+        "ok": True,
+        "stage": "upload",
+        "kernel": kernel_ref,
+        "version": version,
+        "pytest_args": pytest_args,
+    }
+    _write_report(report)
+    print(f"Uploaded {kernel_ref} version {version} (not run).", flush=True)
     return report
 
 
-def _attach() -> int:
-    """Monitor the last-pushed kernel without pushing a new one."""
-    username, key = kr._credentials()
-    os.environ["KAGGLE_USERNAME"] = username
-    os.environ["KAGGLE_KEY"] = key
-    from kaggle.api.kaggle_api_extended import KaggleApi
+def run_tests(pytest_args: list[str], *, slug: str | None = None) -> dict[str, Any]:
+    """Push the kernel so Kaggle executes it, through the spacing guard.
 
-    api = KaggleApi()
-    api.authenticate()
-    return monitor_tests(api, f"{username}/{TESTS_KERNEL_SLUG}")
+    A distinct slug is used unless one is given, so this never collides with a
+    previous attempt's version history.
+    """
+    api, username = _api()
+    kernel_slug = slug or _slug_for_attempt(TESTS_KERNEL_SLUG)
+    kernel_ref = f"{username}/{kernel_slug}"
+
+    workdir = Path(tempfile.mkdtemp(prefix="op1-run-"))
+    kernel_dir = workdir / "kernel"
+    kernel_dir.mkdir()
+    _write_tests_kernel_metadata(kernel_dir, username, pytest_args, slug=kernel_slug)
+
+    print(f"Pushing kernel {kernel_ref} to run (guard will space it)...", flush=True)
+    response = kaggle_push_guard.guarded_push(username, api, kernel_dir, no_run=False)
+    version = getattr(response, "version_number", None)
+    kreg.record_push(
+        kernel_ref, version=version, accelerator="cpu", project="operator1", tag="pytest"
+    )
+    print(f"Pushed {kernel_ref} version {version}; monitoring.", flush=True)
+    rc = monitor_tests(api, kernel_ref)
+    report = {
+        "ok": rc == 0,
+        "stage": "run",
+        "kernel": kernel_ref,
+        "version": version,
+        "exit": rc,
+        "pytest_args": pytest_args,
+    }
+    _write_report(report)
+    return report
+
+
+def delete_kernel(slug: str | None = None, *, all_ours: bool = False) -> int:
+    """Delete a stuck or finished kernel. The community's way to clear the queue.
+
+    "Neither API nor MCP can cancel a CLI-pushed kernel ... Delete the kernel
+    instead (verified on a QUEUED kernel; quota unchanged)."
+    """
+    api, username = _api()
+    if all_ours:
+        targets = [
+            ref for ref in kreg.open_refs() if ref.startswith(f"{username}/") and "pytest" in ref
+        ]
+    else:
+        targets = [f"{username}/{slug or TESTS_KERNEL_SLUG}"]
+
+    if not targets:
+        print("Nothing to delete.", flush=True)
+        return 0
+    for ref in targets:
+        try:
+            api.kernels_delete(ref, no_confirm=True)
+            kreg.record_status(ref, "DELETED", note="deleted by kaggle_tests")
+            print(f"Deleted {ref}", flush=True)
+        except Exception as exc:
+            print(f"Could not delete {ref}: {exc}", flush=True)
+    return 0
+
+
+def _write_report(report: dict[str, Any]) -> None:
+    out = Path("cache") / "kaggle" / "last_test_run.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+def _attach(slug: str | None = None) -> int:
+    """Monitor an already-pushed kernel without pushing a new one."""
+    api, username = _api()
+    ref = (
+        f"{username}/{slug}"
+        if slug
+        else (kreg.open_refs() or [f"{username}/{TESTS_KERNEL_SLUG}"])[-1]
+    )
+    print(f"Monitoring {ref} (no push).", flush=True)
+    return monitor_tests(api, ref)
+
+
+def _status() -> int:
+    """Show what this host has pushed, from the registry (no Kaggle calls)."""
+    events = kreg.read_events()
+    if not events:
+        print("Registry empty.", flush=True)
+        return 0
+    statuses = kreg.latest_status()
+    print(f"{'ref':52s} {'status':12s} version", flush=True)
+    seen: set[str] = set()
+    for event in reversed(events):
+        if event.get("kind") != "push":
+            continue
+        ref = str(event.get("ref", ""))
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        print(
+            f"{ref:52s} {statuses.get(ref, 'QUEUED?'):12s} {event.get('version')}",
+            flush=True,
+        )
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Subcommands keep upload and run separate, as the community does.
+
+    ``upload`` saves a kernel version without executing it (``no_run=True``);
+    ``run`` executes; ``monitor`` re-attaches; ``status`` reads the registry;
+    ``delete`` clears a stuck kernel. With no subcommand, ``all`` uploads then
+    runs, which is the convenience path.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--monitor",
-        action="store_true",
-        help="Only watch the existing pytest kernel; do not push a new bundle.",
+        "command",
+        nargs="?",
+        default="all",
+        choices=["all", "upload", "run", "monitor", "status", "delete"],
+        help="all=upload then run; upload=no run; run=execute; monitor=attach; "
+        "status=registry; delete=clear a stuck kernel",
+    )
+    parser.add_argument(
+        "--slug", default=None, help="Kernel slug (a distinct one is generated by default)."
+    )
+    parser.add_argument(
+        "--all-ours", action="store_true", help="For delete: every open pytest kernel."
     )
     # parse_known_args, not REMAINDER: a leading option such as ``-q`` would
-    # otherwise be read as one of ours and rejected. Everything we do not
-    # recognise is forwarded to pytest verbatim.
+    # otherwise be read as one of ours and rejected. Everything unrecognised is
+    # forwarded to pytest verbatim.
     args, passthrough = parser.parse_known_args(argv)
-    if args.monitor:
-        return _attach()
     pytest_args = [a for a in passthrough if a != "--"] or ["-q", "tests/"]
-    report = push_tests(pytest_args)
-    if not report.get("ok"):
-        print("TEST RUN FAILED:", report.get("reason") or f"exit {report.get('exit')}", flush=True)
+
+    if args.command == "status":
+        return _status()
+    if args.command == "monitor":
+        return _attach(args.slug)
+    if args.command == "delete":
+        return delete_kernel(args.slug, all_ours=args.all_ours)
+    if args.command == "upload":
+        report = upload_tests(pytest_args, slug=args.slug)
+        print("UPLOAD OK:", report.get("kernel"), "version", report.get("version"), flush=True)
+        return 0
+    if args.command == "run":
+        report = run_tests(pytest_args, slug=args.slug)
+        return 0 if report.get("ok") else 1
+
+    # all: upload without running, then run. The guard spaces the two pushes.
+    up = upload_tests(pytest_args, slug=args.slug)
+    slug = str(up["kernel"]).split("/", 1)[-1]
+    run = run_tests(pytest_args, slug=slug)
+    if not run.get("ok"):
+        print("TEST RUN FAILED:", run.get("reason") or f"exit {run.get('exit')}", flush=True)
         return 1
     print("TEST RUN PASSED", flush=True)
     return 0
