@@ -345,15 +345,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Only watch the existing pytest kernel; do not push a new bundle.",
     )
-    parser.add_argument(
-        "pytest_args",
-        nargs=argparse.REMAINDER,
-        help="Arguments passed to pytest verbatim, e.g. tests/test_x.py -k name -x",
-    )
-    args = parser.parse_args(argv)
+    # parse_known_args, not REMAINDER: a leading option such as ``-q`` would
+    # otherwise be read as one of ours and rejected. Everything we do not
+    # recognise is forwarded to pytest verbatim.
+    args, passthrough = parser.parse_known_args(argv)
     if args.monitor:
         return _attach()
-    pytest_args = [a for a in args.pytest_args if a != "--"] or ["-q", "tests/"]
+    pytest_args = [a for a in passthrough if a != "--"] or ["-q", "tests/"]
     report = push_tests(pytest_args)
     if not report.get("ok"):
         print("TEST RUN FAILED:", report.get("reason") or f"exit {report.get('exit')}", flush=True)
