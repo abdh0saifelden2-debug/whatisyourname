@@ -67,6 +67,14 @@ conflict_weights:
   fatality_score: 0.2
   flag_score: 0.25
   news_score: 0.15
+  # Half-intensity point of the fatality curve x/(x+k): at k deaths the term
+  # is 0.5. Replaces the old log10 curve that saturated (reached 1.0) at
+  # 10,000 deaths, making 50k and 500k indistinguishable.
+  fatality_saturate_at: 500
+  # Strength of the GDELT average-tone modulation on the news term, a bounded
+  # multiplier in [1 - t, 1 + t]. Folded into `news_score` rather than added as
+  # a fifth weighted component, so the four weights above keep their meaning.
+  tone_influence: 0.35
 fuzzy_protection:
   strategic_sectors:
   - defense

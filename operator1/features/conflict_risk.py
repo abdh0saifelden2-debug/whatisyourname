@@ -634,6 +634,22 @@ def _fetch_gdelt_conflict_news(
 # ---------------------------------------------------------------------------
 
 
+def _fatality_intensity(fatalities_30d: int, saturate_at: float) -> float:
+    """Saturating hyperbola for 30-day fatalities: ``x / (x + k)``.
+
+    A positive slope at every point, so distinct death counts never collapse to
+    the same value; bounded in [0, 1) with no clamp. ``saturate_at`` is the
+    half-intensity point -- at ``x = k`` the term is exactly 0.5.
+
+    Extracted from ``_compute_intensity_score`` so the curve can be exercised at
+    full precision: the score returned by that function is rounded to three
+    decimals, which is coarser than the tail of this curve.
+    """
+    if fatalities_30d <= 0 or saturate_at <= 0:
+        return 0.0
+    return fatalities_30d / (fatalities_30d + saturate_at)
+
+
 def _compute_intensity_score(
     events_30d: int,
     events_90d: int,
@@ -657,8 +673,6 @@ def _compute_intensity_score(
 
     Returns float in [0.0, 1.0].
     """
-    import math
-
     # Event intensity: 0 events = 0, 10+ events/30d = 0.5, 50+ = 0.8, 200+ = 1.0
     if events_30d == 0:
         event_score = 0.0
@@ -669,8 +683,22 @@ def _compute_intensity_score(
     else:
         event_score = min(0.8 + (events_30d - 50) / 750.0, 1.0)
 
-    # Fatality intensity: log-scaled
-    fatality_score = 0.0 if fatalities_30d == 0 else min(math.log10(fatalities_30d + 1) / 4.0, 1.0)
+    # Fatality intensity: saturating hyperbola, x / (x + k).
+    #
+    # This replaces `min(log10(x+1)/4, 1.0)`, which reaches exactly 1.0 at 10,000
+    # fatalities -- so 50,000 and 500,000 scored identically, and the most extreme
+    # humanitarian catastrophes were indistinguishable from each other. The
+    # log4 curve also rose steeply at the low end (a mere 10 deaths scored 0.26).
+    #
+    # The hyperbola keeps a positive slope everywhere, so a fixture with 10k and
+    # one with 100k fatalities now differ, while remaining bounded in [0, 1)
+    # without a clamp. `k` is the half-intensity point: at x = k the term is 0.5.
+    # k = 500 puts that point near a mid-scale conflict, and rises to ~0.99 only
+    # at ~50,000 deaths, leaving headroom for the worst cases.
+    #
+    # Configurable so the knee can be moved without a code change.
+    _fatality_saturate_at = float(get_weight("conflict_weights.fatality_saturate_at", 500.0))
+    fatality_score = _fatality_intensity(fatalities_30d, _fatality_saturate_at)
 
     # Static flags
     flag_score = 0.0
