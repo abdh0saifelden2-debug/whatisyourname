@@ -79,7 +79,12 @@ class DashboardState:
         self.skip_models: bool = False
         self.gen_pdf: bool = False
         self.data_mode: str = "wrappers"
+        # Where the pipeline executes. "local" runs main.py here; "kaggle"
+        # packages the run for Kaggle (kaggle_runner); "github" dispatches a
+        # GitHub Actions run of the same workflow CI uses. Exactly one applies.
+        self.execution_mode: str = "local"
         self.kaggle_mode: bool = False
+        self.github_mode: bool = False
         self.keys: dict[str, str] = {}
         self.dep_status: dict[str, bool] = {}
         self.dep_versions: dict[str, str] = {}
@@ -113,6 +118,13 @@ class DashboardState:
             "skip_models": self.skip_models,
             "gen_pdf": self.gen_pdf,
             "data_mode": self.data_mode,
+            # execution_mode is the single source of truth for where a run goes.
+            # kaggle_mode/github_mode were previously either unsaved (kaggle) or
+            # nonexistent (github), so a toggle silently reset to its default on
+            # every reload.
+            "execution_mode": self.execution_mode,
+            "kaggle_mode": self.kaggle_mode,
+            "github_mode": self.github_mode,
         }
         _STATE_FILE.write_text(json.dumps(data, indent=2))
 
@@ -1442,6 +1454,36 @@ def render_analyze():
     ui.separator()
 
     # Options
+    ui.label("Where to run").classes("text-lg font-bold mt-4")
+
+    def _set_execution_mode(mode: str) -> None:
+        """Set exactly one execution mode.
+
+        A radio is used rather than two switches because three switches can
+        express states that cannot execute (both on), and the run branch would
+        then silently pick one. The bool fields are kept in sync because the
+        run path and the persisted state already read them.
+        """
+        state.execution_mode = mode
+        state.kaggle_mode = mode == "kaggle"
+        state.github_mode = mode == "github"
+        state.save()
+
+    ui.radio(
+        {
+            "local": "Local machine",
+            "kaggle": "Kaggle (needs Kaggle credentials)",
+            "github": "GitHub Actions (free on this public repo)",
+        },
+        value=state.execution_mode,
+        on_change=lambda e: _set_execution_mode(e.value),
+    ).props("inline").classes("gap-4")
+    ui.label(
+        "GitHub Actions runs the same workflow CI uses "
+        "(.github/workflows/tests.yml is tests; the pipeline workflow is separate). "
+        "Kaggle is best-effort: the queue is a known upstream issue."
+    ).classes("text-xs text-gray-400")
+
     ui.label("Pipeline Options").classes("text-lg font-bold mt-4")
     with ui.column().classes("gap-2"):
         ui.switch(
@@ -1594,7 +1636,68 @@ def render_analyze():
         # the repo + kaggle.env keys, pushes a kernel that runs main.py there,
         # and streams status/log events back on the same telemetry channel the
         # local monitor already reads.
-        if state.kaggle_mode:
+        if state.execution_mode == "github":
+            # Dispatch a GitHub Actions run instead of executing here. Requires
+            # the `gh` CLI to be authenticated on the machine running the
+            # dashboard; if it is not, say so plainly rather than pretending a
+            # run started.
+            import shutil as _shutil
+            import subprocess as _subprocess
+
+            if _shutil.which("gh") is None:
+                ui.notify(
+                    "GitHub mode needs the `gh` CLI on PATH. Install it, then run `gh auth login`.",
+                    type="negative",
+                    timeout=8000,
+                )
+                return
+            if not state.market_id or not state.company:
+                ui.notify("Select a market and company first.", type="warning")
+                return
+            # The pipeline workflow takes the same arguments main.py takes.
+            # It is separate from tests.yml, which only runs the suite.
+            gh_cmd = [
+                "gh",
+                "workflow",
+                "run",
+                "pipeline.yml",
+                "--ref",
+                "feature/hygiene-typecheck-loop-closure",
+                "-f",
+                f"market={state.market_id}",
+                "-f",
+                f"company={state.company}",
+            ]
+            try:
+                proc = _subprocess.run(
+                    gh_cmd, capture_output=True, text=True, timeout=60, check=False
+                )
+            except _subprocess.SubprocessError as exc:
+                ui.notify(f"gh dispatch failed: {exc}", type="negative", timeout=8000)
+                return
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+                first = detail[0] if detail else f"exit {proc.returncode}"
+                ui.notify(f"GitHub dispatch failed: {first}", type="negative", timeout=10000)
+                return
+            state.add_history(
+                {
+                    "company": state.company,
+                    "market": state.market_id,
+                    "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "status": "Dispatched to GitHub",
+                    "pid": "-",
+                }
+            )
+            monitor.refresh()
+            ui.notify(
+                "GitHub Actions run dispatched. Track it with `gh run list` or on the Actions tab.",
+                type="positive",
+                timeout=8000,
+            )
+            return
+
+        if state.execution_mode == "kaggle" or state.kaggle_mode:
             job_dir = Path("cache/kaggle")
             job_dir.mkdir(parents=True, exist_ok=True)
             job_path = job_dir / "job.json"

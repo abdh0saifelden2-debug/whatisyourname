@@ -1,0 +1,97 @@
+name: Pipeline
+
+# Runs main.py on GitHub's runners. Dispatched by the dashboard's "Where to run"
+# selector (GitHub mode), or by hand:
+#
+#   gh workflow run pipeline.yml -f market=ca_sedar -f company=AAPL
+#
+# This is deliberately separate from tests.yml:
+#   tests.yml    -- runs the pytest suite on every push (verification)
+#   pipeline.yml -- runs the actual analysis (execution), on demand only
+#
+# Cost: this repository is public, and GitHub's docs state that Actions usage is
+# free for standard hosted runners in public repositories. See
+# plans/github-actions-requirements.md for the sourced limits.
+
+on:
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "Market id (e.g. ca_sedar)"
+        required: true
+        type: string
+      company:
+        description: "Company name or ticker (e.g. AAPL)"
+        required: true
+        type: string
+      years:
+        description: "Lookback years"
+        required: false
+        default: "2.0"
+        type: string
+      skip_models:
+        description: "Skip temporal models (faster)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  # One analysis per market+company; a re-dispatch replaces the previous run
+  # rather than stacking, which is what a user clicking twice means.
+  group: pipeline-${{ inputs.market }}-${{ inputs.company }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euox pipefail {0}
+
+jobs:
+  run:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements/stage1-core.txt
+          pip install -r requirements/stage2-ml.txt
+
+      - name: Run the pipeline
+        env:
+          # Data-source and LLM keys are optional: the pipeline degrades to
+          # static data when they are absent. Add them under
+          # Settings -> Secrets -> Actions if a full run is needed.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python main.py \
+            --market "${{ inputs.market }}" \
+            --company "${{ inputs.company }}" \
+            --years "${{ inputs.years }}" \
+            --output-dir cache \
+            ${{ inputs.skip_models && '--skip-models' || '' }}
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-${{ inputs.market }}-${{ inputs.company }}
+          path: |
+            cache/company_profile.json
+            cache/prediction_ledger.jsonl
+            cache/report/
+          if-no-files-found: warn
