@@ -78,6 +78,14 @@ class ConflictRiskResult:
     confidence: float = 0.0  # 0-1, based on data availability
     errors: list[str] = field(default_factory=list)
 
+    # Availability of the two API-backed dimensions. False means the source did
+    # not answer (skipped, rate-limited or errored), so its zero in the score is
+    # an absence, not a measured peace. The static flags need no API and are
+    # always available, so at least one dimension always contributes.
+    # See `_compute_intensity_score` for the exclude-and-renormalise treatment.
+    ucdp_data_available: bool = False
+    gdelt_data_available: bool = False
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dict for profile storage."""
         return {
@@ -96,6 +104,8 @@ class ConflictRiskResult:
             "news_conflict_mentions_7d": self.news_conflict_mentions_7d,
             "news_conflict_tone": round(self.news_conflict_tone, 3),
             "data_sources_used": self.data_sources_used,
+            "ucdp_data_available": self.ucdp_data_available,
+            "gdelt_data_available": self.gdelt_data_available,
             "assessment_date": self.assessment_date,
             "confidence": round(self.confidence, 2),
         }
@@ -350,14 +360,14 @@ def _fetch_ucdp_events(
     country_iso2: str,
     days: int = 365,
     api_key: str = "",
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """Fetch recent conflict events from UCDP.
 
     Strategy:
     1. Try the bulk CSV download (free, no auth, ~1.2 MB cached 24h)
     2. Fall back to the UCDP GED API (needs UCDP_API_KEY since 2025)
-    3. Return empty list if both fail (static lists still provide
-       baseline classification)
+    3. Return None if both fail (static lists still provide baseline
+       classification)
 
     Parameters
     ----------
@@ -371,14 +381,23 @@ def _fetch_ucdp_events(
     Returns
     -------
     List of UCDP event dicts with fields like type_of_violence,
-    best (fatalities), date_start, etc.
+    best (fatalities), date_start, etc., or ``None`` on failure.
+
+    ``None`` on failure, **not** an empty list
+    ------------------------------------------
+    The previous contract returned ``[]`` both when a country genuinely had no
+    events AND when every fetch path failed. Those are opposite facts: the first
+    is measured peace, the second is no measurement at all, and downstream scored
+    them identically -- a failed UCDP call contributed a zero that asserted
+    peace. ``None`` now means "not measured"; ``[]`` still means "measured, none
+    found". Callers that only test truthiness see no change (both are falsy).
     """
     import pandas as pd
 
     ucdp_id = _ISO2_TO_UCDP_ID.get(country_iso2)
     if ucdp_id is None:
         logger.debug("No UCDP ID for country %s", country_iso2)
-        return []
+        return None
 
     start_date = date.today() - timedelta(days=days)
 
@@ -434,13 +453,13 @@ def _fetch_ucdp_events(
                 "Using static conflict lists.",
                 country_iso2,
             )
-            return []
+            return None
         resp.raise_for_status()
         data = resp.json()
         return data.get("Result", [])
     except Exception as exc:
         logger.debug("UCDP API failed for %s: %s", country_iso2, exc)
-        return []
+        return None
 
 
 def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
@@ -544,12 +563,20 @@ def _fetch_gdelt_conflict_news(
 
     Includes rate limiting (5s between calls) to avoid GDELT's 429 responses.
 
-    Returns dict with: mentions_count, avg_tone.
+    Returns dict with: mentions_count, avg_tone, available.
+
+    ``available`` distinguishes "GDELT answered and found no coverage" from
+    "GDELT was never successfully queried". A 200 response with an empty
+    ``articles`` list is a real measurement of zero coverage (per GDELT's own
+    ArtList semantics); a rate-limit, timeout or error is not. Without this the
+    two collapse to ``mentions_count == 0`` and downstream reads a failed query
+    as measured peace. Existing callers that only read ``mentions_count`` /
+    ``avg_tone`` are unaffected.
     """
     global _gdelt_last_call
 
     if not country_name:
-        return {"mentions_count": 0, "avg_tone": 0.0}
+        return {"mentions_count": 0, "avg_tone": 0.0, "available": False}
 
     # Rate limiting
     import time
@@ -580,17 +607,18 @@ def _fetch_gdelt_conflict_news(
 
         if resp.status_code == 429:
             logger.info("GDELT rate limited (429). Skipping news data.")
-            return {"mentions_count": 0, "avg_tone": 0.0}
+            return {"mentions_count": 0, "avg_tone": 0.0, "available": False}
 
         resp.raise_for_status()
         data = resp.json()
     except Exception as exc:
         logger.debug("GDELT query failed for %s: %s", country_name, exc)
-        return {"mentions_count": 0, "avg_tone": 0.0}
+        return {"mentions_count": 0, "avg_tone": 0.0, "available": False}
 
     articles = data.get("articles", [])
     if not articles:
-        return {"mentions_count": 0, "avg_tone": 0.0}
+        # A 200 with no articles is a successful measurement of zero coverage.
+        return {"mentions_count": 0, "avg_tone": 0.0, "available": True}
 
     # GDELT ArtList mode provides tone as a float in each article.
     # Negative = negative sentiment, positive = positive sentiment.
@@ -627,6 +655,7 @@ def _fetch_gdelt_conflict_news(
     return {
         "mentions_count": len(articles),
         "avg_tone": avg_tone,
+        "available": True,
     }
 
 
@@ -697,17 +726,35 @@ def _compute_intensity_score(
     is_fragile: bool,
     news_mentions: int,
     news_tone: float = 0.0,
+    ucdp_data_available: bool = True,
+    gdelt_data_available: bool = True,
 ) -> float:
     """Compute a 0-1 conflict intensity score from multiple signals.
 
-    Weighting:
+    Weighting (each dimension's share of a power mean):
       - UCDP events (40%): based on event count relative to thresholds
-      - Fatalities (20%): log-scaled fatality count
-      - Static flags (25%): active war (15%), sanctions (5%), fragile (5%)
+      - Fatalities (20%): saturating hyperbola on the 30-day death count
+      - Static flags (25%): active war (0.6), sanctions (0.2), fragile (0.2)
       - News intensity (15%): GDELT mention count, modulated by tone
 
     ``news_tone`` defaults to 0.0, which reproduces the previous score exactly --
     the parameter is additive so every existing caller is unaffected.
+
+    Availability (the INFORM principle)
+    ------------------------------------
+    ``ucdp_data_available`` / ``gdelt_data_available`` distinguish "this
+    dimension measured quiet" from "this dimension was never measured". The
+    score is defined on a 0-1 scale where 0 means *peace*, and a zero that
+    stands in for a failed API call silently asserts peace that was never
+    observed. INFORM does not do this: a missing indicator is *excluded* from
+    its dimension and the remaining weights are renormalised, never counted as
+    0. The same is done here -- an unavailable dimension is dropped and the
+    four weights are renormalised over what remains, so an active war assessed
+    from static lists alone still scores ~1.0 instead of being diluted by three
+    fabricated zeros.
+
+    When every dimension is available (the default) the result is unchanged.
+    ``0`` is a real measurement when ``True`` and an absence when ``False``.
 
     Returns float in [0.0, 1.0].
     """
@@ -784,16 +831,29 @@ def _compute_intensity_score(
     # diluted by three quiet ones. `p = 1` restores the arithmetic mean exactly,
     # so the previous behaviour is one config value away; `p -> 0` approaches the
     # geometric mean used by comparable indices. See `_power_mean`.
+    #
+    # Dimensions whose data source did not answer are EXCLUDED and the weights
+    # renormalised over the rest (the INFORM treatment of missing data). Without
+    # this, a skipped or failed UCDP/GDELT call contributes a zero that reads as
+    # measured peace and drags an active war down to ~0.62. `_power_mean`
+    # normalises by the weight total, so dropping the weights is all that is
+    # needed. At least one dimension always remains: the static flags need no API.
     _w_event = float(get_weight("conflict_weights.event_score", 0.40))
     _w_fatality = float(get_weight("conflict_weights.fatality_score", 0.20))
     _w_flag = float(get_weight("conflict_weights.flag_score", 0.25))
     _w_news = float(get_weight("conflict_weights.news_score", 0.15))
     _aggregate_power = float(get_weight("conflict_weights.power", 0.5))
-    intensity = _power_mean(
-        [event_score, fatality_score, flag_score, news_score],
-        [_w_event, _w_fatality, _w_flag, _w_news],
-        _aggregate_power,
-    )
+
+    components = [flag_score]
+    weights = [_w_flag]
+    if ucdp_data_available:
+        components = [event_score, fatality_score, *components]
+        weights = [_w_event, _w_fatality, *weights]
+    if gdelt_data_available:
+        components.append(news_score)
+        weights.append(_w_news)
+
+    intensity = _power_mean(components, weights, _aggregate_power)
 
     return round(min(max(intensity, 0.0), 1.0), 3)
 
@@ -858,6 +918,9 @@ def assess_conflict_risk(
     fatalities_90d = 0
     ucdp_conflict_type = "none"
     ucdp_trend = "stable"
+    # False until a real fetch returns data. Distinguishes "UCDP said zero" from
+    # "UCDP was skipped or failed", which `events_30d == 0` cannot.
+    ucdp_answered = False
 
     # Auto-detect UCDP key from environment if not provided
     if not ucdp_api_key:
@@ -867,6 +930,11 @@ def assess_conflict_risk(
 
     if not skip_ucdp:
         ucdp_events = _fetch_ucdp_events(cc, days=365, api_key=ucdp_api_key)
+        # `None` means UCDP never answered; a list (even empty) means it did.
+        # Zero events from a successful fetch is measured peace, and must not be
+        # confused with the absence of a measurement.
+        if ucdp_events is not None:
+            ucdp_answered = True
         if ucdp_events:
             analysis = _analyze_ucdp_events(ucdp_events)
             events_30d = analysis["events_30d"]
@@ -888,6 +956,9 @@ def assess_conflict_risk(
     # ------------------------------------------------------------------
     news_mentions = 0
     news_tone = 0.0
+    # False until a real fetch returns articles. Distinguishes "GDELT found no
+    # coverage" from "GDELT was skipped or failed".
+    gdelt_answered = False
 
     if not skip_gdelt:
         country_name = _ISO2_TO_NAME.get(cc, "")
@@ -895,10 +966,21 @@ def assess_conflict_risk(
             gdelt = _fetch_gdelt_conflict_news(country_name, days=7)
             news_mentions = gdelt["mentions_count"]
             news_tone = gdelt["avg_tone"]
-            result.data_sources_used.append("gdelt")
+            # `available` is set by the fetcher: False on rate-limit, timeout or
+            # error; True when GDELT actually answered -- including the valid
+            # "no coverage found" case, which is a real measurement of zero.
+            # Default True keeps mocks and older callers that omit the key working.
+            gdelt_answered = bool(gdelt.get("available", True))
+            if gdelt_answered:
+                # Only record GDELT as a contributing source when it answered.
+                # Previously this was appended unconditionally, so a rate-limited
+                # call still raised the confidence score below.
+                result.data_sources_used.append("gdelt")
 
     result.news_conflict_mentions_7d = news_mentions
     result.news_conflict_tone = news_tone
+    result.ucdp_data_available = ucdp_answered
+    result.gdelt_data_available = gdelt_answered
 
     # ------------------------------------------------------------------
     # 4. Compute conflict intensity score
@@ -915,6 +997,11 @@ def assess_conflict_risk(
         # result but never passed here, so coverage polarity was discarded and
         # only its volume counted.
         news_tone=news_tone,
+        # Distinguish "measured quiet" from "never measured". A skipped or failed
+        # UCDP/GDELT call otherwise contributes a zero that asserts peace, which
+        # is the conflation INFORM avoids by excluding and renormalising.
+        ucdp_data_available=ucdp_answered,
+        gdelt_data_available=gdelt_answered,
     )
 
     # ------------------------------------------------------------------

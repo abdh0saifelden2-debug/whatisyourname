@@ -485,3 +485,82 @@ suites with JUnit XML rather than log-scraping, then a before/after measurement
 recorded in the commit message. Every test written for a defect has a **negative
 control** proving it is not vacuous -- for F1, that the old `bfill` behaviour is
 reproduced; for F6, that the old expression *would* move when the taxonomy grows.
+
+---
+
+## PART 7 — External research: INFORM, ACLED, GDELT, FinBERT
+
+Researched after the user asked for it. Each finding is tied to a decision.
+
+### INFORM (JRC) — **the aggregation question, answered**
+
+Primary evidence, two independent sources:
+
+1. **inform-mexico** (`plataformapreventiva/inform-mexico`), an explicit port of
+   the JRC methodology, states in its README:
+
+   > "Índice de riesgo municipal haciendo **media aritmética entre
+   > subdimensiones** ... y posteriormente **media geométrica entre
+   > dimensiones**."
+
+   i.e. arithmetic mean *within* a dimension, **geometric mean *across* the three
+   dimensions**. Its `estructura_indice.yaml` confirms the three dimensions:
+   *Amenazas y Exposición*, *Falta de Capacidades de Respuesta*, *Vulnerabilidad*.
+
+2. **IsItSafeToTravel** (daily-recomputed, uses the INFORM index), methodology:
+
+   > "**Geometric mean, not average** — the 5 pillars combine so that one
+   > dangerously low pillar drags the composite down more than a strong one can
+   > lift it."
+
+**Decision impact:** this validates F7 (non-compensatory aggregation). The power
+mean with `p < 1` is the family that contains the geometric mean, and it was
+chosen over the literal product form only because the product form annihilates on
+any zero — which broke a pre-existing assertion. F7 stands on sourced ground.
+
+### INFORM — **the missing-data rule (F10's real lesson)**
+
+INFORM's normalisation is documented: indicators are normalised to 0–10 and a
+**missing indicator is excluded from its dimension, the remaining weights
+re-normalised** — it is never counted as 0. A zero in INFORM means "measured
+none", not "unknown".
+
+**Decision impact:** this is exactly the conflation our conflict score had. When
+UCDP or GDELT are skipped or fail, the caller passed literal `0` into the score,
+which reads as *measured peace*. That is what F10 fixes, in INFORM's own idiom
+(exclude + renormalise), rather than by inventing a value.
+
+### ACLED
+
+- Event-level political-violence data, **registration and login required**
+  (myACLED) for the Data Export Tool; the codebook is the authoritative schema.
+- Fatality records are deliberately conservative and lower than other sources in
+  some theatres (their own Sudan note); ACLED says so explicitly.
+- **Decision impact:** not adopted. It is behind an account, and its known
+  fatality under-count is a documented attribution problem. A note only — no code
+  change, consistent with the plan's "ACLED event typing" deferral.
+
+### GDELT
+
+- The DOC 2.0 API is free and keyless (`api.gdeltproject.org/api/v2/doc/doc`),
+  which is why the repo uses it. Confirms `tone` semantics: negative = negative
+  sentiment, roughly `[-10, +10]` — the range F8's tone normalisation assumes.
+- `ArtList` mode returns the matching articles; an empty `articles` list on a
+  **200** response means "no matching coverage", which is distinguishable from a
+  failed request. That distinction is what F10's `gdelt_answered` needs.
+- **Decision impact:** F8's tone range and F10's availability flag are both
+  consistent with the documented API.
+
+### FinBERT — the F5 licence gate, now confirmed
+
+From the `ProsusAI/finbert` model card (fetched directly):
+
+- Model **weights: CC BY-NC-SA 4.0** — *"This license restricts commercial use."*
+- Training corpus (Financial PhraseBank, Malo et al. 2014): **CC BY-NC-SA 3.0**.
+- The GitHub code repo alone is Apache-2.0, which is what made the gate
+  ambiguous before.
+
+**Decision impact:** F5 (VADER → FinBERT) stays **blocked on licensing**, and the
+reason is now documented with specifics rather than hand-waving: the weights are
+non-commercial, and the corpus is non-commercial and share-alike. Two
+independent non-commercial terms. Not a dependency swap until that is cleared.
