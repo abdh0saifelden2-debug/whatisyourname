@@ -32,7 +32,6 @@ import os
 import tempfile
 import time
 import zipfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -135,38 +134,75 @@ def _test_kernel_script(pytest_args: list[str]) -> str:
         'WORK = pathlib.Path("/kaggle/working/operator1")\n'
         "\n"
         "\n"
-        "def find_and_stage() -> int:\n"
-        "    WORK.mkdir(parents=True, exist_ok=True)\n"
-        "    # Kaggle has mounted datasets at both /kaggle/input/<slug> and\n"
-        "    # /kaggle/input/datasets/<owner>/<slug> across platform revisions, and a\n"
-        "    # prior pytest kernel here ERRORed in 7 s because it assumed one layout\n"
-        "    # and found nothing. So: search recursively for the zip, and print the\n"
-        "    # real tree on failure instead of exiting blind.\n"
-        "    found = None\n"
+        "def find_repo_dir(root):\n"
+        "    # A dataset uploaded with dir_mode='zip' is stored EXTRACTED: the mount\n"
+        "    # root is the repo itself (config/, operator1/, tests/, main.py), not a\n"
+        "    # zip. Measured on abduk5/operator1-tests. So look for the directory that\n"
+        "    # holds main.py + tests/, at any of the mount depths Kaggle has used\n"
+        "    # (including the extra 'datasets/<owner>/<slug>' level).\n"
+        "    hits = []\n"
+        "    for main in root.rglob('main.py'):\n"
+        "        d = main.parent\n"
+        "        if (d / 'tests').is_dir() and (d / 'operator1').is_dir():\n"
+        "            hits.append(d)\n"
+        "    if not hits:\n"
+        "        return None\n"
+        "    # Prefer the shallowest (closest to the mount) and shortest path.\n"
+        "    return sorted(hits, key=lambda p: (len(p.parts), str(p)))[0]\n"
+        "\n"
+        "\n"
+        "def find_zip(root):\n"
         "    for pat in ('*.zip', '*/*.zip', '*/*/*.zip', '*/*/*/*.zip'):\n"
-        "        for zp in INPUT_ROOT.glob(pat):\n"
+        "        for zp in root.glob(pat):\n"
         "            try:\n"
         "                with zipfile.ZipFile(zp) as a:\n"
         "                    names = a.namelist()\n"
         "                if any(n == 'main.py' or n.endswith('/main.py') for n in names):\n"
-        "                    found = zp\n"
-        "                    break\n"
+        "                    return zp\n"
         "            except Exception as exc:\n"
         "                print('  skip', zp, type(exc).__name__, flush=True)\n"
-        "                continue\n"
-        "        if found is not None:\n"
-        "            break\n"
-        "    if found is None:\n"
-        "        print('STAGING FAILED: no source zip under', INPUT_ROOT, flush=True)\n"
-        "        for p in sorted(INPUT_ROOT.rglob('*'))[:200]:\n"
-        "            print('  mount:', p, flush=True)\n"
-        "        return 2\n"
-        "    print('staging from', found, flush=True)\n"
-        "    with zipfile.ZipFile(found) as a:\n"
-        "        a.extractall(WORK)\n"
+        "    return None\n"
+        "\n"
+        "\n"
+        "def find_and_stage() -> int:\n"
+        "    WORK.mkdir(parents=True, exist_ok=True)\n"
+        "    repo = find_repo_dir(INPUT_ROOT)\n"
+        "    if repo is not None:\n"
+        "        print('staging (copy) from', repo, flush=True)\n"
+        "        # The mount is read-only and pytest writes __pycache__/artifacts, so\n"
+        "        # copy into the writable working dir rather than running in place.\n"
+        "        for item in repo.iterdir():\n"
+        "            dest = WORK / item.name\n"
+        "            if item.is_dir():\n"
+        "                shutil.copytree(item, dest, dirs_exist_ok=True)\n"
+        "            else:\n"
+        "                shutil.copy2(item, dest)\n"
+        "    else:\n"
+        "        zp = find_zip(INPUT_ROOT)\n"
+        "        if zp is None:\n"
+        "            print('STAGING FAILED: no repo dir and no source zip under', INPUT_ROOT, flush=True)\n"
+        "            for p in sorted(INPUT_ROOT.rglob('*'))[:200]:\n"
+        "                print('  mount:', p, flush=True)\n"
+        "            return 2\n"
+        "        print('staging (unzip) from', zp, flush=True)\n"
+        "        with zipfile.ZipFile(zp) as a:\n"
+        "            a.extractall(WORK)\n"
+        "        # A zip may nest the repo one level down.\n"
+        "        if not (WORK / 'main.py').exists():\n"
+        "            nested = find_repo_dir(WORK)\n"
+        "            if nested is not None and nested != WORK:\n"
+        "                for item in nested.iterdir():\n"
+        "                    dest = WORK / item.name\n"
+        "                    if item.is_dir():\n"
+        "                        shutil.copytree(item, dest, dirs_exist_ok=True)\n"
+        "                    else:\n"
+        "                        shutil.copy2(item, dest)\n"
         "    have_tests = (WORK / 'tests').is_dir()\n"
-        "    print('staged; tests/ present:', have_tests, flush=True)\n"
-        "    return 0 if have_tests else 3\n"
+        "    have_main = (WORK / 'main.py').exists()\n"
+        "    print('staged; main.py:', have_main, 'tests/:', have_tests, flush=True)\n"
+        "    if not have_main:\n"
+        "        return 3\n"
+        "    return 0 if have_tests else 4\n"
         "\n"
         "\n"
         "def install_deps() -> None:\n"
@@ -339,16 +375,6 @@ def _api():
     return api, username
 
 
-def _slug_for_attempt(base: str) -> str:
-    """A distinct kernel slug per attempt.
-
-    The community requires distinct slugs from different word stems; pushes with
-    near-identical slugs inside the spacing window ended QUEUED. A timestamp
-    suffix keeps each attempt a separate kernel instead of racing versions of one.
-    """
-    return f"{base}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-
-
 def upload_tests(pytest_args: list[str], *, slug: str | None = None) -> dict[str, Any]:
     """Upload the dataset + kernel WITHOUT running it (``no_run=True``).
 
@@ -358,7 +384,7 @@ def upload_tests(pytest_args: list[str], *, slug: str | None = None) -> dict[str
     """
     api, username = _api()
     dataset_ref = f"{username}/{TESTS_DATASET_SLUG}"
-    kernel_slug = slug or _slug_for_attempt(TESTS_KERNEL_SLUG)
+    kernel_slug = slug or TESTS_KERNEL_SLUG
     kernel_ref = f"{username}/{kernel_slug}"
 
     workdir = Path(tempfile.mkdtemp(prefix="op1-tests-"))
@@ -414,7 +440,7 @@ def run_tests(pytest_args: list[str], *, slug: str | None = None) -> dict[str, A
     previous attempt's version history.
     """
     api, username = _api()
-    kernel_slug = slug or _slug_for_attempt(TESTS_KERNEL_SLUG)
+    kernel_slug = slug or TESTS_KERNEL_SLUG
     kernel_ref = f"{username}/{kernel_slug}"
 
     workdir = Path(tempfile.mkdtemp(prefix="op1-run-"))
