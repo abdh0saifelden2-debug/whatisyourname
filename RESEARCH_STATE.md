@@ -1,0 +1,116 @@
+# RESEARCH STATE — Operator 1 (abdh0saifelden2-debug/whatisyourname)
+
+**Read this file first on resume, before any other action.**
+
+This exists because of a specific, repeated failure: every piece of research in
+this project has lived in conversation context, so a fresh session has to re-read
+128 plan files and 127 commits to rebuild state, and findings that were verified
+in one session were re-derived (or mis-stated) in the next. The
+`python-experiment-audit` skill's first non-negotiable is *"resume from files, not
+memory"*; this is that file.
+
+---
+
+## STATUS
+
+```
+STATUS: running — rung 3 complete, tier 2 dead-code pass complete
+BRANCH: feature/qlib-contracts-r1  (13 commits, all CI-green)
+MAIN:   f938cdb (untouched; nothing merged)
+TREE:   clean
+CI:     see tests.yml runs on the branch head
+```
+
+## Provenance
+
+| Field | Value |
+|---|---|
+| Repo | `abdh0saifelden2-debug/whatisyourname` (public) |
+| Working copy | `/home/manem/Downloads/whatisyourname-main` |
+| Audited commit | `feature/qlib-contracts-r1` head |
+| Baseline main | `f938cdb` |
+| Python | `.venv/bin/python` (3.12); **never** system `python3` (that was a recorded mistake) |
+| Full suite | GitHub CI, **not** this laptop (2011 Latitude XT3) |
+| Ruff | `ruff check .` + `ruff format --check .` — both mandatory, on every change |
+| Run from | repo root; scratch under `$ALPHACODE_SCRATCH_DIR` |
+
+## Hard constraints (user-stated, do not violate)
+
+1. **Never read `.png` files** — crashes the session. Red line.
+2. **Always use ruff**, and **fix pre-existing issues**, not merely note them.
+3. **Full suite runs on CI**, never locally.
+4. **Plan first, then implement** — and plan from *read code*, never from docs or diagrams alone.
+5. **Read all code files** relevant to a claim before making it.
+
+---
+
+## Verified findings ledger
+
+`verdict` uses the audit skill's vocabulary: PASS / SUSPECT / FAIL / UNVERIFIABLE.
+`oracle` says how it was checked. Everything marked PASS was executed, not reasoned.
+
+| id | target | finding | oracle | verdict | evidence |
+|---|---|---|---|---|---|
+| F01 | `hedge_fund/engine.py:1551,2014` | read `forecasts["return_5d"]`, which **no writer produces**; alpha permanently 0.0, position signal always the hardcoded grade table | execution | **FAIL→FIXED** | `_derive_forward_alpha` added; 6 tests, 4 fail against pre-fix code |
+| F02 | `prediction_aggregator.py:465` | `compute_bma_between_model_std` reads `forecasts.get(variable)` inside the per-model loop → `Σw(fc−μ)²` identically 0 | execution | **FAIL (open)** | RMSE 1.0 vs 3.0 → returns `0.0` for forecast 110.0 **and** 999.0 |
+| F03 | `prediction_aggregator.py:1053` | `ensemble_weights` computed, blended 4 ways, never multiplies a forecast; `model_weight` is display-only | execution | **FAIL (open)** | weights `{kalman:0.33, tree:0.67}`; aggregate unchanged at 110.0 |
+| F04 | `forecasting.py` HAR-RV block | `returns.dropna()` on a **numpy array** → AttributeError every run, swallowed at DEBUG → HAR-RV never ran | execution | **FAIL→FIXED** | debug log `'numpy.ndarray' object has no attribute 'dropna'`; now `fitted=True` with real forecasts |
+| F05 | `cache_handler.py:438-535` | six column-registry tuples existed **byte-identical** in `types.py` and `cache_handler.py` | AST compare | **FAIL→FIXED** | `identical=True` for all six; now one object surfaced through both paths |
+| F06 | `model_run_log.py` | wrote bare `NaN` tokens (`default=str` alone) → invalid JSON for any strict parser | execution | **FAIL→FIXED** | `{"v": NaN}` before; `{"v": null}` after |
+| F07 | `financial_health.py:105,114,123` | Altman thresholds wired **backwards**: config-reading functions referenced by nothing, hardcoded constants used at both zone sites, comment said "use" the dead function | execution | **FAIL→FIXED** | override 3.5/2.0 now returns `(3.5, 2.0)`; previously ignored |
+| F08 | `entity_discovery.py:231` | normalised `target_industry` computed and **discarded** (bare expression) → registry industry dimension dead | static + execution | **FAIL→FIXED** | NVDA now ranks semiconductors 85 above software 60 |
+| F09 | `survival_regime_controller.py:70` | triage classifies frozen/active; **nothing acts on it**. `get_frozen_variables` has 2 call sites, both `len(...)` in a log line | AST count | **FAIL (open)** | TODO in code confirmed accurate; recorded in `tests/test_survival_triage_gap.py` |
+| F10 | `main.py` vs `backtest_runner.py` | same 17 steps applied in **different order**: positions 9-10 swapped (`peer_ranking`/`news_sentiment`) | AST extract | **SUSPECT→INVARIANT** | harmless (steps independent) but now a declared-and-tested invariant |
+| F11 | `segment_plan.py` (mine) | built, correct, tested, **zero consumers** — declared but unreachable | git grep | **FAIL→FIXED** | wired to `--walk-forward`; dry run by default |
+| F12 | `models/segment_plan.py` | window `train_days` counted **calendar** days (662d for ~450 rows); `SlidingPlan` train length drifted 352→354 | execution | **FAIL→FIXED** | now exact: sliding 252, expanding 516→579, test 21 |
+| F13 | `backtest_runner.py --walk-forward` | `--walk-forward 999` silently **succeeded with 85 windows** | execution | **FAIL→FIXED** | `_anchors` stops at index end; now refuses with the shortfall named |
+| F14 | `features/` 21 `compute_*` | **7 of 14** frame-transformers **mutate their input** — contradicts the natural assumption | measurement | **PASS (measured)** | registry flags from measurement; test re-runs it per function |
+| F15 | `config/global_config.yml` | `forecasting.lstm_enabled` exists, **referenced 0 times** — dead config key | grep | **FAIL (open)** | LSTM gated on `mode` alone; operator setting it would see no effect |
+| F16 | `steps.py:FnStep` (mine) | `__positional__` kwarg sentinel passed as a **keyword** → wrapped function never got its 2nd arg | execution | **FAIL→FIXED** | `TypeError: missing 1 required positional argument: 'ticker'` |
+| F17 | `plans/` scan | my "138 dead functions" scan had **material false positives**: flagged `timed` (documented public API, 6 doc refs) and both `_distribute_flow`/`_interpolate_stock` (docstring mentions counted as usage) | cross-check | **REFUTED** | drove the tiered-not-bulk deletion decision |
+| F18 | 152 config leaves | 152 unreferenced config keys, but **5+ are data-driven** (`whale_competitors` sectors, `frequency_separator` values are iterated, not named) | family inspection | **UNVERIFIABLE** | needs per-key reading; not safe to bulk-delete |
+| F19 | `cache_handler.py:1241-1383` | `_interpolate_stock`/`_distribute_flow` superseded by `*_to_index` variants, originals never removed | execution | **PASS→DELETED** | byte-identical verified on a 260-day index before deletion |
+| F20 | `types.py:241` | claimed "leaf module" — **wrong**, has a function-local `config_loader` import | grep | **CORRECTED** | no cycle results; the conclusion survived, the reason changed |
+| F21 | `PipelineState` | claimed "~93 fields" — **wrong**, it is 6 params / 12 assignments | inspection | **CORRECTED** | the false number came from an old scan doc; it hid candidate C1 (parquet re-read in `__init__`) |
+| F22 | `cache_handler` fsync claim | I claimed a dir fsync at `:3003` — **does not exist** | grep | **CORRECTED** | S5 withdrawn from the plan |
+| F23 | `src/` version of this file | `github-research-batch-a-...md` is **0 bytes in every commit since `03ed590`** | git log | **PASS** | nothing lost; no reconstruction needed |
+
+---
+
+## Downloaded/derived references (read at source, not recalled)
+
+| Source | What was taken | Where recorded |
+|---|---|---|
+| `qlib/model/ens/ensemble.py` | `RollingEnsemble` dedup rule (`keep="last"`), `AverageEnsemble` | `plans/qlib-patterns-adoption-round-2.md` |
+| `qlib/model/ens/group.py` | `Group`/`RollingGroup` group→reduce seam | same |
+| `qlib/data/dataset/handler.py` | `DataHandlerLP`, `raw`/`infer`/`learn` keys, `ATTR_MAP` | same |
+| `qlib/data/dataset/processor.py` | `fit`/`readonly`/`is_for_infer`, `RobustZScoreNorm`, `CSRankNorm`, `ProcessInf` | same |
+| `qlib/workflow/task/gen.py` | **`RollingGen`** + `trunc_segments` → `SegmentPlan` | `plans/backtest-runner-qlib-testing-plan.md` |
+| `qlib/workflow/recorder.py` | status lifecycle, artifacts-by-name, code-at-start | same |
+| `qlib/model/base.py` | `BaseModel.predict`, `__call__` sugar | `plans/qlib-structure-round3-plan.md` |
+| `qlib/log.py` | `TimeInspector.logt` | same |
+
+---
+
+## Open work, in priority order
+
+| # | Item | Blocker / next action |
+|---|---|---|
+| 1 | **F02 + F03** — make the ensemble real | Needs `ModelMetrics.forecast` populated (rung 1 of `per-model-forecast-values-plan.md` is **DONE**); then switch BMA and `aggregate_forecasts`. **Moves published numbers** → needs before/after gate |
+| 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
+| 3 | **F15** — `lstm_enabled` dead key | Either read it or remove it; small |
+| 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
+| 5 | Tier 3 dead code (25 documented + 103 docstring'd) | **Deliberately excluded.** `timed` false positive proves the scan is unsafe to drive deletion |
+| 6 | `insider_filings`, `effective_coverage`, `n_residuals`, `_emit_done` | Kept deliberately: family members / property surfaces. Reasoning in `0d82822` |
+| 7 | Rung 3 proper — adopt `ordered_steps` at **35 call sites** | The only change that can move published numbers today; parity gate now exists to catch divergence |
+
+## Execution boundary
+
+- **Local**: targeted test files, `ruff`, AST/grep measurement, dry runs.
+- **CI**: the full suite. `gh run watch <id>` and wait.
+- **Never**: full suite locally; `.png` reads.
+
+## Ledger hygiene
+
+Append a row when a finding is verified or refuted. Update `STATUS` at every stop.
+A finding that exists only in conversation does not exist.
