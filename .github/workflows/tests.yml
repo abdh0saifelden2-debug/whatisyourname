@@ -17,9 +17,18 @@ name: Tests
 
 on:
   push:
+    # Every branch. The earlier list named two branches explicitly, so a push to
+    # any feature branch ran nothing -- which made "the full suite runs on every
+    # push" false for exactly the pushes that needed it most. `main` is included
+    # by the wildcard.
     branches:
-      - main
-      - feature/hygiene-typecheck-loop-closure
+      - "**"
+    # Docs-only changes cannot affect the suite, and this repo's plans folder is
+    # large and edited often. Markdown and plans are skipped so a documentation
+    # commit does not spend ~18 minutes of runner time.
+    paths-ignore:
+      - "**/*.md"
+      - "plans/**"
   pull_request:
   workflow_dispatch:
 

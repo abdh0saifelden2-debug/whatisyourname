@@ -28,36 +28,15 @@ import math
 import os
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from operator1 import jsonl_log
+from operator1.jsonl_log import json_safe
+
 logger = logging.getLogger(__name__)
-
-
-def json_safe(value: Any) -> Any:
-    """Replace non-finite floats with ``None`` so the output is real JSON.
-
-    ``json.dumps`` writes bare ``NaN``/``Infinity`` by default. Python's
-    ``json.load`` and ``jq`` accept those tokens, but they are **not** JSON: a
-    browser's ``JSON.parse()`` throws, and so does any strict parser. The metrics
-    report and the ledger both carry "nan when the sample is too small" values by
-    design (see ``summarise``), so without this the files are silently invalid for
-    every consumer except Python.
-
-    ``None`` is the honest encoding of "not enough data to compute this": it is
-    distinguishable from a real ``0`` and survives a round trip through any JSON
-    reader.
-    """
-    if isinstance(value, float):
-        return None if not math.isfinite(value) else value
-    if isinstance(value, dict):
-        return {k: json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(v) for v in value]
-    return value
 
 
 # Bump when a record's shape changes incompatibly. Readers skip unknown versions
@@ -122,12 +101,9 @@ def snapshot(
             for h, b in (report.get("by_horizon") or {}).items()
         },
     }
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(json_safe(entry), default=str) + "\n")
-    except OSError as exc:
-        logger.warning("could not append metrics history to %s: %s", target, exc)
+    # strict=True: the dashboard reads this history and JSON.parse() rejects a
+    # bare NaN token, so non-finite floats must be encoded as null here.
+    jsonl_log.append_jsonl(entry, target, strict=True)
     return target
 
 
@@ -141,7 +117,8 @@ def _progress(stage: str, done: int, total: int, detail: str = "") -> None:
 
 
 def _utcnow() -> str:
-    return datetime.now(UTC).isoformat()
+    """Kept as a local alias so existing call sites and tests keep working."""
+    return jsonl_log.utcnow()
 
 
 def _finite(value: Any) -> float | None:
