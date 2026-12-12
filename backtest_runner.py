@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import subprocess
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -3006,6 +3007,161 @@ def validate_predictions(state: PipelineState) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def _handle_walk_forward_plan(args: argparse.Namespace) -> int:
+    """Plan (and optionally execute) a rolling walk-forward sweep.
+
+    Dry run by default: it prints the windows and writes a JSON plan beside the
+    run directory, and refuses to do anything else without ``--run-plan``. That is
+    deliberate -- a sweep costs N full pipeline runs, and the first thing a caller
+    needs is the window list, which is exactly what nothing could produce before
+    :mod:`operator1.models.segment_plan` existed.
+
+    Why a trading-day index is built rather than a calendar range: the windows are
+    positional over *observations*. ``--end-date`` anchors the LAST window, so a
+    sweep always reproduces the single run the user already knows and adds history
+    before it, instead of silently shifting what the end date means.
+    """
+    import pandas as _pd
+
+    from operator1.models.segment_plan import (
+        ExpandingPlan,
+        LeakageError,
+        SlidingPlan,
+        assert_no_leakage,
+    )
+
+    end = _pd.Timestamp(args.end_date)
+    if _pd.isna(end):
+        logger.error("--end-date %r is not a parseable date", args.end_date)
+        return 2
+
+    # A business-day index long enough to hold every requested window. The exact
+    # trading calendar does not matter for *planning*: `segment_plan` counts
+    # positions in whatever index it is given, and the real cache supplies the
+    # real one at execution time. Documented so this is not mistaken for a real
+    # exchange calendar.
+    span_days = max(args.walk_forward * max(args.wf_step or 1, 1) + args.years * 400, 400)
+    index = _pd.bdate_range(end=end, periods=int(span_days))
+
+    test_len = args.wf_step or 21
+    step = args.wf_step or test_len
+    plan_cls = SlidingPlan if args.wf_type == "sliding" else ExpandingPlan
+    kwargs: dict = {
+        "test_len": test_len,
+        "step": step,
+        "count": args.walk_forward,
+    }
+    if plan_cls is ExpandingPlan:
+        kwargs["valid_len"] = args.wf_valid
+    else:
+        kwargs["train_len"] = max(test_len, int(args.years * 252))
+
+    try:
+        plan = plan_cls(**kwargs)
+        windows = plan.windows(index)
+        assert_no_leakage(windows)
+    except LeakageError as exc:
+        logger.error("generated a leaking window plan: %s", exc)
+        return 3
+    except TypeError as exc:
+        logger.error("could not build a %s plan: %s", args.wf_type, exc)
+        return 2
+
+    if not windows:
+        logger.error(
+            "--walk-forward %d needs more history than %d days allows",
+            args.walk_forward,
+            len(index),
+        )
+        return 2
+
+    # Refuse to silently under-deliver. `_anchors` stops when the index runs out,
+    # so a request for more windows than history allows would otherwise succeed
+    # with fewer -- and a caller comparing two sweeps would be comparing different
+    # window counts without being told.
+    if len(windows) < args.walk_forward:
+        logger.error(
+            "asked for %d windows but only %d fit in %d trading days; "
+            "reduce --walk-forward, --wf-step, or --years, or move --end-date later",
+            args.walk_forward,
+            len(windows),
+            len(index),
+        )
+        return 2
+
+    print(f"Walk-forward plan: {args.wf_type}, {len(windows)} window(s)")
+    for window in windows:
+        print(f"  {window.describe(index)}")
+
+    payload = {
+        "market": args.market,
+        "company": args.company,
+        "end_date": args.end_date,
+        "plan_type": args.wf_type,
+        "test_len": test_len,
+        "step": step,
+        "windows": [
+            {
+                "index": w.index,
+                "train_start": w.train_start.date().isoformat(),
+                "train_end": w.train_end.date().isoformat(),
+                "test_start": w.test_start.date().isoformat(),
+                "test_end": w.test_end.date().isoformat(),
+                "valid": [d.date().isoformat() for d in w.valid] if w.valid else None,
+                "train_days": w.train_days(index),
+                "test_days": w.test_days(index),
+            }
+            for w in windows
+        ],
+    }
+    out_dir = Path(args.run_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    plan_path = out_dir / "walk_forward_plan.json"
+    plan_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    print(f"\nPlan written to {plan_path}")
+
+    if not args.run_plan:
+        print("Dry run. Re-run with --run-plan to execute the windows.")
+        return 0
+
+    if args.stage not in ("all", "1", "2", "3"):
+        logger.error(
+            "--run-plan accepts a top-level --stage (1, 2, 3 or all), not %r. "
+            "A window x sub-stage matrix multiplies the runs for no benefit.",
+            args.stage,
+        )
+        return 2
+
+    logger.info("Executing %d window(s) sequentially", len(windows))
+    for window in windows:
+        logger.info("window %d: %s", window.index, window.describe(index))
+        window_dir = out_dir / f"wf_{window.index:03d}"
+        argv = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--market",
+            args.market,
+            "--company",
+            args.company,
+            "--end-date",
+            window.test_end.date().isoformat(),
+            "--years",
+            str(args.years),
+            "--stage",
+            args.stage,
+            "--run-dir",
+            str(window_dir),
+        ]
+        logger.info("  %s", " ".join(argv))
+        completed = subprocess.run(argv, check=False)
+        if completed.returncode != 0:
+            logger.error("window %d failed with code %d", window.index, completed.returncode)
+            return completed.returncode
+
+    print(f"\nAll {len(windows)} window(s) completed. Results under {out_dir}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Staged Backtest Runner for Operator 1",
@@ -3053,6 +3209,46 @@ Examples:
     parser.add_argument(
         "--validate", action="store_true", help="Validate predictions against actual data"
     )
+    parser.add_argument(
+        "--walk-forward",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Plan N rolling test windows ending at --end-date, print the plan, and "
+        "exit. Add --run-plan to execute them. Off by default, so omitting this "
+        "flag reproduces the previous behaviour exactly.",
+    )
+    parser.add_argument(
+        "--wf-step",
+        type=int,
+        default=0,
+        metavar="DAYS",
+        help="Trading days between window starts (default: the window length).",
+    )
+    parser.add_argument(
+        "--wf-type",
+        type=str,
+        default="expanding",
+        choices=("expanding", "sliding"),
+        help="expanding = train from a fixed start (Qlib ROLL_EX); "
+        "sliding = fixed-length training block (Qlib ROLL_SD). "
+        "Two named strategies rather than a flag, because they differ in which "
+        "end moves.",
+    )
+    parser.add_argument(
+        "--wf-valid",
+        type=int,
+        default=0,
+        metavar="DAYS",
+        help="Carve a held-out validation block of this many trading days from the "
+        "end of each training window.",
+    )
+    parser.add_argument(
+        "--run-plan",
+        action="store_true",
+        help="Execute a --walk-forward plan instead of only printing it. Without "
+        "this the command is a dry run and changes nothing.",
+    )
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
 
@@ -3069,6 +3265,12 @@ Examples:
     state.end_date = args.end_date
     state.years = args.years
     state.output_dir = args.run_dir
+
+    # ------------------------------------------------------------------
+    # Walk-forward planning (opt-in; without --walk-forward nothing here runs)
+    # ------------------------------------------------------------------
+    if args.walk_forward > 0:
+        return _handle_walk_forward_plan(args)
 
     def _find_latest_checkpoint(run_dir: str, target_sub: str) -> str | None:
         """Find the most recent checkpoint before the target sub-stage.
