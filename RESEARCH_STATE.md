@@ -52,8 +52,8 @@ CI:     see tests.yml runs on the branch head
 | id | target | finding | oracle | verdict | evidence |
 |---|---|---|---|---|---|
 | F01 | `hedge_fund/engine.py:1551,2014` | read `forecasts["return_5d"]`, which **no writer produces**; alpha permanently 0.0, position signal always the hardcoded grade table | execution | **FAIL→FIXED** | `_derive_forward_alpha` added; 6 tests, 4 fail against pre-fix code |
-| F02 | `prediction_aggregator.py:465` | `compute_bma_between_model_std` reads `forecasts.get(variable)` inside the per-model loop → `Σw(fc−μ)²` identically 0 | execution | **FAIL (open)** | RMSE 1.0 vs 3.0 → returns `0.0` for forecast 110.0 **and** 999.0 |
-| F03 | `prediction_aggregator.py:1053` | `ensemble_weights` computed, blended 4 ways, never multiplies a forecast; `model_weight` is display-only | execution | **FAIL (open)** | weights `{kalman:0.33, tree:0.67}`; aggregate unchanged at 110.0 |
+| F02 | `prediction_aggregator.py:465` | `compute_bma_between_model_std` read `forecasts.get(variable)` inside the per-model loop → `Σw(fc−μ)²` identically 0 | execution | **FAIL→FIXED** | RMSE 1.0 vs 3.0 returned `0.0` for 110.0 **and** 999.0; now reads `ModelMetrics.forecast` → `6.0` (cap-bound) / `12.99` (uncapped). 17 tests |
+| F03 | `prediction_aggregator.py:1053` | `ensemble_weights` computed, blended 4 ways, never multiplied a forecast | execution | **FAIL→FIXED** | weights `{0.75,0.25}` now yield `107.5` = 0.75·100+0.25·130; opt-out (`None`) byte-identical, asserted |
 | F04 | `forecasting.py` HAR-RV block | `returns.dropna()` on a **numpy array** → AttributeError every run, swallowed at DEBUG → HAR-RV never ran | execution | **FAIL→FIXED** | debug log `'numpy.ndarray' object has no attribute 'dropna'`; now `fitted=True` with real forecasts |
 | F05 | `cache_handler.py:438-535` | six column-registry tuples existed **byte-identical** in `types.py` and `cache_handler.py` | AST compare | **FAIL→FIXED** | `identical=True` for all six; now one object surfaced through both paths |
 | F06 | `model_run_log.py` | wrote bare `NaN` tokens (`default=str` alone) → invalid JSON for any strict parser | execution | **FAIL→FIXED** | `{"v": NaN}` before; `{"v": null}` after |
@@ -100,7 +100,7 @@ CI:     see tests.yml runs on the branch head
 
 | # | Item | Blocker / next action |
 |---|---|---|
-| 1 | **F02 + F03** — make the ensemble real | Needs `ModelMetrics.forecast` populated (rung 1 of `per-model-forecast-values-plan.md` is **DONE**); then switch BMA and `aggregate_forecasts`. **Moves published numbers** → needs before/after gate |
+| 1 | ~~**F02 + F03** — make the ensemble real~~ **DONE** (`f920fd8`) | Plan: `plans/ensemble-real-f02-f03-plan.md`. Opt-in default is byte-identical; RMSE-finiteness filter proven load-bearing by the step-1 gate. Remaining: measure the before/after on a real run to quantify the widening |
 | 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
 | 3 | **F15** — `lstm_enabled` dead key | Either read it or remove it; small |
 | 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
