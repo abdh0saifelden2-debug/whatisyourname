@@ -119,6 +119,24 @@ def test_kwargs_are_forwarded() -> None:
     assert (step.apply(_frame())["k"] == 7).all()
 
 
+def test_extra_args_are_forwarded_positionally() -> None:
+    """The failing shape: a wrapped function whose second parameter is positional.
+
+    ``compute_options_signals(cache, ticker)`` cannot be called as
+    ``fn(cache, ticker=...)`` unless the parameter happens to be named that. The
+    first version of this adapter passed everything as a keyword and broke.
+    """
+    step = proc.FnStep(fn=lambda c, a, b: c.assign(k=a + b), name="pos", extra_args=(2, 3))
+    assert (step.apply(_frame())["k"] == 5).all()
+
+
+def test_extra_args_and_kwargs_together() -> None:
+    step = proc.FnStep(
+        fn=lambda c, a, *, b: c.assign(k=a * b), name="both", extra_args=(4,), kwargs={"b": 5}
+    )
+    assert (step.apply(_frame())["k"] == 20).all()
+
+
 # ---------------------------------------------------------------------------
 # The input distinction: 17 frame-takers vs 4 pure computations
 # ---------------------------------------------------------------------------

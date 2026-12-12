@@ -86,9 +86,9 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
     """Return ``{step_name: FnStep}`` for every cache-transforming step.
 
     *overrides* supplies the second argument for the three steps that need one,
-    keyed by step name (``options_signals_ticker=...`` is **not** how it works --
-    the value is passed straight through, so a caller writes
-    ``build_steps(**{"compute_options_signals": "AAPL"})``). A step whose required
+    keyed by step name. The value is forwarded **positionally**, matching each
+    wrapped function's own signature, so a caller writes
+    ``build_steps(**{"compute_options_signals": "AAPL"})``. A step whose required
     input is absent is still present in the mapping; calling it raises the same
     ``TypeError`` the bare function would, which is honest.
     """
@@ -120,7 +120,12 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
 
     for name, value in overrides.items():
         if name in steps:
-            steps[name].kwargs = {"__positional__": value}
+            # Positional: every second argument these steps need is positional in
+            # the wrapped function's own signature (``compute_options_signals(
+            # cache, ticker)``), so forwarding it as a keyword would only work for
+            # the ones whose parameter happens to be named. A tuple keeps the call
+            # faithful to the function it wraps.
+            steps[name].extra_args = (value,)
         else:  # pragma: no cover - a typo should be loud
             raise KeyError(f"unknown step override: {name}")
 
@@ -139,3 +144,47 @@ READONLY_NAMES: tuple[str, ...] = tuple(name for name, _ in _READONLY_STEPS)
 def step_names() -> set[str]:
     """Set form of :data:`STEP_NAMES`, for set comparison against reality."""
     return set(STEP_NAMES)
+
+
+#: The order ``main.py`` actually applies these steps, extracted from its call
+#: sites by AST and pinned by a test. Order is **semantic**: ``derived_variables``
+#: must precede the modules that read the columns it adds, and
+#: ``feature_normalization`` must precede everything that consumes a ``_zscore_``
+#: column. A set of steps is not a pipeline; this tuple is the pipeline.
+MAIN_PIPELINE_ORDER: tuple[str, ...] = (
+    "compute_cross_asset_signals",
+    "compute_options_signals",
+    "compute_macro_quadrant",
+    "compute_market_buying_power",
+    "compute_six_proxies",
+    "compute_event_calendar_features",
+    "compute_derived_variables",
+    "compute_private_company_proxies",
+    "compute_institutional_flow",
+    "compute_peer_ranking",
+    "compute_news_sentiment",
+    "compute_product_metrics",
+    "compute_geographic_metrics",
+    "compute_operational_efficiency",
+    "compute_behavioral_signals",
+    "compute_complexity_signals",
+    "compute_feature_normalization",
+)
+
+
+def ordered_steps(**overrides: Any) -> list[proc.FnStep]:
+    """Return the steps in :data:`MAIN_PIPELINE_ORDER`, ready for ``run_steps``.
+
+    This is the structure the round-3 plan asks for, without touching a call
+    site: a caller can iterate the pipeline and introspect each step's declared
+    ``readonly`` and ``is_for_infer`` before running anything. Adopting it at the
+    real call sites is a separate, later change, gated on byte-identical output.
+
+    Steps in :data:`MAIN_PIPELINE_ORDER` must all be in :data:`STEP_NAMES`; a
+    test enforces that, so the order cannot reference a step that was renamed.
+    """
+    steps = build_steps(**overrides)
+    missing = [name for name in MAIN_PIPELINE_ORDER if name not in steps]
+    if missing:  # pragma: no cover - guarded by a test
+        raise KeyError(f"pipeline order names unregistered steps: {missing}")
+    return [steps[name] for name in MAIN_PIPELINE_ORDER]

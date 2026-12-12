@@ -132,11 +132,17 @@ class FnStep:
     is_readonly: bool = False  # measured, never assumed; see tests
     infer_safe: bool = True
     on_result: Callable[[Any], None] | None = None
+    # Extra arguments for steps that need more than the frame: ``options_signals``
+    # wants a ticker, ``product_metrics`` a segment dict, ``six_proxies`` a
+    # profile. Kept as two separate slots because mixing them into one dict means
+    # a caller cannot tell whether a name will bind positionally or by keyword --
+    # and getting that wrong fails at call time, not at construction.
+    extra_args: tuple[Any, ...] = ()
     kwargs: dict[str, Any] = field(default_factory=dict)
 
     def apply(self, cache: pd.DataFrame) -> pd.DataFrame:
         """Run the wrapped function and normalise its three possible shapes."""
-        out = self.fn(cache, **self.kwargs)
+        out = self.fn(cache, *self.extra_args, **self.kwargs)
         if out is None:
             return cache
         if isinstance(out, tuple):

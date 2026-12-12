@@ -28,10 +28,12 @@ import pytest
 
 from operator1.features import processor as proc
 from operator1.features.steps import (
+    MAIN_PIPELINE_ORDER,
     NON_STEP_COMPUTATIONS,
     READONLY_NAMES,
     STEP_NAMES,
     build_steps,
+    ordered_steps,
     step_names,
 )
 
@@ -213,7 +215,7 @@ def test_readonly_steps_run_and_return_a_frame() -> None:
 def test_overrides_supply_required_inputs() -> None:
     """``options_signals`` needs a ticker; the override path must reach it."""
     steps = build_steps(compute_options_signals="AAPL")
-    assert steps["compute_options_signals"].kwargs == {"__positional__": "AAPL"}
+    assert steps["compute_options_signals"].extra_args == ("AAPL",)
 
 
 def test_unknown_override_is_loud() -> None:
@@ -233,3 +235,57 @@ def test_steps_can_be_chained_through_run_steps() -> None:
     assert isinstance(out, pd.DataFrame)
     assert set(out.columns) >= before_columns
     assert len(out.columns) > len(before_columns), "no columns were added"
+
+
+# ---------------------------------------------------------------------------
+# The declared pipeline order
+# ---------------------------------------------------------------------------
+
+
+def test_pipeline_order_names_only_registered_steps() -> None:
+    """A rename must not leave a stale name in the order."""
+    unknown = set(MAIN_PIPELINE_ORDER) - step_names()
+    assert not unknown, f"order references unregistered steps: {sorted(unknown)}"
+
+
+def test_pipeline_order_has_no_duplicates() -> None:
+    assert len(MAIN_PIPELINE_ORDER) == len(set(MAIN_PIPELINE_ORDER))
+
+
+def test_derived_variables_precedes_its_consumers() -> None:
+    """Order is semantic: derived_variables adds the columns others read."""
+    order = list(MAIN_PIPELINE_ORDER)
+    derived = order.index("compute_derived_variables")
+    for consumer in ("compute_feature_normalization", "compute_peer_ranking"):
+        if consumer in order:
+            assert order.index(consumer) > derived, (
+                f"{consumer} runs before compute_derived_variables"
+            )
+
+
+def test_feature_normalization_is_last() -> None:
+    """It produces ``_zscore_`` columns from the others, so nothing may follow it."""
+    assert MAIN_PIPELINE_ORDER[-1] == "compute_feature_normalization"
+
+
+def test_ordered_steps_returns_the_order_and_is_runnable() -> None:
+    # The three steps needing a second input must be given one, or the chain is
+    # not runnable -- which the override path exists for.
+    steps = ordered_steps(
+        compute_options_signals="AAPL", compute_product_metrics={}, compute_six_proxies={}
+    )
+    assert len(steps) == len(MAIN_PIPELINE_ORDER)
+    assert [s.name for s in steps] == list(MAIN_PIPELINE_ORDER)
+    for step in steps:
+        assert isinstance(step, proc.Processor)
+
+    frame = _fixture_frame()
+    out, _results = proc.run_steps(frame, steps)
+    assert isinstance(out, pd.DataFrame)
+    assert len(out.columns) > len(frame.columns), "the chain added no columns"
+
+
+def test_ordered_steps_forwards_overrides() -> None:
+    steps = ordered_steps(compute_options_signals="AAPL")
+    by_name = {s.name: s for s in steps}
+    assert by_name["compute_options_signals"].extra_args == ("AAPL",)
