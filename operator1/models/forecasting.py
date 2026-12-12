@@ -37,7 +37,7 @@ import logging
 import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, ClassVar, Protocol, runtime_checkable
 
 import numpy as np
 import pandas as pd
@@ -2623,6 +2623,48 @@ def fit_batched_lstm(
     return forecasts
 
 
+@dataclass(frozen=True)
+class SeriesScale:
+    """Per-variable centre and spread used to normalise a series before pooling.
+
+    A frozen dataclass rather than two parallel dicts, so "did we invert with the
+    same scale we normalised with?" is answerable by construction. Two dicts would
+    recreate the duplicated-registry defect this repo has already paid for.
+    """
+
+    center: float
+    scale: float
+
+    #: Floor for ``scale``. A constant segment has std 0, and dividing by it
+    #: produces inf/nan; feature_normalization.py clips with an EPSILON for the
+    #: same reason.
+    MIN_SCALE: ClassVar[float] = 1e-9
+
+    @classmethod
+    def of(cls, values: np.ndarray) -> SeriesScale:
+        """Build a scale from a series, flooring the spread.
+
+        Centre and spread come from the same window so a later call cannot
+        accidentally mix a centre from one period with a spread from another.
+        """
+        finite = values[np.isfinite(values)]
+        if finite.size == 0:
+            return cls(center=0.0, scale=1.0)
+        center = float(np.mean(finite))
+        scale = float(np.std(finite))
+        if not np.isfinite(scale) or scale < cls.MIN_SCALE:
+            scale = 1.0 if abs(center) < cls.MIN_SCALE else abs(center)
+        return cls(center=center, scale=scale)
+
+    def normalise(self, values: np.ndarray) -> np.ndarray:
+        """Map *values* into roughly zero-mean, unit-variance space."""
+        return (np.asarray(values, dtype=float) - self.center) / self.scale
+
+    def invert(self, normalised: float) -> float:
+        """Map a normalised value back to the original units."""
+        return self.center + self.scale * float(normalised)
+
+
 def _fit_global_lightgbm(
     cache: pd.DataFrame,
     available_vars: list[str],
@@ -2635,6 +2677,17 @@ def _fit_global_lightgbm(
 
     Pattern from Nixtla/mlforecast + M5 Kaggle winners.
 
+    **Every series is normalised by its own scale before pooling.** This is the
+    load-bearing part, not a tuning detail. The variables here span ten orders of
+    magnitude -- measured on a real run, ``fcf_yield`` mean 3.6e-2 against
+    ``revenue`` mean 1.1e9 -- and a squared-error objective is dominated by the
+    largest. Before normalisation the tree split on revenue-sized thresholds and
+    extrapolated without bound for the small-scale variables: ``close`` 5d came
+    out at -198413 against an actual of 83.88 (2365x off) and ``fcf_yield`` at
+    22195 against 0.040 (554890x off), while ``revenue`` was accurate at 0.988.
+    mlforecast applies per-series transforms for exactly this reason, and M5's
+    winning series are comparable units; ours are not.
+
     Returns (forecasts_dict, model).
     """
     try:
@@ -2646,6 +2699,7 @@ def _fit_global_lightgbm(
     lags = [1, 5, 21, 63]
     max_lag = max(lags)
     rows: list[dict[str, Any]] = []
+    scales: dict[str, SeriesScale] = {}
 
     for var in available_vars:
         if var not in cache.columns:
@@ -2654,16 +2708,24 @@ def _fit_global_lightgbm(
         if len(series) < max_lag + 5:
             continue
         vals = series.values.astype(np.float64)
-        n = len(vals)
+        # One scale per series, computed from its own history. Every feature below
+        # is built from the NORMALISED values, so the pooled frame no longer mixes
+        # a price with a currency amount and a ratio.
+        scale = SeriesScale.of(vals)
+        scales[var] = scale
+        norm = scale.normalise(vals)
+        n = len(norm)
         for i in range(max_lag, n):
-            row: dict[str, Any] = {"var_id": var, "target": float(vals[i])}
+            row: dict[str, Any] = {"var_id": var, "target": float(norm[i])}
             for lag in lags:
-                row[f"lag_{lag}"] = float(vals[i - lag])
-            window = vals[max(0, i - 21) : i]
+                row[f"lag_{lag}"] = float(norm[i - lag])
+            window = norm[max(0, i - 21) : i]
             row["rolling_mean_21"] = float(window.mean())
             row["rolling_std_21"] = float(window.std()) if len(window) > 1 else 0.0
-            # Mean encoding: per-variable historical mean (M5 Kaggle pattern)
-            row["var_mean"] = float(vals[:i].mean())
+            # Mean encoding: per-variable historical mean (M5 Kaggle pattern).
+            # In normalised space this is dimensionless and comparable across
+            # variables, which the raw-level version was not.
+            row["var_mean"] = float(norm[:i].mean())
             rows.append(row)
 
     if len(rows) < 100:
@@ -2673,8 +2735,24 @@ def _fit_global_lightgbm(
     df = pd.DataFrame(rows)
     df["var_id"] = df["var_id"].astype("category")
 
-    X = df.drop("target", axis=1)
-    y = df["target"]
+    # Hold out the most recent 15% of rows per variable, so the reported error is
+    # on data the model did not fit -- the same temporal-split discipline every
+    # other fit_* in this module uses. Without this the record carried
+    # `rmse=nan`, which excluded the model from every weighting path and, worse,
+    # meant nothing could tell whether its forecasts were any good: the 2365x
+    # defect below went unnoticed precisely because no error was ever measured.
+    df = df.sort_values(["var_id"], kind="stable")
+    holdout_idx: list[int] = []
+    for _var, group in df.groupby("var_id", observed=True):
+        n_group = len(group)
+        if n_group >= 20:
+            holdout_idx.extend(group.index[int(n_group * 0.85) :].tolist())
+    _holdout = set(holdout_idx)
+    train_df = df[~df.index.isin(_holdout)] if _holdout else df
+    eval_df = df[df.index.isin(_holdout)] if _holdout else df.iloc[0:0]
+
+    X = train_df.drop("target", axis=1)
+    y = train_df["target"]
 
     model = lgb.LGBMRegressor(
         n_estimators=200,
@@ -2686,9 +2764,39 @@ def _fit_global_lightgbm(
     )
     model.fit(X, y, categorical_feature=["var_id"])
 
+    # Per-variable holdout RMSE, in ORIGINAL units so it is comparable with every
+    # other model's RMSE. Computed in normalised space and scaled back by the
+    # variable's own spread; the log-scale alternative would not be interpretable.
+    rmse_by_var: dict[str, float] = {}
+    if len(eval_df) > 0:
+        try:
+            _pred = np.asarray(model.predict(eval_df.drop("target", axis=1)), dtype=float)
+            # Position, not label: ``model.predict`` returns a bare numpy array, so
+            # ``_pred[_group.index]`` raised IndexError and the broad except below
+            # swallowed it -- which is why the first version of this produced an
+            # empty map and left rmse=nan. Walk the eval frame in row order and
+            # slice the prediction array by position.
+            _offset = 0
+            for _var, _group in eval_df.groupby("var_id", observed=True):
+                _n = len(_group)
+                _scale = scales.get(str(_var))
+                if _scale is None or _n < 2:
+                    _offset += _n
+                    continue
+                _resid = _group["target"].to_numpy() - _pred[_offset : _offset + _n]
+                _rmse_norm = float(np.sqrt(np.mean(_resid**2)))
+                if np.isfinite(_rmse_norm):
+                    rmse_by_var[str(_var)] = _rmse_norm * _scale.scale
+                _offset += _n
+        except Exception as _rmse_exc:
+            # Loud enough to be noticed, not fatal: a missing holdout error must not
+            # take down the model, but it must not be invisible either.
+            logger.warning("Global LightGBM holdout RMSE failed: %s", _rmse_exc)
+
     logger.info(
-        "Global LightGBM: %d rows, %d vars, %d features",
+        "Global LightGBM: %d rows (%d held out), %d vars, %d features",
         len(df),
+        len(eval_df),
         df["var_id"].nunique(),
         X.shape[1],
     )
@@ -2709,19 +2817,29 @@ def _fit_global_lightgbm(
         if len(series) < max_lag:
             continue
         vals = series.values.astype(np.float64)
+        # Reuse the SAME scale used to build the training rows. Recomputing it
+        # here would risk a centre/scale that differs from the fitted one, which
+        # would silently shift every prediction.
+        scale = scales.get(var)
+        if scale is None:
+            continue
+        norm = scale.normalise(vals)
         last_row: dict[str, Any] = {
             "var_id": var,
-            "lag_1": float(vals[-1]),
-            "lag_5": float(vals[-5]) if len(vals) >= 5 else float(vals[-1]),
-            "lag_21": float(vals[-21]) if len(vals) >= 21 else float(vals[-1]),
-            "lag_63": float(vals[-63]) if len(vals) >= 63 else float(vals[-1]),
-            "rolling_mean_21": float(vals[-21:].mean()),
-            "rolling_std_21": float(vals[-21:].std()) if len(vals) >= 21 else 0.0,
-            "var_mean": float(vals.mean()),
+            "lag_1": float(norm[-1]),
+            "lag_5": float(norm[-5]) if len(norm) >= 5 else float(norm[-1]),
+            "lag_21": float(norm[-21]) if len(norm) >= 21 else float(norm[-1]),
+            "lag_63": float(norm[-63]) if len(norm) >= 63 else float(norm[-1]),
+            "rolling_mean_21": float(norm[-21:].mean()),
+            "rolling_std_21": float(norm[-21:].std()) if len(norm) >= 21 else 0.0,
+            "var_mean": float(norm.mean()),
         }
         pred_df = pd.DataFrame([last_row])
         pred_df["var_id"] = pred_df["var_id"].astype("category")
-        base_pred = float(model.predict(pred_df)[0])
+        # The model predicts in NORMALISED space; invert to original units before
+        # applying any horizon drift, or the drift would mix two scales.
+        base_pred_norm = float(model.predict(pred_df)[0])
+        base_pred = scale.invert(base_pred_norm)
         last_actual = float(vals[-1])
 
         forecasts[var] = {}
@@ -2730,6 +2848,9 @@ def _fit_global_lightgbm(
             drift = (base_pred - last_actual) * (h_steps**0.5) / (1.0**0.5)
             forecasts[var][h_label] = last_actual + drift
 
+    # Expose the per-variable holdout error so the caller can record a FINITE
+    # rmse instead of the previous nan.
+    _fit_global_lightgbm.last_rmse = rmse_by_var
     return forecasts, model
 
 
@@ -3725,6 +3846,7 @@ def run_forecasting(
         try:
             _lgbm_vars = [v for v in available_vars if v in cache.columns]
             _lgbm_forecasts, _lgbm_model = _fit_global_lightgbm(cache, _lgbm_vars)
+            _lgbm_rmse_by_var = getattr(_fit_global_lightgbm, "last_rmse", {}) or {}
             _n_lgbm_injected = 0
             for _gv, _gf in _lgbm_forecasts.items():
                 if _gv in result.forecasts:
@@ -3739,6 +3861,11 @@ def run_forecasting(
                         model_name="global_lightgbm",
                         variable=_gv,
                         fitted=True,
+                        # Finite holdout RMSE where it could be computed, so this
+                        # model can be honestly weighted or excluded. It was nan
+                        # before, which excluded it from every weighting path and
+                        # hid a 2365x forecasting error.
+                        rmse=_lgbm_rmse_by_var.get(_gv, float("nan")),
                         forecast=dict(_gf),
                     )
                 )
