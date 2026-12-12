@@ -484,9 +484,14 @@ def compute_bma_between_model_std(
     Parameters
     ----------
     metrics:
-        Model metrics from ForecastResult.
+        Model metrics from ForecastResult. Each carries ``forecast``, the
+        per-horizon value that model produced.
     forecasts:
-        Per-variable per-horizon forecasts from ForecastResult.
+        Retained for call-site compatibility and **no longer read**. It holds the
+        cascade winner's value only, one number per variable, so reading it here
+        assigned the same value to every model and made this function return an
+        exact 0.0 for any input. The per-model value now comes from
+        ``ModelMetrics.forecast``. Do not reintroduce a read of this parameter.
     variable:
         Variable name to compute BMA for.
     horizon:
@@ -495,12 +500,27 @@ def compute_bma_between_model_std(
     Returns
     -------
     Between-model standard deviation (0 if all models agree or < 2 models).
+
+    Notes
+    -----
+    A model is included only when it has **both** a recorded forecast for this
+    horizon and a **finite** RMSE. The RMSE condition is load-bearing, not
+    cosmetic: ``global_lightgbm`` reports ``rmse=nan`` while emitting forecasts
+    wrong by three to six orders of magnitude on small-magnitude targets (measured:
+    ``close`` 5d at -198413 against an actual of 83.88). A model whose error was
+    never measured must not cast a weighted vote.
     """
     base_weights = compute_ensemble_weights(metrics)
     if not base_weights:
         return 0.0
 
-    # Collect per-model forecasts for this variable
+    # Collect per-model forecasts for this variable from each model's OWN record.
+    #
+    # This loop previously read ``forecasts.get(variable, {})`` -- the aggregate
+    # dict, which holds only the cascade WINNER's value -- so every model was
+    # assigned the identical number, sum(w*(fc-mu)^2) was exactly 0, and this
+    # function returned 0.0 for every input. Measured: two fitted models with
+    # RMSE 1.0 and 3.0 returned 0.0 for a forecast of 110.0 AND for 999.0.
     model_forecasts: dict[str, float] = {}
     for m in metrics:
         if not m.fitted or m.model_name not in base_weights:
@@ -508,10 +528,13 @@ def compute_bma_between_model_std(
         # Match variable name (ModelMetrics.variable stores the var name)
         if m.variable != variable:
             continue
-        fc_var = forecasts.get(variable, {})
-        fc_val = fc_var.get(horizon)
+        # A model whose error was never measured does not vote. See the Notes
+        # section: `global_lightgbm` is `rmse=nan` and wildly wrong.
+        if m.rmse is None or math.isnan(m.rmse):
+            continue
+        fc_val = (getattr(m, "forecast", None) or {}).get(horizon)
         if fc_val is not None and not math.isnan(fc_val):
-            model_forecasts[m.model_name] = fc_val
+            model_forecasts[m.model_name] = float(fc_val)
 
     if len(model_forecasts) < 2:
         return 0.0
@@ -1053,24 +1076,34 @@ def optimise_ensemble_weights_ga(
 def aggregate_forecasts(
     forecast_result: ForecastResult,
     forward_pass_result: Any = None,
+    ensemble_weights: dict[str, float] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Extract aggregated point forecasts per variable per horizon.
 
-    In the current architecture, ``ForecastResult.forecasts`` contains
-    the best model's prediction from the fallback chain.  When a
-    ``ForwardPassResult`` with model states is available, we blend the
-    forward pass ensemble predictions into the point forecasts using
-    a 70/30 weighting (70% fallback-chain winner, 30% forward-pass
-    ensemble) to incorporate the online-learned model states.
+    ``ForecastResult.forecasts`` contains the cascade winner's prediction. When a
+    ``ForwardPassResult`` with model states is available, the forward-pass
+    prediction is blended in at the ``1d`` horizon using a 70/30 weighting.
+
+    When ``ensemble_weights`` is supplied **and** at least two models recorded a
+    forecast for the variable, the point forecast becomes the weighted mean of
+    those models' own forecasts instead of the winner's value alone. This is the
+    first point at which the ensemble weights computed in
+    ``run_prediction_aggregation`` actually multiply anything: before this
+    parameter existed, they were computed, blended four ways, and used only for
+    display (an ``ensemble_weight=`` field on the prediction).
 
     Parameters
     ----------
     forecast_result:
         Output from ``run_forecasting``.
     forward_pass_result:
-        Optional ``ForwardPassResult`` from ``run_forward_pass``.
-        If provided and model states are available, their last
-        predictions are blended into the aggregated forecasts.
+        Optional ``ForwardPassResult``. Its last predictions are blended in at
+        ``1d``.
+    ensemble_weights:
+        ``{model_name: weight}``. ``None`` (the default) reproduces the previous
+        behaviour exactly: the winner's value is used unchanged. Weights are
+        normalised over the models actually present for each variable/horizon, so
+        a model with no forecast for a horizon cannot drag the mean toward zero.
 
     Returns
     -------
@@ -1090,15 +1123,46 @@ def aggregate_forecasts(
             except Exception:
                 pass
 
+    # Per-variable model forecasts, gathered once so the horizon loop does not
+    # rescan every metric record.
+    weights: dict[str, float] = {}
+    per_var: dict[str, dict[str, dict[str, float]]] = {}
+    if ensemble_weights:
+        for m in forecast_result.metrics:
+            if not m.fitted or not m.forecast:
+                continue
+            # Same rule as compute_bma_between_model_std: an unmeasured error
+            # must not vote, and only the requested variable's own metric counts.
+            if m.rmse is None or math.isnan(m.rmse):
+                continue
+            per_var.setdefault(m.variable, {})[m.model_name] = dict(m.forecast)
+        weights = dict(ensemble_weights)
+
     for var_name, horizons in forecast_result.forecasts.items():
         var_forecasts: dict[str, float] = {}
+        var_models = per_var.get(var_name, {})
 
         for h_label, value in horizons.items():
             if math.isnan(value):
                 continue
 
+            # Ensemble: weighted mean over the models that recorded a value for
+            # this horizon. Requires >= 2 models, otherwise there is nothing to
+            # average and the winner's value stands.
+            if weights and len(var_models) >= 2:
+                pairs = [
+                    (weights.get(name, 0.0), fc[h_label])
+                    for name, fc in var_models.items()
+                    if h_label in fc and not math.isnan(fc[h_label])
+                ]
+                total_w = sum(w for w, _ in pairs)
+                if len(pairs) >= 2 and total_w > 0:
+                    value = sum(w * v for w, v in pairs) / total_w
+
             # Blend with forward-pass ensemble prediction for the 1d
-            # horizon (model states predict one step ahead).
+            # horizon (model states predict one step ahead). Applied AFTER the
+            # ensemble weighting so its meaning is unchanged: 70% of whatever
+            # produced the point, 30% of the online-learned state.
             if h_label == "1d" and var_name in fp_predictions:
                 fp_val = fp_predictions[var_name]
                 # 70% fallback-chain winner, 30% online-learned ensemble.
@@ -2923,7 +2987,9 @@ def run_prediction_aggregation(
     # ------------------------------------------------------------------
     # Aggregate forecasts
     # ------------------------------------------------------------------
-    aggregated = aggregate_forecasts(forecast_result)
+    # Passing the weights is what makes them effect anything: before this, they
+    # were computed and blended but never reached a point forecast.
+    aggregated = aggregate_forecasts(forecast_result, ensemble_weights=result.ensemble_weights)
 
     if not aggregated:
         result.error = "No forecasts available to aggregate"
