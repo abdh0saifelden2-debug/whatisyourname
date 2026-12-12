@@ -1,0 +1,118 @@
+# Model quality ledger: every computation model, with the expert implementation to steal from
+
+*2026-12-12. The user's framing: "the current computation models are AI slop …
+find how to correctly implement them in Microsoft's Qlib or Google's Quant lib or
+other similar projects that uses them since they are made by experts and
+integrating from them is the highest of quality."*
+
+`**[V]**` = verified this session by reading our code or theirs. `**[D]**` = decision
+with a reason. Priority is **not** by how bad our code looks — it is by
+*measurable evidence that ours is wrong*, which is what the entries marked
+`WRONG` have and the rest do not.
+
+---
+
+## Already borrowed from an expert source, and verified so far
+
+| Model | Donor | Status |
+|---|---|---|
+| **Monte Carlo** | `google/tf-quant-finance` + QuantLib framing | **Review done** — see `plans/monte-carlo-adoption-review.md`. Two of three borrowings real; the **draws seam is unconnected** (one end exists, no production caller). Phases 4/5/6 verified in code |
+| **Cache handler** | Qlib `Handler`/`Processor` shape | **Verified** — `DATA_KEYS`, `Processor`, `CacheHandler`, `build_daily`, `assert_contract` all present and used |
+| **Registry** | Qlib `Registry` | **Verified** — `registry.py`, callable-based by deliberate difference |
+| **Provenance / restricted pickle** | Qlib `Recorder`/`serial` | **Verified** — `monitoring/provenance.py`, `safe_pickle.py` |
+| **Segments / window generation** | Qlib `RollingGen` | **Verified** — `segment_plan.py` + wired to `--walk-forward` this session |
+| **Monte Carlo** (James-Stein, antithetic, log-sum-exp) | QuantLib + tf-quant | **Verified** — phases 1-6 in code |
+| **Hierarchical reconciliation** | Nixtla `hierarchicalforecast` MinTrace | **Verified present and wired** — `hierarchical_reconciliation.py` (310 lines) called from `stage7_integration.py:589` |
+
+---
+
+## The list — priority by evidence of being wrong
+
+### P0 — measured wrong (fix first)
+
+| # | Model | Ours | Problem, measured | Expert source |
+|---|---|---|---|---|
+| **M1** | **Ensemble / BMA** | `compute_bma_between_model_std`, `aggregate_forecasts` | `0.0` regardless of forecast; weights never applied. **F02 + F03 in `RESEARCH_STATE.md`** | Qlib `model/ens/ensemble.py` + `ens/group.py` — group→reduce, `RollingEnsemble` dedup |
+| **M2** | **`global_lightgbm`** | `_fit_global_lightgbm` | `close` 5d off by **2365×** (`-198413` vs actual 83.88); `fcf_yield` off by **554,890×**; accurate on large-magnitude `revenue` (0.988). `rmse=nan` hides it from every weighting path | Qlib `contrib/model/gbdt.py`; Nixtla `mlforecast` (per-series scaling, `GlobalForecastingModel`); M5 winners |
+| **M3** | **HAR-RV** | HAR block in `forecasting.py` | Was **dead entirely** (ndarray `.dropna()`), fixed this session. Now runs but `rmse=nan` so it cannot be weighted | `bashtage/arch` `HARX` (we use it); Corsi 2009 spec |
+| **M4** | **`distributional`** | `fit_distributional` | Produces a conditional **sigma**, registered under a **level** variable name (`close`). Category error waiting to enter a mean | `stanfordmlgroup/ngboost`; `zillow/quantile-forest` |
+| **M5** | **Draws seam** | `generate_normal_draws` / `generate_qmc_normal_draws` | Correct, **called by nothing**. No production run has ever used the seam | tf-quant `generate_mc_normal_draws` |
+
+### P1 — the models most likely to be wrong, not yet measured
+
+Each needs the same treatment: read ours, read theirs, list the differences, then
+measure. Ranked by how much a defect would move published numbers.
+
+| # | Model | Ours | Donor to compare against |
+|---|---|---|---|
+| **M6** | Kalman | `fit_kalman`, `fit_kalman_per_regime` | `pykalman`, `statsmodels` `UnobservedComponents`; Qlib has none (recorded) |
+| **M7** | GARCH / GARCH-MIDAS | `fit_garch`, `fit_garch_midas` | `bashtage/arch` (`GARCH`, `MIDASHyperbolic`); Drost-Nijman aggregation |
+| **M8** | VAR | `fit_var`, `_fit_ar1_fallback` | `statsmodels.tsa.vector_ar`; Qlib sparse-LASSO VAR (`github-research-...-speedup`) |
+| **M9** | ETS / Theta | `fit_ets`, `_fit_fast_ensemble` | Nixtla `statsforecast` (ETS, Theta, Croston/TSB) — **already a dependency** |
+| **M10** | LSTM / Transformer | `fit_lstm`, `fit_transformer`, `fit_batched_lstm` | Qlib `pytorch_lstm.py` / `pytorch_transformer.py` (early stopping, grad clip — **already borrowed**) |
+| **M11** | Particle filter | `fit_particle_filter` | `filterpy`; `particles` (nbi-metal); systematic resampling |
+| **M12** | Conformal | `conformal.py` (5 calibrator classes) | MAPIE `time_series_regression` (EnbPI) — **already a dependency, unused**; `github-research-confidence-band...md` F1-F4 |
+| **M13** | Copula | `copula.py` (`copulae`) | `copulae`; empirical/Kendall-tau fallback (planned in `4-model-redesign`) |
+| **M14** | Regime detection | `regime_detector.py` (HMM/GMM/PELT) | `hmmlearn`; `ruptures` (PELT) |
+| **M15** | Sensitivity | `sensitivity.py` (Sobol) | SALib; Morris screening (planned in `4-model-redesign`) |
+| **M16** | Feature selection | `feature_selector.py` (Boruta/PIMP/mRMR) | `BorutaShap`; `mlfinlab`; Qlib `contrib` |
+| **M17** | DTW analogs | `dtw_analogs.py` | `tslearn`; `dtaidistance` |
+| **M18** | Cycle decomposition | `cycle_decomposition.py` | `statsmodels` STL; SSA (`aj-cloete/pssa`) |
+| **M19** | Genetic optimizer | `genetic_optimizer.py` | Optuna (already a dependency) |
+| **M20** | OHLC predictor | `ohlc_predictor.py` | Parkinson/Garman-Klass (`arch`); QuantLib barrier maths |
+| **M21** | Survival / Cox | `compute_cox_survival_score`, timeline | `lifelines`; `pydts` (discrete-time, `github-research-multi-frequency...md`) |
+| **M22** | Financial health (Altman/Beneish) | `financial_health.py` | Altman 1968, Beneish 1999 — **standard formulas**, plus the config defect fixed this session |
+| **M23** | Graph risk / game theory | `graph_risk.py`, `game_theory.py` | networkx algorithms; Cournot/Stackelberg specs |
+| **M24** | Walk-forward | `walk_forward.py` + `segment_plan.py` | Qlib `RollingGen` + `DatasetH.segments` — **partially taken this session** |
+| **M25** | PID controller | `pid_controller.py` | `simple-pid` (anti-windup — **already borrowed** per the confidence-band plan) |
+
+### P2 — verified fine, no donor needed
+
+| Model | Why |
+|---|---|
+| `baseline_ema`, `baseline_zero` | trivial by design; a baseline is *supposed* to be naive |
+| `pattern_detector` | candlestick rules; deterministic, no statistical claim |
+| `trading calendar` / freq constants | our own domain; Qlib's `D.calendar` needs an exchange DB we do not have |
+
+---
+
+## The procedure for each model (same as the Monte Carlo review)
+
+**[D] This is the part that matters — the list is worthless without it.**
+
+1. **Read ours** — the entry point, its signature, its return, and every consumer.
+   Grep for what it *claims* to do in its docstring and check the code does it.
+2. **Read theirs at source** — raw.githubusercontent, not docs or recall. Note the
+   exact file and function.
+3. **List the differences** — not "theirs is better" but *what theirs does that
+   ours does not*, and vice versa. Some differences are deliberate (recorded
+   rejections like `init_instance_by_config`).
+4. **Measure ours** — a fixture where a correct implementation and a wrong one
+   give different answers. For M2 that was "compare the forecast to the last
+   actual across targets of different magnitude", which produced the 2365× result.
+5. **Classify** — `CORRECT`, `WRONG (measured)`, `UNWIRED`, `UNMEASURED`, or
+   `DIFFERENT BY DESIGN`.
+6. **Only then plan the port**, with a before/after gate.
+7. **Record in `RESEARCH_STATE.md`** with the evidence, so the next session does
+   not redo steps 1-4.
+
+## What "integrating from experts" actually means here
+
+**[D]** Two rules learned from the Monte Carlo experience:
+
+- **Take the structure, not the code.** The tf-quant borrowings that worked were
+  *seams* (draws as a parameter), *identities* (prefix sum = matrix product), and
+  *separations* (sampling vs valuation). The one that failed was a seam built but
+  never connected — structure without wiring is decoration.
+- **A port is not done until a production path reaches it.** The acceptance test
+  for any borrowed mechanism is: *does a pipeline run exercise it?* If the answer
+  is "only its own unit test", it is `UNWIRED`, not `DONE`.
+
+## Immediate next action
+
+**M1 and M2 are the two with measured evidence of being wrong.** M1's plan exists
+(`plans/ensemble-real-f02-f03-plan.md`) and its step-1 gate has been executed. M2
+(`global_lightgbm`) is new this session and has no plan yet.
+
+M5 (the draws seam) is a small, well-understood wiring fix with an existing
+distribution gate.
