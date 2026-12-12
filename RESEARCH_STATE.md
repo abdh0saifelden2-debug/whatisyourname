@@ -104,7 +104,7 @@ CI:     see tests.yml runs on the branch head
 | 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
 | 3 | **F15** — `lstm_enabled` dead key | Either read it or remove it; small |
 | 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
-| 5 | **M2 (`global_lightgbm` scale bug)** | New this session, no plan yet. Measured 2365x / 554890x errors on small-magnitude targets. See `plans/model-quality-ledger.md` |
+| 5 | **M2 (`global_lightgbm` scale bug)** | Plan written: `plans/m2-global-lightgbm-fix-plan.md`. Root cause ISOLATED: one pooled regression across 10 orders of magnitude (fcf_yield 3.6e-2 .. revenue 1.1e9); squared loss dominated by revenue, so it extrapolates absurdly for small-scale targets |
 | 5b | **M5 (draws seam unwired)** | `plans/monte-carlo-adoption-review.md` has the plan; small fix, existing distribution gate |
 | 6 | Tier 3 dead code (25 documented + 103 docstring'd) | **Deliberately excluded.** `timed` false positive proves the scan is unsafe to drive deletion |
 | 6 | `insider_filings`, `effective_coverage`, `n_residuals`, `_emit_done` | Kept deliberately: family members / property surfaces. Reasoning in `0d82822` |
