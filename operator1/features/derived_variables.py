@@ -292,7 +292,7 @@ def _compute_returns_and_risk(df: pd.DataFrame) -> pd.DataFrame:
     close = df["close"]
 
     # Daily return
-    df["return_1d"] = close.pct_change()
+    df["return_1d"] = close.pct_change(fill_method=None)
     df["is_missing_return_1d"] = df["return_1d"].isna().astype(int)
 
     # Log return
@@ -304,9 +304,9 @@ def _compute_returns_and_risk(df: pd.DataFrame) -> pd.DataFrame:
 
     # Rolling 21-day volatility (std of daily returns)
     # Multi-period returns (used by signal IC, HF position, prediction aggregator)
-    df["return_5d"] = close.pct_change(5)
+    df["return_5d"] = close.pct_change(5, fill_method=None)
     df["is_missing_return_5d"] = df["return_5d"].isna().astype(int)
-    df["return_21d"] = close.pct_change(21)
+    df["return_21d"] = close.pct_change(21, fill_method=None)
     df["is_missing_return_21d"] = df["return_21d"].isna().astype(int)
 
     df["volatility_21d"] = df["return_1d"].rolling(window=21, min_periods=5).std()
@@ -1733,8 +1733,8 @@ def _compute_forensic_signals(df: pd.DataFrame) -> pd.DataFrame:
     revenue = df.get("revenue")
     receivables = df.get("receivables")
     if revenue is not None and receivables is not None:
-        rev_g = revenue.astype(float).pct_change(_yoy_shift)
-        rec_g = receivables.astype(float).pct_change(_yoy_shift)
+        rev_g = revenue.astype(float).pct_change(_yoy_shift, fill_method=None)
+        rec_g = receivables.astype(float).pct_change(_yoy_shift, fill_method=None)
         df["revenue_receivables_divergence"] = rev_g - rec_g  # positive = healthy
 
     # --- CapEx / Depreciation ratio (Sloan 1996) ---

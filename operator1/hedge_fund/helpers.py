@@ -137,7 +137,7 @@ def extract_qoq_changes(
     series = extract_quarterly_series(df, column, n_periods=n_periods + 1, date_col=date_col)
     if len(series) < 2:
         return pd.Series(dtype=float)
-    changes = series.pct_change().iloc[1:]  # drop first NaN
+    changes = series.pct_change(fill_method=None).iloc[1:]  # drop first NaN
     return changes
 
 
@@ -154,7 +154,7 @@ def extract_yoy_changes(
     series = extract_quarterly_series(df, column, n_periods=n_periods + 4, date_col=date_col)
     if len(series) < 5:
         return pd.Series(dtype=float)
-    yoy = series.pct_change(periods=4).dropna()
+    yoy = series.pct_change(periods=4, fill_method=None).dropna()
     return yoy
 
 

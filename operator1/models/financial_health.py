@@ -691,7 +691,7 @@ def _score_growth(cache: pd.DataFrame, sector: str = "") -> pd.Series:
     # Revenue growth trend
     if "revenue" in cache.columns:
         rev = cache["revenue"]
-        rev_growth = rev.pct_change(periods=_TREND_WINDOW)
+        rev_growth = rev.pct_change(periods=_TREND_WINDOW, fill_method=None)
         components.append(_normalize_series(rev_growth))
 
     if "pe_ratio_calc" in cache.columns:

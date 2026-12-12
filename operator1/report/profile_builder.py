@@ -740,7 +740,7 @@ def _build_historical_section(
     total_return = (last_price - first_price) / first_price if first_price != 0 else None
 
     # Daily returns
-    daily_returns = close.pct_change().dropna()
+    daily_returns = close.pct_change(fill_method=None).dropna()
     if daily_returns.empty:
         return {"available": False}
 

@@ -584,7 +584,7 @@ def _compute_growth_quality(
         gw = extract_quarterly_series(balance_df, "goodwill", n)
 
         if len(rev) >= 4:
-            yoy = rev.pct_change(4).dropna()
+            yoy = rev.pct_change(4, fill_method=None).dropna()
             if len(yoy) > 0:
                 total_growth = float(yoy.iloc[-1])
 
@@ -1055,7 +1055,7 @@ def _compute_peg(
         rev = extract_quarterly_series(income_df, "revenue", 8)
         growth = None
         if len(rev) >= 5:
-            yoy = rev.pct_change(4).dropna()
+            yoy = rev.pct_change(4, fill_method=None).dropna()
             if len(yoy) > 0:
                 growth = float(yoy.iloc[-1])
 

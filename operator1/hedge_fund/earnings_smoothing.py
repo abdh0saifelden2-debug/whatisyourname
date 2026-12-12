@@ -210,7 +210,7 @@ def compute_earnings_smoothing(
             common = ni_series.index.intersection(ocf_series.index)
             if len(common) >= 4:
                 accruals = ni_series.loc[common] - ocf_series.loc[common]
-                accruals_growth = accruals.pct_change().dropna()
+                accruals_growth = accruals.pct_change(fill_method=None).dropna()
                 if len(accruals_growth) >= 2:
                     # Rapidly growing accruals = restatement risk
                     max_growth = float(accruals_growth.abs().max())

@@ -444,7 +444,7 @@ def generate_quantstats_tearsheet(
     if "return_1d" in cache.columns:
         returns = cache["return_1d"].dropna()
     elif "close" in cache.columns:
-        returns = cache["close"].pct_change().dropna()
+        returns = cache["close"].pct_change(fill_method=None).dropna()
     else:
         logger.info("quantstats: no return or close data available.")
         return None

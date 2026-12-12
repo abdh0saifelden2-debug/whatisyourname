@@ -263,7 +263,7 @@ def compute_balance_sheet_velocity(
                 continue
             series = extract_quarterly_series(df, col, n_periods)
             if len(series) >= 4:
-                pct_changes = series.pct_change().dropna()
+                pct_changes = series.pct_change(fill_method=None).dropna()
                 if len(pct_changes) >= 2:
                     accel = float(pct_changes.diff().iloc[-1]) if len(pct_changes) >= 3 else 0.0
                     latest_change = float(pct_changes.iloc[-1])
@@ -398,8 +398,8 @@ def compute_forensic_cashflow(
 
         # 2. Receivables factoring: sudden drop in receivables without revenue decline
         if len(receivables) >= 4 and len(revenue) >= 4:
-            rec_change = receivables.pct_change().dropna()
-            rev_change = revenue.pct_change().dropna()
+            rec_change = receivables.pct_change(fill_method=None).dropna()
+            rev_change = revenue.pct_change(fill_method=None).dropna()
             if len(rec_change) >= 2 and len(rev_change) >= 2:
                 latest_rec = float(rec_change.iloc[-1])
                 latest_rev = float(rev_change.iloc[-1])
@@ -654,8 +654,8 @@ def compute_insider_alignment(
             sga = extract_quarterly_series(income_df, "sga_expenses", 8)
             rev = extract_quarterly_series(income_df, "revenue", 8)
             if len(sga) >= 4 and len(rev) >= 4:
-                sga_growth = float(sga.pct_change().dropna().mean())
-                rev_growth = float(rev.pct_change().dropna().mean())
+                sga_growth = float(sga.pct_change(fill_method=None).dropna().mean())
+                rev_growth = float(rev.pct_change(fill_method=None).dropna().mean())
                 # SGA growing faster than revenue = empire building
                 gap = sga_growth - rev_growth
                 components.append(("sga_discipline", normalize_score(50 - gap * 500, 0, 100)))
@@ -664,7 +664,7 @@ def compute_insider_alignment(
         if balance_df is not None:
             eq = extract_quarterly_series(balance_df, "total_equity", 8)
             if len(eq) >= 4:
-                eq_growth = float(eq.pct_change().dropna().mean())
+                eq_growth = float(eq.pct_change(fill_method=None).dropna().mean())
                 # Growing equity through issuance (not earnings) = dilution
                 ni = (
                     extract_quarterly_series(income_df, "net_income", 8)
@@ -672,7 +672,7 @@ def compute_insider_alignment(
                     else pd.Series()
                 )
                 if len(ni) >= 4:
-                    ni_growth = float(ni.pct_change().dropna().mean())
+                    ni_growth = float(ni.pct_change(fill_method=None).dropna().mean())
                     if eq_growth > ni_growth + 0.02:
                         components.append(("no_dilution", 20.0))
                     else:
@@ -891,7 +891,7 @@ def compute_implied_cost_of_capital(
         rev = extract_quarterly_series(income_df, "revenue", 8)
         g = 0.05  # default 5%
         if len(rev) >= 5:
-            yoy = rev.pct_change(4).dropna()
+            yoy = rev.pct_change(4, fill_method=None).dropna()
             if len(yoy) > 0:
                 g = max(0.01, min(0.20, float(yoy.iloc[-1])))
 
@@ -1246,7 +1246,7 @@ def _compute_moat_score(
 
     # Network effects (20%): revenue acceleration
     if len(rev) >= 6:
-        growth = rev.pct_change().dropna()
+        growth = rev.pct_change(fill_method=None).dropna()
         if len(growth) >= 3:
             accel = growth.diff().dropna()
             mean_accel = float(accel.mean())

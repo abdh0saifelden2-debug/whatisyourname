@@ -156,7 +156,9 @@ def fetch_macro_ecb(
 
                         # GDP level -> compute YoY growth rate
                         if canonical_name == "gdp_level":
-                            growth = series.pct_change(periods=4) * 100  # YoY quarterly
+                            growth = (
+                                series.pct_change(periods=4, fill_method=None) * 100
+                            )  # YoY quarterly
                             growth = growth.dropna()
                             if not growth.empty:
                                 growth.name = "gdp_growth"

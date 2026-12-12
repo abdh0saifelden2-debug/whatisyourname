@@ -321,7 +321,7 @@ def _compute_dechow_f_score(
     d_cash_sales = 0.0
     if len(rev) >= 2:
         cs = rev - rec.reindex(rev.index).fillna(0)
-        cs_pct = cs.pct_change().dropna()
+        cs_pct = cs.pct_change(fill_method=None).dropna()
         if len(cs_pct) > 0:
             d_cash_sales = float(cs_pct.iloc[-1])
 
@@ -491,7 +491,7 @@ def _compute_accounting_conservatism(
         return {}
 
     # Compute quarterly earnings changes
-    ni_change = ni.pct_change().dropna()
+    ni_change = ni.pct_change(fill_method=None).dropna()
     if len(ni_change) < 3:
         return {}
 

@@ -2893,7 +2893,7 @@ def validate_predictions(state: PipelineState) -> dict:
         validation["actual_max_drawdown"] = float(dd.min())
 
         # Actual volatility (21-day)
-        returns = actual_close.pct_change().dropna()
+        returns = actual_close.pct_change(fill_method=None).dropna()
         if len(returns) >= 21:
             validation["actual_volatility_21d"] = float(returns.iloc[:21].std())
         if len(returns) >= 252:

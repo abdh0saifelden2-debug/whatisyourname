@@ -329,7 +329,9 @@ def find_historical_analogs(
                     margin_col = mc
                     break
             if margin_col is not None:
-                margin_change = cache[margin_col].pct_change(21).fillna(0).abs().values
+                margin_change = (
+                    cache[margin_col].pct_change(21, fill_method=None).fillna(0).abs().values
+                )
                 # Re-score candidates: reduce distance for periods with high change
                 reweighted = []
                 for dist, start, end in candidates:

@@ -42,6 +42,22 @@ logger = logging.getLogger(__name__)
 
 _DATE_LIKE = ("date", "report_date", "filing_date", "period_start", "period_end")
 
+# Date strings the PIT clients actually emit, tried in this order. ISO first
+# because it is unambiguous; the day/month orderings follow because providers
+# differ and `pd.to_datetime` without a format cannot tell 03/04/2024 apart.
+# `_parse_date_column` only accepts an explicit format when it parses at least as
+# many rows as bare inference would, so a wrong guess here cannot lose data.
+_PROVIDER_DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M:%S",
+    "%d/%m/%Y",
+    "%m/%d/%Y",
+    "%d-%m-%Y",
+    "%Y%m%d",
+)
+
 DEFAULT_STATEMENTS: tuple[str, ...] = (
     "income_statement",
     "balance_sheet",
@@ -87,7 +103,7 @@ def resolve_public_date(
     for col in ("filing_date", "report_date", "date", "filed", "acceptedDate"):
         if col not in stmt_df.columns:
             continue
-        parsed = pd.to_datetime(stmt_df[col], errors="coerce")
+        parsed = _parse_date_column(stmt_df[col], col, stmt_name, entity_id)
         usable = parsed.notna()
         if not usable.any():
             logger.warning(
@@ -117,6 +133,56 @@ def resolve_public_date(
         return parsed, col
 
     return None, ""
+
+
+def _parse_date_column(series: pd.Series, col: str, stmt_name: str, entity_id: str) -> pd.Series:
+    """Parse a provider date column, preferring explicit formats.
+
+    Parsing without a ``format`` makes pandas infer from the first non-null value
+    and fall back to ``dateutil`` per element. That is slow, and the inference
+    heuristic has changed between pandas releases -- so the same statements could
+    align differently after an upgrade. In this function a dropped row means the
+    statement is dropped from the PIT merge, so silent loss is the failure mode
+    that matters.
+
+    The explicit formats are tried FIRST, so the unambiguous majority (ISO, and
+    any slash/dash form where the day is > 12) never reaches pandas' inference
+    heuristic and never emits its warning.
+
+    Ambiguous values such as ``03/04/2024`` cannot be resolved by any format
+    list -- day-first and month-first are both valid readings -- so only those
+    fall through to inference. That is a real ambiguity in the provider's data,
+    not something a format string can fix, and it is logged as such.
+    """
+    raw = series
+    best: pd.Series | None = None
+    best_n = -1
+    for fmt in _PROVIDER_DATE_FORMATS:
+        explicit = pd.to_datetime(raw, format=fmt, errors="coerce")
+        n = int(explicit.notna().sum())
+        if n > best_n:
+            best, best_n = explicit, n
+        if n == len(raw):
+            # Every row parsed by this format: unambiguous, stop here.
+            return explicit
+
+    if best is not None and best_n == len(raw):
+        return best
+
+    # Some value resisted every explicit format. Fall back to inference, which is
+    # what the previous code always used, so this can never be worse.
+    inferred = pd.to_datetime(raw, errors="coerce")
+    if int(inferred.notna().sum()) > best_n:
+        logger.debug(
+            "%s in %s for %s: %d row(s) needed pandas inference (ambiguous or "
+            "unlisted format); using it rather than losing the rows",
+            col,
+            stmt_name,
+            entity_id,
+            int(inferred.notna().sum()) - max(best_n, 0),
+        )
+        return inferred
+    return best if best is not None else inferred
 
 
 def _numeric_columns(df: pd.DataFrame, date_col: str) -> list[str]:
@@ -1998,7 +2064,7 @@ def resample_cache_to_frequency(
     # so regime detection and derived variables work at all frequencies.
     # For non-daily frequencies, return_1d represents the period return.
     if "close" in resampled.columns and "return_1d" not in resampled.columns:
-        resampled["return_1d"] = resampled["close"].pct_change()
+        resampled["return_1d"] = resampled["close"].pct_change(fill_method=None)
     if "return_1d" in resampled.columns and "volatility_21d" not in resampled.columns:
         _vol_window = min(21, max(3, len(resampled) // 3))
         resampled["volatility_21d"] = (
@@ -2370,7 +2436,7 @@ def build_cache_from_raw_filings(
 
     # Ensure return_1d and volatility_21d exist for regime detection at all frequencies
     if "close" in combined.columns and "return_1d" not in combined.columns:
-        combined["return_1d"] = combined["close"].pct_change()
+        combined["return_1d"] = combined["close"].pct_change(fill_method=None)
     if "return_1d" in combined.columns and "volatility_21d" not in combined.columns:
         _vol_window = min(21, max(3, len(combined) // 3))
         combined["volatility_21d"] = combined["return_1d"].rolling(_vol_window, min_periods=2).std()

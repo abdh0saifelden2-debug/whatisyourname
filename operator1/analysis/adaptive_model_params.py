@@ -545,7 +545,7 @@ def compute_garman_klass_factor(
     sigma_gk = float(np.sqrt(gk_var.mean()))
 
     # Close-to-close volatility
-    sigma_cc = float(c.pct_change().std())
+    sigma_cc = float(c.pct_change(fill_method=None).std())
 
     if sigma_cc < 1e-8:
         return default

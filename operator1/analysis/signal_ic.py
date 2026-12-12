@@ -213,7 +213,7 @@ def compute_signal_ic(
         close = cache["close"].dropna()
         if len(close) >= min_observations:
             for h in horizons:
-                fr = close.pct_change(h).shift(-h)  # forward-looking
+                fr = close.pct_change(h, fill_method=None).shift(-h)  # forward-looking
                 forward_returns[h] = fr
     elif "return_1d" in cache.columns:
         # Construct from cumulative returns

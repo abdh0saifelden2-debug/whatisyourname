@@ -346,7 +346,7 @@ def _exponential_stability(dividends: pd.Series, halflife_years: float = 5.0) ->
     if len(dividends) < 3:
         return 0.5  # insufficient data
 
-    growth_rates = dividends.sort_index().pct_change().dropna()
+    growth_rates = dividends.sort_index().pct_change(fill_method=None).dropna()
     if growth_rates.empty:
         return 0.5
 
@@ -580,7 +580,7 @@ def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
     if valid.sum() < 5:
         return results
 
-    returns = close.pct_change().abs()
+    returns = close.pct_change(fill_method=None).abs()
     dollar_volume = close * volume
     safe_dv = dollar_volume.replace(0, np.nan)
     amihud = returns / safe_dv
@@ -1311,7 +1311,7 @@ def compute_six_proxies(
             if has_close:
                 close_data = cache.get("close")
                 if close_data is not None and close_data.notna().sum() >= 20:
-                    daily_ret = close_data.pct_change().dropna()
+                    daily_ret = close_data.pct_change(fill_method=None).dropna()
                     eq_vol = float(daily_ret.std() * np.sqrt(252))
 
             merton = _merton_structural_debt(
@@ -1800,7 +1800,7 @@ def _detect_dividend_regimes(
     try:
         # Sort oldest first
         d = dividends.sort_index()
-        growth = d.pct_change().dropna()
+        growth = d.pct_change(fill_method=None).dropna()
         if len(growth) < 3:
             return result
 
@@ -2868,7 +2868,7 @@ def _wasserstein_nearest_neighbor(
         if len(target_dividends) < 3:
             return {}
 
-        target_growth = target_dividends.sort_index().pct_change().dropna().values
+        target_growth = target_dividends.sort_index().pct_change(fill_method=None).dropna().values
         if len(target_growth) < 2:
             return {}
 
@@ -3099,7 +3099,7 @@ def _dividend_entropy(dividends: pd.Series) -> dict[str, float]:
         return {}
 
     try:
-        growth = dividends.sort_index().pct_change().dropna().values
+        growth = dividends.sort_index().pct_change(fill_method=None).dropna().values
 
         # Discretize into bins for entropy computation
         n_bins = max(3, min(int(np.sqrt(len(growth))), 8))

@@ -179,8 +179,8 @@ def _compute_sector_relative_strength(
     if sector_etf not in close_df.columns or _BENCHMARK not in close_df.columns:
         return None
 
-    sector_ret = close_df[sector_etf].pct_change(window).dropna()
-    spy_ret = close_df[_BENCHMARK].pct_change(window).dropna()
+    sector_ret = close_df[sector_etf].pct_change(window, fill_method=None).dropna()
+    spy_ret = close_df[_BENCHMARK].pct_change(window, fill_method=None).dropna()
 
     if sector_ret.empty or spy_ret.empty:
         return None
@@ -233,7 +233,7 @@ def _compute_sector_dispersion(close_df: pd.DataFrame, window: int = 21) -> floa
         return None
 
     # Daily returns for each sector
-    returns = close_df[available_etfs].pct_change().dropna()
+    returns = close_df[available_etfs].pct_change(fill_method=None).dropna()
     if len(returns) < window:
         return None
 

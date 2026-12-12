@@ -222,7 +222,7 @@ def fetch_benchmark_returns(
         df["date"] = pd.to_datetime(df["date"])
         df = df.set_index("date").sort_index()
 
-    returns = df["close"].pct_change()
+    returns = df["close"].pct_change(fill_method=None)
     returns.name = "benchmark_return_1d"
 
     logger.info(
@@ -391,7 +391,7 @@ def fetch_sector_leading_indicators(
                     if "date" in df.columns:
                         df["date"] = pd.to_datetime(df["date"])
                         df = df.set_index("date").sort_index()
-                    ret = df["close"].pct_change()
+                    ret = df["close"].pct_change(fill_method=None)
                     ret.name = f"leader_{etf}_return"
                     returns_dict[etf] = ret
             except Exception:

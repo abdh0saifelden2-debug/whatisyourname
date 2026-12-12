@@ -133,7 +133,9 @@ def fetch_macro_fred(
                 # CPIAUCSL returns values like 332.4 (index), but we need
                 # the inflation rate ~2.7% (YoY % change).
                 if series_id in _INDEX_SERIES:
-                    yoy = series.pct_change(12) * 100  # 12-month % change for monthly data
+                    yoy = (
+                        series.pct_change(12, fill_method=None) * 100
+                    )  # 12-month % change for monthly data
                     yoy = yoy.dropna()
                     if not yoy.empty:
                         series = yoy

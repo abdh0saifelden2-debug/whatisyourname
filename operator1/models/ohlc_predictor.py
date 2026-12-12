@@ -139,7 +139,7 @@ def predict_ohlc_series(
         return result
 
     last_close = float(close.iloc[-1])
-    returns = close.pct_change().dropna()
+    returns = close.pct_change(fill_method=None).dropna()
 
     # Drift and volatility estimates
     mu = float(returns.tail(63).mean())  # ~3-month average daily return

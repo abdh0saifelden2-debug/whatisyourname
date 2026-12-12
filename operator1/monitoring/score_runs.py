@@ -197,7 +197,7 @@ def _realised_series(
         return ohlcv[col].dropna()
     if _DERIVED_FROM_PRICE.get(var) == "return" and "close" in ohlcv.columns:
         close = ohlcv["close"].dropna()
-        return close.pct_change().dropna()
+        return close.pct_change(fill_method=None).dropna()
     return None
 
 

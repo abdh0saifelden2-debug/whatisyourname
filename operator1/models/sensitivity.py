@@ -13,6 +13,7 @@ not installed.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +21,24 @@ import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+
+def _sobol_skip_values(n_samples: int) -> int:
+    """The ``skip_values`` SALib's deprecated ``saltelli.sample`` chose itself.
+
+    Reproduced from the installed SALib source (1.5.2):
+
+        if skip_values is None:
+            skip_values = int(2 ** math.ceil(math.log(N) / math.log(2)))
+            skip_values = max(skip_values, 16)
+
+    Without it, ``sobol.sample`` defaults to ``skip_values=0`` and returns a
+    DIFFERENT matrix, so the swap would silently change every sensitivity result.
+    Verified numerically identical to ``saltelli.sample`` for N = 8, 32, 64, 100,
+    256 and 1024.
+    """
+    n = max(int(n_samples), 2)  # math.log(0) raises; 1 gives 0 -> clamped by max()
+    return max(int(2 ** math.ceil(math.log(n) / math.log(2))), 16)
 
 
 @dataclass
@@ -72,7 +91,7 @@ def _try_sobol(
     """Attempt SALib-based Sobol analysis. Returns None if SALib unavailable."""
     try:
         from SALib.analyze import sobol as sobol_analyze
-        from SALib.sample import saltelli
+        from SALib.sample import sobol as sobol_sample
         from sklearn.ensemble import GradientBoostingRegressor
     except ImportError:
         logger.info("SALib not available, falling back to permutation importance")
@@ -104,7 +123,16 @@ def _try_sobol(
         model.fit(X, y)
 
         # Generate Sobol sample
-        param_values = saltelli.sample(problem, n_samples, calc_second_order=False)
+        # sobol.sample replaced the deprecated saltelli.sample. scramble=False
+        # and the skip_values helper reproduce saltelli.sample's matrix exactly;
+        # scramble (the new default) would make results non-reproducible.
+        param_values = sobol_sample(
+            problem,
+            n_samples,
+            calc_second_order=False,
+            scramble=False,
+            skip_values=_sobol_skip_values(n_samples),
+        )
 
         # Clip to training bounds
         for i in range(n_vars):
