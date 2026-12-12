@@ -183,7 +183,7 @@ window" without changing any stage logic.
 | `Recorder` **on mlflow** | mlflow is a heavy dependency for "one directory per run". Qlib wraps it for a UI we do not have. We take the *lifecycle*, not the backend. |
 | `qrun` / YAML task configs / `init_instance_by_config` | ours is a Python function graph. String→class resolution silently picks the wrong class after a refactor — already rejected in `registry.py` and in `qlib-structure-adoption-full-plan.md`. |
 | `backtest/` (account, position, executor, exchange) | Qlib simulates **orders**. Operator 1 emits a signal per company and never places one. There is nothing to fill and no portfolio to mark. Re-litigating this wastes effort. |
-| `DatasetH` replacing `PipelineState` | `PipelineState` carries ~93 fields of accumulated results, not just data. Replacing it is a rewrite of every stage for no measured benefit. The *useful* part of `DatasetH` — named segments and data keys — is already partially here (`Segments`) and is item R1's concern. |
+| `DatasetH` replacing `PipelineState` | **Different concerns, so no** — but this row's first draft was wrong and the correction matters. It claimed `PipelineState` "carries ~93 fields of accumulated results". Measured: `PipelineState` has **6 `__init__` parameters and 12 `self.x` assignments**, and it is a plain class, not a dataclass. It is a *run handle*, not a data container: it holds the cache path, `linked_caches`, `linked_agg_df` and four config values, and **re-reads parquet in `__init__`**. `DatasetH` is a data provider; they are not substitutes. **The real gap the wrong number hid:** a handle that re-reads parquet on construction is exactly the pattern `DataHandler` centralises, and that is a smaller, well-defined change than "replace PipelineState". Recorded as a candidate (see PART 9), not as a rejection. |
 | `RollingGen` exactly | it emits Qlib task dicts; we need windows. |
 
 **And one thing of ours that must not be replaced by Qlib's model:** the
@@ -319,3 +319,47 @@ measuring rather than rereading:
    window with `--end-date` + `--years`. The flag must be defined *from* those,
    with the last window ending exactly at `--end-date`, or it would silently mean
    something different from what the user already gets when omitting it.
+
+
+---
+
+## PART 9 — Rejection audit: why each "no" was a "no"
+
+The user asked the right question — *are these rejected because the work is
+large?* — and the repo has form on this: `qlib-structure-adoption-full-plan.md`
+opens by admitting prior rejections were *"partly effort-avoidance."* So each
+rejection is re-classified by its **real** reason, not by cost.
+
+| Rejected | Outlets that would change **[V]** | Real reason | Class |
+|---|---|---|---|
+| `init_instance_by_config` (string→class) | **1** consumer (`model_probe.py`, 27 `MODELS.register` calls, 2 importers) | `operator1/registry.py` **already is** Qlib's Registry, deliberately callable-based; the alternative is documented and correct | **Mechanism differs** — permanent |
+| `backtest/` (orders/portfolio) | **0** | we emit a signal and never place an order; nothing to fill | **No such case** — permanent |
+| `RollingGen` verbatim | n/a | it emits `qrun` task dicts; we have no such schema | **Mechanism differs** — permanent |
+| `DatasetH` *replacing* `PipelineState` | 8 stage modules | they are different concerns (handle vs data provider) — **but** this row was first justified with a fabricated "~93 fields" | **Wrong reason given** — corrected above |
+| `TrainerRM` / task pool | 2 (`joblib.Parallel` already in `forecasting.py:3417,3752`) | was "one company, one box" | **Deferred, not decided** |
+
+### The two honest corrections
+
+1. **`PipelineState` is not what the old number said.** 6 `__init__` params, 12
+   `self.x` assignments, plain class. The "93 fields" figure came from
+   `fix-plan-debug-scan-issues-5-bugs-...md:3` — an old *scan description*, not
+   from the code — and I repeated it. The conclusion (no swap) survives; the
+   reason had to be replaced.
+
+2. **`TrainerRM` should be reopened when the case arrives.** A walk-forward sweep
+   is N runs, which is precisely the shape a task pool fits. It stays rejected
+   only until R2 lands; after that, "one company" is no longer the whole story.
+
+### Newly surfaced candidate (what the wrong number was hiding)
+
+`PipelineState.__init__` re-reads parquet (`self.cache = pd.read_parquet(...)`,
+`self.linked_agg_df = pd.read_parquet(...)`). A run handle that performs I/O on
+construction is the pattern `DataHandler` centralises, and it is why a resume
+path can be slow or can silently pick up a stale file.
+
+**Candidate C1 — `PipelineState` becomes a handle over a `CacheSource`**: an
+object that owns the parquet path and exposes `load()` behind the existing
+attribute access (`state.cache`), so the I/O point is one place and testable.
+Smaller than "replace PipelineState", and it does not touch the 8 stages'
+attribute use. Not scheduled here; recorded so the next plan does not mistake a
+handle for a container again.
