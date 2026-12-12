@@ -352,3 +352,84 @@ print('registry matches all 21 compute_* functions')"
 6. **No model mathematics changes**, and the one place a base class really
    applies (`*Wrapper`) is called out as the actual rewrite.
 7. **Everything is gated on behaviour-identical output**, then on CI.
+
+---
+
+## PART 9 — Rung 3 measured: bounded ripple, and an unenforced divergence
+
+Before touching a call site, the cost was measured. Two numbers and one finding.
+
+### The ripple is bounded **[V]**
+
+| Entry point | Call sites | Distinct registered steps |
+|---|---|---|
+| `main.py` | **18** (`derived_variables` twice — once per entity) | 17 |
+| `backtest_runner.py` | **17** | 17 |
+
+**35 call sites total**, one line each. That is a tractable refactor, not a
+rewrite — and it is much smaller than the "6 results used 5-13 times each"
+figure suggested, because those uses are *reads of a stored result*, not
+additional call sites.
+
+### The finding: the two paths apply the same 17 steps in a different order **[V]**
+
+Extracted by AST (first appearance per name), the orders are **identical except
+at positions 9-10**:
+
+| Position | `main.py` | `backtest_runner.py` |
+|---|---|---|
+| 9 | `compute_peer_ranking` | `compute_news_sentiment` |
+| 10 | `compute_news_sentiment` | `compute_peer_ranking` |
+
+Same 17 steps, same set, **two of them swapped**. Nothing declared either order,
+nothing tests either order, and nothing noticed.
+
+### Is the swap harmful today? **No — verified, not assumed** **[V]**
+
+The question that decides severity is whether either step consumes the other's
+output. Measured by column-literal analysis:
+
+```
+peer_ranking  writes 3   reads 3
+news_sentiment writes 12  reads 18
+news_sentiment reads what peer_ranking writes: NONE
+peer_ranking  reads what news_sentiment writes: NONE
+```
+
+The write-sets are disjoint from the read-sets in both directions
+(`peer_rank_composite`/`peer_rank_label`/`is_missing_peer_rank` vs
+`sentiment_score`/`sentiment_*`/`policy_risk_*`). So the swap changes nothing
+today.
+
+### Why it still matters **[D]**
+
+This is a **latent** defect, not a live one, and the distinction is the honest
+one to make. But it is precisely the class the repo keeps paying for:
+
+- `fix-guide-extract-stage-1-into-shared-sub-stages...md` records **13 separate
+  parity-fix commits** for `backtest_runner.py`;
+- the failure mode is always the same shape — one path is edited, the other is
+  not, and the divergence is silent because nothing compares them;
+- here the divergence **already exists** in the declared sequence, before any of
+  this refactoring. The two files disagree about the order of two steps and no
+  mechanism can tell you that.
+
+A single `MAIN_PIPELINE_ORDER`-style sequence consumed by both paths closes it:
+the order becomes one declaration with a test, instead of two incidental orders
+that happen to agree except where they do not.
+
+### What rung 3 would therefore be **[D]**
+
+Not "adopt `run_steps` at the call sites" — that would *create* a divergence
+risk while removing one. The valuable step is narrower:
+
+1. make the sequence **shared and tested** (done: `MAIN_PIPELINE_ORDER`);
+2. have both entry points consume **the same declaration** for the steps that
+   need no extra input, with the 6 result-returning steps handled by the
+   `on_result` sink;
+3. gate on **byte-identical output** from both paths, and on a test that the two
+   paths' effective orders are now equal *by construction* rather than by
+   coincidence.
+
+Step 3's second half is the real deliverable: today "the orders agree" is an
+observation; after it, it is an invariant.
