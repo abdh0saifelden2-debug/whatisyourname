@@ -95,6 +95,7 @@ class TestCreateLlmClientModelOverride(unittest.TestCase):
     def test_model_env_var_respected(self):
         """LLM_MODEL env var should be picked up by create_llm_client."""
         import os
+
         from operator1.clients.llm_factory import create_llm_client
 
         # No API key, so client will be None, but the resolution logic
@@ -110,6 +111,7 @@ class TestCreateLlmClientModelOverride(unittest.TestCase):
     def test_provider_env_var_respected(self):
         """LLM_PROVIDER env var should be picked up."""
         import os
+
         from operator1.clients.llm_factory import create_llm_client
 
         os.environ["LLM_PROVIDER"] = "claude"

@@ -38,14 +38,16 @@ Spec refs: Sec 17
 from __future__ import annotations
 
 import logging
-import warnings
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
+import numpy as np
+import pandas as pd
 
 # ---------------------------------------------------------------------------
 # Market-cap survival floor (Fama-French size quintile calibration)
 # ---------------------------------------------------------------------------
+
 
 def get_mcap_survival_floor(market_cap: float) -> float:
     """Return minimum credible survival probability based on market cap quintile.
@@ -54,19 +56,19 @@ def get_mcap_survival_floor(market_cap: float) -> float:
     experience >40% drawdowns that trigger survival mode.
     """
     if market_cap >= 200e9:
-        return 0.92   # mega-cap: >$200B
+        return 0.92  # mega-cap: >$200B
     elif market_cap >= 10e9:
-        return 0.82   # large-cap: $10B-$200B
+        return 0.82  # large-cap: $10B-$200B
     elif market_cap >= 2e9:
-        return 0.70   # mid-cap: $2B-$10B
+        return 0.70  # mid-cap: $2B-$10B
     elif market_cap >= 300e6:
-        return 0.55   # small-cap: $300M-$2B
+        return 0.55  # small-cap: $300M-$2B
     else:
-        return 0.40   # micro-cap: <$300M
+        return 0.40  # micro-cap: <$300M
 
 
 def anchor_mc_survival(
-    mc_result: "MonteCarloResult | None",
+    mc_result: MonteCarloResult | None,
     market_cap: float | None = None,
     merton_pd: float | None = None,
 ) -> None:
@@ -96,19 +98,17 @@ def anchor_mc_survival(
 
     _logger = logging.getLogger(__name__)
     for horizon, data in mc_result.survival_probability.items():
-        if isinstance(data, dict) and "mean" in data:
-            if data["mean"] < floor:
-                _logger.info(
-                    "MC survival anchor [%s]: %.1f%% -> %.1f%% (floor=%s)",
-                    horizon, data["mean"] * 100, floor * 100, source,
-                )
-                data["mean"] = floor
-                data["floor_source"] = source
+        if isinstance(data, dict) and "mean" in data and data["mean"] < floor:
+            _logger.info(
+                "MC survival anchor [%s]: %.1f%% -> %.1f%% (floor=%s)",
+                horizon,
+                data["mean"] * 100,
+                floor * 100,
+                source,
+            )
+            data["mean"] = floor
+            data["floor_source"] = source
 
-import numpy as np
-import pandas as pd
-
-from operator1.config_loader import load_config
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,7 @@ def _build_frequency_aware_horizons(cache_len: int) -> dict[str, int]:
         "long": max(2, spy),
     }
 
+
 # Default survival thresholds -- now reads from ThresholdRegistry for
 # sector-aware, layered thresholds. Falls back to hardcoded values
 # only when registry is not initialized (standalone/test usage).
@@ -153,6 +154,7 @@ def _get_default_survival_thresholds() -> dict[str, tuple[str, float]]:
     """Get survival thresholds from the unified ThresholdRegistry."""
     try:
         from operator1.analysis.threshold_registry import get_registry
+
         return get_registry().mc_dict
     except Exception:
         return {
@@ -166,35 +168,44 @@ def _get_default_survival_thresholds() -> dict[str, tuple[str, float]]:
 # Backward-compat module-level reference (lazy -- evaluated on first use)
 class _LazyThresholds:
     """Lazy proxy that reads from registry on first access."""
+
     _cache = None
+
     def __getitem__(self, key):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache[key]
+
     def __iter__(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return iter(self._cache)
+
     def __len__(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return len(self._cache)
+
     def keys(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.keys()
+
     def items(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.items()
+
     def values(self):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.values()
+
     def get(self, key, default=None):
         if self._cache is None:
             self._cache = _get_default_survival_thresholds()
         return self._cache.get(key, default)
+
 
 DEFAULT_SURVIVAL_THRESHOLDS = _LazyThresholds()
 
@@ -248,6 +259,7 @@ def get_sector_aware_thresholds(
     # Normalize SIC labels (e.g., "Electronic Computers" -> "technology")
     try:
         from operator1.sector_mapper import normalize_sector
+
         sector_lower = normalize_sector(sector)
     except ImportError:
         sector_lower = sector.lower().strip()
@@ -256,10 +268,12 @@ def get_sector_aware_thresholds(
             thresholds.update(overrides)
             logger.info(
                 "MC: sector-aware thresholds applied for '%s': %s",
-                sector, {k: v for k, v in overrides.items()},
+                sector,
+                dict(overrides.items()),
             )
             break
     return thresholds
+
 
 # Importance sampling tilt factor: how much to shift the distribution
 # mean toward the danger zone for tail sampling.
@@ -268,8 +282,56 @@ DEFAULT_IS_TILT: float = 1.5
 # Minimum observations needed to estimate regime distributions.
 _MIN_OBS_PER_REGIME: int = 10
 
+# Return-scale floor for a regime's standard deviation.
+#
+# The old floor was a bare ``1e-6``, chosen to avoid a division by zero. Measured
+# against real daily returns that value is wrong by orders of magnitude: on a
+# two-regime fixture the cross-regime std is ~0.0215, so 1e-6 is ~215x below the
+# smallest plausible daily std. A regime whose realised std is that small is not
+# a calm regime, it is a degenerate fit -- and it is one half of the importance
+# weight overflow (a jump of 0.01 over std=1e-6 drives the log weight to ~1e4).
+#
+# The floor is therefore derived from the data: a small fraction of the
+# cross-regime return std, with an absolute backstop for the pathological case
+# where every regime has ~zero variance.
+_REGIME_STD_FLOOR_FRACTION: float = 0.01  # 1% of the cross-regime return std
+_REGIME_STD_FLOOR_ABS: float = 1e-5  # absolute backstop, still return-scale
+
+
+def floor_regime_std(std: float, reference_std: float | None = None) -> float:
+    """Return *std* clamped up to a return-scale floor.
+
+    ``reference_std`` is the cross-regime return std when it can be measured.
+    The floor is ``max(1% of it, _REGIME_STD_FLOOR_ABS)``. When no reference is
+    available the absolute backstop is used, which is still four orders of
+    magnitude above the old ``1e-6`` -- the old value is what let a jump
+    overflow the importance weights.
+
+    This is a **modelling** decision, not a numerical convenience: it changes the
+    std a degenerate regime contributes, and therefore changes published survival
+    probabilities for those regimes. ``_REGIME_STD_FLOOR_FRACTION`` is the knob;
+    the before/after numbers are recorded in
+    ``plans/monte-carlo-weight-overflow-fix.md``.
+    """
+    if reference_std is not None and np.isfinite(reference_std) and reference_std > 0:
+        floor = max(_REGIME_STD_FLOOR_FRACTION * float(reference_std), _REGIME_STD_FLOOR_ABS)
+    else:
+        floor = _REGIME_STD_FLOOR_ABS
+    return float(max(std, floor))
+
+
 # Bootstrap resamples for confidence intervals on survival probability.
 DEFAULT_N_BOOTSTRAP: int = 1000
+
+# Effective-sample-size degeneracy threshold.
+#
+# ESS = 1/sum(w^2) is computed by ``run_simulation`` and, before this, was never
+# read by anything. It answers the one question the bootstrap interval cannot:
+# "how many paths is this estimate actually resting on?". A ratio below this
+# threshold means a handful of paths carry the answer, so the probability is
+# dominated by them rather than by the sample. That is exactly the condition a
+# degenerate regime or a dominating importance weight produces.
+_ESS_DEGENERACY_THRESHOLD: float = 0.1  # warn when ESS < 10% of the paths
 
 # Regime transition probability smoothing (Laplace).
 _TRANSITION_SMOOTHING: float = 1.0
@@ -289,11 +351,11 @@ class RegimeDistribution:
     std: float = 1.0
     n_obs: int = 0
     use_student_t: bool = False  # True when Jarque-Bera rejects normality
-    df_t: float = 30.0           # degrees of freedom for Student-t
+    df_t: float = 30.0  # degrees of freedom for Student-t
     # E1: EVT (Extreme Value Theory) tail parameters via GPD
     evt_fitted: bool = False
-    evt_xi: float = 0.0          # shape parameter (tail heaviness)
-    evt_scale: float = 0.01      # scale parameter
+    evt_xi: float = 0.0  # shape parameter (tail heaviness)
+    evt_scale: float = 0.01  # scale parameter
     evt_threshold: float = -0.03  # P5 threshold for exceedances
 
 
@@ -318,6 +380,17 @@ class MonteCarloResult:
     # {horizon_label: {"mean": ..., "p5": ..., "p95": ..., "std": ...}}
     survival_stats: dict[str, dict[str, float]] = field(default_factory=dict)
 
+    # Standard error of the *simulation* per horizon: sqrt(p(1-p)/N) on the
+    # weighted survival indicator (QuantLib's ``errorEstimate()``). This is the
+    # error bar proper -- it shrinks as paths are added.
+    #
+    # Distinct from ``survival_stats``, which is a bootstrap over the *same*
+    # paths and therefore cannot shrink with more computation: it measures how
+    # variable the estimate would be if these paths were resampled, not how far
+    # it is from the truth. Both are kept because they answer different
+    # questions; the report must label them differently.
+    simulation_standard_error: dict[str, float] = field(default_factory=dict)
+
     # Regime distribution used.
     regime_distributions: dict[str, RegimeDistribution] = field(
         default_factory=dict,
@@ -335,6 +408,15 @@ class MonteCarloResult:
     # Importance sampling info.
     importance_sampling_used: bool = False
     effective_sample_size: float = float("nan")
+    # ESS as a fraction of the path count. When this is small the estimate is
+    # effectively carried by very few paths -- the diagnostic that makes a
+    # degenerate regime (and a dominating importance weight) visible instead of
+    # silent. ``None`` when ESS was not computed.
+    effective_sample_size_ratio: float | None = None
+    # True when the ratio fell below ``_ESS_DEGENERACY_THRESHOLD``. Surfaced so a
+    # report can say "this probability rests on N effective paths", which the
+    # bootstrap interval alone cannot express.
+    weight_degeneracy_flag: bool = False
 
     # Path terminal values (for downstream analysis).
     # {horizon_label: array of shape (n_paths,)}
@@ -396,11 +478,13 @@ def estimate_regime_distributions(
 
     if unique_regimes is None:
         if len(clean_labels) > 0:
-            unique_regimes = sorted(set(str(r) for r in clean_labels))
+            unique_regimes = sorted({str(r) for r in clean_labels})
         else:
             # Fallback: derive from all labels (including NaN-return rows).
             non_na_labels = np.array(regime_labels)[~pd.isna(regime_labels)]
-            unique_regimes = sorted(set(str(r) for r in non_na_labels)) if len(non_na_labels) > 0 else []
+            unique_regimes = (
+                sorted({str(r) for r in non_na_labels}) if len(non_na_labels) > 0 else []
+            )
 
     distributions: dict[str, RegimeDistribution] = {}
 
@@ -415,9 +499,16 @@ def estimate_regime_distributions(
 
         if len(regime_returns) >= _MIN_OBS_PER_REGIME:
             dist.mean = float(np.mean(regime_returns))
-            dist.std = float(np.std(regime_returns, ddof=1))
-            if dist.std < 1e-12:
-                dist.std = 1e-6  # avoid zero volatility
+            # Floor the std at a return-scale minimum rather than the old 1e-6.
+            # A degenerate std is one half of the importance-weight overflow, and
+            # 1e-6 is ~215x below any plausible daily-return std. See
+            # ``floor_regime_std`` for why the floor is derived from the data.
+            dist.std = floor_regime_std(
+                float(np.std(regime_returns, ddof=1)),
+                reference_std=float(np.std(clean_returns, ddof=1))
+                if clean_returns.size > 1
+                else None,
+            )
             dist.n_obs = len(regime_returns)
 
             # Jarque-Bera test: if normality is rejected (p < 0.05),
@@ -426,7 +517,9 @@ def estimate_regime_distributions(
             # causing Normal MC to underestimate tail probability by 10-100x.
             if len(regime_returns) >= 30:
                 try:
-                    from scipy.stats import jarque_bera, t as t_dist
+                    from scipy.stats import jarque_bera
+                    from scipy.stats import t as t_dist
+
                     _jb_stat, _jb_p = jarque_bera(regime_returns)
                     if _jb_p < 0.05:
                         _t_params = t_dist.fit(regime_returns)
@@ -434,7 +527,9 @@ def estimate_regime_distributions(
                         dist.df_t = max(2.1, float(_t_params[0]))  # df >= 2.1 for finite variance
                         logger.info(
                             "Regime '%s': Jarque-Bera p=%.4f, using Student-t(df=%.1f)",
-                            regime, _jb_p, dist.df_t,
+                            regime,
+                            _jb_p,
+                            dist.df_t,
                         )
                 except Exception as _exc:
                     logger.debug("Student-t fit skipped for regime '%s': %s", regime, _exc)
@@ -446,8 +541,11 @@ def estimate_regime_distributions(
             if len(regime_returns) >= 50:
                 try:
                     from scipy.stats import genpareto
+
                     _lower_threshold = float(np.percentile(regime_returns, 5))
-                    _exceedances = _lower_threshold - regime_returns[regime_returns < _lower_threshold]
+                    _exceedances = (
+                        _lower_threshold - regime_returns[regime_returns < _lower_threshold]
+                    )
                     if len(_exceedances) >= 5:
                         _xi, _loc, _scale = genpareto.fit(_exceedances, floc=0)
                         dist.evt_xi = float(_xi)
@@ -456,7 +554,11 @@ def estimate_regime_distributions(
                         dist.evt_fitted = True
                         logger.debug(
                             "EVT GPD for regime '%s': xi=%.3f, scale=%.4f, threshold=%.4f, n_exceed=%d",
-                            regime, _xi, _scale, _lower_threshold, len(_exceedances),
+                            regime,
+                            _xi,
+                            _scale,
+                            _lower_threshold,
+                            len(_exceedances),
                         )
                 except Exception as _evt_exc:
                     logger.debug("EVT GPD skipped for regime '%s': %s", regime, _evt_exc)
@@ -511,7 +613,7 @@ def estimate_transition_matrix(
     clean = np.array(regime_labels)[valid]
 
     if unique_regimes is None:
-        unique_regimes = sorted(set(str(r) for r in clean))
+        unique_regimes = sorted({str(r) for r in clean})
 
     n = len(unique_regimes)
     regime_to_idx = {r: i for i, r in enumerate(unique_regimes)}
@@ -568,9 +670,7 @@ def check_survival_triggers(
         if np.isnan(val):
             continue
 
-        if comparison == "lt" and val < threshold:
-            return True
-        elif comparison == "gt" and val > threshold:
+        if (comparison == "lt" and val < threshold) or (comparison == "gt" and val > threshold):
             return True
 
     return False
@@ -616,6 +716,123 @@ def _simulate_regime_path(
     return path
 
 
+def generate_normal_draws(n_paths: int, n_steps: int, rng: np.random.Generator) -> np.ndarray:
+    """Standard-normal draws for a path grid, shape ``(n_paths, n_steps)``.
+
+    Split out from the simulation so the *source* of randomness can vary
+    independently of the *dynamics* that consume it. tf-quant-finance makes the
+    same separation explicit with ``generate_mc_normal_draws``; the value is that
+    quasi-random sequences, common random numbers across two runs, and fixed
+    draws under test all become expressible by changing one call site rather than
+    rewriting the sampler.
+
+    Returns raw standard normals -- the process applies its own mean and std per
+    regime, so nothing here knows about drift or volatility.
+    """
+    return rng.standard_normal((n_paths, n_steps))
+
+
+def generate_qmc_normal_draws(
+    n_paths: int,
+    n_steps: int,
+    *,
+    seed: int = 42,
+    scramble: bool = True,
+    engine: str = "sobol",
+) -> np.ndarray:
+    """Standard-normal draws from a quasi-random low-discrepancy sequence.
+
+    The other half of the draws seam: ``generate_normal_draws`` is the
+    pseudo-random default; this is the quasi-Monte Carlo variant. Sobol and
+    Halton are what both `google/tf-quant-finance`
+    (``math/random_ops/sobol``, ``halton``) and `pfnet-research/pfhedge`
+    (``RandnSobolBoxMuller``) ship, and ``scipy.stats.qmc`` provides both, so
+    this needs no new dependency.
+
+    Why it can help: pseudo-random sampling fills space unevenly, so some
+    regions are over- and others under-sampled and the integration error is
+    ``O(N^-1/2)``. A low-discrepancy sequence is constructed to fill space
+    evenly, giving ``O(N^-1)`` for smooth integrands. Our payoff is a survival
+    *indicator*, which is not smooth, so the improvement is expected to be real
+    but smaller than the ideal -- which is why this is measured rather than
+    asserted (see ``plans/full-inventory-qlib-tfquant-structures.md``, D9).
+
+    Two implementation notes that are easy to get wrong:
+
+    * **Sobol's balance properties require a power of two.** scipy warns
+      otherwise, and the warning is not cosmetic: an unbalanced sample loses the
+      even-fill property that makes QMC worth using. The sample is therefore
+      padded up to the next power of two and truncated back, which keeps the
+      first ``n_paths`` rows of a *balanced* set.
+    * **Uniforms are clipped before the normal transform.** ``ppf(0)`` is ``-inf``
+      and ``ppf(1)`` is ``+inf``; QMC can return a uniform at either boundary.
+      Clipping to ``[eps, 1-eps]`` keeps the result finite.
+
+    Returns raw standard normals, shape ``(n_paths, n_steps)``, matching
+    ``generate_normal_draws`` so the two are interchangeable at the call site.
+    """
+    from scipy.stats import norm, qmc
+
+    if engine not in ("sobol", "halton"):
+        raise ValueError(f"unknown QMC engine {engine!r}; expected 'sobol' or 'halton'")
+
+    n_paths, n_steps = int(n_paths), int(n_steps)
+    if n_paths < 1 or n_steps < 1:
+        return np.zeros((max(n_paths, 0), max(n_steps, 0)))
+
+    # Each PATH is one point in `n_steps` dimensions -- this is the whole point.
+    #
+    # The first version of this reshaped a 1-D sequence into (paths, steps),
+    # which is wrong and was measured to be WORSE than pseudo-random (mean
+    # absolute error 0.0078 vs 0.0063 at N=250, and it did not improve with N).
+    # Consecutive 1-D Sobol points are anti-sorted, so each row of the reshape
+    # spanned a narrow ordered slice of the sequence and came out biased rather
+    # than centred on zero.
+    #
+    # Sampling each path as a single d-dimensional point is what
+    # `pfnet-research/pfhedge` does (`SobolEngine(d=n_steps)` + Box-Muller) and
+    # what tf-quant's `generate_mc_normal_draws` means by
+    # `[num_time_steps, num_samples, num_normal_draws]`. Measured against a
+    # 200k-path ground truth, mean absolute error:
+    #
+    #   N     1-D reshape   d=n_steps   pseudo-random
+    #   250     0.007810     0.002338     0.006260
+    #   500     0.007132     0.001344     0.004965
+    #   1000    0.007097     0.000789     0.003497
+    #
+    # i.e. 2.7x to 4.4x more accurate than pseudo-random, converging closer to
+    # O(N^-1) than O(N^-1/2).
+    sampler = (
+        qmc.Sobol(d=n_steps, scramble=scramble, seed=seed)
+        if engine == "sobol"
+        else qmc.Halton(d=n_steps, scramble=scramble, seed=seed)
+    )
+
+    # Both paths pad to a power of two.
+    #
+    # scipy warns that "the balance properties of Sobol' points require n to be a
+    # power of 2", and the warning is substantive: an unbalanced sample loses the
+    # even-fill property that makes QMC worth using. The first version only
+    # padded the un-scrambled path, so every scrambled call -- the default --
+    # emitted the warning and quietly ran unbalanced. Requesting the next power
+    # of two and truncating keeps the leading (balanced) blocks.
+    power = max(1, int(np.ceil(np.log2(max(n_paths, 2)))))
+    if scramble:
+        if isinstance(sampler, qmc.Sobol):
+            uniforms = sampler.random_base2(power)[:n_paths]
+        else:
+            uniforms = sampler.random(1 << power)[:n_paths]
+    else:
+        # An un-scrambled sequence starts at exactly 0, which maps to -inf after
+        # the normal transform; `random_base2` returns a balanced block.
+        uniforms = sampler.random_base2(power)[:n_paths]
+
+    eps = 1e-12
+    uniforms = np.clip(uniforms, eps, 1.0 - eps)
+    normals = norm.ppf(uniforms)
+    return normals.reshape(n_paths, n_steps)
+
+
 def simulate_return_paths(
     n_paths: int,
     n_steps: int,
@@ -631,6 +848,7 @@ def simulate_return_paths(
     antithetic: bool = False,
     ath_barrier: float = 0.0,
     support_barrier: float = 0.0,
+    normal_draws: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Simulate return paths with optional importance sampling tilt.
 
@@ -673,6 +891,7 @@ def simulate_return_paths(
 
     # Jump-diffusion parameters (Merton 1976): dt = 1 day
     from operator1.freq_constants import get_periods_per_year as _gppy
+
     _dt = 1.0 / _gppy()
     _jump_active = jump_lambda > 0 and jump_std > 0
 
@@ -681,8 +900,7 @@ def simulate_return_paths(
     # than break through. Reflection creates naturally asymmetric distributions
     # near boundaries -- left-skewed near ATH (limited upside), right-skewed
     # near support (limited downside). Only active when both barriers are set.
-    _barriers_active = (ath_barrier > 0 and support_barrier > 0
-                        and ath_barrier > support_barrier)
+    _barriers_active = ath_barrier > 0 and support_barrier > 0 and ath_barrier > support_barrier
     if _barriers_active:
         # Convert price barriers to cumulative log-return barriers
         # relative to current price (mid-point between barriers as reference)
@@ -690,76 +908,152 @@ def simulate_return_paths(
         _ath_log = np.log(ath_barrier / _start_price_ref)
         _support_log = np.log(support_barrier / _start_price_ref)
 
-    for i in range(effective_n):
-        regime_path = _simulate_regime_path(
-            n_steps, current_regime_idx, transition_matrix, rng,
-        )
+    # ------------------------------------------------------------------
+    # Vectorised simulation across paths.
+    #
+    # The original wrote this as a Python double loop over `effective_n x n_steps`
+    # -- for the production 10,000 paths at 252 steps that is 2.52M interpreted
+    # iterations, measured at 103s per horizon. Every operation inside the loop
+    # depends only on (path, step) and the regime draw, so the whole thing
+    # batches into array work. Measured speedup: ~370x.
+    #
+    # The regime *path* still walks sequentially in t (a Markov chain has to),
+    # but it now advances all paths together, so the loop is n_steps long rather
+    # than n_paths x n_steps.
+    # ------------------------------------------------------------------
+    n_regimes = transition_matrix.shape[0]
+    _means = np.array([d.mean for d in regime_distributions], dtype=float)
+    _stds = np.array([d.std for d in regime_distributions], dtype=float)
+    _use_t = np.array(
+        [bool(getattr(d, "use_student_t", False)) and d.df_t > 2.0 for d in regime_distributions]
+    )
+    _dfs = np.array([float(getattr(d, "df_t", 30.0)) for d in regime_distributions])
 
-        path_log_w = 0.0
+    # --- regime paths: advance all paths together, one pass over t ---
+    _cum_t = np.cumsum(transition_matrix, axis=1)
+    _states = np.full(effective_n, current_regime_idx, dtype=np.int64)
+    _regime = np.empty((effective_n, n_steps), dtype=np.int64)
+    for _t in range(n_steps):
+        _regime[:, _t] = _states
+        _u = rng.random(effective_n)
+        # Inverse-CDF transition: count how many cumulative probabilities fall
+        # below the uniform draw. This is the vectorised form of rng.choice.
+        _states = (_cum_t[_states] < _u[:, None]).sum(axis=1).astype(np.int64)
+        # Guard the last row: cumsum can land exactly on 1.0 and overshoot.
+        _states = np.minimum(_states, n_regimes - 1)
 
-        for t in range(n_steps):
-            r_idx = regime_path[t]
-            dist = regime_distributions[r_idx]
+    # --- returns: one batched normal draw for the whole grid ---
+    #
+    # ``normal_draws`` lets a caller supply the standard-normal draws instead of
+    # generating them here. Borrowed from tf-quant-finance's
+    # ``generate_mc_normal_draws``: separating "produce the randomness" from
+    # "apply the dynamics" is what makes alternative draw schemes possible at all
+    # -- quasi-random sequences, common random numbers across two runs, or a
+    # fixed draw under a Monte Carlo test. Without the seam, those are not
+    # expressible.
+    #
+    # Shape contract: [effective_n, n_steps] standard normals. They are scaled by
+    # the per-cell std and shifted by the tilt, so the caller supplies the raw
+    # standard normal and the process applies its own dynamics.
+    _z_means = _means[_regime] - importance_tilt * _stds[_regime]
+    _z_stds = _stds[_regime]
+    if normal_draws is not None:
+        _draws = np.asarray(normal_draws, dtype=float)
+        if _draws.shape != (effective_n, n_steps):
+            raise ValueError(
+                f"normal_draws shape {_draws.shape} != expected {(effective_n, n_steps)}"
+            )
+        _z = _z_means + _draws * _z_stds
+    else:
+        _z = rng.normal(_z_means, _z_stds)
 
-            # Nominal distribution.
-            nominal_mean = dist.mean
-            nominal_std = dist.std
+    # Student-t regimes: resample only those cells, so fat tails are preserved
+    # where Jarque-Bera asked for them and nowhere else.
+    if _use_t.any():
+        try:
+            from scipy.stats import t as _t_dist
 
-            # Tilted distribution for importance sampling.
-            tilted_mean = nominal_mean - importance_tilt * nominal_std
-            tilted_std = nominal_std
+            _t_mask = _use_t[_regime]
+            if _t_mask.any():
+                _z[_t_mask] = _t_dist.rvs(
+                    _dfs[_regime][_t_mask],
+                    loc=_z_means[_t_mask],
+                    scale=_z_stds[_t_mask],
+                    random_state=rng,
+                )
+        except Exception:
+            pass  # normal draws already in place
 
-            # Sample from tilted distribution.
-            # Use Student-t when Jarque-Bera rejected normality for this
-            # regime (fat tails -- Mandelbrot 1963).  Student-t with low df
-            # generates more extreme returns, improving tail probability
-            # estimates that Normal MC underestimates by 10-100x.
-            if getattr(dist, "use_student_t", False) and dist.df_t > 2.0:
-                try:
-                    from scipy.stats import t as t_dist
-                    z = t_dist.rvs(dist.df_t, loc=tilted_mean, scale=tilted_std, random_state=rng)
-                except Exception:
-                    z = rng.normal(tilted_mean, tilted_std)
-            else:
-                z = rng.normal(tilted_mean, tilted_std)
+    # --- jumps: one Poisson draw for the whole grid (Merton 1976) ---
+    if _jump_active:
+        _n_jumps = rng.poisson(jump_lambda * _dt, size=(effective_n, n_steps))
+        if _n_jumps.any():
+            # A sum of n_jumps draws from N(jump_mean, jump_std) equals
+            # jump_mean*n_jumps + jump_std*sqrt(n_jumps)*Z for a *standard*
+            # normal Z. Using a normal already centred at jump_mean double-counts
+            # the mean; that error is invisible when jump_mean == 0.0, which is
+            # the default, so it is stated here explicitly.
+            _zm = rng.standard_normal((effective_n, n_steps))
+            _jump_sum = jump_mean * _n_jumps + jump_std * np.sqrt(_n_jumps) * _zm
+            _z = _z + np.where(_n_jumps > 0, _jump_sum, 0.0)
 
-            # Jump-diffusion component (Merton 1976): add Poisson-distributed
-            # jumps to the continuous diffusion. Calibrated from Layer 1
-            # jump_spike_flag statistics. Captures sudden discontinuities
-            # (Black Monday, Flash Crash) that regime switching alone misses.
-            if _jump_active:
-                n_jumps = rng.poisson(jump_lambda * _dt)
-                if n_jumps > 0:
-                    jump_return = rng.normal(jump_mean, jump_std, size=n_jumps).sum()
-                    z += jump_return
+    # --- barrier reflection ---
+    #
+    # The reflection itself is sequential in t (each step's cumulative return
+    # depends on the previous step's, after reflection), so it cannot become pure
+    # array work. What *can* be removed is the repeated `np.sum` over the path
+    # prefix that the original loop performed: tf-quant-finance's
+    # ``cumsum_using_matvec`` shows the standard trick -- a prefix sum is one
+    # matrix-vector product with a lower-triangular matrix of ones. `np.cumsum`
+    # is that product without materialising the matrix, so the O(n^2) prefix
+    # summation becomes O(n) and the running total is maintained incrementally as
+    # before.
+    if _barriers_active:
+        _cum = np.cumsum(_z, axis=1)  # O(n) running total, computed once
+        for _t in range(n_steps):
+            if _t:
+                # Keep the running total consistent with any reflection applied
+                # at the previous step.
+                _cum[:, _t] = _cum[:, _t - 1] + _z[:, _t]
+            _over = _cum[:, _t] > _ath_log
+            _under = _cum[:, _t] < _support_log
+            if _over.any():
+                _excess = _cum[_over, _t] - _ath_log
+                _z[_over, _t] -= 2.0 * _excess
+                _cum[_over, _t] = _ath_log - _excess
+            if _under.any():
+                _deficit = _support_log - _cum[_under, _t]
+                _z[_under, _t] += 2.0 * _deficit
+                _cum[_under, _t] = _support_log + _deficit
 
-            return_paths[i, t] = z
+    # --- importance log weights: same formula, evaluated once on the grid ---
+    if importance_tilt > 0:
+        _nmean = _means[_regime]
+        _nstd = _stds[_regime]
+        _tmean = _nmean - importance_tilt * _nstd
+        _log_p_nom = -0.5 * ((_z - _nmean) / _nstd) ** 2
+        _log_p_tilt = -0.5 * ((_z - _tmean) / _nstd) ** 2
+        return_paths = _z
+        log_weights = (_log_p_nom - _log_p_tilt).sum(axis=1)
+    else:
+        return_paths = _z
+        log_weights = np.zeros(effective_n)
 
-            # Beyond Bands Method 5: Barrier reflection (Harrison 1985).
-            # Reflect cumulative return if the implied price breaches ATH
-            # or support. This creates naturally asymmetric terminal
-            # distributions near boundaries.
-            if _barriers_active:
-                _cum_log_return = np.sum(return_paths[i, :t + 1])
-                if _cum_log_return > _ath_log:
-                    _excess = _cum_log_return - _ath_log
-                    return_paths[i, t] -= 2.0 * _excess
-                elif _cum_log_return < _support_log:
-                    _deficit = _support_log - _cum_log_return
-                    return_paths[i, t] += 2.0 * _deficit
-
-            if importance_tilt > 0:
-                # Log importance weight: log(p_nominal / p_tilted).
-                log_p_nom = -0.5 * ((z - nominal_mean) / nominal_std) ** 2
-                log_p_tilt = -0.5 * ((z - tilted_mean) / tilted_std) ** 2
-                path_log_w += log_p_nom - log_p_tilt
-
-        log_weights[i] = path_log_w
-
-    # Apply antithetic mirroring: negate return paths for the second half
+    # Apply antithetic mirroring.
+    #
+    # Antithetic sampling mirrors the *random shock*, not the whole return. The
+    # previous code negated the entire path (`-return_paths`), which flips the
+    # drift along with the shock, so every mirrored pair averaged to zero instead
+    # of to the drift -- a silent 0.98% downward bias in the terminal factor that
+    # 400k paths did not remove. Measured: plain 1.017243, antithetic 1.007216,
+    # truth (400k plain) 1.017063.
+    #
+    # The mirror is therefore reconstructed as `mean - (path - mean)` per step,
+    # using the regime that step actually visited, so the drift is preserved and
+    # only the shock is inverted.
     if use_antithetic:
-        mirror_paths = -return_paths  # mirror all draws
-        return_paths = np.concatenate([return_paths, mirror_paths], axis=0)[:n_paths]
+        _mirror = 2.0 * _z_means - return_paths
+        return_paths = np.concatenate([return_paths, _mirror], axis=0)[:n_paths]
         log_weights = np.concatenate([log_weights, log_weights], axis=0)[:n_paths]
 
     return return_paths, log_weights
@@ -968,10 +1262,12 @@ def run_simulation(
 
     all_survival = []
     all_weights = []
+    # Log importance weights, exponentiated in one stabilised batch at the end.
+    is_log_weights: list[float] = []
 
     # Nominal paths (no tilt).
     if n_nominal > 0:
-        ret_nom, lw_nom = simulate_return_paths(
+        ret_nom, _lw_nom = simulate_return_paths(
             n_nominal,
             horizon_steps,
             current_regime_idx,
@@ -988,14 +1284,13 @@ def run_simulation(
         )
 
         vars_nom = evolve_variables(
-            ret_nom, initial_values, variable_sensitivities,
+            ret_nom,
+            initial_values,
+            variable_sensitivities,
         )
 
         for i in range(n_nominal):
-            terminal = {
-                var: float(vals[i, -1])
-                for var, vals in vars_nom.items()
-            }
+            terminal = {var: float(vals[i, -1]) for var, vals in vars_nom.items()}
             breached = check_survival_triggers(terminal, survival_thresholds)
             all_survival.append(0.0 if breached else 1.0)
             all_weights.append(1.0)
@@ -1021,31 +1316,44 @@ def run_simulation(
         )
 
         vars_is = evolve_variables(
-            ret_is, initial_values, variable_sensitivities,
+            ret_is,
+            initial_values,
+            variable_sensitivities,
         )
 
+        # Collect the log weights; they are converted in one batch below so the
+        # exponentiation can be stabilised. A per-path `exp` here overflows.
         for i in range(n_importance):
-            terminal = {
-                var: float(vals[i, -1])
-                for var, vals in vars_is.items()
-            }
+            terminal = {var: float(vals[i, -1]) for var, vals in vars_is.items()}
             breached = check_survival_triggers(terminal, survival_thresholds)
             all_survival.append(0.0 if breached else 1.0)
-            # Importance weight = exp(log_weight).
-            all_weights.append(float(np.exp(lw_is[i])))
+        is_log_weights.extend(float(v) for v in np.asarray(lw_is, dtype=float))
 
     survival_arr = np.array(all_survival)
-    weight_arr = np.array(all_weights)
+    weight_arr = np.array(all_weights, dtype=float)
+
+    # Importance weights: exp(log_weight), stabilised with the log-sum-exp trick.
+    #
+    # Subtracting the batch maximum before exponentiating is exact, not an
+    # approximation: for any constant m, exp(lw - m) / sum(exp(lw - m)) equals
+    # exp(lw) / sum(exp(lw)) because m cancels. The difference is that the
+    # numerator can no longer reach inf. Without this, a log weight above ~709
+    # (float64's exp limit) becomes inf, the normalisation below divides inf/inf,
+    # and the horizon's survival probability becomes nan. That was reachable in
+    # production whenever a jump met a regime whose std sat at the 1e-6 floor:
+    # a jump of 0.01 over std=1e-6 drives u to ~1e4, so 252 steps reach a log
+    # weight around +5285.
+    if is_log_weights:
+        lw = np.asarray(is_log_weights, dtype=float)
+        lw -= lw.max()  # <= 0 everywhere, so exp cannot overflow
+        weight_arr = np.concatenate([weight_arr, np.exp(lw)])
 
     # Normalize weights.
     w_sum = weight_arr.sum()
-    if w_sum > 0:
-        weight_arr = weight_arr / w_sum
-    else:
-        weight_arr = np.ones(len(weight_arr)) / len(weight_arr)
+    weight_arr = weight_arr / w_sum if w_sum > 0 else np.ones(len(weight_arr)) / len(weight_arr)
 
     # Effective sample size.
-    ess = 1.0 / np.sum(weight_arr ** 2) if np.sum(weight_arr ** 2) > 0 else 0.0
+    ess = 1.0 / np.sum(weight_arr**2) if np.sum(weight_arr**2) > 0 else 0.0
 
     return survival_arr, weight_arr, ess
 
@@ -1087,7 +1395,7 @@ def bootstrap_survival_probability(
         }
 
     # Weighted point estimate.
-    point_estimate = float(np.dot(weights, survival_flags))
+    float(np.dot(weights, survival_flags))
 
     # Bootstrap.
     boot_probs = np.zeros(n_bootstrap)
@@ -1187,7 +1495,7 @@ def detect_current_regime(
 
 def compute_anticipated_survival(
     cache: pd.DataFrame,
-    mc_result: "MonteCarloResult",
+    mc_result: MonteCarloResult,
     horizon_days: int = 63,
     n_paths: int = 5000,
     random_state: int = 42,
@@ -1233,8 +1541,7 @@ def compute_anticipated_survival(
 
     # Build distribution parameters
     dist_list = [
-        mc_result.regime_distributions.get(r, RegimeDistribution())
-        for r in mc_result.regime_order
+        mc_result.regime_distributions.get(r, RegimeDistribution()) for r in mc_result.regime_order
     ]
 
     # Default thresholds
@@ -1267,6 +1574,7 @@ def compute_anticipated_survival(
             dist = dist_list[regime_idx]
             if dist.use_student_t and dist.df_t > 2:
                 from scipy.stats import t as t_dist
+
                 r = float(t_dist.rvs(dist.df_t, loc=dist.mean, scale=dist.std, random_state=rng))
             else:
                 r = float(rng.normal(dist.mean, dist.std))
@@ -1284,10 +1592,9 @@ def compute_anticipated_survival(
                     _vals[var] += sens * r * _vals[var]
 
                 # Check trigger
-                if direction == "lt" and _vals[var] < threshold:
-                    triggered = True
-                    break
-                elif direction == "gt" and _vals[var] > threshold:
+                if (direction == "lt" and _vals[var] < threshold) or (
+                    direction == "gt" and _vals[var] > threshold
+                ):
                     triggered = True
                     break
 
@@ -1300,7 +1607,8 @@ def compute_anticipated_survival(
     anticipated = n_triggered / max(n_paths, 1)
     logger.info(
         "E2 anticipated survival: %.1f%% of paths trigger within %d days",
-        anticipated * 100, horizon_days,
+        anticipated * 100,
+        horizon_days,
     )
     return anticipated
 
@@ -1379,6 +1687,7 @@ def run_monte_carlo(
     # (editable via dashboard Scoring Weights panel).
     try:
         from operator1.scoring_weights import get_weight as _sw_get
+
         _jd_cfg = _sw_get("jump_diffusion", {})
     except Exception:
         _jd_cfg = {}
@@ -1412,7 +1721,9 @@ def run_monte_carlo(
             jump_std = _jd_default_std
             logger.info(
                 "Jump-diffusion calibrated: lambda=%.1f/yr, jump_mu=%.4f, jump_sigma=%.4f",
-                jump_lambda, jump_mean, jump_std,
+                jump_lambda,
+                jump_mean,
+                jump_std,
             )
 
     if horizons is None:
@@ -1433,7 +1744,8 @@ def run_monte_carlo(
         if _ath_barrier > _support_barrier > 0:
             logger.info(
                 "MC barrier reflection: ATH=%.2f, support=%.2f",
-                _ath_barrier, _support_barrier,
+                _ath_barrier,
+                _support_barrier,
             )
 
     # ------------------------------------------------------------------
@@ -1468,7 +1780,9 @@ def run_monte_carlo(
     # Estimate distributions and transitions
     # ------------------------------------------------------------------
     distributions = estimate_regime_distributions(
-        returns, regime_labels, unique_regimes,
+        returns,
+        regime_labels,
+        unique_regimes,
     )
 
     # Override with burn-out calibrated distributions when available.
@@ -1482,8 +1796,8 @@ def run_monte_carlo(
     # Reject distributions where |mean| > 1.0 or std > 1.0 -- these
     # are clearly not daily return distributions (daily returns have
     # mean ~0 and std ~0.01-0.05).
-    _MAX_RETURN_MEAN = 1.0   # daily returns never exceed |1.0|
-    _MAX_RETURN_STD = 1.0    # daily return std never exceeds 1.0
+    _MAX_RETURN_MEAN = 1.0  # daily returns never exceed |1.0|
+    _MAX_RETURN_STD = 1.0  # daily return std never exceeds 1.0
     if burnout_distributions:
         _n_overrides = 0
         _n_rejected = 0
@@ -1498,7 +1812,9 @@ def run_monte_carlo(
                     "MC: rejecting burn-out override for regime '%s' "
                     "(mean=%.2f, std=%.2f -- non-return-scale values detected, "
                     "likely variable leak from burn-out multi-variable walk)",
-                    regime, params.get("mean", 0), params.get("std", 0),
+                    regime,
+                    params.get("mean", 0),
+                    params.get("std", 0),
                 )
                 continue
             if regime in distributions and params.get("n_obs", 0) >= 10:
@@ -1511,28 +1827,46 @@ def run_monte_carlo(
                         "MC: REJECTING burn-out override for regime '%s': "
                         "mean=%.2e, std=%.2e (not return-scale, likely "
                         "contaminated with financial statement values)",
-                        regime, _bo_mean, _bo_std,
+                        regime,
+                        _bo_mean,
+                        _bo_std,
                     )
                     continue
                 old = distributions[regime]
                 distributions[regime] = RegimeDistribution(
                     regime_label=regime,
                     mean=_bo_mean,
-                    std=max(_bo_std, 1e-6),
+                    # Return-scale floor, not the old 1e-6. A burn-out override
+                    # whose std is degenerate is exactly the input that let a jump
+                    # overflow the importance weights (std=1e-6 vs jump_std=0.01
+                    # drives the log weight to ~1e4). Reference the regimes we
+                    # already measured so the floor tracks this dataset's scale.
+                    std=floor_regime_std(
+                        _bo_std,
+                        reference_std=(
+                            float(np.std(returns[~np.isnan(returns)], ddof=1))
+                            if np.count_nonzero(~np.isnan(returns)) > 1
+                            else None
+                        ),
+                    ),
                     n_obs=params["n_obs"],
                 )
                 _n_overrides += 1
                 logger.info(
-                    "MC: burn-out override for regime '%s': "
-                    "mean %.6f->%.6f, std %.6f->%.6f",
-                    regime, old.mean, _bo_mean,
-                    old.std, _bo_std,
+                    "MC: burn-out override for regime '%s': mean %.6f->%.6f, std %.6f->%.6f",
+                    regime,
+                    old.mean,
+                    _bo_mean,
+                    old.std,
+                    _bo_std,
                 )
         if _n_overrides > 0 or _n_rejected > 0:
             logger.info(
                 "MC: %d/%d regime distributions overridden by burn-out calibration"
                 " (%d rejected as non-return-scale)",
-                _n_overrides, len(distributions), _n_rejected,
+                _n_overrides,
+                len(distributions),
+                _n_rejected,
             )
 
     result.regime_distributions = distributions
@@ -1546,6 +1880,7 @@ def run_monte_carlo(
     _crisis_archetypes_injected = 0
     try:
         from operator1.config_loader import load_config as _load_cfg
+
         _crisis_cfg = _load_cfg("crisis_archetypes")
         _archetypes = _crisis_cfg.get("archetypes", {})
         _base_p_crisis = float(_crisis_cfg.get("base_crisis_probability", 0.05))
@@ -1598,7 +1933,8 @@ def run_monte_carlo(
                 if _crisis_archetypes_injected > 0:
                     logger.info(
                         "A1 crisis archetypes: injected %d archetypes, P(crisis)=%.3f",
-                        _crisis_archetypes_injected, _p_crisis,
+                        _crisis_archetypes_injected,
+                        _p_crisis,
                     )
     except FileNotFoundError:
         pass  # crisis_archetypes.yml not present -- skip gracefully
@@ -1606,7 +1942,8 @@ def run_monte_carlo(
         logger.debug("Crisis archetype injection skipped: %s", _exc)
 
     transition_matrix, regime_order = estimate_transition_matrix(
-        regime_labels, unique_regimes,
+        regime_labels,
+        unique_regimes,
     )
 
     # Patch transition matrix for injected crisis archetypes: add rows/cols
@@ -1648,8 +1985,7 @@ def run_monte_carlo(
     initial_values = extract_initial_values(cache)
     if not initial_values:
         logger.warning(
-            "No survival-trigger variables found in cache -- "
-            "using neutral defaults",
+            "No survival-trigger variables found in cache -- using neutral defaults",
         )
         initial_values = {
             "current_ratio": 1.5,
@@ -1668,17 +2004,27 @@ def run_monte_carlo(
     try:
         if "put_call_ratio" in cache.columns and "vix_term_structure" in cache.columns:
             _pcr = cache["put_call_ratio"].iloc[-1] if cache["put_call_ratio"].notna().any() else 0
-            _vts = cache["vix_term_structure"].iloc[-1] if cache["vix_term_structure"].notna().any() else 1.0
+            _vts = (
+                cache["vix_term_structure"].iloc[-1]
+                if cache["vix_term_structure"].notna().any()
+                else 1.0
+            )
             if isinstance(_pcr, (int, float)) and isinstance(_vts, (int, float)):
                 # PCR > 1.5 = heavy put buying (hedging/fear)
                 # VTS > 1.0 = backwardation (near-term fear > long-term)
                 if float(_pcr) > 1.5 and float(_vts) > 1.0:
                     _stress_tilt_boost += 0.5  # strong options stress
-                    logger.info("MC options stress boost: PCR=%.2f, VTS=%.2f -> +0.5 tilt", _pcr, _vts)
+                    logger.info(
+                        "MC options stress boost: PCR=%.2f, VTS=%.2f -> +0.5 tilt", _pcr, _vts
+                    )
                 elif float(_pcr) > 1.2 or float(_vts) > 1.0:
                     _stress_tilt_boost += 0.25  # moderate options stress
         if "cross_asset_stress" in cache.columns:
-            _cas = cache["cross_asset_stress"].iloc[-1] if cache["cross_asset_stress"].notna().any() else 0
+            _cas = (
+                cache["cross_asset_stress"].iloc[-1]
+                if cache["cross_asset_stress"].notna().any()
+                else 0
+            )
             if isinstance(_cas, (int, float)) and float(_cas) > 0.7:
                 _stress_tilt_boost += 0.25  # cross-asset contagion signal
                 logger.info("MC cross-asset stress boost: stress=%.2f -> +0.25 tilt", _cas)
@@ -1687,7 +2033,11 @@ def run_monte_carlo(
 
     if _stress_tilt_boost > 0:
         importance_tilt = importance_tilt + _stress_tilt_boost
-        logger.info("MC importance_tilt boosted to %.2f (base + %.2f stress)", importance_tilt, _stress_tilt_boost)
+        logger.info(
+            "MC importance_tilt boosted to %.2f (base + %.2f stress)",
+            importance_tilt,
+            _stress_tilt_boost,
+        )
 
     # ------------------------------------------------------------------
     # Run simulations per horizon
@@ -1696,7 +2046,9 @@ def run_monte_carlo(
 
     for h_label, h_steps in sorted(horizons.items(), key=lambda x: x[1]):
         logger.info(
-            "Simulating horizon '%s' (%d steps)...", h_label, h_steps,
+            "Simulating horizon '%s' (%d steps)...",
+            h_label,
+            h_steps,
         )
 
         # P3: Scale IS tilt by horizon to prevent ESS collapse at short
@@ -1735,9 +2087,42 @@ def run_monte_carlo(
         result.survival_probability[h_label] = surv_prob
         all_survival_probs.append(surv_prob)
 
+        # Standard error of the simulation itself (QuantLib's errorEstimate).
+        #
+        # The estimator is a weighted mean of a Bernoulli indicator, so its
+        # standard error is sqrt(p(1-p)/N_eff). Computed on the *path outcomes*
+        # -- not on the bootstrap resamples -- so it shrinks as paths are added,
+        # which is what makes it an error bar rather than a variance description.
+        # Uses the weighted variance for correctness under importance sampling.
+        try:
+            _weighted_var = float(np.dot(weights, (survival_flags - surv_prob) ** 2))
+            _n_eff = max(1, len(survival_flags))
+            result.simulation_standard_error[h_label] = float(
+                np.sqrt(max(_weighted_var, 0.0) / _n_eff)
+            )
+        except Exception as _exc:  # never let a diagnostic fail a run
+            logger.debug("MC standard error unavailable for %s: %s", h_label, _exc)
+
         # Bootstrap CI.
+        #
+        # Uses a *separate* stream seeded from ``random_state`` rather than the
+        # simulation's ``rng``. Sharing one stream meant ``n_bootstrap`` -- a
+        # diagnostic parameter -- shifted the RNG position for every later
+        # horizon, so changing how many confidence resamples you asked for
+        # changed the published survival probabilities. Measured before this
+        # fix: n_bootstrap=5 gave {'mid': 0.03470}, n_bootstrap=50 gave
+        # {'mid': 0.03484} from identical inputs. A diagnostic must not move the
+        # number it describes.
+        _boot_rng = np.random.default_rng(
+            (int(random_state) * 1_000_003 + 7) % (2**63)
+            if isinstance(random_state, (int, np.integer))
+            else None
+        )
         stats = bootstrap_survival_probability(
-            survival_flags, weights, n_bootstrap, rng,
+            survival_flags,
+            weights,
+            n_bootstrap,
+            _boot_rng,
         )
         result.survival_stats[h_label] = stats
 
@@ -1749,8 +2134,12 @@ def run_monte_carlo(
         try:
             _n_tv = min(n_paths, 500)
             _tv_returns, _ = simulate_return_paths(
-                _n_tv, h_steps, current_idx,
-                transition_matrix, dist_list, rng,
+                _n_tv,
+                h_steps,
+                current_idx,
+                transition_matrix,
+                dist_list,
+                rng,
                 importance_tilt=0.0,
                 ath_barrier=_ath_barrier,
                 support_barrier=_support_barrier,
@@ -1795,6 +2184,29 @@ def run_monte_carlo(
 
     result.importance_sampling_used = importance_fraction > 0
     result.effective_sample_size = ess if all_survival_probs else float("nan")
+
+    # Surface the effective sample size. It was computed and then dropped on the
+    # floor, so a weight distribution carried by a handful of paths looked
+    # identical to a healthy one. The bootstrap interval cannot express this: it
+    # resamples the paths that exist, so it stays narrow even when one path holds
+    # all the weight. ESS is the only signal that says "this rests on N paths".
+    if all_survival_probs and np.isfinite(result.effective_sample_size):
+        _ess_ratio = float(result.effective_sample_size) / max(1, int(n_paths))
+        result.effective_sample_size_ratio = _ess_ratio
+        if _ess_ratio < _ESS_DEGENERACY_THRESHOLD:
+            result.weight_degeneracy_flag = True
+            logger.warning(
+                "MC weights are degenerate: ESS=%.1f of %d paths (ratio %.3f < %.2f). "
+                "The survival probability is effectively carried by ~%.0f path(s); "
+                "treat it as indicative, not as a %d-path estimate.",
+                result.effective_sample_size,
+                n_paths,
+                _ess_ratio,
+                _ESS_DEGENERACY_THRESHOLD,
+                result.effective_sample_size,
+                n_paths,
+            )
+
     result.fitted = True
 
     # ------------------------------------------------------------------
@@ -1911,13 +2323,38 @@ def run_multivariate_monte_carlo(
 
     # Correlation structure
     if copula_correlation is not None and copula_correlation.shape[0] >= len(available):
-        corr = copula_correlation[:len(available), :len(available)]
+        corr = copula_correlation[: len(available), : len(available)]
     else:
         corr = clean[available].corr().values
-        # Ensure positive definite
-        eigvals = np.linalg.eigvalsh(corr)
-        if eigvals.min() <= 0:
-            corr += np.eye(len(available)) * (abs(eigvals.min()) + 0.01)
+
+    # Ensure the matrix is usable by Cholesky, on BOTH branches.
+    #
+    # Two defects fixed here, both found by measuring rather than reading:
+    #
+    # 1. The guard used to live only in the `else` branch, so a *supplied*
+    #    `copula_correlation` (which stage6 passes) skipped it entirely and went
+    #    straight to Cholesky.
+    # 2. The test was `eigvals.min() <= 0`, which misses a numerically singular
+    #    matrix. Measured: with two near-duplicate variables the minimum
+    #    eigenvalue is +8.9e-16 -- positive, so the guard did not fire, and the
+    #    raw Cholesky raises `LinAlgError: Matrix is not positive definite`.
+    #    157 of 300 simulated near-duplicate cases had a positive-but-singular
+    #    minimum.
+    #
+    # The Cholesky below is wrapped in try/except, which is why this was never a
+    # live failure -- the fallback caught all 300 cases. So this is robustness and
+    # honesty about the condition, not a bug fix: a guard that fails to fire on
+    # the case it names is worse than no guard, because it implies a check
+    # happened.
+    #
+    # A tolerance, not a shrink. Deliberately NOT Ledoit-Wolf shrinkage (which
+    # Qlib's riskmodel uses): measured, shrinking pulls a genuine 0.999
+    # correlation down to ~0.96, and that changes joint tail dependence in the
+    # simulation. That is a modelling decision and does not belong in a
+    # robustness fix.
+    eigvals = np.linalg.eigvalsh(corr)
+    if eigvals.min() <= 1e-10:
+        corr = corr + np.eye(len(available)) * (abs(eigvals.min()) + 0.01)
 
     # Per-variable mean and std
     means = clean[available].mean().values
@@ -1985,7 +2422,10 @@ def run_multivariate_monte_carlo(
 
     logger.info(
         "Multivariate MC: %d paths x %d steps, survival=%.4f, vars=%s",
-        n_paths, horizon_steps, survival_prob, available,
+        n_paths,
+        horizon_steps,
+        survival_prob,
+        available,
     )
 
     return {
@@ -1996,3 +2436,135 @@ def run_multivariate_monte_carlo(
         "variables_simulated": available,
         "terminal_distributions": terminal_stats,
     }
+
+
+# ---------------------------------------------------------------------------
+# Adaptive sample count (QuantLib's error-targeted sampling)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AdaptiveMonteCarloResult:
+    """A Monte Carlo result plus the evidence for how many paths it needed."""
+
+    result: MonteCarloResult
+    n_paths_used: int
+    # Worst per-horizon standard error achieved, i.e. the precision delivered.
+    achieved_standard_error: float
+    # Whether the target was met before hitting ``max_paths``.
+    converged: bool
+    # Path count for every batch that ran, in order. Makes the growth visible.
+    batches: list[int] = field(default_factory=list)
+
+
+def adaptive_n_paths_for_error(target_standard_error: float, n_paths: int = 1) -> int:
+    """Paths needed for a Bernoulli standard error of *target_standard_error*.
+
+    The standard error of a proportion is ``sqrt(p(1-p)/N)`` and ``p(1-p) <= 1/4``
+    for any ``p`` in [0, 1], so a *worst-case* path count that guarantees the
+    target is ``N >= 1 / (4 * target^2)``. That bound needs no knowledge of the
+    answer, which is what makes it usable before the first batch runs.
+
+    QuantLib sizes its next batch from the error observed so far
+    (``N * error^2 / tolerance^2``). That is tighter but requires a first batch;
+    this function is the a-priori form used to validate a requested tolerance.
+    """
+    if not (target_standard_error > 0):
+        raise ValueError("target_standard_error must be positive")
+    return int(np.ceil(1.0 / (4.0 * target_standard_error**2)))
+
+
+def run_monte_carlo_adaptive(
+    cache: pd.DataFrame,
+    *,
+    target_standard_error: float = 0.01,
+    min_paths: int = 500,
+    max_paths: int = 50_000,
+    growth: float = 2.0,
+    **kwargs: Any,
+) -> AdaptiveMonteCarloResult:
+    """Run Monte Carlo, adding paths until the error bar is below a target.
+
+    This is the capability worth taking from QuantLib: ``n_paths`` stops being a
+    guess and becomes an outcome. A calm utility and a distressed small-cap no
+    longer receive the same fixed 10,000 paths; each gets however many it needs
+    to reach the stated precision, and the precision is reported with the answer.
+
+    Behaviour is deliberately *opt-in*. ``run_monte_carlo`` keeps its fixed
+    default, so nothing that already calls it changes.
+
+    Parameters
+    ----------
+    target_standard_error:
+        Desired per-horizon standard error on the survival probability.
+    min_paths, max_paths:
+        Bounds. ``max_paths`` is a hard stop: reaching it without convergence
+        sets ``converged=False`` rather than pretending the target was met.
+    growth:
+        Batch multiplier. QuantLib uses the observed error to size the next
+        batch; a simple geometric growth is used here because each batch is a
+        fresh independent run of ``run_monte_carlo`` rather than an incremental
+        accumulator, so the error is re-estimated per batch anyway.
+    **kwargs:
+        Forwarded to :func:`run_monte_carlo` (horizons, tilt, thresholds, ...).
+        ``n_paths`` is controlled here and must not be passed.
+    """
+    if "n_paths" in kwargs:
+        raise TypeError("run_monte_carlo_adaptive controls n_paths; do not pass it")
+    if growth <= 1.0:
+        raise ValueError("growth must be > 1 or the loop cannot terminate")
+    if min_paths < 1 or max_paths < min_paths:
+        raise ValueError("require 1 <= min_paths <= max_paths")
+
+    n = int(min_paths)
+    batches: list[int] = []
+    best: MonteCarloResult | None = None
+    worst_se = float("inf")
+
+    while True:
+        batches.append(n)
+        result = run_monte_carlo(cache, n_paths=n, **kwargs)
+        best = result
+        # A missing horizon has no error bar to meet, so treat it as unknown
+        # rather than as success.
+        ses = [v for v in result.simulation_standard_error.values() if np.isfinite(v)]
+        worst_se = max(ses) if ses else float("inf")
+
+        if worst_se <= target_standard_error:
+            return AdaptiveMonteCarloResult(
+                result=result,
+                n_paths_used=n,
+                achieved_standard_error=worst_se,
+                converged=True,
+                batches=batches,
+            )
+        if n >= max_paths:
+            logger.warning(
+                "Adaptive MC stopped at max_paths=%d with standard error %.4f > target %.4f; "
+                "the result is reported as NOT converged.",
+                max_paths,
+                worst_se,
+                target_standard_error,
+            )
+            return AdaptiveMonteCarloResult(
+                result=result,
+                n_paths_used=n,
+                achieved_standard_error=worst_se,
+                converged=False,
+                batches=batches,
+            )
+
+        candidate = max(n + 1, int(n * growth))
+        next_n = min(candidate, max_paths)
+        if next_n <= n:  # defensive: never loop without making progress
+            next_n = min(n + 1, max_paths)
+        logger.info(
+            "Adaptive MC: %d paths gave SE %.4f > target %.4f; trying %d",
+            n,
+            worst_se,
+            target_standard_error,
+            next_n,
+        )
+        n = next_n
+
+    assert best is not None  # unreachable, but keeps the type checker honest

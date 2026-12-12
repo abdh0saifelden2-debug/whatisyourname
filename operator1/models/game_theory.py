@@ -73,9 +73,7 @@ class CournotResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "equilibrium_shares": {
-                k: round(v, 4) for k, v in self.equilibrium_shares.items()
-            },
+            "equilibrium_shares": {k: round(v, 4) for k, v in self.equilibrium_shares.items()},
             "equilibrium_price": round(self.equilibrium_price, 4),
             "target_equilibrium_profit": round(self.target_equilibrium_profit, 2),
             "target_has_quantity_advantage": self.target_has_quantity_advantage,
@@ -152,8 +150,11 @@ def _extract_competitor_profiles(
 
     Uses the latest available values from each entity's daily cache.
     """
+
     def _profile_from_cache(
-        cache: pd.DataFrame, name: str, isin: str = "",
+        cache: pd.DataFrame,
+        name: str,
+        isin: str = "",
     ) -> CompetitorProfile:
         if cache.empty:
             return CompetitorProfile(name=name, isin=isin)
@@ -181,7 +182,7 @@ def _extract_competitor_profiles(
     ]
 
     # Compute market shares from revenue
-    all_entities = [target] + competitors
+    all_entities = [target, *competitors]
     total_rev = sum(e.revenue for e in all_entities)
     if total_rev > 0:
         for e in all_entities:
@@ -206,7 +207,7 @@ def _cournot_analysis(
     - Each firm's equilibrium quantity: q_i = (a - c_i) / (b * (N+1))
     - where c_i is firm i's marginal cost.
     """
-    all_firms = [target] + competitors
+    all_firms = [target, *competitors]
     n = len(all_firms)
 
     if n < 2 or target.revenue <= 0:
@@ -214,7 +215,6 @@ def _cournot_analysis(
 
     # Estimate demand parameters from observed data
     total_revenue = sum(f.revenue for f in all_firms)
-    avg_price_proxy = total_revenue / n  # crude proxy
 
     # Marginal cost proxies (from operating margins)
     costs = []
@@ -274,7 +274,7 @@ def _stackelberg_analysis(
     - Revenue rank (larger = more likely leader)
     - Margin advantage (higher margins = pricing power)
     """
-    all_firms = [target] + competitors
+    all_firms = [target, *competitors]
     n = len(all_firms)
 
     if n < 2:
@@ -282,15 +282,11 @@ def _stackelberg_analysis(
 
     # Rank by market cap (descending)
     sorted_by_cap = sorted(all_firms, key=lambda f: f.market_cap, reverse=True)
-    cap_rank = next(
-        (i + 1 for i, f in enumerate(sorted_by_cap) if f is target), n
-    )
+    cap_rank = next((i + 1 for i, f in enumerate(sorted_by_cap) if f is target), n)
 
     # Rank by revenue (descending)
     sorted_by_rev = sorted(all_firms, key=lambda f: f.revenue, reverse=True)
-    rev_rank = next(
-        (i + 1 for i, f in enumerate(sorted_by_rev) if f is target), n
-    )
+    rev_rank = next((i + 1 for i, f in enumerate(sorted_by_rev) if f is target), n)
 
     # Margin advantage vs median
     competitor_margins = [f.operating_margin for f in competitors if f.operating_margin]
@@ -339,10 +335,7 @@ def _competitive_pressure(
     count_pressure = 1.0 - 1.0 / (1.0 + n / 5.0)
 
     # Factor 2: market share (lower = more pressure)
-    if target.market_share > 0:
-        share_pressure = 1.0 - min(1.0, target.market_share * 3)  # normalize
-    else:
-        share_pressure = 0.5
+    share_pressure = 1.0 - min(1.0, target.market_share * 3) if target.market_share > 0 else 0.5
 
     # Factor 3: margin comparison
     comp_margins = [c.operating_margin for c in competitors if c.operating_margin]
@@ -380,7 +373,7 @@ def _classify_market(
     competitors: list[CompetitorProfile],
 ) -> tuple[float, str]:
     """Compute CR4 and classify market structure."""
-    all_firms = [target] + competitors
+    all_firms = [target, *competitors]
     shares = sorted([f.market_share for f in all_firms], reverse=True)
 
     cr4 = sum(shares[:4]) if len(shares) >= 4 else sum(shares)
@@ -427,7 +420,9 @@ def analyze_competitive_dynamics(
 
     try:
         target, competitors = _extract_competitor_profiles(
-            target_cache, competitor_caches, target_name,
+            target_cache,
+            competitor_caches,
+            target_name,
         )
 
         if not competitors:

@@ -21,17 +21,18 @@ All other Tier 2 markets have filing discoverers wired in.
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
-from datetime import date, timedelta
-from typing import Any, Protocol, runtime_checkable
+from datetime import UTC, date, timedelta
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
 import requests
 
-from operator1.http_utils import cached_get, HTTPError
+from operator1.http_utils import cached_get
 
 logger = logging.getLogger(__name__)
 
@@ -40,18 +41,19 @@ logger = logging.getLogger(__name__)
 # Data classes
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class FilingMetadata:
     """Metadata for a single discovered filing."""
 
     title: str
-    filing_date: str = ""       # ISO date when published by the exchange
-    report_date: str = ""       # fiscal period end date (if parseable)
-    document_url: str = ""      # URL to download the document
-    document_format: str = ""   # pdf, html, ixbrl
-    filing_type: str = ""       # annual, interim, quarterly
+    filing_date: str = ""  # ISO date when published by the exchange
+    report_date: str = ""  # fiscal period end date (if parseable)
+    document_url: str = ""  # URL to download the document
+    document_format: str = ""  # pdf, html, ixbrl
+    filing_type: str = ""  # annual, interim, quarterly
     market_id: str = ""
-    attachment_id: str = ""     # exchange-specific document key
+    attachment_id: str = ""  # exchange-specific document key
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -84,6 +86,7 @@ class FilingDiscovery:
 # ---------------------------------------------------------------------------
 # Protocol
 # ---------------------------------------------------------------------------
+
 
 @runtime_checkable
 class FilingDiscoverer(Protocol):
@@ -152,9 +155,18 @@ def _parse_bse_report_date(subject: str) -> str:
     ]
 
     months = {
-        "january": "01", "february": "02", "march": "03", "april": "04",
-        "may": "05", "june": "06", "july": "07", "august": "08",
-        "september": "09", "october": "10", "november": "11", "december": "12",
+        "january": "01",
+        "february": "02",
+        "march": "03",
+        "april": "04",
+        "may": "05",
+        "june": "06",
+        "july": "07",
+        "august": "08",
+        "september": "09",
+        "october": "10",
+        "november": "11",
+        "december": "12",
     }
 
     for pattern in patterns:
@@ -201,8 +213,8 @@ class BSEFilingDiscoverer:
     """
 
     # BSE announcement categories for different filing types
-    _FINANCIAL_CATS = ["Result"]
-    _SHAREHOLDING_CATS = ["Shareholding", "Corp. Governance"]
+    _FINANCIAL_CATS: ClassVar[list[str]] = ["Result"]
+    _SHAREHOLDING_CATS: ClassVar[list[str]] = ["Shareholding", "Corp. Governance"]
 
     def discover_filings(
         self,
@@ -263,6 +275,12 @@ class BSEFilingDiscoverer:
 
             table = data.get("Table", [])
             if not table:
+                # Record the empty result rather than silently continuing: the
+                # ASX (line ~496) and SGX (line ~865) discoverers both surface a
+                # "nothing found" signal, and without it an empty API response is
+                # indistinguishable from a category that was never queried.
+                if len(str_cats) == 1:
+                    result.errors.append("No BSE filings found")
                 continue
 
             for item in table:
@@ -274,12 +292,7 @@ class BSEFilingDiscoverer:
                     continue
 
                 # Parse filing date from NEWS_DT (ISO timestamp)
-                filing_date = ""
-                if news_dt:
-                    try:
-                        filing_date = news_dt[:10]  # "2026-01-16T19:07:13" -> "2026-01-16"
-                    except Exception:
-                        pass
+                filing_date = news_dt[:10] if news_dt else ""
 
                 report_date = _parse_bse_report_date(subject)
                 # Classify as shareholding if from a shareholding category
@@ -303,8 +316,10 @@ class BSEFilingDiscoverer:
 
         logger.info(
             "BSE discovery for %s: found %d filings (%d annual, %d quarterly)",
-            ticker, len(result.filings),
-            len(result.annual_filings()), len(result.quarterly_filings()),
+            ticker,
+            len(result.filings),
+            len(result.annual_filings()),
+            len(result.quarterly_filings()),
         )
         return result
 
@@ -321,13 +336,12 @@ class BSEFilingDiscoverer:
         resp.raise_for_status()
 
         if resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}"
-            )
+            raise ValueError(f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}")
 
         logger.info(
             "Downloaded BSE filing: %s (%d bytes)",
-            filing.title[:60], len(resp.content),
+            filing.title[:60],
+            len(resp.content),
         )
         return resp.content
 
@@ -372,10 +386,14 @@ class ASXFilingDiscoverer:
     """
 
     # Shareholding headline keywords
-    _SHAREHOLDING_KEYWORDS = [
-        "substantial holder", "substantial shareholder",
-        "ceasing to be a substantial", "becoming a substantial",
-        "appendix 3y", "director interest", "change of director",
+    _SHAREHOLDING_KEYWORDS: ClassVar[list[str]] = [
+        "substantial holder",
+        "substantial shareholder",
+        "ceasing to be a substantial",
+        "becoming a substantial",
+        "appendix 3y",
+        "director interest",
+        "change of director",
     ]
 
     def _resolve_xid(self, ticker: str) -> str:
@@ -501,22 +519,23 @@ class ASXFilingDiscoverer:
             lower_headline = headline.lower()
 
             # Check if this is a shareholding filing
-            is_shareholding = any(
-                kw in lower_headline for kw in self._SHAREHOLDING_KEYWORDS
-            )
+            is_shareholding = any(kw in lower_headline for kw in self._SHAREHOLDING_KEYWORDS)
 
             # Check if this is a financial filing
-            is_financial = (
-                ann_type in _ASX_FINANCIAL_TYPES
-                or any(kw in lower_headline for kw in
-                       ["annual report", "half year", "financial result",
-                        "preliminary final", "appendix 4d", "appendix 4e"])
+            is_financial = ann_type in _ASX_FINANCIAL_TYPES or any(
+                kw in lower_headline
+                for kw in [
+                    "annual report",
+                    "half year",
+                    "financial result",
+                    "preliminary final",
+                    "appendix 4d",
+                    "appendix 4e",
+                ]
             )
 
             # Filter based on requested categories
-            if is_shareholding and want_shareholding:
-                pass  # include
-            elif is_financial and want_financial:
+            if (is_shareholding and want_shareholding) or (is_financial and want_financial):
                 pass  # include
             else:
                 continue
@@ -524,10 +543,8 @@ class ASXFilingDiscoverer:
             # Parse date
             filing_date = ""
             if ann_date:
-                try:
+                with contextlib.suppress(Exception):
                     filing_date = ann_date[:10]
-                except Exception:
-                    pass
 
             if filing_date and filing_date < cutoff.isoformat():
                 continue
@@ -537,7 +554,11 @@ class ASXFilingDiscoverer:
                 filing_type = "shareholding"
             elif "annual" in lower_headline or "appendix 4e" in lower_headline:
                 filing_type = "annual"
-            elif "half year" in lower_headline or "appendix 4d" in lower_headline or lower_headline.startswith("hy"):
+            elif (
+                "half year" in lower_headline
+                or "appendix 4d" in lower_headline
+                or lower_headline.startswith("hy")
+            ):
                 filing_type = "interim"
             else:
                 filing_type = "quarterly"
@@ -561,8 +582,10 @@ class ASXFilingDiscoverer:
 
         logger.info(
             "ASX discovery for %s: found %d filings (%d annual, %d interim)",
-            ticker, len(result.filings),
-            len(result.annual_filings()), len(result.quarterly_filings()),
+            ticker,
+            len(result.filings),
+            len(result.annual_filings()),
+            len(result.quarterly_filings()),
         )
         return result
 
@@ -588,13 +611,12 @@ class ASXFilingDiscoverer:
         resp.raise_for_status()
 
         if resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}"
-            )
+            raise ValueError(f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}")
 
         logger.info(
             "Downloaded ASX filing: %s (%d bytes)",
-            filing.title[:60], len(resp.content),
+            filing.title[:60],
+            len(resp.content),
         )
         return resp.content
 
@@ -623,9 +645,18 @@ def _parse_hkex_report_date(title: str) -> str:
         r"[Ee]nded\s+(\w+)\s+(\d{1,2}),?\s+(\d{4})",
     ]
     months = {
-        "january": "01", "february": "02", "march": "03", "april": "04",
-        "may": "05", "june": "06", "july": "07", "august": "08",
-        "september": "09", "october": "10", "november": "11", "december": "12",
+        "january": "01",
+        "february": "02",
+        "march": "03",
+        "april": "04",
+        "may": "05",
+        "june": "06",
+        "july": "07",
+        "august": "08",
+        "september": "09",
+        "october": "10",
+        "november": "11",
+        "december": "12",
     }
     for pattern in patterns:
         match = re.search(pattern, title, re.IGNORECASE)
@@ -687,23 +718,28 @@ class HKEXFilingDiscoverer:
 
         try:
             from operator1.clients.hkex_scraper import HKEXScraper
+
             scraper = HKEXScraper()
             filings = scraper.search_filings(code, years=years)
             if filings:
                 for f in filings:
-                    result.filings.append(FilingMetadata(
-                        title=f.title,
-                        filing_date=f.release_date,
-                        report_date=f.report_date,
-                        document_url=f.document_url,
-                        document_format=f.document_format,
-                        filing_type=f.filing_type,
-                        market_id="hk_hkex",
-                    ))
+                    result.filings.append(
+                        FilingMetadata(
+                            title=f.title,
+                            filing_date=f.release_date,
+                            report_date=f.report_date,
+                            document_url=f.document_url,
+                            document_format=f.document_format,
+                            filing_type=f.filing_type,
+                            market_id="hk_hkex",
+                        )
+                    )
                 logger.info(
                     "HKEX discovery for %s: %d filings (%d annual, %d interim)",
-                    code, len(result.filings),
-                    len(result.annual_filings()), len(result.quarterly_filings()),
+                    code,
+                    len(result.filings),
+                    len(result.annual_filings()),
+                    len(result.quarterly_filings()),
                 )
             else:
                 logger.info("HKEX discovery for %s: no filings found", code)
@@ -737,13 +773,12 @@ class HKEXFilingDiscoverer:
         # Excel files start with PK (ZIP signature).
         fmt = (filing.document_format or "").lower()
         if fmt == "pdf" and resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}"
-            )
+            raise ValueError(f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}")
 
         logger.info(
             "Downloaded HKEX filing: %s (%d bytes)",
-            filing.title[:60], len(resp.content),
+            filing.title[:60],
+            len(resp.content),
         )
         return resp.content
 
@@ -792,6 +827,7 @@ class SGXFilingDiscoverer:
         """
         try:
             from operator1.clients.sg_sgx import _get_securities_directory, _search_securities
+
             directory = _get_securities_directory()
             if directory:
                 matches = _search_securities(ticker, directory, max_results=1)
@@ -834,24 +870,23 @@ class SGXFilingDiscoverer:
             return result
 
         items = data.get("data", [])
-        if not items:
-            # Try with the raw ticker as company name
-            if company_name != ticker:
-                try:
-                    resp2 = requests.get(
-                        _SGX_REPORTS_URL,
-                        params={
-                            "companyname": ticker,
-                            "pagestart": "0",
-                            "pagesize": "50",
-                        },
-                        headers=_SGX_ANN_HEADERS,
-                        timeout=30,
-                    )
-                    resp2.raise_for_status()
-                    items = resp2.json().get("data", [])
-                except Exception:
-                    pass
+        if not items and company_name != ticker:
+            # Retry with the raw ticker as company name
+            try:
+                resp2 = requests.get(
+                    _SGX_REPORTS_URL,
+                    params={
+                        "companyname": ticker,
+                        "pagestart": "0",
+                        "pagesize": "50",
+                    },
+                    headers=_SGX_ANN_HEADERS,
+                    timeout=30,
+                )
+                resp2.raise_for_status()
+                items = resp2.json().get("data", [])
+            except Exception:
+                pass
 
         if not items:
             result.errors.append(f"No financial reports found on SGX for {company_name}")
@@ -908,8 +943,11 @@ class SGXFilingDiscoverer:
 
         logger.info(
             "SGX discovery for %s (%s): found %d filings (%d annual, %d interim)",
-            ticker, company_name, len(result.filings),
-            len(result.annual_filings()), len(result.quarterly_filings()),
+            ticker,
+            company_name,
+            len(result.filings),
+            len(result.annual_filings()),
+            len(result.quarterly_filings()),
         )
         return result
 
@@ -935,26 +973,25 @@ class SGXFilingDiscoverer:
         if resp.content[:4] == b"%PDF":
             logger.info(
                 "Downloaded SGX filing (direct PDF): %s (%d bytes)",
-                filing.title[:60], len(resp.content),
+                filing.title[:60],
+                len(resp.content),
             )
             return resp.content
 
         # Step 2: Parse HTML page for PDF links
         try:
             from bs4 import BeautifulSoup
+
             soup = BeautifulSoup(resp.text, "html.parser")
             pdf_links = [
-                a["href"] for a in soup.find_all("a", href=True)
-                if a["href"].endswith(".pdf")
+                a["href"] for a in soup.find_all("a", href=True) if a["href"].endswith(".pdf")
             ]
         except ImportError:
             # Fallback: regex extraction if BeautifulSoup unavailable
             pdf_links = re.findall(r'href="([^"]+\.pdf)"', resp.text)
 
         if not pdf_links:
-            raise ValueError(
-                f"No PDF links found on document page: {filing.document_url}"
-            )
+            raise ValueError(f"No PDF links found on document page: {filing.document_url}")
 
         # Step 3: Download the first PDF
         pdf_url = pdf_links[0]
@@ -971,7 +1008,9 @@ class SGXFilingDiscoverer:
 
         logger.info(
             "Downloaded SGX filing: %s (%d bytes, from %s)",
-            filing.title[:60], len(pdf_resp.content), pdf_url.split("/")[-1],
+            filing.title[:60],
+            len(pdf_resp.content),
+            pdf_url.split("/")[-1],
         )
         return pdf_resp.content
 
@@ -1134,6 +1173,7 @@ class SEDARFilingDiscoverer:
 
         # Extract session-specific form action URL
         import re as _re
+
         match = _re.search(
             r'action="(https://www\.sedarplus\.ca/csa-party/viewInstance/update\.html\?id=[^"]+)"',
             resp.text,
@@ -1190,6 +1230,7 @@ class SEDARFilingDiscoverer:
             # Parse results with BeautifulSoup
             try:
                 from bs4 import BeautifulSoup
+
                 soup = BeautifulSoup(resp.text, "html.parser")
                 self._parse_results(soup, result, filing_type_label)
             except ImportError:
@@ -1202,8 +1243,10 @@ class SEDARFilingDiscoverer:
 
         logger.info(
             "SEDAR+ discovery for %s: found %d filings (%d annual, %d interim)",
-            ticker, len(result.filings),
-            len(result.annual_filings()), len(result.quarterly_filings()),
+            ticker,
+            len(result.filings),
+            len(result.annual_filings()),
+            len(result.quarterly_filings()),
         )
         return result
 
@@ -1242,18 +1285,29 @@ class SEDARFilingDiscoverer:
                 if entity_div:
                     entity_name = entity_div.get_text(strip=True)
                 date_div = parent_block.find(
-                    "div", class_=lambda c: c and "SubmissionDate" in str(c) and "Attribute" in str(c)
+                    "div",
+                    class_=lambda c: c and "SubmissionDate" in str(c) and "Attribute" in str(c),
                 )
                 if date_div:
                     date_text = date_div.get_text(strip=True)
                     # Parse "16 Mar 2026 11:05 EDT" -> "2026-03-16"
                     import re as _re
+
                     dm = _re.search(r"(\d{1,2})\s+(\w{3})\s+(\d{4})", date_text)
                     if dm:
                         _months = {
-                            "Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04",
-                            "May": "05", "Jun": "06", "Jul": "07", "Aug": "08",
-                            "Sep": "09", "Oct": "10", "Nov": "11", "Dec": "12",
+                            "Jan": "01",
+                            "Feb": "02",
+                            "Mar": "03",
+                            "Apr": "04",
+                            "May": "05",
+                            "Jun": "06",
+                            "Jul": "07",
+                            "Aug": "08",
+                            "Sep": "09",
+                            "Oct": "10",
+                            "Nov": "11",
+                            "Dec": "12",
                         }
                         mon = _months.get(dm.group(2), "01")
                         filing_date_str = f"{dm.group(3)}-{mon}-{int(dm.group(1)):02d}"
@@ -1290,13 +1344,12 @@ class SEDARFilingDiscoverer:
 
         ct = resp.headers.get("Content-Type", "")
         if "pdf" not in ct and resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {ct} ({len(resp.content)} bytes)"
-            )
+            raise ValueError(f"Expected PDF but got {ct} ({len(resp.content)} bytes)")
 
         logger.info(
             "Downloaded SEDAR+ filing: %s (%d bytes)",
-            filing.title[:60], len(resp.content),
+            filing.title[:60],
+            len(resp.content),
         )
         return resp.content
 
@@ -1329,9 +1382,18 @@ def _parse_jse_report_date(title: str) -> str:
         r"[Ee]nd(?:ed|ing)\s+(\w+)\s+(\d{1,2}),?\s+(\d{4})",
     ]
     months = {
-        "january": "01", "february": "02", "march": "03", "april": "04",
-        "may": "05", "june": "06", "july": "07", "august": "08",
-        "september": "09", "october": "10", "november": "11", "december": "12",
+        "january": "01",
+        "february": "02",
+        "march": "03",
+        "april": "04",
+        "may": "05",
+        "june": "06",
+        "july": "07",
+        "august": "08",
+        "september": "09",
+        "october": "10",
+        "november": "11",
+        "december": "12",
     }
     for pattern in patterns:
         match = re.search(pattern, title, re.IGNORECASE)
@@ -1387,8 +1449,10 @@ class JSEFilingDiscoverer:
             if isinstance(issuers, list):
                 ticker_upper = ticker.strip().upper()
                 for issuer in issuers:
-                    if (issuer.get("AlphaCode", "").upper() == ticker_upper
-                            or issuer.get("CustomerAlphaCode", "").upper() == ticker_upper):
+                    if (
+                        issuer.get("AlphaCode", "").upper() == ticker_upper
+                        or issuer.get("CustomerAlphaCode", "").upper() == ticker_upper
+                    ):
                         return issuer.get("MasterID")
         except Exception as exc:
             logger.debug("JSE issuer resolution failed for %s: %s", ticker, exc)
@@ -1453,8 +1517,9 @@ class JSEFilingDiscoverer:
                     ts_match = re.search(r"/Date\((\d+)", str(raw_date))
                     if ts_match:
                         ts_ms = int(ts_match.group(1))
-                        from datetime import datetime as _dt, timezone as _tz
-                        dt = _dt.fromtimestamp(ts_ms / 1000, tz=_tz.utc)
+                        from datetime import datetime as _dt
+
+                        dt = _dt.fromtimestamp(ts_ms / 1000, tz=UTC)
                         filing_date = dt.strftime("%Y-%m-%d")
                 except Exception:
                     pass
@@ -1490,8 +1555,11 @@ class JSEFilingDiscoverer:
 
         logger.info(
             "JSE SENS discovery for %s (MasterID=%d): %d filings (%d annual, %d interim)",
-            ticker, master_id, len(result.filings),
-            len(result.annual_filings()), len(result.quarterly_filings()),
+            ticker,
+            master_id,
+            len(result.filings),
+            len(result.annual_filings()),
+            len(result.quarterly_filings()),
         )
         return result
 
@@ -1515,13 +1583,12 @@ class JSEFilingDiscoverer:
         resp.raise_for_status()
 
         if resp.content[:4] != b"%PDF":
-            raise ValueError(
-                f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}"
-            )
+            raise ValueError(f"Expected PDF but got {resp.headers.get('Content-Type', 'unknown')}")
 
         logger.info(
             "Downloaded JSE filing: %s (%d bytes)",
-            filing.title[:60], len(resp.content),
+            filing.title[:60],
+            len(resp.content),
         )
         return resp.content
 
@@ -1564,6 +1631,7 @@ class BMVFilingDiscoverer:
     def _get_token(self) -> str:
         """Obtain or refresh the BMV API Bearer token."""
         import time as _time
+
         now = _time.time()
         if self._token and (now - self._token_time) < 3600:
             return self._token
@@ -1625,7 +1693,7 @@ class BMVFilingDiscoverer:
         result = FilingDiscovery(ticker=ticker, market_id="mx_bmv")
 
         today = date.today()
-        cutoff = today - timedelta(days=365 * years)
+        today - timedelta(days=365 * years)
 
         # Search using busquedaPanel (returns documents alongside instruments)
         try:
@@ -1642,18 +1710,15 @@ class BMVFilingDiscoverer:
 
         # Navigate to documents section
         doc_hits: list[dict] = []
-        try:
+        with contextlib.suppress(AttributeError, TypeError):
             doc_hits = (
-                panel
-                .get("busquedaGeneral", {})
+                panel.get("busquedaGeneral", {})
                 .get("instrumentosEmisoras", {})
                 .get("instrumentos", {})
                 .get("coincidenciaParcialInstrumentos", {})
                 .get("documentos", {})
                 .get("hits", [])
             )
-        except (AttributeError, TypeError):
-            pass
 
         for hit in doc_hits:
             src = hit.get("_source", {})
@@ -1671,11 +1736,14 @@ class BMVFilingDiscoverer:
             tag = src.get("tag_en", src.get("tag_es", ""))
             company = src.get("cve_empresa", "")
 
-            # Skip documents not related to this ticker
-            if company and company.upper() != ticker.upper():
-                # Allow partial match (e.g. search for "AMX" finds "AMX" company docs)
-                if ticker.upper() not in company.upper():
-                    continue
+            # Skip documents not related to this ticker. A partial match is
+            # allowed (e.g. searching "AMX" also matches "AMX" company docs).
+            if (
+                company
+                and company.upper() != ticker.upper()
+                and ticker.upper() not in company.upper()
+            ):
+                continue
 
             # Classify filing type from tag and title
             tag_lower = tag.lower()
@@ -1690,12 +1758,26 @@ class BMVFilingDiscoverer:
                 filing_type = "quarterly"
 
             # Check if this is a financial filing (not just any corporate event)
-            is_financial = any(kw in tag_lower for kw in (
-                "quarterly", "annual", "financial", "results",
-            )) or any(kw in title_lower for kw in (
-                "trimestral", "anual", "financier", "resultados",
-                "constancia", "estado de resultado", "balance",
-            ))
+            any(
+                kw in tag_lower
+                for kw in (
+                    "quarterly",
+                    "annual",
+                    "financial",
+                    "results",
+                )
+            ) or any(
+                kw in title_lower
+                for kw in (
+                    "trimestral",
+                    "anual",
+                    "financier",
+                    "resultados",
+                    "constancia",
+                    "estado de resultado",
+                    "balance",
+                )
+            )
 
             # Parse filing date from document metadata
             filing_date = str(src.get("fecha_publicacion", ""))[:10]
@@ -1740,8 +1822,7 @@ class BMVFilingDiscoverer:
                 panel_en = data_en.get("response", {}).get("busquedaPanel", {})
                 if isinstance(panel_en, dict):
                     doc_hits_en = (
-                        panel_en
-                        .get("busquedaGeneral", {})
+                        panel_en.get("busquedaGeneral", {})
                         .get("instrumentosEmisoras", {})
                         .get("instrumentos", {})
                         .get("coincidenciaParcialInstrumentos", {})
@@ -1756,7 +1837,9 @@ class BMVFilingDiscoverer:
                         if doc_url and not doc_url.startswith("http"):
                             doc_url = f"{_BMV_BASE_URL}{doc_url}"
                         if doc_url and doc_url not in existing_urls:
-                            title = re.sub(r"<[^>]+>", "", src.get("descripccion_documento", "")).strip()
+                            title = re.sub(
+                                r"<[^>]+>", "", src.get("descripccion_documento", "")
+                            ).strip()
                             filing = FilingMetadata(
                                 title=title or f"{ticker} filing",
                                 document_url=doc_url,
@@ -1877,10 +1960,21 @@ class DFMFilingDiscoverer:
                 # Filter to financial disclosures
                 lower = headline.lower()
                 report_type = (item.get("integrated_report_type") or "").lower()
-                is_financial = any(kw in lower for kw in [
-                    "financial", "annual", "interim", "quarter",
-                    "result", "statement", "report",
-                ]) or "financial" in report_type
+                is_financial = (
+                    any(
+                        kw in lower
+                        for kw in [
+                            "financial",
+                            "annual",
+                            "interim",
+                            "quarter",
+                            "result",
+                            "statement",
+                            "report",
+                        ]
+                    )
+                    or "financial" in report_type
+                )
 
                 if not is_financial:
                     continue
@@ -1892,6 +1986,7 @@ class DFMFilingDiscoverer:
                     # Format: "Mar 12, 2026 03:53:30 PM"
                     try:
                         from datetime import datetime
+
                         dt = datetime.strptime(
                             pub_date.split(" AM")[0].split(" PM")[0].rsplit(" ", 1)[0],
                             "%b %d, %Y",
@@ -2124,21 +2219,23 @@ class SIXFilingDiscoverer:
                 # Classify filing type from notice type
                 filing_type = _six_classify_notice_type(notice_type, title)
 
-                result.filings.append(FilingMetadata(
-                    title=f"{contact}: {title}".strip(": "),
-                    filing_date=filing_date,
-                    report_date="",  # Parsed from detail text if needed
-                    document_url=f"{_SIX_DETAIL_URL}/{notice_id}.json",
-                    document_format="json",  # SIX notices are structured text, not PDFs
-                    filing_type=filing_type,
-                    market_id="ch_six",
-                    attachment_id=str(notice_id),
-                    extra={
-                        "notice_type": notice_type,
-                        "isin": item_isin,
-                        "contact": contact,
-                    },
-                ))
+                result.filings.append(
+                    FilingMetadata(
+                        title=f"{contact}: {title}".strip(": "),
+                        filing_date=filing_date,
+                        report_date="",  # Parsed from detail text if needed
+                        document_url=f"{_SIX_DETAIL_URL}/{notice_id}.json",
+                        document_format="json",  # SIX notices are structured text, not PDFs
+                        filing_type=filing_type,
+                        market_id="ch_six",
+                        attachment_id=str(notice_id),
+                        extra={
+                            "notice_type": notice_type,
+                            "isin": item_isin,
+                            "contact": contact,
+                        },
+                    )
+                )
 
             # Dedup by notice ID
             seen: set[str] = set()
@@ -2151,7 +2248,10 @@ class SIXFilingDiscoverer:
 
             logger.info(
                 "SIX discovery for %s (ISIN=%s): %d notices (%d total in range)",
-                ticker, isin or "N/A", len(result.filings), total,
+                ticker,
+                isin or "N/A",
+                len(result.filings),
+                total,
             )
 
         except Exception as exc:
@@ -2232,8 +2332,15 @@ def _six_classify_notice_type(notice_type: str, title: str) -> str:
 
     # M-type (manual/issuer notices) -- classify by title content
     if nt == "M":
-        if any(kw in title_lower for kw in ("kapitalvernichtung", "capital destruction",
-                                              "kapitalherabsetzung", "capital reduction")):
+        if any(
+            kw in title_lower
+            for kw in (
+                "kapitalvernichtung",
+                "capital destruction",
+                "kapitalherabsetzung",
+                "capital reduction",
+            )
+        ):
             return "capital_action"
         if any(kw in title_lower for kw in ("ruckkauf", "rueckkauf", "buyback", "repurchase")):
             return "buyback"
@@ -2276,24 +2383,49 @@ def get_discoverer(market_id: str) -> FilingDiscoverer | None:
 
 # Module-level extraction cache to avoid redundant API calls.
 # Keyed by "market_id:ticker" -> DataFrame with ALL extracted fields.
-_extraction_cache: dict[str, "pd.DataFrame"] = {}
+_extraction_cache: dict[str, pd.DataFrame] = {}
 
 # Canonical field names by statement type for filtering.
 _INCOME_FIELDS = {
-    "revenue", "cost_of_revenue", "gross_profit", "operating_income",
-    "ebit", "ebitda", "net_income", "interest_expense", "taxes",
-    "sga_expenses", "rd_expenses", "eps", "eps_diluted",
+    "revenue",
+    "cost_of_revenue",
+    "gross_profit",
+    "operating_income",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "sga_expenses",
+    "rd_expenses",
+    "eps",
+    "eps_diluted",
 }
 _BALANCE_FIELDS = {
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities", "cash_and_equivalents",
-    "short_term_debt", "long_term_debt", "total_debt",
-    "retained_earnings", "goodwill", "intangible_assets",
-    "receivables", "inventory", "payables",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
+    "total_debt",
+    "retained_earnings",
+    "goodwill",
+    "intangible_assets",
+    "receivables",
+    "inventory",
+    "payables",
 }
 _CASHFLOW_FIELDS = {
-    "operating_cash_flow", "capex", "free_cash_flow",
-    "investing_cf", "financing_cf", "dividends_paid", "stock_buybacks",
+    "operating_cash_flow",
+    "capex",
+    "free_cash_flow",
+    "investing_cf",
+    "financing_cf",
+    "dividends_paid",
+    "stock_buybacks",
 }
 _STATEMENT_FIELD_MAP = {
     "income": _INCOME_FIELDS,
@@ -2302,7 +2434,8 @@ _STATEMENT_FIELD_MAP = {
 }
 
 
-import threading
+if TYPE_CHECKING:
+    import pandas as pd
 
 # Thread lock for extraction cache -- ensures only one thread does the
 # discovery + LLM extraction per ticker, while others wait and use the
@@ -2333,6 +2466,7 @@ def _get_shared_llm_client():
         try:
             from operator1.clients.llm_factory import create_llm_client
             from operator1.secrets_loader import load_secrets
+
             _shared_llm_client = create_llm_client(load_secrets())
             if _shared_llm_client is not None:
                 logger.debug("Created shared LLM client for filing extraction")
@@ -2347,7 +2481,7 @@ def _try_fuzzy_extraction(
     cache_key: str,
     market_id: str,
     ticker: str,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Try fuzzy PDF parser on discovered filings (no LLM needed).
 
     Downloads PDFs and uses camelot-py + fuzzy string matching to
@@ -2398,8 +2532,10 @@ def _try_fuzzy_extraction(
             all_records.append(df)
             logger.info(
                 "Fuzzy extracted %d concepts from %s (%s, %s)",
-                len(rows), filing.title[:40] if filing.title else "?",
-                filing.filing_type, filing.report_date or "?",
+                len(rows),
+                filing.title[:40] if filing.title else "?",
+                filing.filing_type,
+                filing.report_date or "?",
             )
 
     if not all_records:
@@ -2412,7 +2548,11 @@ def _try_fuzzy_extraction(
 
     logger.info(
         "Fuzzy PDF fallback for %s/%s: %d records from %d/%d filings",
-        market_id, ticker, len(combined), len(all_records), len(sorted_filings),
+        market_id,
+        ticker,
+        len(combined),
+        len(all_records),
+        len(sorted_filings),
     )
     return combined
 
@@ -2422,7 +2562,7 @@ def try_filing_extraction(
     market_id: str,
     statement_type: str = "income",
     llm_client: Any = None,
-) -> "pd.DataFrame":
+) -> pd.DataFrame:
     """Attempt to extract financial data via filing discovery + LLM extraction.
 
     This is the main integration point for Tier 2 clients. It:
@@ -2495,7 +2635,9 @@ def try_filing_extraction(
 
         logger.info(
             "Filing discovery for %s/%s: %d filings found, starting extraction",
-            market_id, ticker, len(discovery.filings),
+            market_id,
+            ticker,
+            len(discovery.filings),
         )
 
         # Use fuzzy PDF parser directly (no LLM dependency).
@@ -2504,7 +2646,8 @@ def try_filing_extraction(
         # achieving ~98% accuracy on structured financial tables.
         logger.info(
             "Filing extraction for %s/%s: using fuzzy PDF parser (direct, no LLM)",
-            market_id, ticker,
+            market_id,
+            ticker,
         )
         fuzzy_df = _try_fuzzy_extraction(discoverer, discovery, cache_key, market_id, ticker)
         if not fuzzy_df.empty:
@@ -2513,7 +2656,8 @@ def try_filing_extraction(
 
         logger.info(
             "Fuzzy PDF parser returned empty for %s/%s",
-            market_id, ticker,
+            market_id,
+            ticker,
         )
         _extraction_cache[cache_key] = pd.DataFrame()
         return pd.DataFrame()
@@ -2525,7 +2669,7 @@ def try_filing_extraction(
     return _filter_by_statement_type(combined, statement_type)
 
 
-def _filter_by_statement_type(df: "pd.DataFrame", statement_type: str) -> "pd.DataFrame":
+def _filter_by_statement_type(df: pd.DataFrame, statement_type: str) -> pd.DataFrame:
     """Filter extraction result to only include fields for the requested statement type."""
     if df.empty or "canonical_name" not in df.columns:
         return df
@@ -2542,6 +2686,7 @@ def _filter_by_statement_type(df: "pd.DataFrame", statement_type: str) -> "pd.Da
 # ---------------------------------------------------------------------------
 # Shareholding extraction pipeline
 # ---------------------------------------------------------------------------
+
 
 def try_shareholding_extraction(
     ticker: str,
@@ -2573,12 +2718,15 @@ def try_shareholding_extraction(
 
     try:
         # Discover shareholding filings
-        if hasattr(discoverer, 'discover_filings'):
+        if hasattr(discoverer, "discover_filings"):
             import inspect
+
             sig = inspect.signature(discoverer.discover_filings)
-            if 'categories' in sig.parameters:
+            if "categories" in sig.parameters:
                 discovery = discoverer.discover_filings(
-                    ticker, years=2, categories=["shareholding"],
+                    ticker,
+                    years=2,
+                    categories=["shareholding"],
                 )
             else:
                 discovery = discoverer.discover_filings(ticker, years=2)
@@ -2597,7 +2745,9 @@ def try_shareholding_extraction(
 
         logger.info(
             "Shareholding discovery for %s/%s: %d filings found",
-            market_id, ticker, len(sh_filings),
+            market_id,
+            ticker,
+            len(sh_filings),
         )
 
         # Download and extract from each filing
@@ -2619,21 +2769,24 @@ def try_shareholding_extraction(
                     all_holders.extend(holders)
                     logger.info(
                         "Shareholding extraction from '%s': %d holders",
-                        filing.title[:40], len(holders),
+                        filing.title[:40],
+                        len(holders),
                     )
                     break  # One successful extraction is enough
             except Exception as exc:
                 logger.debug(
                     "Shareholding extraction failed for %s: %s",
-                    filing.title[:40], exc,
+                    filing.title[:40],
+                    exc,
                 )
                 continue
 
         return all_holders
 
     except Exception as exc:
-        logger.debug("Shareholding extraction pipeline failed for %s/%s: %s",
-                     market_id, ticker, exc)
+        logger.debug(
+            "Shareholding extraction pipeline failed for %s/%s: %s", market_id, ticker, exc
+        )
         return []
 
 
@@ -2691,7 +2844,11 @@ def try_segment_extraction(
 
         # Try annual reports first (most likely to contain segment data),
         # then fall back to quarterly/interim filings.
-        annual = [f for f in discovery.filings if getattr(f, "filing_type", "") in ("annual", "20-F", "10-K")]
+        annual = [
+            f
+            for f in discovery.filings
+            if getattr(f, "filing_type", "") in ("annual", "20-F", "10-K")
+        ]
         quarterly = [f for f in discovery.filings if f not in annual]
         candidates = (annual + quarterly)[:5]
 
@@ -2714,14 +2871,17 @@ def try_segment_extraction(
                     result["source"] = f"pdf_{market_id}"
                     logger.info(
                         "Segment extraction via PDF for %s/%s: %d segments from %s",
-                        market_id, ticker, result["n_segments"],
+                        market_id,
+                        ticker,
+                        result["n_segments"],
                         getattr(filing, "title", "unknown")[:40],
                     )
                     return result
             except Exception as exc:
                 logger.debug(
                     "Segment extraction from filing %s failed: %s",
-                    getattr(filing, "title", "?")[:30], exc,
+                    getattr(filing, "title", "?")[:30],
+                    exc,
                 )
                 continue
 
@@ -2730,6 +2890,8 @@ def try_segment_extraction(
     except Exception as exc:
         logger.debug(
             "Segment extraction pipeline failed for %s/%s: %s",
-            market_id, ticker, exc,
+            market_id,
+            ticker,
+            exc,
         )
         return dict(_EMPTY_SEGMENT_RESULT)

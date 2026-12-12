@@ -17,38 +17,35 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.hedge_fund.types import (
-    HedgeFundResult,
-    ThesisScorecard,
-    TierScore,
-    PositionSignalResult,
-    FCFQualityResult,
-    AccrualsForensicResult,
-    SmoothingResult,
-    DividendBurnResult,
-    ReturnSpreadResult,
-    OperatingLeverageResult,
-    OBSRiskResult,
-    AssetQualityResult,
-    LeverageStressResult,
-    MomentumCompositeResult,
-    GrowthQualityResult,
-    SurpriseResult,
-    DCFResult,
-    ValuationQualityResult,
-    PEGCompositeResult,
-    _score_label,
-    _risk_label,
-)
 from operator1.hedge_fund.helpers import (
+    compute_rolling_slope,
+    extract_latest_value,
+    extract_qoq_changes,
+    extract_quarterly_series,
+    get_cache_latest,
     get_hf_weight,
     normalize_score,
     safe_divide,
-    get_cache_latest,
-    extract_quarterly_series,
-    extract_latest_value,
-    extract_qoq_changes,
-    compute_rolling_slope,
+)
+from operator1.hedge_fund.types import (
+    AssetQualityResult,
+    DCFResult,
+    DividendBurnResult,
+    GrowthQualityResult,
+    HedgeFundResult,
+    LeverageStressResult,
+    MomentumCompositeResult,
+    OBSRiskResult,
+    OperatingLeverageResult,
+    PEGCompositeResult,
+    PositionSignalResult,
+    ReturnSpreadResult,
+    SurpriseResult,
+    ThesisScorecard,
+    TierScore,
+    ValuationQualityResult,
+    _risk_label,
+    _score_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +54,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Tier 2-5 inline computations (compact, same pattern as Tier 1)
 # ---------------------------------------------------------------------------
+
 
 def _compute_dividend_burn(
     income_df: pd.DataFrame,
@@ -123,7 +121,11 @@ def _compute_dividend_burn(
             div_score = min(100, max(0, result.dividend_fcf_coverage * 60))
         else:
             div_score = 50
-        ds_score = min(100, max(0, (result.debt_service_coverage or 0) * 50)) if result.debt_service_coverage else 50
+        ds_score = (
+            min(100, max(0, (result.debt_service_coverage or 0) * 50))
+            if result.debt_service_coverage
+            else 50
+        )
         wc_score = 70 if result.working_capital_drain else 30
         vol_score = 50  # placeholder
 
@@ -134,7 +136,11 @@ def _compute_dividend_burn(
             + w.get("earnings_vol_weight", 0.1) * vol_score
         )
         result.label = _risk_label(result.risk_score)
-        result.narrative = f"Div/FCF coverage {result.dividend_fcf_coverage:.2f}" if result.dividend_fcf_coverage else ""
+        result.narrative = (
+            f"Div/FCF coverage {result.dividend_fcf_coverage:.2f}"
+            if result.dividend_fcf_coverage
+            else ""
+        )
         result.available = True
     except Exception as exc:
         logger.debug("Dividend burn failed: %s", exc)
@@ -150,7 +156,7 @@ def _compute_return_spread(
     """HF-2.2: CROA vs ROIC spread."""
     result = ReturnSpreadResult()
     try:
-        n = get_hf_weight("data_windows.quarterly_lookback", 8)
+        get_hf_weight("data_windows.quarterly_lookback", 8)
         ocf = extract_latest_value(cashflow_df, "operating_cash_flow")
         ta = extract_latest_value(balance_df, "total_assets")
         ebit = extract_latest_value(income_df, "ebit")
@@ -170,8 +176,16 @@ def _compute_return_spread(
 
         if result.croa is not None and result.roic is not None:
             result.spread_bps = (result.croa - result.roic) * 10000
-            result.quality_label = "healthy" if result.spread_bps > 50 else "concerning" if result.spread_bps < -100 else "neutral"
-            result.narrative = f"CROA {result.croa:.1%} vs ROIC {result.roic:.1%} = {result.spread_bps:.0f}bps"
+            result.quality_label = (
+                "healthy"
+                if result.spread_bps > 50
+                else "concerning"
+                if result.spread_bps < -100
+                else "neutral"
+            )
+            result.narrative = (
+                f"CROA {result.croa:.1%} vs ROIC {result.roic:.1%} = {result.spread_bps:.0f}bps"
+            )
             result.available = True
 
         # 5-factor DuPont decomposition (Palepu, Healy & Peek 2019)
@@ -182,10 +196,18 @@ def _compute_return_spread(
             ebt = ni + abs(taxes)  # approximate EBT
         _eps_d = 1e-10
         if all(v is not None for v in [ni, ebt, ebit, revenue, ta, equity]):
-            result.dupont_tax_burden = safe_divide(ni, ebt, default=None) if abs(ebt or 0) > _eps_d else None
-            result.dupont_interest_burden = safe_divide(ebt, ebit, default=None) if abs(ebit or 0) > _eps_d else None
-            result.dupont_asset_turnover = safe_divide(revenue, ta, default=None) if abs(ta or 0) > _eps_d else None
-            result.dupont_equity_multiplier = safe_divide(ta, equity, default=None) if abs(equity or 0) > _eps_d else None
+            result.dupont_tax_burden = (
+                safe_divide(ni, ebt, default=None) if abs(ebt or 0) > _eps_d else None
+            )
+            result.dupont_interest_burden = (
+                safe_divide(ebt, ebit, default=None) if abs(ebit or 0) > _eps_d else None
+            )
+            result.dupont_asset_turnover = (
+                safe_divide(revenue, ta, default=None) if abs(ta or 0) > _eps_d else None
+            )
+            result.dupont_equity_multiplier = (
+                safe_divide(ta, equity, default=None) if abs(equity or 0) > _eps_d else None
+            )
             # Identify quality driver: which component changed most?
             components = {
                 "margin": abs(ebit / max(abs(revenue), _eps_d)) if revenue else 0,
@@ -326,7 +348,9 @@ def _compute_asset_quality(
                     result.inventory_days = float(inv_days.iloc[-1])
                     prev_inv = float(inv_days.iloc[-2])
                     if abs(prev_inv) > 1e-6:
-                        result.inventory_days_change_pct = (result.inventory_days - prev_inv) / abs(prev_inv) * 100
+                        result.inventory_days_change_pct = (
+                            (result.inventory_days - prev_inv) / abs(prev_inv) * 100
+                        )
 
         # Composite
         w = get_hf_weight("balance_sheet.asset_quality", {})
@@ -354,6 +378,7 @@ def _compute_leverage_stress(
 ) -> LeverageStressResult:
     """HF-3.3: 3-scenario leverage stress test."""
     from operator1.hedge_fund.types import StressScenario
+
     result = LeverageStressResult()
     try:
         cfg = get_hf_weight("balance_sheet.leverage_stress", {})
@@ -374,7 +399,8 @@ def _compute_leverage_stress(
         # B3 FIX: negative EBITDA = automatic distress
         if ebitda <= 0:
             base = StressScenario(
-                name="base_case", debt_to_ebitda=None,
+                name="base_case",
+                debt_to_ebitda=None,
                 interest_coverage=safe_divide(ebit, ie) if ebit and ie else None,
                 covenant_breach=True,
             )
@@ -427,7 +453,9 @@ def _compute_leverage_stress(
         systemic.debt_to_ebitda = safe_divide(debt, sys_ebitda)
         # Rate shock on interest
         stressed_ie = (ie or 0) * 1.3  # +200bps on existing rate
-        systemic.interest_coverage = safe_divide(sys_ebitda * 0.85, stressed_ie) if stressed_ie else None
+        systemic.interest_coverage = (
+            safe_divide(sys_ebitda * 0.85, stressed_ie) if stressed_ie else None
+        )
         systemic.covenant_breach = (systemic.debt_to_ebitda or 0) > covenant
         result.systemic_crisis = systemic
 
@@ -436,7 +464,8 @@ def _compute_leverage_stress(
             f"Base D/EBITDA={base.debt_to_ebitda:.1f}x, "
             f"Stress={miss.debt_to_ebitda:.1f}x, "
             f"Crisis={systemic.debt_to_ebitda:.1f}x"
-            if base.debt_to_ebitda else ""
+            if base.debt_to_ebitda
+            else ""
         )
         result.available = True
     except Exception as exc:
@@ -489,7 +518,6 @@ def _compute_momentum(
                 result.fcf_conversion_trend = fcf_conv_slope
 
         # ROIC trajectory (simplified)
-        roic_slope = None  # would need invested capital computation
 
         # Price momentum from cache (Jegadeesh & Titman 1993)
         price_mom_score = 50.0  # neutral default
@@ -520,7 +548,8 @@ def _compute_momentum(
         result.score = normalize_score(score)
         result.label = _score_label(result.score)
         result.inflection_detected = (
-            rev_accel is not None and rev_accel < -0.01
+            rev_accel is not None
+            and rev_accel < -0.01
             and (margin_slope is not None and margin_slope < 0)
         )
 
@@ -544,7 +573,9 @@ def _compute_momentum(
     return result
 
 
-def _compute_growth_quality(income_df: pd.DataFrame, balance_df: pd.DataFrame) -> GrowthQualityResult:
+def _compute_growth_quality(
+    income_df: pd.DataFrame, balance_df: pd.DataFrame
+) -> GrowthQualityResult:
     """HF-4.2: Growth quality decomposition."""
     result = GrowthQualityResult()
     try:
@@ -553,7 +584,7 @@ def _compute_growth_quality(income_df: pd.DataFrame, balance_df: pd.DataFrame) -
         gw = extract_quarterly_series(balance_df, "goodwill", n)
 
         if len(rev) >= 4:
-            yoy = rev.pct_change(4).dropna()
+            yoy = rev.pct_change(4, fill_method=None).dropna()
             if len(yoy) > 0:
                 total_growth = float(yoy.iloc[-1])
 
@@ -566,7 +597,9 @@ def _compute_growth_quality(income_df: pd.DataFrame, balance_df: pd.DataFrame) -
                         mean_rev = float(rev.mean())
                         if mean_rev > 1e-6 and max_gw_jump > 0:
                             inorganic_pct = min(1.0, max_gw_jump / mean_rev)
-                            result.inorganic_growth_pct = inorganic_pct * total_growth if total_growth > 0 else 0
+                            result.inorganic_growth_pct = (
+                                inorganic_pct * total_growth if total_growth > 0 else 0
+                            )
 
                 result.organic_growth_pct = total_growth * (1 - inorganic_pct)
                 result.organic_fraction = 1 - inorganic_pct
@@ -606,14 +639,14 @@ def _compute_earnings_surprise(
             surprises = eps - eps.shift(4)
             surprises = surprises.dropna()
             if len(surprises) >= 3:
-                mean_surprise = float(surprises.mean())
                 std_surprise = float(surprises.std())
                 if std_surprise > 1e-8:
                     # P(miss) = P(actual < expected - 1.5*sigma)
                     from scipy import stats
+
                     try:
                         z_miss = -1.5  # 1.5 sigma below
-                        z_beat = 1.5   # 1.5 sigma above
+                        z_beat = 1.5  # 1.5 sigma above
                         result.p_miss = float(stats.norm.cdf(z_miss))
                         result.p_beat = float(1 - stats.norm.cdf(z_beat))
                         result.p_inline = 1.0 - result.p_miss - result.p_beat
@@ -636,8 +669,10 @@ def _compute_earnings_surprise(
                         result.p_inline = 0.34
 
                     result.expected_direction = (
-                        "beat" if result.p_beat > 0.45
-                        else "miss" if result.p_miss > 0.45
+                        "beat"
+                        if result.p_beat > 0.45
+                        else "miss"
+                        if result.p_miss > 0.45
                         else "neutral"
                     )
 
@@ -681,6 +716,7 @@ def _compute_dcf(
         # Weights panel) on top of hedge_fund_weights.yml defaults.
         try:
             from operator1.scoring_weights import get_weight as _sw_get
+
             _sw_dcf = _sw_get("dcf_calibration", {})
             if isinstance(_sw_dcf, dict) and _sw_dcf:
                 for _k, _v in _sw_dcf.items():
@@ -721,11 +757,18 @@ def _compute_dcf(
                 # Use latest capex (even if from a different quarter) and annualize
                 latest_capex = float(capex_series.iloc[-1]) if len(capex_series) > 0 else 0
                 # Detect if capex is quarterly or annual by magnitude
-                annual_capex = abs(latest_capex) * 4 if abs(latest_capex) < ttm_ocf * 0.5 else abs(latest_capex)
+                annual_capex = (
+                    abs(latest_capex) * 4
+                    if abs(latest_capex) < ttm_ocf * 0.5
+                    else abs(latest_capex)
+                )
                 fcf_latest = ttm_ocf - annual_capex
                 logger.debug(
                     "DCF TTM FCF from %d OCF quarters (%.0f) - annualized capex (%.0f) = %.0f",
-                    n_ocf, ttm_ocf, annual_capex, fcf_latest,
+                    n_ocf,
+                    ttm_ocf,
+                    annual_capex,
+                    fcf_latest,
                 )
         except Exception:
             pass
@@ -787,7 +830,9 @@ def _compute_dcf(
                 means = [d.get("mean", 0) for d in dists.values() if isinstance(d, dict)]
                 if means:
                     growth_mean = max(0.02, min(0.20, np.mean(means) * 252))
-                    growth_std = max(0.01, min(0.10, np.std(means) * 252)) if len(means) > 1 else 0.03
+                    growth_std = (
+                        max(0.01, min(0.10, np.std(means) * 252)) if len(means) > 1 else 0.03
+                    )
 
         # --- Fix 2: Cap WACC at sector median + 2% ---
         wacc_cap = cfg.get("wacc_cap", 0.14)  # default cap: 14%
@@ -810,8 +855,7 @@ def _compute_dcf(
             if use_3stage:
                 # Stage 1: High growth (years 1-5)
                 pv_fcf = sum(
-                    fcf_latest * (1 + g) ** t / (1 + wacc) ** t
-                    for t in range(1, years + 1)
+                    fcf_latest * (1 + g) ** t / (1 + wacc) ** t for t in range(1, years + 1)
                 )
                 # Stage 2: Transition (years 6-10, linear fade to terminal)
                 pv_transition = 0.0
@@ -820,17 +864,23 @@ def _compute_dcf(
                     # Linear fade: growth decreases from g to tg
                     fade_frac = t_offset / transition_years
                     g_fade = g * (1 - fade_frac) + tg * fade_frac
-                    pv_transition += fcf_latest * (1 + g) ** years * (1 + g_fade) ** t_offset / (1 + wacc) ** t
+                    pv_transition += (
+                        fcf_latest * (1 + g) ** years * (1 + g_fade) ** t_offset / (1 + wacc) ** t
+                    )
 
                 # Stage 3: Terminal (year 11+)
-                fcf_end_transition = fcf_latest * (1 + g) ** years * (1 + (g + tg) / 2) ** transition_years
+                fcf_end_transition = (
+                    fcf_latest * (1 + g) ** years * (1 + (g + tg) / 2) ** transition_years
+                )
                 terminal = fcf_end_transition * (1 + tg) / max(wacc - tg, 0.01)
                 pv_terminal = terminal / (1 + wacc) ** (years + transition_years)
 
                 equity_value = pv_fcf + pv_transition + pv_terminal - debt + cash_val
             else:
                 # Standard single-stage DCF
-                pv_fcf = sum(fcf_latest * (1 + g) ** t / (1 + wacc) ** t for t in range(1, years + 1))
+                pv_fcf = sum(
+                    fcf_latest * (1 + g) ** t / (1 + wacc) ** t for t in range(1, years + 1)
+                )
                 terminal = fcf_latest * (1 + g) ** years * (1 + tg) / max(wacc - tg, 0.01)
                 pv_terminal = terminal / (1 + wacc) ** years
                 equity_value = pv_fcf + pv_terminal - debt + cash_val
@@ -864,8 +914,16 @@ def _compute_dcf(
                         lo, hi = -0.05, 0.50
                         for _ in range(50):
                             mid = (lo + hi) / 2
-                            pv = sum(fcf_latest * (1 + mid) ** t / (1 + wacc_mean) ** t for t in range(1, years + 1))
-                            tv = fcf_latest * (1 + mid) ** years * (1 + tg_mean) / max(wacc_mean - tg_mean, 0.01)
+                            pv = sum(
+                                fcf_latest * (1 + mid) ** t / (1 + wacc_mean) ** t
+                                for t in range(1, years + 1)
+                            )
+                            tv = (
+                                fcf_latest
+                                * (1 + mid) ** years
+                                * (1 + tg_mean)
+                                / max(wacc_mean - tg_mean, 0.01)
+                            )
                             pv_tv = tv / (1 + wacc_mean) ** years
                             if pv + pv_tv < target_ev:
                                 lo = mid
@@ -883,7 +941,7 @@ def _compute_dcf(
                     result.warning = (
                         f"DCF/price ratio {ratio:.1f}x is extreme -- "
                         f"intrinsic ${result.intrinsic_p50:.2f} vs market ${close:.2f}. "
-                        f"Growth assumption ({growth_mean*100:.1f}%) or WACC ({wacc_mean*100:.1f}%) "
+                        f"Growth assumption ({growth_mean * 100:.1f}%) or WACC ({wacc_mean * 100:.1f}%) "
                         f"may be miscalibrated."
                     )
                     logger.warning("DCF sanity gate: ratio=%.1fx, flagged as unreliable", ratio)
@@ -896,7 +954,7 @@ def _compute_dcf(
                 f"Intrinsic value ${result.intrinsic_p50:.2f} "
                 f"(range ${result.intrinsic_p25:.2f}-${result.intrinsic_p75:.2f})"
                 + (f" vs current ${close:.2f}" if close else "")
-                + f" [{_model_type}, growth={growth_mean*100:.1f}% from {_growth_src}]"
+                + f" [{_model_type}, growth={growth_mean * 100:.1f}% from {_growth_src}]"
             )
             result.available = True
     except Exception as exc:
@@ -927,13 +985,26 @@ def _compute_valuation_quality(
         # Invert risk scores (lower risk = higher quality)
         quality = (
             w.get("fcf_quality_weight", 0.25) * (getattr(fcf_q, "score", 50) if fcf_q else 50)
-            + w.get("accruals_inverse_weight", 0.20) * (100 - getattr(accruals, "red_flag_score", 50) if accruals else 50)
-            + w.get("asset_quality_inverse_weight", 0.15) * (100 - getattr(asset_q, "deterioration_score", 50) if asset_q else 50)
-            + w.get("leverage_stress_inverse_weight", 0.15) * (50 if not lev_stress or not getattr(lev_stress, "base_case", None)
-                                                                else max(0, 100 - (getattr(lev_stress.base_case, "debt_to_ebitda", 3) or 3) * 15))
-            + w.get("return_spread_weight", 0.10) * (normalize_score(50 + (getattr(ret_spread, "spread_bps", 0) or 0) / 50, 0, 100) if ret_spread else 50)
-            + w.get("dividend_burn_inverse_weight", 0.10) * (100 - getattr(div_burn, "risk_score", 50) if div_burn else 50)
-            + w.get("obs_risk_inverse_weight", 0.05) * (100 - getattr(obs, "risk_score", 50) if obs else 50)
+            + w.get("accruals_inverse_weight", 0.20)
+            * (100 - getattr(accruals, "red_flag_score", 50) if accruals else 50)
+            + w.get("asset_quality_inverse_weight", 0.15)
+            * (100 - getattr(asset_q, "deterioration_score", 50) if asset_q else 50)
+            + w.get("leverage_stress_inverse_weight", 0.15)
+            * (
+                50
+                if not lev_stress or not getattr(lev_stress, "base_case", None)
+                else max(0, 100 - (getattr(lev_stress.base_case, "debt_to_ebitda", 3) or 3) * 15)
+            )
+            + w.get("return_spread_weight", 0.10)
+            * (
+                normalize_score(50 + (getattr(ret_spread, "spread_bps", 0) or 0) / 50, 0, 100)
+                if ret_spread
+                else 50
+            )
+            + w.get("dividend_burn_inverse_weight", 0.10)
+            * (100 - getattr(div_burn, "risk_score", 50) if div_burn else 50)
+            + w.get("obs_risk_inverse_weight", 0.05)
+            * (100 - getattr(obs, "risk_score", 50) if obs else 50)
         )
         result.quality_score = normalize_score(quality)
 
@@ -984,7 +1055,7 @@ def _compute_peg(
         rev = extract_quarterly_series(income_df, "revenue", 8)
         growth = None
         if len(rev) >= 5:
-            yoy = rev.pct_change(4).dropna()
+            yoy = rev.pct_change(4, fill_method=None).dropna()
             if len(yoy) > 0:
                 growth = float(yoy.iloc[-1])
 
@@ -997,8 +1068,7 @@ def _compute_peg(
             if vq_result and vq_result.quality_score:
                 q_mult = max(
                     cfg.get("quality_multiplier_floor", 0.5),
-                    min(cfg.get("quality_multiplier_ceiling", 1.5),
-                        vq_result.quality_score / 50)
+                    min(cfg.get("quality_multiplier_ceiling", 1.5), vq_result.quality_score / 50),
                 )
             result.peg_adjusted = result.peg_raw / q_mult if q_mult > 0 else result.peg_raw
 
@@ -1021,6 +1091,7 @@ def _compute_peg(
 # Phase 2: EVA Decomposition (Stern Stewart 1991)
 # ---------------------------------------------------------------------------
 
+
 def _compute_eva(
     income_df: pd.DataFrame,
     balance_df: pd.DataFrame,
@@ -1033,7 +1104,7 @@ def _compute_eva(
         taxes = extract_latest_value(income_df, "taxes")
         ta = extract_latest_value(balance_df, "total_assets")
         cl = extract_latest_value(balance_df, "current_liabilities")
-        te = extract_latest_value(balance_df, "total_equity")
+        extract_latest_value(balance_df, "total_equity")
 
         if oi is None or ta is None:
             return {"available": False}
@@ -1091,6 +1162,7 @@ def _compute_eva(
 # Phase 2: SOTP Valuation (Berger & Ofek 1995)
 # ---------------------------------------------------------------------------
 
+
 def _compute_sotp(
     seg_result: dict | None,
     cache: pd.DataFrame | None = None,
@@ -1110,13 +1182,22 @@ def _compute_sotp(
 
         # Sector EV/Revenue multiples (conservative defaults by industry keyword)
         _SECTOR_MULTIPLES = {
-            "technology": 6.0, "software": 8.0, "cloud": 10.0,
-            "healthcare": 4.0, "pharma": 5.0,
-            "financial": 2.5, "banking": 1.5, "insurance": 1.8,
-            "consumer": 2.0, "retail": 1.5,
-            "industrial": 2.0, "manufacturing": 1.8,
-            "energy": 1.5, "oil": 1.2,
-            "telecom": 3.0, "media": 3.5,
+            "technology": 6.0,
+            "software": 8.0,
+            "cloud": 10.0,
+            "healthcare": 4.0,
+            "pharma": 5.0,
+            "financial": 2.5,
+            "banking": 1.5,
+            "insurance": 1.8,
+            "consumer": 2.0,
+            "retail": 1.5,
+            "industrial": 2.0,
+            "manufacturing": 1.8,
+            "energy": 1.5,
+            "oil": 1.2,
+            "telecom": 3.0,
+            "media": 3.5,
         }
 
         segment_valuations = {}
@@ -1140,23 +1221,29 @@ def _compute_sotp(
 
         # Conglomerate discount
         conglomerate_discount = None
-        current_price = None
         if cache is not None and "market_cap" in cache.columns:
             mc = cache["market_cap"].dropna()
             if len(mc) > 0:
                 current_mc = float(mc.iloc[-1])
-                current_price = float(cache["close"].dropna().iloc[-1]) if "close" in cache.columns else None
+                float(cache["close"].dropna().iloc[-1]) if "close" in cache.columns else None
                 conglomerate_discount = 1 - (current_mc / sotp_ev_net) if sotp_ev_net > 0 else None
 
         # Most undervalued segment
-        most_undervalued = max(segment_valuations, key=lambda s: segment_valuations[s]["ev"] / max(segment_valuations[s]["revenue"], 1))
+        most_undervalued = max(
+            segment_valuations,
+            key=lambda s: segment_valuations[s]["ev"] / max(segment_valuations[s]["revenue"], 1),
+        )
 
         return {
             "available": True,
             "sotp_ev": round(sotp_ev_net, 2),
-            "segment_valuations": {k: {"revenue": v["revenue"], "multiple": v["multiple"], "ev": round(v["ev"], 2)}
-                                   for k, v in segment_valuations.items()},
-            "conglomerate_discount_pct": round(conglomerate_discount * 100, 1) if conglomerate_discount is not None else None,
+            "segment_valuations": {
+                k: {"revenue": v["revenue"], "multiple": v["multiple"], "ev": round(v["ev"], 2)}
+                for k, v in segment_valuations.items()
+            },
+            "conglomerate_discount_pct": round(conglomerate_discount * 100, 1)
+            if conglomerate_discount is not None
+            else None,
             "most_undervalued_segment": most_undervalued,
             "n_segments": len(segments),
         }
@@ -1168,6 +1255,7 @@ def _compute_sotp(
 # ---------------------------------------------------------------------------
 # Phase 4: Component CVaR (Boudt, Peterson & Croux 2008)
 # ---------------------------------------------------------------------------
+
 
 def _compute_component_cvar(
     cache: pd.DataFrame | None = None,
@@ -1185,12 +1273,15 @@ def _compute_component_cvar(
         # Risk factor columns
         factors = {}
         _factor_cols = [
-            "revenue_growth_yoy", "gross_margin", "debt_to_equity_abs",
-            "volatility_21d", "conflict_intensity_score",
+            "revenue_growth_yoy",
+            "gross_margin",
+            "debt_to_equity_abs",
+            "volatility_21d",
+            "conflict_intensity_score",
         ]
         for col in _factor_cols:
             if col in cache.columns and cache[col].notna().sum() > 30:
-                factors[col] = cache[col].fillna(0).values[-len(ret):]
+                factors[col] = cache[col].fillna(0).values[-len(ret) :]
 
         if not factors:
             return {"available": False}
@@ -1204,7 +1295,7 @@ def _compute_component_cvar(
         # Component CVaR: average factor value on worst days vs all days
         component_cvar = {}
         for fname, fvals in factors.items():
-            fvals_aligned = fvals[-len(ret):]
+            fvals_aligned = fvals[-len(ret) :]
             if len(fvals_aligned) != len(ret):
                 continue
             tail_mean = float(np.mean(fvals_aligned[tail_mask]))
@@ -1231,6 +1322,7 @@ def _compute_component_cvar(
 # ---------------------------------------------------------------------------
 # Phase 5: Sustainable Growth Rate (Higgins 1977)
 # ---------------------------------------------------------------------------
+
 
 def _compute_sgr(
     income_df: pd.DataFrame,
@@ -1286,6 +1378,7 @@ def _compute_sgr(
 # Scorecard synthesis
 # ---------------------------------------------------------------------------
 
+
 def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     """Synthesize all 15 metrics into a 5-tier thesis scorecard."""
     sc = ThesisScorecard()
@@ -1299,11 +1392,14 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         + (100 - hf.smoothing.smoothing_index) * 0.25
     )
     sc.earnings_quality = TierScore(
-        tier_name="earnings_quality", score=normalize_score(t1_score),
+        tier_name="earnings_quality",
+        score=normalize_score(t1_score),
         label=_score_label(t1_score),
-        components={"fcf_quality": hf.fcf_quality.score,
-                     "accruals_risk": hf.accruals_forensic.red_flag_score,
-                     "smoothing_risk": hf.smoothing.smoothing_index},
+        components={
+            "fcf_quality": hf.fcf_quality.score,
+            "accruals_risk": hf.accruals_forensic.red_flag_score,
+            "smoothing_risk": hf.smoothing.smoothing_index,
+        },
     )
 
     # Tier 2: Cash Flow (higher = better, invert risk scores)
@@ -1313,7 +1409,8 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         + (50 if hf.operating_leverage.earnings_sensitivity in ("low", "moderate") else 25) * 0.30
     )
     sc.cash_flow = TierScore(
-        tier_name="cash_flow", score=normalize_score(t2_score),
+        tier_name="cash_flow",
+        score=normalize_score(t2_score),
         label=_score_label(t2_score),
     )
 
@@ -1326,7 +1423,8 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         + lev_score * 0.35
     )
     sc.balance_sheet = TierScore(
-        tier_name="balance_sheet", score=normalize_score(t3_score),
+        tier_name="balance_sheet",
+        score=normalize_score(t3_score),
         label=_score_label(t3_score),
     )
 
@@ -1334,10 +1432,18 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     t4_score = (
         hf.momentum.score * 0.40
         + hf.growth_quality.score * 0.35
-        + (70 if hf.earnings_surprise.expected_direction == "beat" else 30 if hf.earnings_surprise.expected_direction == "miss" else 50) * 0.25
+        + (
+            70
+            if hf.earnings_surprise.expected_direction == "beat"
+            else 30
+            if hf.earnings_surprise.expected_direction == "miss"
+            else 50
+        )
+        * 0.25
     )
     sc.inflection = TierScore(
-        tier_name="inflection", score=normalize_score(t4_score),
+        tier_name="inflection",
+        score=normalize_score(t4_score),
         label=_score_label(t4_score),
     )
 
@@ -1346,9 +1452,16 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     if hf.dcf.available and hf.dcf.upside_pct is not None:
         val_score = normalize_score(50 + hf.dcf.upside_pct, 0, 100)
     elif hf.valuation_quality.available:
-        val_score = 70 if hf.valuation_quality.quadrant == "undervalued" else 30 if hf.valuation_quality.quadrant == "overvalued" else 50
+        val_score = (
+            70
+            if hf.valuation_quality.quadrant == "undervalued"
+            else 30
+            if hf.valuation_quality.quadrant == "overvalued"
+            else 50
+        )
     sc.valuation = TierScore(
-        tier_name="valuation", score=normalize_score(val_score),
+        tier_name="valuation",
+        score=normalize_score(val_score),
         label=_score_label(val_score),
     )
 
@@ -1362,14 +1475,22 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     )
 
     # Grade letter
-    if overall >= grades.get("a_plus", 85): sc.investment_grade = "A+"
-    elif overall >= grades.get("a", 75): sc.investment_grade = "A"
-    elif overall >= grades.get("b_plus", 65): sc.investment_grade = "B+"
-    elif overall >= grades.get("b", 55): sc.investment_grade = "B"
-    elif overall >= grades.get("c_plus", 45): sc.investment_grade = "C+"
-    elif overall >= grades.get("c", 35): sc.investment_grade = "C"
-    elif overall >= grades.get("d", 25): sc.investment_grade = "D"
-    else: sc.investment_grade = "F"
+    if overall >= grades.get("a_plus", 85):
+        sc.investment_grade = "A+"
+    elif overall >= grades.get("a", 75):
+        sc.investment_grade = "A"
+    elif overall >= grades.get("b_plus", 65):
+        sc.investment_grade = "B+"
+    elif overall >= grades.get("b", 55):
+        sc.investment_grade = "B"
+    elif overall >= grades.get("c_plus", 45):
+        sc.investment_grade = "C+"
+    elif overall >= grades.get("c", 35):
+        sc.investment_grade = "C"
+    elif overall >= grades.get("d", 25):
+        sc.investment_grade = "D"
+    else:
+        sc.investment_grade = "F"
 
     sc.conviction = min(10, max(0, int(overall / 10)))
 
@@ -1379,18 +1500,27 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         or hf.fcf_quality.score < 30
         or hf.dividend_burn.risk_score > 80
     )
-    if _in_distress:
-        if sc.investment_grade in ("A+", "A", "B+", "B"):
-            sc.investment_grade = "D"
-            sc.conviction = min(sc.conviction, 2)
+    if _in_distress and sc.investment_grade in ("A+", "A", "B+", "B"):
+        sc.investment_grade = "D"
+        sc.conviction = min(sc.conviction, 2)
 
     # Data sufficiency: count how many metrics computed from real data vs defaults
     all_metrics = [
-        hf.fcf_quality, hf.accruals_forensic, hf.smoothing,
-        hf.dividend_burn, hf.return_spread, hf.operating_leverage,
-        hf.obs_risk, hf.asset_quality, hf.leverage_stress,
-        hf.momentum, hf.growth_quality, hf.earnings_surprise,
-        hf.dcf, hf.valuation_quality, hf.peg_composite,
+        hf.fcf_quality,
+        hf.accruals_forensic,
+        hf.smoothing,
+        hf.dividend_burn,
+        hf.return_spread,
+        hf.operating_leverage,
+        hf.obs_risk,
+        hf.asset_quality,
+        hf.leverage_stress,
+        hf.momentum,
+        hf.growth_quality,
+        hf.earnings_surprise,
+        hf.dcf,
+        hf.valuation_quality,
+        hf.peg_composite,
     ]
     n_computed = sum(1 for m in all_metrics if getattr(m, "available", False))
     sc.n_defaulted = len(all_metrics) - n_computed
@@ -1427,8 +1557,14 @@ def _compute_position_signal(
         # B5 FIX: Fallback alpha from scorecard grade when no forecast
         if abs(alpha) < 1e-8 and hf.scorecard.available:
             _grade_alpha = {
-                "A+": 0.08, "A": 0.06, "B+": 0.03, "B": 0.01,
-                "C+": -0.005, "C": -0.015, "D": -0.04, "F": -0.08,
+                "A+": 0.08,
+                "A": 0.06,
+                "B+": 0.03,
+                "B": 0.01,
+                "C+": -0.005,
+                "C": -0.015,
+                "D": -0.04,
+                "F": -0.08,
             }
             alpha = _grade_alpha.get(hf.scorecard.investment_grade, 0.0)
 
@@ -1443,7 +1579,7 @@ def _compute_position_signal(
             regime = getattr(survival_controller, "current_regime", "normal")
             s_mult = cfg.get(regime, 1.0)
             # Recovery bonus
-            recovery = getattr(survival_controller, "detect_recovery_signal", lambda: {})()
+            recovery = getattr(survival_controller, "detect_recovery_signal", dict)()
             if isinstance(recovery, dict) and recovery.get("active"):
                 s_mult *= get_hf_weight("position_sizing.recovery_multiplier", 1.5)
         result.survival_multiplier = s_mult
@@ -1484,23 +1620,28 @@ def _compute_position_signal(
                     result.momentum_override = True
                     result.momentum_override_reason = (
                         f"Signal clamped from {result.signal:.2f} to {_floor:.2f}: "
-                        f"{_clamp_lookback}d return +{_ret*100:.1f}% overrides quality-driven sell"
+                        f"{_clamp_lookback}d return +{_ret * 100:.1f}% overrides quality-driven sell"
                     )
                     result.signal = _floor
                 elif _ret < _down_thresh and result.signal > _ceiling:
                     result.momentum_override = True
                     result.momentum_override_reason = (
                         f"Signal clamped from {result.signal:.2f} to {_ceiling:.2f}: "
-                        f"{_clamp_lookback}d return {_ret*100:.1f}% overrides quality-driven buy"
+                        f"{_clamp_lookback}d return {_ret * 100:.1f}% overrides quality-driven buy"
                     )
                     result.signal = _ceiling
 
         # Label
-        if result.signal > 0.5: result.label = "strong_buy"
-        elif result.signal > 0.2: result.label = "buy"
-        elif result.signal > -0.2: result.label = "hold"
-        elif result.signal > -0.5: result.label = "sell"
-        else: result.label = "strong_sell"
+        if result.signal > 0.5:
+            result.label = "strong_buy"
+        elif result.signal > 0.2:
+            result.label = "buy"
+        elif result.signal > -0.2:
+            result.label = "hold"
+        elif result.signal > -0.5:
+            result.label = "sell"
+        else:
+            result.label = "strong_sell"
 
         # Entry/stop/target from recent price action
         if cache is not None and "close" in cache.columns:
@@ -1512,14 +1653,21 @@ def _compute_position_signal(
                 result.entry_price = current * 0.98 if result.signal > 0 else current * 1.02
                 result.stop_price = float(recent.min()) * 0.97
                 result.target_price = float(recent.max()) * 1.03
-                if result.stop_price and result.target_price and abs(current - result.stop_price) > 1e-6:
-                    result.risk_reward_ratio = abs(result.target_price - current) / abs(current - result.stop_price)
+                if (
+                    result.stop_price
+                    and result.target_price
+                    and abs(current - result.stop_price) > 1e-6
+                ):
+                    result.risk_reward_ratio = abs(result.target_price - current) / abs(
+                        current - result.stop_price
+                    )
 
         # Kelly criterion position sizing (Kelly 1956)
         # Uses MC terminal values to estimate P(win) and avg win/loss ratio
         if mc_result is not None and hasattr(mc_result, "terminal_values"):
             try:
                 import numpy as _np
+
                 _tv = mc_result.terminal_values
                 # Get 252d terminal values if available, else longest horizon
                 _horizon_key = "252d" if "252d" in _tv else (max(_tv.keys()) if _tv else None)
@@ -1551,6 +1699,7 @@ def _compute_position_signal(
 # ---------------------------------------------------------------------------
 # Master orchestrator
 # ---------------------------------------------------------------------------
+
 
 def run_hedge_fund_analysis(
     income_df: pd.DataFrame,
@@ -1598,6 +1747,7 @@ def run_hedge_fund_analysis(
 
     # Data readiness gate: refuse to score when critical data is missing
     from operator1.hedge_fund.helpers import assess_hf_readiness
+
     readiness = assess_hf_readiness(income_df, balance_df, cashflow_df)
     hf.data_readiness = readiness
 
@@ -1612,22 +1762,27 @@ def run_hedge_fund_analysis(
 
     logger.info(
         "Running Hedge Fund Analysis (%d/5 tiers ready, %d periods, 15 metrics + 15 advanced + scorecard)...",
-        readiness["n_tiers_ready"], readiness["min_periods"],
+        readiness["n_tiers_ready"],
+        readiness["min_periods"],
     )
 
     # Multi-frequency availability flag (used across all tiers)
     _has_freq_groups = bool(income_freq_groups and len(income_freq_groups) > 1)
 
     # --- Tier 1: Earnings Forensics ---
-    from operator1.hedge_fund.fcf_quality import compute_fcf_quality
     from operator1.hedge_fund.accruals_forensics import compute_accruals_forensics
     from operator1.hedge_fund.earnings_smoothing import compute_earnings_smoothing
+    from operator1.hedge_fund.fcf_quality import compute_fcf_quality
 
     # FCF Quality: multi-freq when per-frequency groups available
     if _has_freq_groups and cashflow_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_fcf_quality_multi_freq
+
         hf.fcf_quality = compute_fcf_quality_multi_freq(
-            income_freq_groups, cashflow_freq_groups, balance_freq_groups, cache,
+            income_freq_groups,
+            cashflow_freq_groups,
+            balance_freq_groups,
+            cache,
         )
     else:
         hf.fcf_quality = compute_fcf_quality(income_df, cashflow_df, balance_df, cache)
@@ -1635,8 +1790,12 @@ def run_hedge_fund_analysis(
     # Accruals: multi-freq when per-frequency groups available
     if _has_freq_groups and balance_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_accruals_multi_freq
+
         hf.accruals_forensic = compute_accruals_multi_freq(
-            income_freq_groups, balance_freq_groups, cashflow_freq_groups, cache,
+            income_freq_groups,
+            balance_freq_groups,
+            cashflow_freq_groups,
+            cache,
         )
     else:
         hf.accruals_forensic = compute_accruals_forensics(income_df, balance_df, cashflow_df, cache)
@@ -1644,7 +1803,8 @@ def run_hedge_fund_analysis(
 
     logger.info(
         "  Tier 1 (Earnings): FCF=%d, Accruals=%d, Smoothing=%d",
-        int(hf.fcf_quality.score), int(hf.accruals_forensic.red_flag_score),
+        int(hf.fcf_quality.score),
+        int(hf.accruals_forensic.red_flag_score),
         int(hf.smoothing.smoothing_index),
     )
 
@@ -1667,16 +1827,22 @@ def run_hedge_fund_analysis(
     _has_freq_groups = bool(income_freq_groups and len(income_freq_groups) > 1)
     if _has_freq_groups and balance_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_leverage_stress_multi_freq
+
         hf.leverage_stress = compute_leverage_stress_multi_freq(
-            income_freq_groups, balance_freq_groups, mc_result,
+            income_freq_groups,
+            balance_freq_groups,
+            mc_result,
         )
     else:
         hf.leverage_stress = _compute_leverage_stress(income_df, balance_df, mc_result)
 
     logger.info(
         "  Tier 3 (Balance Sheet): OBS=%d, AssetQ=%d, LevStress=%s",
-        int(hf.obs_risk.risk_score), int(hf.asset_quality.deterioration_score),
-        "breach" if hf.leverage_stress.available and hf.leverage_stress.revenue_miss.covenant_breach else "ok",
+        int(hf.obs_risk.risk_score),
+        int(hf.asset_quality.deterioration_score),
+        "breach"
+        if hf.leverage_stress.available and hf.leverage_stress.revenue_miss.covenant_breach
+        else "ok",
     )
 
     # --- Tier 4: Inflection Detection ---
@@ -1684,22 +1850,29 @@ def run_hedge_fund_analysis(
     _has_freq_groups = bool(income_freq_groups and len(income_freq_groups) > 1)
     if _has_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_momentum_multi_freq
+
         hf.momentum = compute_momentum_multi_freq(
-            income_freq_groups, cashflow_freq_groups or {}, cache,
+            income_freq_groups,
+            cashflow_freq_groups or {},
+            cache,
         )
     else:
         hf.momentum = _compute_momentum(income_df, cashflow_df, cache)
     # Growth Quality: multi-freq when per-frequency groups available
     if _has_freq_groups and balance_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_growth_quality_multi_freq
-        hf.growth_quality = compute_growth_quality_multi_freq(income_freq_groups, balance_freq_groups)
+
+        hf.growth_quality = compute_growth_quality_multi_freq(
+            income_freq_groups, balance_freq_groups
+        )
     else:
         hf.growth_quality = _compute_growth_quality(income_df, balance_df)
     hf.earnings_surprise = _compute_earnings_surprise(income_df, cache, filing_calendar_result)
 
     logger.info(
         "  Tier 4 (Inflection): Momentum=%d, GrowthQ=%d, Surprise=%s",
-        int(hf.momentum.score), int(hf.growth_quality.score),
+        int(hf.momentum.score),
+        int(hf.growth_quality.score),
         hf.earnings_surprise.expected_direction,
     )
 
@@ -1707,17 +1880,33 @@ def run_hedge_fund_analysis(
     # DCF: multi-freq when per-frequency groups available
     if _has_freq_groups and cashflow_freq_groups:
         from operator1.hedge_fund.multi_freq_metrics import compute_dcf_multi_freq
+
         hf.dcf = compute_dcf_multi_freq(
-            cashflow_freq_groups, balance_freq_groups or {},
-            cache, target_profile, mc_result, macro_data,
+            cashflow_freq_groups,
+            balance_freq_groups or {},
+            cache,
+            target_profile,
+            mc_result,
+            macro_data,
             income_freq_groups=income_freq_groups,
         )
     else:
-        hf.dcf = _compute_dcf(cashflow_df, balance_df, cache, target_profile, mc_result, macro_data, income_df=income_df)
+        hf.dcf = _compute_dcf(
+            cashflow_df,
+            balance_df,
+            cache,
+            target_profile,
+            mc_result,
+            macro_data,
+            income_df=income_df,
+        )
     hf_results_dict = {
-        "fcf_quality": hf.fcf_quality, "accruals_forensic": hf.accruals_forensic,
-        "asset_quality": hf.asset_quality, "leverage_stress": hf.leverage_stress,
-        "return_spread": hf.return_spread, "dividend_burn": hf.dividend_burn,
+        "fcf_quality": hf.fcf_quality,
+        "accruals_forensic": hf.accruals_forensic,
+        "asset_quality": hf.asset_quality,
+        "leverage_stress": hf.leverage_stress,
+        "return_spread": hf.return_spread,
+        "dividend_burn": hf.dividend_burn,
         "obs_risk": hf.obs_risk,
     }
     hf.valuation_quality = _compute_valuation_quality(hf_results_dict, cache, peer_ranking_result)
@@ -1734,7 +1923,11 @@ def run_hedge_fund_analysis(
     try:
         hf.eva = _compute_eva(income_df, balance_df, cache)
         if hf.eva.get("available"):
-            logger.info("  EVA: %.0f (spread=%+.1f%%)", hf.eva.get("eva_latest", 0), (hf.eva.get("eva_spread", 0)) * 100)
+            logger.info(
+                "  EVA: %.0f (spread=%+.1f%%)",
+                hf.eva.get("eva_latest", 0),
+                (hf.eva.get("eva_spread", 0)) * 100,
+            )
     except Exception as _exc:
         logger.debug("EVA failed: %s", _exc)
 
@@ -1742,9 +1935,11 @@ def run_hedge_fund_analysis(
     try:
         hf.sotp = _compute_sotp(seg_result, cache)
         if hf.sotp.get("available"):
-            logger.info("  SOTP: EV=%.0f, discount=%s%%",
-                        hf.sotp.get("sotp_ev", 0),
-                        hf.sotp.get("conglomerate_discount_pct", "N/A"))
+            logger.info(
+                "  SOTP: EV=%.0f, discount=%s%%",
+                hf.sotp.get("sotp_ev", 0),
+                hf.sotp.get("conglomerate_discount_pct", "N/A"),
+            )
     except Exception as _exc:
         logger.debug("SOTP failed: %s", _exc)
 
@@ -1752,7 +1947,9 @@ def run_hedge_fund_analysis(
     try:
         hf.risk_attribution = _compute_component_cvar(cache)
         if hf.risk_attribution.get("available"):
-            logger.info("  CVaR: dominant=%s", hf.risk_attribution.get("dominant_risk_factor", "N/A"))
+            logger.info(
+                "  CVaR: dominant=%s", hf.risk_attribution.get("dominant_risk_factor", "N/A")
+            )
     except Exception as _exc:
         logger.debug("Component CVaR failed: %s", _exc)
 
@@ -1769,13 +1966,19 @@ def run_hedge_fund_analysis(
     # --- Scorecard + Position Signal ---
     hf.scorecard = _build_scorecard(hf)
     hf.position = _compute_position_signal(
-        hf, cache, signal_ic_result, survival_controller,
-        forecast_result, filing_calendar_result, mc_result,
+        hf,
+        cache,
+        signal_ic_result,
+        survival_controller,
+        forecast_result,
+        filing_calendar_result,
+        mc_result,
     )
 
     # --- Advanced Methods (15 additional techniques) ---
     try:
         from operator1.hedge_fund.advanced_methods import run_advanced_methods
+
         _adv = run_advanced_methods(
             income_df=income_df,
             balance_df=balance_df,
@@ -1787,6 +1990,7 @@ def run_hedge_fund_analysis(
         )
         if _adv.available:
             from dataclasses import asdict as _asdict_adv
+
             hf.advanced = _asdict_adv(_adv)
             logger.info(
                 "  Advanced: Piotroski=%d/9, Z''=%s (%s), OU_hl=%s days, Torpedo=%d%%",
@@ -1803,6 +2007,7 @@ def run_hedge_fund_analysis(
     fusion_result = None
     try:
         from operator1.hedge_fund.fusion import run_fusion
+
         _hf_profile = hf.to_profile_dict()
         _main_signal = 0.0
         if forecast_result is not None and hasattr(forecast_result, "forecasts"):
@@ -1841,7 +2046,8 @@ def run_hedge_fund_analysis(
             }
             logger.info(
                 "  Fusion: signal=%+.2f (%s), conviction=%.0f%%, posterior=%.1f%%, warnings=%d",
-                fusion_result.fused_signal, fusion_result.fused_label,
+                fusion_result.fused_signal,
+                fusion_result.fused_label,
                 fusion_result.fused_conviction * 100,
                 fusion_result.belief_network_posterior * 100,
                 len(fusion_result.early_warnings),
@@ -1854,8 +2060,11 @@ def run_hedge_fund_analysis(
 
     logger.info(
         "  HF Analysis complete in %.1fs: Grade=%s, Conviction=%d/10, Signal=%+.2f (%s)",
-        elapsed, hf.scorecard.investment_grade, hf.scorecard.conviction,
-        hf.position.signal, hf.position.label,
+        elapsed,
+        hf.scorecard.investment_grade,
+        hf.scorecard.conviction,
+        hf.position.signal,
+        hf.position.label,
     )
 
     return hf

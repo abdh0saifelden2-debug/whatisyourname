@@ -31,12 +31,12 @@ def quantize_factor(factor_data, quantiles=5, by_group=False):
     Computes period wise factor quantiles.
     by_group: If True, compute quantiles within each group (sector).
     """
-    grouper = [factor_data.index.get_level_values('date')]
+    grouper = [factor_data.index.get_level_values("date")]
     if by_group:
-        grouper.append('group')
-    
-    factor_quantile = factor_data.groupby(grouper)['factor'].transform(
-        lambda x: pd.qcut(x, quantiles, labels=False, duplicates='drop') + 1
+        grouper.append("group")
+
+    factor_quantile = factor_data.groupby(grouper)["factor"].transform(
+        lambda x: pd.qcut(x, quantiles, labels=False, duplicates="drop") + 1
     )
 ```
 
@@ -208,7 +208,7 @@ vectorbt extracts per-step statistics from simulation paths (not just terminal v
 ```python
 # MC paths shape: (n_paths, n_steps)
 for day_i in range(n_days):
-    step_prices = last_close * np.exp(np.cumsum(mc_paths[:, :day_i+1], axis=1)[:, -1])
+    step_prices = last_close * np.exp(np.cumsum(mc_paths[:, : day_i + 1], axis=1)[:, -1])
     candle_close = np.median(step_prices)
     candle_high = np.percentile(step_prices, 95)
     candle_low = np.percentile(step_prices, 5)
@@ -263,8 +263,8 @@ QuantLib's skew-adjusted option pricing shows that skewness shifts the expected 
 **What we can adopt:**
 ```python
 skew = cache.get("skewness_63d", pd.Series(0)).iloc[-1]
-up_ratio = 0.5 + 0.1 * max(-1, min(1, skew))    # 0.4-0.6
-down_ratio = 0.5 - 0.1 * max(-1, min(1, skew))   # 0.4-0.6
+up_ratio = 0.5 + 0.1 * max(-1, min(1, skew))  # 0.4-0.6
+down_ratio = 0.5 - 0.1 * max(-1, min(1, skew))  # 0.4-0.6
 high_est = close_p50 * (1 + expected_range * up_ratio)
 low_est = close_p50 * (1 - expected_range * down_ratio)
 ```
@@ -287,15 +287,15 @@ def _cross_sectional_score(
     breakpoints = sector_range
     if not higher_is_better:
         breakpoints = breakpoints[::-1]
-    
+
     # Linear interpolation between breakpoints (dynaconf Pattern 6)
     # p10 -> score 10, p25 -> 25, median -> 50, p75 -> 75, p90 -> 90
     score_map = [10, 25, 50, 75, 90]
     for i in range(len(breakpoints) - 1):
         if breakpoints[i] <= value <= breakpoints[i + 1]:
-            frac = (value - breakpoints[i]) / max(breakpoints[i+1] - breakpoints[i], 1e-9)
-            return score_map[i] + frac * (score_map[i+1] - score_map[i])
-    
+            frac = (value - breakpoints[i]) / max(breakpoints[i + 1] - breakpoints[i], 1e-9)
+            return score_map[i] + frac * (score_map[i + 1] - score_map[i])
+
     # Below p10 or above p90
     if value < breakpoints[0]:
         return max(0, 10 * value / max(breakpoints[0], 1e-9))
@@ -321,26 +321,29 @@ def _hybrid_score(
 
 ```python
 def predict_ohlc_from_mc(
-    cache, mc_result, gk_factor, skewness=0.0,
+    cache,
+    mc_result,
+    gk_factor,
+    skewness=0.0,
 ) -> OHLCPredictionResult:
     """Derive OHLC from MC distributions (no random walk)."""
     last_close = float(cache["close"].dropna().iloc[-1])
-    
+
     for horizon_key, n_days in HORIZONS.items():
         terminal = mc_result.terminal_values.get(horizon_key)
         if terminal is not None and len(terminal) > 100:
             # Close: MC median (vectorbt Pattern 10)
             close_p50 = last_close * float(np.median(terminal))
-            
+
             # Range: Parkinson (arch Pattern 8)
             sigma = float(np.std(np.log(terminal)))
             expected_range = sigma * np.sqrt(8 / np.pi)
-            
+
             # Skew-adjusted split (QuantLib Pattern 13)
             skew_adj = max(-1, min(1, skewness))
             up_ratio = 0.5 + 0.1 * skew_adj
             down_ratio = 0.5 - 0.1 * skew_adj
-            
+
             high_est = close_p50 * (1 + expected_range * up_ratio)
             low_est = close_p50 * (1 - expected_range * down_ratio * gk_factor)
         else:

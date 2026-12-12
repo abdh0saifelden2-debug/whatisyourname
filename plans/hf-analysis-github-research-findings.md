@@ -412,7 +412,7 @@ No specific multi-frequency variants found on GitHub. Our multi-freq merge patte
 ```python
 def hrp(corr, sigma):
     dist = ((1 - corr) / 2.0) ** 0.5  # correlation distance
-    link = linkage(dist, method='single')
+    link = linkage(dist, method="single")
     sortIx = to_tree(link).pre_order()  # quasi-diagonalization
     return _getRecBipart(cov, sortIx)  # recursive bisection
 ```

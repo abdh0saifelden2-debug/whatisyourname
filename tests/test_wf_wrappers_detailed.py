@@ -11,7 +11,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ===========================================================================
 # WFBaselineModel
 # ===========================================================================
@@ -22,6 +21,7 @@ class TestWFBaselineModel(unittest.TestCase):
 
     def _make_model(self):
         from operator1.models.walk_forward import WFBaselineModel
+
         return WFBaselineModel()
 
     def test_predict_returns_last_value(self):
@@ -82,6 +82,7 @@ class TestWFEMAModel(unittest.TestCase):
 
     def _make_model(self, span=21):
         from operator1.models.walk_forward import WFEMAModel
+
         return WFEMAModel(span=span)
 
     def test_predict_trending_up(self):
@@ -165,6 +166,7 @@ class TestWFLinearTrendModel(unittest.TestCase):
 
     def _make_model(self):
         from operator1.models.walk_forward import WFLinearTrendModel
+
         return WFLinearTrendModel()
 
     def test_perfect_linear_series(self):
@@ -255,6 +257,7 @@ class TestWFMeanReversionModel(unittest.TestCase):
 
     def _make_model(self, window=63, speed=0.1):
         from operator1.models.walk_forward import WFMeanReversionModel
+
         return WFMeanReversionModel(window=window, speed=speed)
 
     def test_at_mean_stays_at_mean(self):
@@ -354,6 +357,7 @@ class TestCrossWrapperConsistency(unittest.TestCase):
 
     def _get_all_models(self):
         from operator1.models.walk_forward import get_default_wf_models
+
         return get_default_wf_models()
 
     def test_all_have_name(self):
@@ -375,33 +379,30 @@ class TestCrossWrapperConsistency(unittest.TestCase):
         history = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
         for model in self._get_all_models():
             pred = model.predict_next(history)
-            self.assertIsInstance(pred, float,
-                                 msg=f"{model.name} did not return float")
+            self.assertIsInstance(pred, float, msg=f"{model.name} did not return float")
 
     def test_all_handle_constant_series(self):
         history = pd.Series([5.0] * 100)
         for model in self._get_all_models():
             pred = model.predict_next(history)
-            self.assertFalse(math.isnan(pred),
-                             msg=f"{model.name} returned NaN on constant series")
+            self.assertFalse(math.isnan(pred), msg=f"{model.name} returned NaN on constant series")
             # On a constant series, all models should predict ~5.0
-            self.assertAlmostEqual(pred, 5.0, places=1,
-                                   msg=f"{model.name} deviated on constant series")
+            self.assertAlmostEqual(
+                pred, 5.0, places=1, msg=f"{model.name} deviated on constant series"
+            )
 
     def test_all_handle_empty(self):
         history = pd.Series([], dtype=float)
         for model in self._get_all_models():
             pred = model.predict_next(history)
             # Should return NaN, not crash
-            self.assertTrue(math.isnan(pred),
-                            msg=f"{model.name} did not return NaN on empty")
+            self.assertTrue(math.isnan(pred), msg=f"{model.name} did not return NaN on empty")
 
     def test_all_handle_single_value(self):
         history = pd.Series([99.0])
         for model in self._get_all_models():
             pred = model.predict_next(history)
-            self.assertIsInstance(pred, float,
-                                 msg=f"{model.name} failed on single value")
+            self.assertIsInstance(pred, float, msg=f"{model.name} failed on single value")
 
     def test_fit_then_predict(self):
         """fit + predict should not crash for any model."""
@@ -409,16 +410,13 @@ class TestCrossWrapperConsistency(unittest.TestCase):
         for model in self._get_all_models():
             model.fit(history)
             pred = model.predict_next(history)
-            self.assertIsInstance(pred, float,
-                                 msg=f"{model.name} failed fit+predict")
-            self.assertFalse(math.isnan(pred),
-                             msg=f"{model.name} returned NaN after fit")
+            self.assertIsInstance(pred, float, msg=f"{model.name} failed fit+predict")
+            self.assertFalse(math.isnan(pred), msg=f"{model.name} returned NaN after fit")
 
     def test_unique_names(self):
         models = self._get_all_models()
         names = [m.name for m in models]
-        self.assertEqual(len(names), len(set(names)),
-                         msg="Model names are not unique")
+        self.assertEqual(len(names), len(set(names)), msg="Model names are not unique")
 
 
 if __name__ == "__main__":

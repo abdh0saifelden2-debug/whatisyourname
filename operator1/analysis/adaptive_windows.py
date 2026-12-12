@@ -39,7 +39,6 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -74,10 +73,10 @@ class AdaptiveWindows:
     """
 
     # Core windows
-    short: int = 21       # ~1/3 filing period (volatility, stability)
-    medium: int = 63      # 1 filing period (error rolling, validation)
-    long: int = 126       # 2 filing periods (burnout, drawdown)
-    trend: int = 252      # 4 filing periods (growth, long-term trends)
+    short: int = 21  # ~1/3 filing period (volatility, stability)
+    medium: int = 63  # 1 filing period (error rolling, validation)
+    long: int = 126  # 2 filing periods (burnout, drawdown)
+    trend: int = 252  # 4 filing periods (growth, long-term trends)
 
     # Specific use-case windows
     volatility: int = 21
@@ -131,7 +130,12 @@ def compute_adaptive_windows(
 
     logger.debug(
         "Adaptive windows for %s (base=%d): short=%d, medium=%d, long=%d, trend=%d",
-        filing_frequency, base, result.short, result.medium, result.long, result.trend,
+        filing_frequency,
+        base,
+        result.short,
+        result.medium,
+        result.long,
+        result.trend,
     )
 
     return result
@@ -227,7 +231,14 @@ def compute_nn_hyperparams(
     logger.debug(
         "NN hyperparams (n_eff=%.0f, n_feat=%d): d_model=%d, hidden=%d, "
         "layers=%d, dropout=%.3f, lr=%.6f, epochs=%d",
-        n_eff, n_features, d_model, hidden_dim, n_layers, dropout, lr, max_epochs,
+        n_eff,
+        n_features,
+        d_model,
+        hidden_dim,
+        n_layers,
+        dropout,
+        lr,
+        max_epochs,
     )
 
     return result
@@ -284,7 +295,10 @@ def compute_particle_noise(
 
     logger.debug(
         "Particle noise: state=%.4f, obs=%.4f (raw_obs_noise=%.6f, mean=%.4f)",
-        state_scale, obs_scale, obs_noise, mean_abs,
+        state_scale,
+        obs_scale,
+        obs_noise,
+        mean_abs,
     )
 
     return round(state_scale, 4), round(obs_scale, 4)
@@ -349,7 +363,9 @@ def compute_pattern_thresholds(
 
     logger.debug(
         "Pattern thresholds: doji=%.3f, body=%.3f (from %d candles)",
-        doji_thresh, body_thresh, len(ratios),
+        doji_thresh,
+        body_thresh,
+        len(ratios),
     )
 
     return round(body_thresh, 3), round(doji_thresh, 3)

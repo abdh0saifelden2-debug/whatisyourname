@@ -21,9 +21,9 @@ if freq == "D":
     _period_days = 90  # assume quarterly filing cadence
 
 # Line 1424-1428: computes DSO
-revenue = df.get("revenue")          # <-- THIS IS DAILY-INTERPOLATED
+revenue = df.get("revenue")  # <-- THIS IS DAILY-INTERPOLATED
 rev_per_day = revenue / _period_days  # quarterly_revenue/63 / 90 = tiny number
-dso = receivables / rev_per_day       # huge_receivables / tiny_number = 8907 days
+dso = receivables / rev_per_day  # huge_receivables / tiny_number = 8907 days
 ```
 
 At daily frequency, `revenue` in the cache is the quarterly revenue (~$94B) distributed across 63 business days = ~$1.49B/day. Then `rev_per_day = $1.49B / 90 = $16.6M/day`. DSO = $29.6B / $16.6M = 1,783 days. But the actual data shows $299M daily revenue, making DSO even worse at 8,907 days.
@@ -102,27 +102,28 @@ for horizon in ["1d", "5d", "21d", "252d"]:
     l_pred = predictions.get("low", {}).get(horizon)
     c_pred = predictions.get("close", {}).get(horizon)
     o_pred = predictions.get("open", {}).get(horizon)
-    
+
     if h_pred is not None and l_pred is not None:
-        h_val = getattr(h_pred, 'point_forecast', None)
-        l_val = getattr(l_pred, 'point_forecast', None)
+        h_val = getattr(h_pred, "point_forecast", None)
+        l_val = getattr(l_pred, "point_forecast", None)
         if h_val is not None and l_val is not None and l_val > h_val:
             # Swap: low should be the min, high should be the max
             h_pred.point_forecast, l_pred.point_forecast = l_val, h_val
-            logger.warning("OHLC fix: swapped high/low at %s (was h=%.2f < l=%.2f)", 
-                          horizon, h_val, l_val)
-    
+            logger.warning(
+                "OHLC fix: swapped high/low at %s (was h=%.2f < l=%.2f)", horizon, h_val, l_val
+            )
+
     # Also enforce: high >= max(open, close), low <= min(open, close)
     if h_pred and c_pred and o_pred:
-        h_val = getattr(h_pred, 'point_forecast', None)
-        c_val = getattr(c_pred, 'point_forecast', None)
-        o_val = getattr(o_pred, 'point_forecast', None)
+        h_val = getattr(h_pred, "point_forecast", None)
+        c_val = getattr(c_pred, "point_forecast", None)
+        o_val = getattr(o_pred, "point_forecast", None)
         if all(v is not None for v in [h_val, c_val, o_val]):
             h_pred.point_forecast = max(h_val, c_val, o_val)
     if l_pred and c_pred and o_pred:
-        l_val = getattr(l_pred, 'point_forecast', None)
-        c_val = getattr(c_pred, 'point_forecast', None)
-        o_val = getattr(o_pred, 'point_forecast', None)
+        l_val = getattr(l_pred, "point_forecast", None)
+        c_val = getattr(c_pred, "point_forecast", None)
+        o_val = getattr(o_pred, "point_forecast", None)
         if all(v is not None for v in [l_val, c_val, o_val]):
             l_pred.point_forecast = min(l_val, c_val, o_val)
 ```
@@ -170,7 +171,7 @@ In `backtest_runner.py`, after the entity discovery block (after line ~870), add
 if state.relationships:
     from operator1.features.derived_variables import compute_derived_variables
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    
+
     _all_linked = []
     _entity_groups = {}
     for grp, ents in state.relationships.items():
@@ -183,12 +184,25 @@ if state.relationships:
                 elif hasattr(e, "isin"):
                     eid = e.isin or getattr(e, "ticker", "")
                 if eid and eid not in {x.get("id") for x in _all_linked}:
-                    _mkt = e.get("market_id", "") if isinstance(e, dict) else getattr(e, "market_id", "")
-                    _all_linked.append({"id": eid, "name": e.get("name", "") if isinstance(e, dict) else getattr(e, "name", ""), "group": grp, "market_id": _mkt})
+                    _mkt = (
+                        e.get("market_id", "")
+                        if isinstance(e, dict)
+                        else getattr(e, "market_id", "")
+                    )
+                    _all_linked.append(
+                        {
+                            "id": eid,
+                            "name": e.get("name", "")
+                            if isinstance(e, dict)
+                            else getattr(e, "name", ""),
+                            "group": grp,
+                            "market_id": _mkt,
+                        }
+                    )
                     ids.append(eid)
         _entity_groups[grp] = ids
     _all_linked = _all_linked[:10]
-    
+
     def _fetch_entity(ent_info):
         eid = ent_info["id"]
         try:
@@ -198,8 +212,14 @@ if state.relationships:
                 _qt["date"] = pd.to_datetime(_qt["date"])
                 _ec = _qt.set_index("date").sort_index()
             else:
-                _ec = pd.DataFrame(index=pd.date_range(cache.index[0], cache.index[-1], freq="B", name="date"))
-            for _lbl, _sdf in [("inc", _client.get_income_statement(eid)), ("bal", _client.get_balance_sheet(eid)), ("cf", _client.get_cashflow_statement(eid))]:
+                _ec = pd.DataFrame(
+                    index=pd.date_range(cache.index[0], cache.index[-1], freq="B", name="date")
+                )
+            for _lbl, _sdf in [
+                ("inc", _client.get_income_statement(eid)),
+                ("bal", _client.get_balance_sheet(eid)),
+                ("cf", _client.get_cashflow_statement(eid)),
+            ]:
                 if _sdf.empty:
                     continue
                 _dc = "report_date" if "report_date" in _sdf.columns else "filing_date"
@@ -207,7 +227,11 @@ if state.relationships:
                     continue
                 _sdf[_dc] = pd.to_datetime(_sdf[_dc])
                 _sdf = _sdf.sort_values(_dc).drop_duplicates(subset=[_dc], keep="last")
-                _nc = [c for c in _sdf.select_dtypes(include=["number"]).columns if c != _dc and "date" not in c.lower()]
+                _nc = [
+                    c
+                    for c in _sdf.select_dtypes(include=["number"]).columns
+                    if c != _dc and "date" not in c.lower()
+                ]
                 if _nc:
                     _si = _sdf.set_index(_dc)[_nc]
                     _ci = _ec.index.union(_si.index).sort_values()
@@ -220,7 +244,7 @@ if state.relationships:
             return eid, _ec
         except Exception:
             return eid, pd.DataFrame()
-    
+
     with ThreadPoolExecutor(max_workers=4) as executor:
         futs = {executor.submit(_fetch_entity, e): e for e in _all_linked}
         for f in as_completed(futs):

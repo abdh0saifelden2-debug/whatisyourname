@@ -17,8 +17,10 @@ a Bearer token obtained from a public token endpoint (no API key needed).
 This is analogous to HKEX's JSESSIONID pattern -- the session/token
 must be obtained first before making API calls.
 """
+
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -85,10 +87,8 @@ class _BMVTokenManager:
             self._session.headers.update(_BMV_HEADERS)
             # Load main page first to get JSESSIONID + F5 cookies
             # (similar to HKEX scraper pattern)
-            try:
+            with contextlib.suppress(Exception):
                 self._session.get(_BMV_BASE_URL, timeout=15)
-            except Exception:
-                pass
         return self._session
 
     def get_token(self) -> str:
@@ -102,9 +102,8 @@ class _BMVTokenManager:
             return self._token
 
         # Skip repeated attempts if we already know the service is down
-        if self._failed_attempts >= 3:
-            if (now - self._obtained_at) < 300:  # retry every 5 min
-                return self._token  # return stale or empty
+        if (self._failed_attempts >= 3) and ((now - self._obtained_at) < 300):
+            return self._token  # return stale or empty
 
         session = self._get_session()
 
@@ -141,13 +140,15 @@ class _BMVTokenManager:
                 self._failed_attempts += 1
                 logger.info(
                     "BMV token service returned empty response (attempt %d): %s",
-                    self._failed_attempts, error_msg,
+                    self._failed_attempts,
+                    error_msg,
                 )
         except Exception as exc:
             self._failed_attempts += 1
             logger.info(
                 "BMV token service unavailable (attempt %d): %s",
-                self._failed_attempts, exc,
+                self._failed_attempts,
+                exc,
             )
 
         return self._token
@@ -242,8 +243,7 @@ def _extract_companies(response: dict) -> list[dict[str, Any]]:
     if isinstance(panel, dict):
         try:
             emisoras_hits = (
-                panel
-                .get("busquedaGeneral", {})
+                panel.get("busquedaGeneral", {})
                 .get("instrumentosEmisoras", {})
                 .get("instrumentos", {})
                 .get("coincidenciaParcialInstrumentos", {})
@@ -266,10 +266,12 @@ def _extract_companies(response: dict) -> list[dict[str, Any]]:
             unique.append(c)
 
     # Sort: active equity first, then by ticker
-    unique.sort(key=lambda c: (
-        0 if c.get("market") == "Equity" and c.get("status") == "Active" else 1,
-        c.get("ticker", ""),
-    ))
+    unique.sort(
+        key=lambda c: (
+            0 if c.get("market") == "Equity" and c.get("status") == "Active" else 1,
+            c.get("ticker", ""),
+        )
+    )
 
     return unique
 
@@ -305,8 +307,7 @@ def _extract_documents(response: dict) -> list[dict[str, Any]]:
 
     try:
         doc_hits = (
-            panel
-            .get("busquedaGeneral", {})
+            panel.get("busquedaGeneral", {})
             .get("instrumentosEmisoras", {})
             .get("instrumentos", {})
             .get("coincidenciaParcialInstrumentos", {})
@@ -319,14 +320,18 @@ def _extract_documents(response: dict) -> list[dict[str, Any]]:
             url = doc_bin.get("url_documento", "")
             if url and not url.startswith("http"):
                 url = f"{_BMV_BASE_URL}{url}"
-            docs.append({
-                "title": src.get("descripccion_documento", "").replace("<b>", "").replace("</b>", ""),
-                "tag": src.get("tag_en", src.get("tag_es", "")),
-                "url": url,
-                "company": src.get("cve_empresa", ""),
-                "doc_id": src.get("id_documento", ""),
-                "date": src.get("fecha_publicacion", ""),
-            })
+            docs.append(
+                {
+                    "title": src.get("descripccion_documento", "")
+                    .replace("<b>", "")
+                    .replace("</b>", ""),
+                    "tag": src.get("tag_en", src.get("tag_es", "")),
+                    "url": url,
+                    "company": src.get("cve_empresa", ""),
+                    "doc_id": src.get("id_documento", ""),
+                    "date": src.get("fecha_publicacion", ""),
+                }
+            )
     except (AttributeError, TypeError):
         pass
 
@@ -359,7 +364,10 @@ class MXBmvClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -389,6 +397,7 @@ class MXBmvClient:
         if not query:
             # BMV API requires a search term; for empty queries, fall back
             from operator1.clients.yfinance_backed import yf_search
+
             return yf_search(query, self.market_id, "MX", "BMV", yf_suffix=".MX")
 
         # Try BMV native search first
@@ -409,6 +418,7 @@ class MXBmvClient:
 
         # Fallback to yfinance
         from operator1.clients.yfinance_backed import yf_search
+
         return yf_search(query, self.market_id, "MX", "BMV", yf_suffix=".MX")
 
     def search_company(self, name: str) -> list[dict[str, Any]]:
@@ -447,19 +457,23 @@ class MXBmvClient:
             if companies:
                 # Pick the best match (first active equity instrument)
                 best = companies[0]
-                profile.update({
-                    "ticker": best.get("ticker", identifier),
-                    "name": best.get("name", identifier),
-                    "series": best.get("series", ""),
-                    "instrument": best.get("instrument", ""),
-                    "id_empresa": best.get("id_empresa", ""),
-                    "id_emision": best.get("id_emision", ""),
-                    "status": best.get("status", ""),
-                    "market_type": best.get("market", ""),
-                })
+                profile.update(
+                    {
+                        "ticker": best.get("ticker", identifier),
+                        "name": best.get("name", identifier),
+                        "series": best.get("series", ""),
+                        "instrument": best.get("instrument", ""),
+                        "id_empresa": best.get("id_empresa", ""),
+                        "id_emision": best.get("id_emision", ""),
+                        "status": best.get("status", ""),
+                        "market_type": best.get("market", ""),
+                    }
+                )
                 logger.info(
                     "BMV profile for %s: %s (%s)",
-                    identifier, best.get("name", "?"), best.get("instrument", "?"),
+                    identifier,
+                    best.get("name", "?"),
+                    best.get("instrument", "?"),
                 )
         except Exception as exc:
             logger.debug("BMV native profile failed for %s: %s", identifier, exc)
@@ -467,14 +481,26 @@ class MXBmvClient:
         # Enrich with yfinance for sector/industry (BMV API doesn't provide these)
         try:
             from operator1.clients.yfinance_backed import yf_get_profile
+
             yf_profile = yf_get_profile(
-                identifier, self.market_id,
-                "Mexico", "MX", "BMV", "MXN",
+                identifier,
+                self.market_id,
+                "Mexico",
+                "MX",
+                "BMV",
+                "MXN",
                 yf_suffix=".MX",
             )
             # Only fill in missing fields from yfinance
-            for key in ("sector", "industry", "market_cap", "shares_outstanding",
-                        "pe_ratio", "eps", "description"):
+            for key in (
+                "sector",
+                "industry",
+                "market_cap",
+                "shares_outstanding",
+                "pe_ratio",
+                "eps",
+                "description",
+            ):
                 if key not in profile or not profile[key]:
                     val = yf_profile.get(key)
                     if val:
@@ -512,15 +538,18 @@ class MXBmvClient:
         try:
             df = _fetch_bmv_xbrl_financials(identifier, statement_type)
             if df is not None and not df.empty:
-                logger.info("BMV %s %s: %d rows from XBRL (fast path)",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "BMV %s %s: %d rows from XBRL (fast path)", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("BMV XBRL extraction failed for %s: %s", identifier, exc)
 
         # Fallback: filing discovery + LLM/fuzzy extraction
         try:
+            # Availability gate, not a use-site import.
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -528,8 +557,9 @@ class MXBmvClient:
                 llm_client=None,
             )
             if df is not None and not df.empty:
-                logger.info("BMV %s %s: %d rows from filing discovery",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "BMV %s %s: %d rows from filing discovery", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("BMV filing discovery failed for %s: %s", identifier, exc)
@@ -568,9 +598,9 @@ class MXBmvClient:
                 # Check for shareholder-related fields in XBRL data
                 # (Mexican XBRL reports sometimes include capital structure)
                 logger.debug(
-                    "BMV XBRL data available for %s (%d rows); "
-                    "checking for shareholder fields",
-                    identifier, len(df),
+                    "BMV XBRL data available for %s (%d rows); checking for shareholder fields",
+                    identifier,
+                    len(df),
                 )
         except Exception:
             pass
@@ -579,6 +609,7 @@ class MXBmvClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_filing_extraction
+
                 # Try to find holder-specific filings via BMV search
                 df = try_filing_extraction(
                     ticker=identifier,
@@ -590,7 +621,8 @@ class MXBmvClient:
                     logger.info(
                         "BMV filings available for %s (%d rows); "
                         "holder extraction available via LLM",
-                        identifier, len(df),
+                        identifier,
+                        len(df),
                     )
             except Exception as exc:
                 logger.debug("BMV filing discovery for holders failed: %s", exc)
@@ -599,19 +631,20 @@ class MXBmvClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_shareholding_extraction
+
                 holders = try_shareholding_extraction(identifier, market_id=self.market_id)
                 if holders:
                     logger.info("BMV holders from PDF shareholding extraction: %d", len(holders))
             except Exception as exc:
                 logger.debug("BMV PDF shareholding fallback failed: %s", exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -622,7 +655,9 @@ class MXBmvClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -633,6 +668,7 @@ class MXBmvClient:
         """Return institutional ownership metrics from BMV filings."""
         try:
             from datetime import date as _date
+
             holders = self.get_holders(identifier)
             if not holders:
                 return pd.DataFrame()
@@ -644,12 +680,16 @@ class MXBmvClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("BMV holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -821,16 +861,19 @@ def _get_xbrl_index() -> dict[str, list[dict]]:
 
         if ticker not in index:
             index[ticker] = []
-        index[ticker].append({
-            "url": zip_url,
-            "filing_date": filing_date,
-            "company": company,
-        })
+        index[ticker].append(
+            {
+                "url": zip_url,
+                "filing_date": filing_date,
+                "company": company,
+            }
+        )
 
     _xbrl_index_cache = index
     _xbrl_index_cache_time = now
-    logger.info("BMV XBRL index: %d tickers, %d ZIPs",
-               len(index), sum(len(v) for v in index.values()))
+    logger.info(
+        "BMV XBRL index: %d tickers, %d ZIPs", len(index), sum(len(v) for v in index.values())
+    )
     return index
 
 
@@ -848,9 +891,9 @@ def _extract_xbrl_json(zip_bytes: bytes, concept_map: dict[str, str]) -> list[di
     -------
     List of dicts with keys: canonical_name, value, report_date, filing_date.
     """
-    import zipfile
     import io
     import json as _json
+    import zipfile
 
     records: list[dict] = []
 
@@ -907,12 +950,14 @@ def _extract_xbrl_json(zip_bytes: bytes, concept_map: dict[str, str]) -> list[di
             # Use end_date as report_date (period end = fiscal period end)
             report_date = str(end_date)[:10]
 
-            records.append({
-                "canonical_name": canonical_name,
-                "value": value,
-                "report_date": report_date,
-                "start_date": str(start_date)[:10] if start_date else "",
-            })
+            records.append(
+                {
+                    "canonical_name": canonical_name,
+                    "value": value,
+                    "report_date": report_date,
+                    "start_date": str(start_date)[:10] if start_date else "",
+                }
+            )
 
     return records
 
@@ -995,7 +1040,11 @@ def _fetch_bmv_xbrl_financials(
 
     logger.info(
         "BMV XBRL for %s/%s: %d records from %d/%d ZIPs",
-        ticker, statement_type, len(df), len(entries_to_fetch), len(zip_entries),
+        ticker,
+        statement_type,
+        len(df),
+        len(entries_to_fetch),
+        len(zip_entries),
     )
     return df
 
@@ -1024,10 +1073,10 @@ def _extract_segments_from_xbrl_json(
         - ``segment_details``: {segment_name: {metric: value}}
         - ``n_segments``: int
     """
-    import zipfile
     import io
     import json as _json
     import re as _re
+    import zipfile
 
     result: dict[str, Any] = {
         "segments": {},
@@ -1088,7 +1137,8 @@ def _extract_segments_from_xbrl_json(
             seg_match = _re.search(
                 r"(?:Segmento|Segment|BusinessSegment|OperatingSegment)"
                 r"[_-]?(\w+)",
-                ctx_id, _re.IGNORECASE,
+                ctx_id,
+                _re.IGNORECASE,
             )
             if seg_match:
                 seg_name = seg_match.group(1)
@@ -1186,7 +1236,7 @@ def _extract_segments_from_xbrl_json(
 
     # Step 5: Also scan for product-level dimension members
     # (sub-segments within operating segments)
-    for ctx_id, ctx in contextos.items():
+    for ctx in contextos.values():
         if not isinstance(ctx, dict):
             continue
         dims = ctx.get("ValoresDimension", [])
@@ -1234,7 +1284,9 @@ def _extract_segments_from_xbrl_json(
     if n_segments > 0:
         logger.info(
             "BMV XBRL segments: %d segments, %d with revenue, %d with details",
-            n_segments, len(segment_revenue), len(segment_details),
+            n_segments,
+            len(segment_revenue),
+            len(segment_details),
         )
 
     return result
@@ -1272,7 +1324,10 @@ def extract_bmv_segment_data(
     entries = zip_entries[:max_zips]
 
     best_result: dict[str, Any] = {
-        "segments": {}, "products": {}, "descriptions": {}, "n_segments": 0,
+        "segments": {},
+        "products": {},
+        "descriptions": {},
+        "n_segments": 0,
     }
 
     for entry in entries:
@@ -1301,11 +1356,15 @@ def extract_bmv_segment_data(
     # Fallback: try fuzzy PDF extraction if XBRL yielded no segments
     if best_result["n_segments"] < 2:
         try:
-            from operator1.clients.filing_discoverer import try_filing_extraction
+            # Availability gate: proves the discoverer framework is importable
+            # before reporting the PDF fallback as available.
+            from operator1.clients.filing_discoverer import try_filing_extraction  # noqa: F401
+
             logger.debug(
                 "BMV XBRL segment extraction found %d segments for %s; "
                 "PDF fallback available via filing_discoverer",
-                best_result["n_segments"], ticker,
+                best_result["n_segments"],
+                ticker,
             )
         except ImportError:
             pass

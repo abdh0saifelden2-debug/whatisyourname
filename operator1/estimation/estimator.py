@@ -63,8 +63,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR
 from operator1.config_loader import load_config
+from operator1.constants import CACHE_DIR
+from operator1.estimation.fill_safe import ffill_bfill_frame
 
 logger = logging.getLogger(__name__)
 
@@ -93,17 +94,32 @@ _ACCOUNTING_IDENTITIES: list[tuple[str, str, str, str]] = [
 # Variables eligible for estimation in Pass 2
 ESTIMABLE_VARIABLES: tuple[str, ...] = (
     # Statement fields
-    "revenue", "gross_profit", "ebit", "ebitda", "net_income",
-    "interest_expense", "taxes",
-    "total_assets", "total_liabilities", "total_equity",
-    "current_assets", "current_liabilities",
-    "cash_and_equivalents", "short_term_debt", "long_term_debt",
+    "revenue",
+    "gross_profit",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "interest_expense",
+    "taxes",
+    "total_assets",
+    "total_liabilities",
+    "total_equity",
+    "current_assets",
+    "current_liabilities",
+    "cash_and_equivalents",
+    "short_term_debt",
+    "long_term_debt",
     "receivables",
-    "operating_cash_flow", "capex",
-    "rd_expenses", "goodwill", "intangible_assets",
+    "operating_cash_flow",
+    "capex",
+    "rd_expenses",
+    "goodwill",
+    "intangible_assets",
     # Derived variables
-    "total_debt_asof", "net_debt",
-    "free_cash_flow", "free_cash_flow_ttm_asof",
+    "total_debt_asof",
+    "net_debt",
+    "free_cash_flow",
+    "free_cash_flow_ttm_asof",
 )
 
 # Minimum number of observed data points required before we attempt
@@ -147,6 +163,7 @@ def _build_tier_membership(
 @dataclass
 class IdentityFillResult:
     """Summary of Pass 1 deterministic fills."""
+
     fills: dict[str, int] = field(default_factory=dict)  # var -> count of rows filled
     total_filled: int = 0
 
@@ -254,7 +271,9 @@ def run_pass1_identity_fill(df: pd.DataFrame) -> IdentityFillResult:
                 round_fills += n
                 logger.debug(
                     "Pass 1 iter %d: filled %d rows for '%s'",
-                    iteration, n, res_var,
+                    iteration,
+                    n,
+                    res_var,
                 )
 
         if round_fills == 0:
@@ -269,7 +288,8 @@ def run_pass1_identity_fill(df: pd.DataFrame) -> IdentityFillResult:
 
     logger.info(
         "Pass 1 complete: %d total cells filled across %d variables",
-        result.total_filled, len(result.fills),
+        result.total_filled,
+        len(result.fills),
     )
 
     return result
@@ -293,11 +313,11 @@ def _get_feature_columns(
     for col in df.columns:
         if col == target_var:
             continue
-        if col.startswith("is_missing_") or col.startswith("invalid_math_"):
+        if col.startswith(("is_missing_", "invalid_math_")):
             continue
-        if col.endswith("_source") or col.endswith("_confidence"):
+        if col.endswith(("_source", "_confidence")):
             continue
-        if col.endswith("_observed") or col.endswith("_estimated"):
+        if col.endswith(("_observed", "_estimated")):
             continue
         if df[col].dtype not in ("float64", "float32", "int64", "int32"):
             continue
@@ -370,7 +390,7 @@ def _estimate_variable_rolling(
         return estimated, confidence
 
     # Build feature matrix (forward-filled to handle NaN features)
-    X_full = df[feature_cols].ffill().bfill()
+    X_full = ffill_bfill_frame(df[feature_cols])
 
     # For efficiency, we don't retrain for every single day.
     # Instead, we train once using all observed data up to each
@@ -423,7 +443,8 @@ def _estimate_variable_rolling(
                     compute_score=False,
                 )
                 model.fit(
-                    X_train.values, y_train.values,
+                    X_train.values,
+                    y_train.values,
                     sample_weight=sample_weight,
                 )
 
@@ -443,7 +464,9 @@ def _estimate_variable_rolling(
             except Exception as exc:
                 logger.debug(
                     "BayesianRidge failed for '%s' at pos %d: %s",
-                    var, pos, exc,
+                    var,
+                    pos,
+                    exc,
                 )
                 # Fallback: expanding mean
                 prior_data = target.iloc[:pos].dropna()
@@ -455,7 +478,8 @@ def _estimate_variable_rolling(
     if n_estimated > 0:
         logger.debug(
             "Estimated %d values for '%s' (avg confidence: %.3f)",
-            n_estimated, var,
+            n_estimated,
+            var,
             confidence.dropna().mean() if confidence.notna().any() else 0,
         )
 
@@ -573,12 +597,8 @@ class EstimationCoverage:
         return {
             "pass1_fills": self.pass1_fills,
             "pass2_estimates": self.pass2_estimates,
-            "coverage_before": {
-                k: round(v, 4) for k, v in self.coverage_before.items()
-            },
-            "coverage_after": {
-                k: round(v, 4) for k, v in self.coverage_after.items()
-            },
+            "coverage_before": {k: round(v, 4) for k, v in self.coverage_before.items()},
+            "coverage_after": {k: round(v, 4) for k, v in self.coverage_after.items()},
             "coverage_per_tier": self.coverage_per_tier,
         }
 
@@ -612,7 +632,9 @@ def _run_pass2_bayesian_ridge(
         if tier_num > 0 and tier_num in tier_weight_columns:
             tier_weights = result[tier_weight_columns[tier_num]]
         estimated, confidence = _estimate_variable_rolling(
-            result, var, tier_weights,
+            result,
+            var,
+            tier_weights,
         )
         return var, estimated, confidence
 
@@ -621,10 +643,7 @@ def _run_pass2_bayesian_ridge(
     results_map: dict[str, tuple[pd.Series, pd.Series]] = {}
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {
-            executor.submit(_estimate_one, var): var
-            for var in valid_vars
-        }
+        futures = {executor.submit(_estimate_one, var): var for var in valid_vars}
         for future in as_completed(futures):
             try:
                 var, estimated, confidence = future.result()
@@ -659,20 +678,28 @@ def _run_pass2_vae(
     """
     try:
         from operator1.estimation.vae_imputer import (
-            train_and_impute_vae,
             _check_torch_available,
+            train_and_impute_vae,
         )
     except ImportError:
         logger.warning("VAE imputer module not available -- falling back to BayesianRidge")
         _run_pass2_bayesian_ridge(
-            result, variables, tier_membership, tier_weight_columns, coverage,
+            result,
+            variables,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
         return False
 
     if not _check_torch_available():
         logger.warning("torch not installed -- falling back to BayesianRidge")
         _run_pass2_bayesian_ridge(
-            result, variables, tier_membership, tier_weight_columns, coverage,
+            result,
+            variables,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
         return False
 
@@ -706,24 +733,34 @@ def _run_pass2_vae(
     except Exception as exc:
         logger.warning("VAE training failed (%s) -- falling back to BayesianRidge", exc)
         _run_pass2_bayesian_ridge(
-            result, variables, tier_membership, tier_weight_columns, coverage,
+            result,
+            variables,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
         return False
 
     if vae_result.fallback_used:
         logger.info("VAE had insufficient data -- falling back to BayesianRidge")
         _run_pass2_bayesian_ridge(
-            result, variables, tier_membership, tier_weight_columns, coverage,
+            result,
+            variables,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
         return False
 
     # Apply VAE estimates to the result DataFrame
     for var in variables:
         estimated = vae_result.estimated_values.get(
-            var, pd.Series(np.nan, index=result.index),
+            var,
+            pd.Series(np.nan, index=result.index),
         )
         confidence = vae_result.confidence_scores.get(
-            var, pd.Series(np.nan, index=result.index),
+            var,
+            pd.Series(np.nan, index=result.index),
         )
 
         n_estimated = estimated.notna().sum()
@@ -817,8 +854,11 @@ def run_estimation(
     # these fields (e.g., goodwill=0 means no acquisitions).
     # ------------------------------------------------------------------
     _ZERO_DEFAULT_FIELDS = {
-        "goodwill", "intangible_assets", "inventory",
-        "dividends_paid", "stock_buybacks",
+        "goodwill",
+        "intangible_assets",
+        "inventory",
+        "dividends_paid",
+        "stock_buybacks",
     }
     _n_zeroed = 0
     for _zf in _ZERO_DEFAULT_FIELDS:
@@ -840,18 +880,17 @@ def run_estimation(
 
     # Determine which variables need imputation
     vars_needing_imputation = [
-        v for v in variables
-        if v in result.columns and result[v].isna().any()
+        v for v in variables if v in result.columns and result[v].isna().any()
     ]
     vars_already_complete = [
-        v for v in variables
-        if v in result.columns and not result[v].isna().any()
+        v for v in variables if v in result.columns and not result[v].isna().any()
     ]
 
     # Set observation columns for complete variables
     for var in vars_already_complete:
         _build_estimation_columns(
-            result, var,
+            result,
+            var,
             pd.Series(np.nan, index=result.index),
             pd.Series(np.nan, index=result.index),
         )
@@ -862,8 +901,11 @@ def run_estimation(
     if imputer_method == "split" and vars_needing_imputation:
         try:
             _run_split_estimation(
-                result, vars_needing_imputation, tier_membership,
-                tier_weight_columns, coverage,
+                result,
+                vars_needing_imputation,
+                tier_membership,
+                tier_weight_columns,
+                coverage,
             )
         except ValueError as exc:
             if "Shape of passed values" in str(exc):
@@ -873,13 +915,15 @@ def run_estimation(
                     exc,
                 )
                 remaining = [
-                    v for v in vars_needing_imputation
-                    if f"{v}_final" not in result.columns
+                    v for v in vars_needing_imputation if f"{v}_final" not in result.columns
                 ]
                 if remaining:
                     _run_pass2_bayesian_ridge(
-                        result, remaining, tier_membership,
-                        tier_weight_columns, coverage,
+                        result,
+                        remaining,
+                        tier_membership,
+                        tier_weight_columns,
+                        coverage,
                     )
             else:
                 raise
@@ -893,18 +937,21 @@ def run_estimation(
             len(vars_needing_imputation),
         )
         vae_succeeded = _run_pass2_vae(
-            result, vars_needing_imputation, tier_membership,
-            tier_weight_columns, coverage,
+            result,
+            vars_needing_imputation,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
         if not vae_succeeded:
-            remaining = [
-                v for v in vars_needing_imputation
-                if f"{v}_final" not in result.columns
-            ]
+            remaining = [v for v in vars_needing_imputation if f"{v}_final" not in result.columns]
             if remaining:
                 _run_pass2_bayesian_ridge(
-                    result, remaining, tier_membership,
-                    tier_weight_columns, coverage,
+                    result,
+                    remaining,
+                    tier_membership,
+                    tier_weight_columns,
+                    coverage,
                 )
 
     elif imputer_method == "bayesian_ridge" and vars_needing_imputation:
@@ -913,8 +960,11 @@ def run_estimation(
             len(vars_needing_imputation),
         )
         _run_pass2_bayesian_ridge(
-            result, vars_needing_imputation, tier_membership,
-            tier_weight_columns, coverage,
+            result,
+            vars_needing_imputation,
+            tier_membership,
+            tier_weight_columns,
+            coverage,
         )
 
     # ------------------------------------------------------------------
@@ -923,9 +973,7 @@ def run_estimation(
     for var in variables:
         final_col = f"{var}_final"
         if final_col in result.columns and n > 0:
-            coverage.coverage_after[var] = float(
-                result[final_col].notna().sum() / n
-            )
+            coverage.coverage_after[var] = float(result[final_col].notna().sum() / n)
         else:
             coverage.coverage_after[var] = coverage.coverage_before.get(var, 0.0)
 
@@ -933,17 +981,13 @@ def run_estimation(
     for tier_num in range(1, 6):
         tier_key = f"tier{tier_num}"
         tier_vars = [
-            v for v, t in tier_membership.items()
+            v
+            for v, t in tier_membership.items()
             if t == tier_num and f"{v}_final" in result.columns
         ]
         if tier_vars and n > 0:
-            tier_cov = {
-                v: float(result[f"{v}_final"].notna().sum() / n)
-                for v in tier_vars
-            }
-            coverage.coverage_per_tier[tier_key] = {
-                k: round(v, 4) for k, v in tier_cov.items()
-            }
+            tier_cov = {v: float(result[f"{v}_final"].notna().sum() / n) for v in tier_vars}
+            coverage.coverage_per_tier[tier_key] = {k: round(v, 4) for k, v in tier_cov.items()}
 
     logger.info(
         "Estimation complete: Phase1 filled %d cells, Phase2+3 estimated %d variables",
@@ -972,9 +1016,9 @@ def run_estimation(
                 n_adjusted += 1
         if n_adjusted > 0:
             logger.info(
-                "Adjusted confidence for %d variables by filing freshness "
-                "(mean freshness: %.2f)",
-                n_adjusted, freshness.mean(),
+                "Adjusted confidence for %d variables by filing freshness (mean freshness: %.2f)",
+                n_adjusted,
+                freshness.mean(),
             )
 
     # Defragment the DataFrame after adding many estimation columns.
@@ -1003,9 +1047,9 @@ def _run_split_estimation(
     Phase 3b: Route MNAR values to hidden_data_estimator.
     Merge: Combine results into the estimation output columns.
     """
-    from operator1.estimation.missingness_classifier import classify_missingness
-    from operator1.estimation.missing_data_estimator import estimate_missing_data
     from operator1.estimation.hidden_data_estimator import estimate_hidden_data
+    from operator1.estimation.missing_data_estimator import estimate_missing_data
+    from operator1.estimation.missingness_classifier import classify_missingness
 
     # --- Phase 2: Classify missingness ---
     logger.info(
@@ -1033,29 +1077,35 @@ def _run_split_estimation(
 
     logger.info(
         "Classification result: %d vars with MAR, %d vars with MNAR",
-        len(vars_with_mar), len(vars_with_mnar),
+        len(vars_with_mar),
+        len(vars_with_mnar),
     )
 
     # --- Phase 3a: MAR estimation ---
     mar_result = None
     if vars_with_mar:
         logger.info(
-            "Running Phase 3a: MAR estimator (MICE+GP+MatrixCompletion) "
-            "for %d variables ...", len(vars_with_mar),
+            "Running Phase 3a: MAR estimator (MICE+GP+MatrixCompletion) for %d variables ...",
+            len(vars_with_mar),
         )
         mar_result = estimate_missing_data(
-            result, vars_with_mar, mar_masks, tier_membership,
+            result,
+            vars_with_mar,
+            mar_masks,
+            tier_membership,
         )
 
     # --- Phase 3b: MNAR estimation ---
     mnar_result = None
     if vars_with_mnar:
         logger.info(
-            "Running Phase 3b: MNAR estimator (Heckman+Pattern+GAIN) "
-            "for %d variables ...", len(vars_with_mnar),
+            "Running Phase 3b: MNAR estimator (Heckman+Pattern+GAIN) for %d variables ...",
+            len(vars_with_mnar),
         )
         mnar_result = estimate_hidden_data(
-            result, vars_with_mnar, mnar_masks,
+            result,
+            vars_with_mnar,
+            mnar_masks,
         )
 
     # --- Merge results into output columns ---
@@ -1107,7 +1157,10 @@ def _run_split_estimation(
         miss_type = classification.types.get(var)
 
         _build_estimation_columns(
-            result, var, estimated, confidence,
+            result,
+            var,
+            estimated,
+            confidence,
             missingness_type=miss_type,
             estimation_method=method_name,
             sensitivity_lower=sensitivity_lower,

@@ -54,6 +54,7 @@ API key, stream key or OAuth access token.
 ```python
 # Basic auth with API key as username, empty password
 import base64
+
 encoded = base64.b64encode(f"{api_key}:".encode()).decode()
 headers["Authorization"] = f"Basic {encoded}"
 ```
@@ -163,10 +164,11 @@ None -- Companies House REST API endpoints remain stable.
 ```python
 # VERBATIM from yfinance source -- fetch United Kingdom OHLCV
 import yfinance as yf
+
 df = yf.download(
-    "BP.L",     # United Kingdom ticker with ".L" suffix
+    "BP.L",  # United Kingdom ticker with ".L" suffix
     period="5y",
-    auto_adjust=False,      # raw/unadjusted OHLCV (PIT-safe)
+    auto_adjust=False,  # raw/unadjusted OHLCV (PIT-safe)
     progress=False,
 )
 # Returns: DataFrame(Open, High, Low, Close, Adj Close, Volume)
@@ -184,10 +186,11 @@ df = yf.download(
 ```python
 # VERBATIM from wbgapi source -- fetch United Kingdom macro indicators
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
-    economy="GBR",    # United Kingdom World Bank code
-    mrv=10,                 # most recent 10 years
+    economy="GBR",  # United Kingdom World Bank code
+    mrv=10,  # most recent 10 years
     numericTimeKeys=True,
 )
 # Returns: DataFrame with GDP growth, inflation, unemployment

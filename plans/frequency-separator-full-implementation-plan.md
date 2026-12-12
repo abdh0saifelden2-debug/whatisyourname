@@ -163,17 +163,22 @@ def _bayesian_classify_gaps(
 ) -> list[str]:
     """Classify filing date gaps using Bayesian posterior with market priors."""
     config = _load_freq_config()
-    priors = config.get("fiscal_calendars", {}).get(market_id, {}).get(
-        "freq_prior", {"quarterly": 0.5, "semiannual": 0.2, "annual": 0.3}
+    priors = (
+        config.get("fiscal_calendars", {})
+        .get(market_id, {})
+        .get("freq_prior", {"quarterly": 0.5, "semiannual": 0.2, "annual": 0.3})
     )
     params = config.get("bayesian_detection", {})
-    
+
     freq_params = {
         "quarterly": (params.get("gap_mean_quarterly", 90), params.get("gap_std_quarterly", 15)),
-        "semiannual": (params.get("gap_mean_semiannual", 180), params.get("gap_std_semiannual", 25)),
+        "semiannual": (
+            params.get("gap_mean_semiannual", 180),
+            params.get("gap_std_semiannual", 25),
+        ),
         "annual": (params.get("gap_mean_annual", 365), params.get("gap_std_annual", 40)),
     }
-    
+
     labels = []
     for gap in gaps:
         posteriors = {}
@@ -205,6 +210,7 @@ def _disaggregate_flow_chow_lin(
     """Disaggregate annual flow variable to quarterly using Chow-Lin."""
     try:
         from tempdisagg import TempDisaggModel
+
         # ... prepare data in tempdisagg format
         model = TempDisaggModel(
             method=_get_disagg_config("flow_method", "chow-lin-opt"),
@@ -233,6 +239,7 @@ def _benchmark_stock_denton(
     """Benchmark quarterly stock variable against annual using Denton-Cholette."""
     try:
         from tempdisagg import TempDisaggModel
+
         model = TempDisaggModel(
             method=_get_disagg_config("stock_method", "denton-cholette"),
             conversion="last",  # stock = last value in period

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class DominantCycle:
     """A single detected dominant cycle."""
+
     period_days: float
     amplitude: float
     phase: float
@@ -35,6 +36,7 @@ class DominantCycle:
 @dataclass
 class CycleResult:
     """Result from cycle decomposition."""
+
     dominant_cycles: list[DominantCycle] = field(default_factory=list)
     # Wavelet energy by scale/period
     wavelet_energy: dict[str, float] = field(default_factory=dict)
@@ -50,8 +52,12 @@ class CycleResult:
             "available": self.available,
             "error": self.error,
             "dominant_cycles": [
-                {"period_days": c.period_days, "amplitude": c.amplitude,
-                 "phase": c.phase, "label": c.label}
+                {
+                    "period_days": c.period_days,
+                    "amplitude": c.amplitude,
+                    "phase": c.phase,
+                    "label": c.label,
+                }
                 for c in self.dominant_cycles
             ],
             "wavelet_energy": self.wavelet_energy,
@@ -125,14 +131,17 @@ def _fourier_decomposition(
     top_indices = order[:top_n]
 
     cycles = []
-    for idx in top_indices:
-        if amplitudes[idx] > 0.01 * amplitudes.max():  # significance threshold
-            cycles.append(DominantCycle(
-                period_days=round(float(periods[idx]), 1),
-                amplitude=round(float(amplitudes[idx]), 6),
-                phase=round(float(phases[idx]), 4),
-                label=_label_period(float(periods[idx])),
-            ))
+    cycles.extend(
+        DominantCycle(
+            period_days=round(float(periods[idx]), 1),
+            amplitude=round(float(amplitudes[idx]), 6),
+            phase=round(float(phases[idx]), 4),
+            label=_label_period(float(periods[idx])),
+        )
+        for idx in top_indices
+        # significance threshold
+        if amplitudes[idx] > 0.01 * amplitudes.max()
+    )
 
     return cycles
 
@@ -166,15 +175,15 @@ def _wavelet_decomposition(
     total_energy = 0.0
 
     for i, c in enumerate(coeffs):
-        level_energy = float(np.sum(c ** 2))
+        level_energy = float(np.sum(c**2))
         total_energy += level_energy
         if i == 0:
             label = "approximation"
-            period_approx = 2 ** max_level
+            period_approx = 2**max_level
         else:
             level = max_level - i + 1
             label = f"detail_level_{level}"
-            period_approx = 2 ** level
+            period_approx = 2**level
         energy[f"{label} (~{period_approx}d)"] = round(level_energy, 4)
 
     # Normalise
@@ -237,12 +246,14 @@ def _emd_decomposition(
             # Phase at the end of the series
             phase = float(np.arctan2(imf[-1], imf[-2])) if n >= 2 else 0.0
 
-            cycles.append(DominantCycle(
-                period_days=round(avg_period, 1),
-                amplitude=round(amplitude, 6),
-                phase=round(phase, 4),
-                label=_label_period(avg_period),
-            ))
+            cycles.append(
+                DominantCycle(
+                    period_days=round(avg_period, 1),
+                    amplitude=round(amplitude, 6),
+                    phase=round(phase, 4),
+                    label=_label_period(avg_period),
+                )
+            )
 
         # Sort by amplitude descending, take top N
         cycles.sort(key=lambda c: c.amplitude, reverse=True)
@@ -251,7 +262,9 @@ def _emd_decomposition(
         if cycles:
             logger.info(
                 "EMD decomposition: %d IMFs -> %d valid cycles (top: %.0fd)",
-                len(imfs), len(cycles), cycles[0].period_days,
+                len(imfs),
+                len(cycles),
+                cycles[0].period_days,
             )
         return cycles
 
@@ -307,7 +320,6 @@ def _run_cycle_impl(
     x = np.arange(len(series), dtype=float)
     slope, intercept = np.polyfit(x, series, 1)
     trend = slope * x + intercept
-    residual = series - trend
 
     total_var = np.var(series)
     trend_var = np.var(trend)
@@ -318,14 +330,16 @@ def _run_cycle_impl(
     yf = fft(series - trend)
     xf = fftfreq(n, d=1.0)
     power = np.abs(yf) ** 2
-    total_power = power[1:n // 2].sum()
+    total_power = power[1 : n // 2].sum()
     hf_mask = (np.abs(xf) > 1 / 5) & (np.arange(n) < n // 2)
     hf_power = power[hf_mask].sum()
     noise_ratio = float(hf_power / total_power) if total_power > 0 else 0.0
 
     logger.info(
         "Cycle decomposition: %d dominant cycles, trend=%.2f, noise=%.2f",
-        len(dominant_cycles), trend_strength, noise_ratio,
+        len(dominant_cycles),
+        trend_strength,
+        noise_ratio,
     )
 
     return CycleResult(

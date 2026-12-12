@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 # Temporal summing matrix builder
 # ---------------------------------------------------------------------------
 
+
 def _build_temporal_summing_matrix(
     frequencies: list[str],
 ) -> np.ndarray:
@@ -66,7 +67,7 @@ def _build_temporal_summing_matrix(
 
     # Bottom level is the highest frequency (most periods per year)
     n_bottom = max(periods)
-    bottom_freq = frequencies[periods.index(n_bottom)]
+    frequencies[periods.index(n_bottom)]
 
     # Build S: each row maps a bottom-level forecast to an aggregate
     rows = []
@@ -96,6 +97,7 @@ def _build_temporal_summing_matrix(
 # Covariance estimation
 # ---------------------------------------------------------------------------
 
+
 def _estimate_covariance(
     residuals: dict[str, list[float]],
     method: str = "mint_shrink",
@@ -116,7 +118,7 @@ def _estimate_covariance(
     """
     # Flatten residuals into a matrix (n_obs x n_series)
     all_residuals = []
-    for freq, res_list in sorted(residuals.items()):
+    for _freq, res_list in sorted(residuals.items()):
         if res_list:
             all_residuals.append(np.array(res_list))
 
@@ -147,7 +149,7 @@ def _estimate_covariance(
         # Pad shorter series with zeros
         R = np.zeros((max_len, n_series))
         for i, r in enumerate(all_residuals):
-            R[:len(r), i] = r
+            R[: len(r), i] = r
 
         # Sample covariance
         S = np.cov(R.T)
@@ -161,13 +163,10 @@ def _estimate_covariance(
         n = R.shape[0]
         # Frobenius norm of off-diagonal
         off_diag = S - T
-        num = np.sum(off_diag ** 2) / n
+        num = np.sum(off_diag**2) / n
         denom = np.sum((S - T) ** 2)
 
-        if denom > 0:
-            alpha = max(0.0, min(1.0, num / denom))
-        else:
-            alpha = 0.5
+        alpha = max(0.0, min(1.0, num / denom)) if denom > 0 else 0.5
 
         W = (1 - alpha) * S + alpha * T
 
@@ -176,7 +175,9 @@ def _estimate_covariance(
 
         logger.debug(
             "MinTrace covariance: %dx%d, shrinkage=%.4f",
-            W.shape[0], W.shape[1], alpha,
+            W.shape[0],
+            W.shape[1],
+            alpha,
         )
         return W
 
@@ -189,6 +190,7 @@ def _estimate_covariance(
 # ---------------------------------------------------------------------------
 # Main reconciliation function
 # ---------------------------------------------------------------------------
+
 
 def reconcile_temporal_forecasts(
     forecasts: dict[str, dict[str, Any]],
@@ -226,7 +228,9 @@ def reconcile_temporal_forecasts(
     frequencies = sorted(forecasts.keys())
     logger.info(
         "Reconciling forecasts across %d frequencies: %s (method=%s)",
-        len(frequencies), frequencies, method,
+        len(frequencies),
+        frequencies,
+        method,
     )
 
     # Extract variables that appear in multiple frequencies
@@ -283,16 +287,11 @@ def reconcile_temporal_forecasts(
                         old_val = base_values[freq]
                         new_val = float(recon_vector[i])
                         # Apply reconciliation as adjustment to all horizons
-                        if abs(old_val) > 1e-10:
-                            ratio = new_val / old_val
-                        else:
-                            ratio = 1.0
+                        ratio = new_val / old_val if abs(old_val) > 1e-10 else 1.0
 
                         orig = reconciled[freq].get(var)
                         if isinstance(orig, dict):
-                            reconciled[freq][var] = {
-                                h: v * ratio for h, v in orig.items()
-                            }
+                            reconciled[freq][var] = {h: v * ratio for h, v in orig.items()}
                         else:
                             reconciled[freq][var] = new_val
 
@@ -304,6 +303,8 @@ def reconcile_temporal_forecasts(
 
     logger.info(
         "Reconciliation complete: %d/%d variables reconciled across %d frequencies",
-        n_reconciled, len(all_vars), len(frequencies),
+        n_reconciled,
+        len(all_vars),
+        len(frequencies),
     )
     return reconciled

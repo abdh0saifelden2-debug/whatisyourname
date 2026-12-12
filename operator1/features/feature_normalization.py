@@ -24,8 +24,6 @@ import logging
 import numpy as np
 import pandas as pd
 
-from operator1.scoring_weights import get_weight
-
 from operator1.constants import EPSILON
 
 logger = logging.getLogger(__name__)
@@ -79,7 +77,8 @@ def compute_feature_normalization(cache: pd.DataFrame) -> pd.DataFrame:
         s = result[var].astype(float)
 
         # 1. Rolling z-score (1-quarter window, freq-adaptive)
-        from operator1.freq_constants import get_rolling_quarter, get_periods_per_year
+        from operator1.freq_constants import get_periods_per_year, get_rolling_quarter
+
         _rpq = get_rolling_quarter()
         _ppy = get_periods_per_year()
         mean_63 = s.rolling(_rpq, min_periods=min(10, _rpq)).mean()

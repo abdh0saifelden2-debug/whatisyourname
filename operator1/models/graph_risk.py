@@ -32,9 +32,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    import pd
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +46,9 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_CONTAGION_PROB: float = 0.3    # probability of distress spreading per edge
-DEFAULT_CONTAGION_STEPS: int = 5       # max cascade steps
-DEFAULT_CONTAGION_SIMS: int = 1000     # Monte Carlo simulations for contagion
+DEFAULT_CONTAGION_PROB: float = 0.3  # probability of distress spreading per edge
+DEFAULT_CONTAGION_STEPS: int = 5  # max cascade steps
+DEFAULT_CONTAGION_SIMS: int = 1000  # Monte Carlo simulations for contagion
 
 
 # ---------------------------------------------------------------------------
@@ -166,12 +169,14 @@ def build_entity_graph(
 
             if isin not in isin_to_idx:
                 idx = len(nodes)
-                nodes.append(EntityNode(
-                    isin=isin,
-                    name=name,
-                    relationship=group,
-                    market_cap=ent.get("market_cap"),
-                ))
+                nodes.append(
+                    EntityNode(
+                        isin=isin,
+                        name=name,
+                        relationship=group,
+                        market_cap=ent.get("market_cap"),
+                    )
+                )
                 isin_to_idx[isin] = idx
                 adjacency[idx] = []
 
@@ -295,10 +300,9 @@ def _simulate_contagion(
             new_frontier: set[int] = set()
             for node in frontier:
                 for nb in adjacency.get(node, []):
-                    if nb not in infected:
-                        if rng.random() < contagion_prob:
-                            infected.add(nb)
-                            new_frontier.add(nb)
+                    if nb not in infected and rng.random() < contagion_prob:
+                        infected.add(nb)
+                        new_frontier.add(nb)
             frontier = new_frontier
             if not frontier:
                 break
@@ -331,7 +335,7 @@ def _hhi(shares: list[float]) -> float:
     if total <= 0:
         return 0.0
     normalized = [s / total for s in shares]
-    return float(sum(s ** 2 for s in normalized))
+    return float(sum(s**2 for s in normalized))
 
 
 def _concentration_label(hhi_val: float) -> str:
@@ -417,8 +421,7 @@ def _compute_srisk(
 
     srisk = max(
         0.0,
-        prudential_ratio * debt
-        - (1.0 - prudential_ratio) * equity * (1.0 + stress_return),
+        prudential_ratio * debt - (1.0 - prudential_ratio) * equity * (1.0 + stress_return),
     )
     return round(float(srisk), 2)
 
@@ -479,8 +482,8 @@ def compute_graph_risk_metrics(
     contagion_sims: int = DEFAULT_CONTAGION_SIMS,
     random_state: int = 42,
     edge_weights: dict[str, float] | None = None,
-    target_cache: "pd.DataFrame | None" = None,
-    linked_caches: dict[str, "pd.DataFrame"] | None = None,
+    target_cache: pd.DataFrame | None = None,
+    linked_caches: dict[str, pd.DataFrame] | None = None,
 ) -> GraphRiskResult:
     """Compute all graph-theoretic risk metrics.
 
@@ -538,6 +541,7 @@ def compute_graph_risk_metrics(
         # Edge weights configurable via scoring_weights.yml graph_edge_weights
         try:
             from operator1.scoring_weights import get_weight as _gw
+
             _CORPORATE_STRUCTURE_WEIGHTS: dict[str, float] = {
                 "parent_companies": float(_gw("graph_edge_weights.parent_companies", 2.8)),
                 "subsidiaries": float(_gw("graph_edge_weights.subsidiaries", 2.3)),
@@ -546,7 +550,9 @@ def compute_graph_risk_metrics(
                 "competitors": float(_gw("graph_edge_weights.competitors", 1.0)),
                 "suppliers": float(_gw("graph_edge_weights.suppliers", 1.2)),
                 "customers": float(_gw("graph_edge_weights.customers", 1.1)),
-                "financial_institutions": float(_gw("graph_edge_weights.financial_institutions", 1.3)),
+                "financial_institutions": float(
+                    _gw("graph_edge_weights.financial_institutions", 1.3)
+                ),
                 "logistics": float(_gw("graph_edge_weights.logistics", 0.8)),
                 "regulators": float(_gw("graph_edge_weights.regulators", 0.5)),
             }
@@ -586,7 +592,7 @@ def compute_graph_risk_metrics(
 
         # Contagion from each non-target node, measure impact on target
         # Pick the most connected non-target node as the seed
-        non_target = [i for i in range(1, n)]
+        non_target = list(range(1, n))
         if non_target:
             seed = max(non_target, key=lambda i: len(adjacency.get(i, [])))
             if node_weights:
@@ -594,7 +600,9 @@ def compute_graph_risk_metrics(
                 # explicit edge_weights AND/OR corporate structure defaults
                 # (parent/subsidiary edges get 2.3-2.8x contagion multiplier)
                 exp_inf, max_inf, target_prob = _weighted_contagion_sim(
-                    adjacency, n, seed,
+                    adjacency,
+                    n,
+                    seed,
                     base_prob=contagion_prob,
                     node_weights=node_weights,
                     n_sims=contagion_sims,
@@ -602,7 +610,9 @@ def compute_graph_risk_metrics(
                 )
             else:
                 exp_inf, max_inf, target_prob = _simulate_contagion(
-                    adjacency, n, seed,
+                    adjacency,
+                    n,
+                    seed,
                     contagion_prob=contagion_prob,
                     n_sims=contagion_sims,
                     random_state=random_state,
@@ -612,12 +622,12 @@ def compute_graph_risk_metrics(
 
         # Concentration (HHI) by group
         supplier_caps = [
-            nd.market_cap for nd in nodes
+            nd.market_cap
+            for nd in nodes
             if nd.relationship in ("suppliers", "supply_chain") and nd.market_cap
         ]
         customer_caps = [
-            nd.market_cap for nd in nodes
-            if nd.relationship == "customers" and nd.market_cap
+            nd.market_cap for nd in nodes if nd.relationship == "customers" and nd.market_cap
         ]
         all_caps = [nd.market_cap for nd in nodes if nd.market_cap and not nd.is_target]
 

@@ -39,10 +39,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _FLOW_LABELS: list[tuple[float, str]] = [
-    (-0.10, "distributing"),   # < -10% QoQ
-    (-0.03, "reducing"),       # -10% to -3%
-    (0.03, "stable"),          # -3% to +3%
-    (0.10, "accumulating"),    # +3% to +10%
+    (-0.10, "distributing"),  # < -10% QoQ
+    (-0.03, "reducing"),  # -10% to -3%
+    (0.03, "stable"),  # -3% to +3%
+    (0.10, "accumulating"),  # +3% to +10%
     (float("inf"), "strong_accumulating"),
 ]
 
@@ -241,10 +241,7 @@ def _compute_insider_signal(
 
         # Normalize to [-1, 1]
         max_abs = rolling.abs().max()
-        if max_abs > 0:
-            signal = rolling / max_abs
-        else:
-            signal = rolling * 0.0
+        signal = rolling / max_abs if max_abs > 0 else rolling * 0.0
 
         signal.name = "inst_insider_signal"
         return signal
@@ -365,7 +362,11 @@ def compute_institutional_flow(
     logger.info(
         "Institutional flow: momentum=%d, crowding=%d, smart_money=%d, "
         "insider=%d, amihud=%d non-NaN days",
-        n_flow, n_crowd, n_smart, n_insider, n_amihud,
+        n_flow,
+        n_crowd,
+        n_smart,
+        n_insider,
+        n_amihud,
     )
 
     return result

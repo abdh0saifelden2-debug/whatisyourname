@@ -35,11 +35,11 @@ import logging
 import os
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from operator1.estimation.fill_safe import ffill_bfill_frame
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +59,12 @@ _DEFAULT_KL_WEIGHT = 0.5
 # VAE PyTorch module
 # ---------------------------------------------------------------------------
 
+
 def _check_torch_available() -> bool:
     """Return True if torch is importable."""
     try:
         import torch  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -79,7 +81,7 @@ def _build_vae(
     torch module reference for downstream use.
     """
     import torch
-    import torch.nn as nn
+    from torch import nn
 
     class VAEEncoder(nn.Module):
         """Maps input features to latent distribution parameters."""
@@ -176,11 +178,12 @@ def _vae_loss(recon_x, x, mu, logvar, kl_weight: float = _DEFAULT_KL_WEIGHT):
 # Training and imputation
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class VAEImputerResult:
     """Result container for the VAE imputation step."""
 
-    estimated_values: dict[str, pd.Series]   # var -> estimated series
+    estimated_values: dict[str, pd.Series]  # var -> estimated series
     confidence_scores: dict[str, pd.Series]  # var -> confidence series
     train_loss_final: float = 0.0
     n_train_rows: int = 0
@@ -259,7 +262,7 @@ def train_and_impute_vae(
         Contains estimated values and confidence scores per variable.
     """
     import torch
-    import torch.nn as nn
+    from torch import nn
     from torch.utils.data import DataLoader, TensorDataset
 
     result = VAEImputerResult(
@@ -272,7 +275,7 @@ def train_and_impute_vae(
 
     # Extract numeric data, forward-fill features
     X_raw = df[all_cols].copy()
-    X_raw[feature_cols] = X_raw[feature_cols].ffill().bfill()
+    X_raw[feature_cols] = ffill_bfill_frame(X_raw[feature_cols])
 
     # Find fully-observed rows (all target vars present) for training
     target_observed_mask = df[target_vars].notna().all(axis=1)
@@ -284,7 +287,8 @@ def train_and_impute_vae(
     if n_train < _MIN_TRAIN_ROWS:
         logger.warning(
             "VAE imputer: only %d fully-observed rows (need %d) -- skipping",
-            n_train, _MIN_TRAIN_ROWS,
+            n_train,
+            _MIN_TRAIN_ROWS,
         )
         result.fallback_used = True
         return result
@@ -311,7 +315,10 @@ def train_and_impute_vae(
     model = _build_vae(input_dim, latent_dim, hidden_dim)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="min", factor=0.5, patience=10,
+        optimizer,
+        mode="min",
+        factor=0.5,
+        patience=10,
     )
 
     model.train()
@@ -320,7 +327,7 @@ def train_and_impute_vae(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
 
-        for epoch in range(epochs):
+        for _epoch in range(epochs):
             epoch_loss = 0.0
             n_batches = 0
 
@@ -343,9 +350,11 @@ def train_and_impute_vae(
 
     result.train_loss_final = final_loss
     logger.info(
-        "VAE training complete: %d epochs, final loss %.6f, "
-        "%d train rows, %d features",
-        epochs, final_loss, n_train, input_dim,
+        "VAE training complete: %d epochs, final loss %.6f, %d train rows, %d features",
+        epochs,
+        final_loss,
+        n_train,
+        input_dim,
     )
 
     # --- Save trained model to cache for reuse ---
@@ -424,12 +433,11 @@ def train_and_impute_vae(
                 conf = 0.5  # default when uncertainty can't be computed
             result.confidence_scores[var].loc[idx] = conf
 
-    n_imputed = sum(
-        result.estimated_values[v].notna().sum() for v in target_vars
-    )
+    n_imputed = sum(result.estimated_values[v].notna().sum() for v in target_vars)
     logger.info(
         "VAE imputation complete: %d values imputed across %d variables",
-        n_imputed, len(target_vars),
+        n_imputed,
+        len(target_vars),
     )
 
     return result
@@ -470,7 +478,7 @@ def _save_vae_model(
             hidden_dim=np.array([hidden_dim]),
         )
         # Save column order for validation on reload
-        with open(os.path.join(_VAE_CACHE_DIR, "vae_columns.txt"), "w") as f:
+        with open(os.path.join(_VAE_CACHE_DIR, "vae_columns.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(columns))
         logger.info("VAE model cached to %s", _VAE_CACHE_DIR)
     except Exception as exc:
@@ -515,7 +523,7 @@ def load_cached_vae_model(
 
         # Validate columns if provided
         if os.path.exists(cols_path) and expected_columns is not None:
-            with open(cols_path) as f:
+            with open(cols_path, encoding="utf-8") as f:
                 cached_cols = f.read().strip().split("\n")
             if cached_cols != expected_columns:
                 logger.debug("VAE cache column mismatch -- retraining")
@@ -527,7 +535,7 @@ def load_cached_vae_model(
 
         cached_cols = []
         if os.path.exists(cols_path):
-            with open(cols_path) as f:
+            with open(cols_path, encoding="utf-8") as f:
                 cached_cols = f.read().strip().split("\n")
 
         logger.info("Loaded cached VAE model from %s", _VAE_CACHE_DIR)

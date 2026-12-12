@@ -31,8 +31,10 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
     # Ensure raw statement DFs are loaded from parquet (they may be
     # missing from pickle state if loaded from a checkpoint -- the
     # staged runner serializes DFs separately as parquet files).
-    import pandas as pd
     from pathlib import Path
+
+    import pandas as pd
+
     _run_dir = Path(state.output_dir)
     for _df_name in ("income_df", "balance_df", "cashflow_df"):
         _df = getattr(state, _df_name, None)
@@ -40,12 +42,14 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
             _pq = _run_dir / f"{_df_name}.parquet"
             if _pq.exists():
                 setattr(state, _df_name, pd.read_parquet(_pq))
-                logger.info("Loaded %s from parquet: %d rows", _df_name, len(getattr(state, _df_name)))
+                logger.info(
+                    "Loaded %s from parquet: %d rows", _df_name, len(getattr(state, _df_name))
+                )
 
     try:
-        from operator1.clients.frequency_separator import (
-            separate_by_period_type,
+        from operator1.steps.cache_handler import (
             build_highest_frequency_statement,
+            separate_by_period_type,
         )
     except ImportError as exc:
         logger.warning("Frequency separator not available: %s", exc)
@@ -75,13 +79,15 @@ def run_2_1_frequency_separation(state: PipelineState) -> None:
                     setattr(state, attr_name, reconciled)
                     logger.info(
                         "Reconciled %s: %d rows x %d cols",
-                        label, len(reconciled), len(reconciled.columns),
+                        label,
+                        len(reconciled),
+                        len(reconciled.columns),
                     )
             else:
                 logger.info(
                     "%s: single frequency (%s), no separation needed",
                     label,
-                    list(freq_groups.keys())[0] if freq_groups else "unknown",
+                    next(iter(freq_groups.keys())) if freq_groups else "unknown",
                 )
         except Exception as exc:
             logger.warning("Frequency separation failed for %s: %s", label, exc)
@@ -112,7 +118,9 @@ def run_2_2_data_reconciliation(state: PipelineState) -> None:
 
     try:
         income_r, balance_r, cashflow_r, report = reconcile_financial_data(
-            income, balance, cashflow,
+            income,
+            balance,
+            cashflow,
         )
         state.income_df = income_r
         state.balance_df = balance_r

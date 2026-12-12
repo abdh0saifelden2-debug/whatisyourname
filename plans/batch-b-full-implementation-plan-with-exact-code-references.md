@@ -107,16 +107,19 @@ Add `_cross_sectional_score()` and `_load_sector_ranges()` functions. Modify eac
 ```python
 _SECTOR_RANGES: dict | None = None
 
+
 def _load_sector_ranges() -> dict:
     global _SECTOR_RANGES
     if _SECTOR_RANGES is not None:
         return _SECTOR_RANGES
     try:
         from operator1.config_loader import load_config
+
         _SECTOR_RANGES = load_config("sector_reference_ranges")
     except Exception:
         _SECTOR_RANGES = {}
     return _SECTOR_RANGES
+
 
 def _cross_sectional_score(
     value: float,
@@ -124,7 +127,7 @@ def _cross_sectional_score(
     higher_is_better: bool = True,
 ) -> float:
     """Score 0-100 based on sector reference range (alphalens pattern).
-    
+
     sector_range: [p10, p25, median, p75, p90]
     Returns score where median -> 50, p90 -> 90, etc.
     """
@@ -137,11 +140,12 @@ def _cross_sectional_score(
     # Linear interpolation between breakpoints
     for i in range(len(bp) - 1):
         if bp[i] <= value <= bp[i + 1]:
-            frac = (value - bp[i]) / max(bp[i+1] - bp[i], 1e-9)
-            return score_anchors[i] + frac * (score_anchors[i+1] - score_anchors[i])
+            frac = (value - bp[i]) / max(bp[i + 1] - bp[i], 1e-9)
+            return score_anchors[i] + frac * (score_anchors[i + 1] - score_anchors[i])
     if value < bp[0]:
         return max(0, 10 * value / max(abs(bp[0]), 1e-9))
     return min(100, 90 + 10)
+
 
 def _get_sector_range(sector: str, variable: str) -> list[float] | None:
     ranges = _load_sector_ranges()
@@ -155,7 +159,11 @@ def _get_sector_range(sector: str, variable: str) -> list[float] | None:
 ```python
 def _score_liquidity(cache: pd.DataFrame, sector: str = "") -> pd.Series:
     scores = []
-    for var, higher_better in [("cash_ratio", True), ("current_ratio", True), ("free_cash_flow", True)]:
+    for var, higher_better in [
+        ("cash_ratio", True),
+        ("current_ratio", True),
+        ("free_cash_flow", True),
+    ]:
         s = cache.get(var)
         if s is None or s.isna().all():
             continue

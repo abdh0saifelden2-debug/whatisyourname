@@ -22,6 +22,7 @@ TLS fingerprint impersonation.  Plain requests gets 403 from Akamai WAF.
 The statementsTabData URL is a WebSphere Portal resource identifier
 (p0/IZ7_... pattern) that is relative to the company profile page URL.
 """
+
 from __future__ import annotations
 
 import base64
@@ -53,9 +54,7 @@ _TASI_GIST_URL = (
 # WebSphere Portal resource path for financial statement tab data.
 # This is a relative URL from the company profile page.
 _STMT_TAB_PATH = (
-    "p0/IZ7_5A602H80O0VC4060O4GML81G57="
-    "CZ6_5A602H80OGF2E0QF9BQDEG10K4="
-    "NJstatementsTabData=/"
+    "p0/IZ7_5A602H80O0VC4060O4GML81G57=CZ6_5A602H80OGF2E0QF9BQDEG10K4=NJstatementsTabData=/"
 )
 
 # XBRL line item -> canonical field name mapping
@@ -138,9 +137,11 @@ _STATEMENT_CONFIG: dict[str, tuple[str, dict[str, str]]] = {
 # curl_cffi session helper
 # ---------------------------------------------------------------------------
 
+
 def _get_session():
     """Create a curl_cffi session with Chrome TLS fingerprint."""
     from curl_cffi import requests as cf_requests
+
     return cf_requests.Session(impersonate="chrome")
 
 
@@ -273,7 +274,10 @@ def _fetch_foreign_ownership_table() -> dict[str, dict]:
     global _foreign_ownership_cache, _foreign_ownership_cache_time
 
     now = time.time()
-    if _foreign_ownership_cache is not None and (now - _foreign_ownership_cache_time) < _FOREIGN_OWNERSHIP_TTL:
+    if (
+        _foreign_ownership_cache is not None
+        and (now - _foreign_ownership_cache_time) < _FOREIGN_OWNERSHIP_TTL
+    ):
         return _foreign_ownership_cache
 
     result: dict[str, dict] = {}
@@ -288,11 +292,11 @@ def _fetch_foreign_ownership_table() -> dict[str, dict]:
             logger.warning("Tadawul foreign ownership page: %d", r.status_code)
             return _foreign_ownership_cache or result
 
-        tables = re.findall(r"<table[^>]*>(.*?)</table>", r.text, re.DOTALL | re.I)
+        tables = re.findall(r"<table[^>]*>(.*?)</table>", r.text, re.DOTALL | re.IGNORECASE)
         if not tables:
             return result
 
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tables[0], re.DOTALL | re.I)
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tables[0], re.DOTALL | re.IGNORECASE)
         for row in rows:
             cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
             cells_clean = [re.sub(r"<[^>]+>", "", c).strip() for c in cells]
@@ -355,9 +359,7 @@ def _get_xbrl_links(symbol: str, s=None) -> list[dict]:
         return []
 
     profile_url = (
-        profile_path
-        if profile_path.startswith("http")
-        else f"{_TADAWUL_BASE}{profile_path}"
+        profile_path if profile_path.startswith("http") else f"{_TADAWUL_BASE}{profile_path}"
     )
 
     # Load the company profile page
@@ -399,11 +401,10 @@ def _get_xbrl_links(symbol: str, s=None) -> list[dict]:
 
     # Extract filing dates from the table structure
     # The table rows alternate: period label, then dates per year
-    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.I)
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.IGNORECASE)
     period_dates: list[tuple[str, str]] = []  # (period_type, filing_date)
 
     in_xbrl_section = False
-    current_period = ""
     for row in rows:
         text = re.sub(r"<[^>]+>", " ", row).strip()
         text = re.sub(r"\s+", " ", text)
@@ -421,8 +422,7 @@ def _get_xbrl_links(symbol: str, s=None) -> list[dict]:
             if period_match:
                 period_type = period_match.group(1)
                 dates = re.findall(r"(\d{4}-\d{2}-\d{2})", text)
-                for d in dates:
-                    period_dates.append((period_type, d))
+                period_dates.extend((period_type, d) for d in dates)
 
             if "Board Report" in text or "ESG Report" in text:
                 in_xbrl_section = False
@@ -440,17 +440,20 @@ def _get_xbrl_links(symbol: str, s=None) -> list[dict]:
                 period_type = pt
                 break
 
-        xbrl_links.append({
-            "url": f"{_TADAWUL_BASE}{html_url}",
-            "filing_date": filing_date,
-            "period_type": period_type,
-        })
+        xbrl_links.append(
+            {
+                "url": f"{_TADAWUL_BASE}{html_url}",
+                "filing_date": filing_date,
+                "period_type": period_type,
+            }
+        )
 
     # Sort newest first
     xbrl_links.sort(key=lambda x: x.get("filing_date", ""), reverse=True)
     logger.info(
         "Tadawul XBRL links for %s: %d files found",
-        symbol, len(xbrl_links),
+        symbol,
+        len(xbrl_links),
     )
     return xbrl_links
 
@@ -537,11 +540,13 @@ def _parse_xbrl_html(
                     val_str = str(val).replace(",", "").replace("(", "-").replace(")", "")
                     val_str = val_str.replace("\u2011", "-").replace("\u2013", "-")
                     num = float(val_str)
-                    rows.append({
-                        "canonical_name": canonical,
-                        "value": num,
-                        "column_index": col_idx,
-                    })
+                    rows.append(
+                        {
+                            "canonical_name": canonical,
+                            "value": num,
+                            "column_index": col_idx,
+                        }
+                    )
                     break  # Take first non-NaN value (current period)
                 except (ValueError, TypeError):
                     continue
@@ -620,8 +625,11 @@ def _fetch_xbrl_financials(
 
     logger.info(
         "Tadawul XBRL for %s/%s: %d records from %d/%d files",
-        symbol, statement_type, len(df),
-        min(max_files, len(xbrl_links)), len(xbrl_links),
+        symbol,
+        statement_type,
+        len(df),
+        min(max_files, len(xbrl_links)),
+        len(xbrl_links),
     )
     return df
 
@@ -645,6 +653,7 @@ def _extract_segment_revenue_from_xbrl(html_text: str) -> dict[str, float]:
     """
     try:
         from io import StringIO
+
         dfs = pd.read_html(StringIO(html_text))
     except Exception:
         return {}
@@ -655,10 +664,14 @@ def _extract_segment_revenue_from_xbrl(html_text: str) -> dict[str, float]:
 
         # Check if header row contains segment names (Upstream/Downstream)
         header_text = " ".join(str(v).lower() for v in df.iloc[0:2].values.flatten())
-        if "upstream" not in header_text and "downstream" not in header_text:
-            # Also check for bank segments
-            if "retail" not in header_text and "corporate" not in header_text:
-                continue
+        # Also check for bank segments when neither upstream/downstream appears
+        if (
+            "upstream" not in header_text
+            and "downstream" not in header_text
+            and "retail" not in header_text
+            and "corporate" not in header_text
+        ):
+            continue
 
         # Find segment names from header rows (row 0 or 1)
         segments: dict[int, str] = {}
@@ -668,9 +681,10 @@ def _extract_segment_revenue_from_xbrl(html_text: str) -> dict[str, float]:
                 if val.lower() in ("nan", "", "none", "total"):
                     continue
                 # Check if this looks like a segment name (starts with uppercase)
-                if val[0].isupper() and not val.replace(",", "").replace(".", "").isdigit():
-                    if ci not in segments:
-                        segments[ci] = val
+                if (val[0].isupper() and not val.replace(",", "").replace(".", "").isdigit()) and (
+                    ci not in segments
+                ):
+                    segments[ci] = val
 
         if len(segments) < 2:
             continue
@@ -690,7 +704,13 @@ def _extract_segment_revenue_from_xbrl(html_text: str) -> dict[str, float]:
                 for ci, seg_name in segments.items():
                     if ci < len(row_data):
                         val = str(row_data.iloc[ci]).strip()
-                        val = val.replace(",", "").replace("–", "0").replace("-", "0").replace("(", "-").replace(")", "")
+                        val = (
+                            val.replace(",", "")
+                            .replace("–", "0")
+                            .replace("-", "0")
+                            .replace("(", "-")
+                            .replace(")", "")
+                        )
                         try:
                             num = float(val)
                             if seg_name.lower() not in ("total", "corporate") or abs(num) >= 1.0:
@@ -779,14 +799,15 @@ class SATadawulClient:
         # Fuzzy match if no substring hits
         if not results and len(q) >= 3:
             try:
-                from rapidfuzz import process, fuzz
-                choices = {
-                    sym: info.get("name", "").lower()
-                    for sym, info in directory.items()
-                }
+                from rapidfuzz import fuzz, process
+
+                choices = {sym: info.get("name", "").lower() for sym, info in directory.items()}
                 matches = process.extract(
-                    q, choices, scorer=fuzz.WRatio,
-                    score_cutoff=70.0, limit=10,
+                    q,
+                    choices,
+                    scorer=fuzz.WRatio,
+                    score_cutoff=70.0,
+                    limit=10,
                 )
                 results = [directory[sym] for _, _, sym in matches]
             except ImportError:
@@ -843,7 +864,9 @@ class SATadawulClient:
         return self._fetch_financials(identifier, "cashflow")
 
     def _fetch_financials(
-        self, identifier: str, statement_type: str,
+        self,
+        identifier: str,
+        statement_type: str,
     ) -> pd.DataFrame:
         """Fetch financials from Tadawul XBRL (primary, fast, no LLM).
 
@@ -869,12 +892,15 @@ class SATadawulClient:
             df = _fetch_xbrl_financials(identifier, statement_type)
             if df is not None and not df.empty:
                 self._write_cache(
-                    identifier, cache_key,
+                    identifier,
+                    cache_key,
                     df.to_dict(orient="records"),
                 )
                 logger.info(
                     "Tadawul %s %s: %d rows from XBRL (fast path)",
-                    identifier, statement_type, len(df),
+                    identifier,
+                    statement_type,
+                    len(df),
                 )
                 return df
         except Exception as exc:
@@ -883,6 +909,7 @@ class SATadawulClient:
         # Fallback: filing discovery + LLM/fuzzy extraction
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -892,7 +919,9 @@ class SATadawulClient:
             if df is not None and not df.empty:
                 logger.info(
                     "Tadawul %s %s: %d rows from filing discovery",
-                    identifier, statement_type, len(df),
+                    identifier,
+                    statement_type,
+                    len(df),
                 )
                 return df
         except Exception as exc:
@@ -918,7 +947,8 @@ class SATadawulClient:
         if not sector:
             return []
         return [
-            sym for sym, info in directory.items()
+            sym
+            for sym, info in directory.items()
             if info.get("sector") == sector and sym != identifier.upper()
         ][:10]
 
@@ -969,66 +999,78 @@ class SATadawulClient:
         max_pct = company_data["max_foreign_pct"]
 
         if actual_pct > 0:
-            holders.append({
-                "name": "Foreign Investors (aggregate)",
-                "shares": 0,
-                "value": 0.0,
-                "percentage": round(actual_pct, 2),
-                "holder_type": "foreign_aggregate",
-                "date_reported": str(date.today()),
-                "source": "tadawul_foreign_ownership",
-                "max_foreign_limit_pct": round(max_pct, 2),
-            })
+            holders.append(
+                {
+                    "name": "Foreign Investors (aggregate)",
+                    "shares": 0,
+                    "value": 0.0,
+                    "percentage": round(actual_pct, 2),
+                    "holder_type": "foreign_aggregate",
+                    "date_reported": str(date.today()),
+                    "source": "tadawul_foreign_ownership",
+                    "max_foreign_limit_pct": round(max_pct, 2),
+                }
+            )
         if strategic_pct > 0:
-            holders.append({
-                "name": "Foreign Strategic Investors",
-                "shares": 0,
-                "value": 0.0,
-                "percentage": round(strategic_pct, 2),
-                "holder_type": "foreign_strategic",
-                "date_reported": str(date.today()),
-                "source": "tadawul_foreign_ownership",
-            })
+            holders.append(
+                {
+                    "name": "Foreign Strategic Investors",
+                    "shares": 0,
+                    "value": 0.0,
+                    "percentage": round(strategic_pct, 2),
+                    "holder_type": "foreign_strategic",
+                    "date_reported": str(date.today()),
+                    "source": "tadawul_foreign_ownership",
+                }
+            )
         # Non-strategic foreign (retail foreign investors)
         retail_foreign = actual_pct - strategic_pct
         if retail_foreign > 0.01:
-            holders.append({
-                "name": "Foreign Retail Investors (implied)",
-                "shares": 0,
-                "value": 0.0,
-                "percentage": round(retail_foreign, 2),
-                "holder_type": "foreign_retail",
-                "date_reported": str(date.today()),
-                "source": "tadawul_foreign_ownership",
-            })
+            holders.append(
+                {
+                    "name": "Foreign Retail Investors (implied)",
+                    "shares": 0,
+                    "value": 0.0,
+                    "percentage": round(retail_foreign, 2),
+                    "holder_type": "foreign_retail",
+                    "date_reported": str(date.today()),
+                    "source": "tadawul_foreign_ownership",
+                }
+            )
         # Implied domestic ownership
         domestic_pct = 100.0 - actual_pct
         if domestic_pct > 0:
-            holders.append({
-                "name": "Domestic Investors (implied)",
-                "shares": 0,
-                "value": 0.0,
-                "percentage": round(domestic_pct, 2),
-                "holder_type": "domestic_aggregate",
-                "date_reported": str(date.today()),
-                "source": "tadawul_foreign_ownership",
-            })
+            holders.append(
+                {
+                    "name": "Domestic Investors (implied)",
+                    "shares": 0,
+                    "value": 0.0,
+                    "percentage": round(domestic_pct, 2),
+                    "holder_type": "domestic_aggregate",
+                    "date_reported": str(date.today()),
+                    "source": "tadawul_foreign_ownership",
+                }
+            )
 
         if holders:
             logger.info(
                 "Tadawul holders for %s (%s): foreign=%.2f%% (strategic=%.2f%%), "
                 "domestic=%.2f%%, max_limit=%.0f%%",
-                symbol, company_name, actual_pct, strategic_pct,
-                domestic_pct, max_pct,
+                symbol,
+                company_name,
+                actual_pct,
+                strategic_pct,
+                domestic_pct,
+                max_pct,
             )
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -1039,7 +1081,9 @@ class SATadawulClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -1069,13 +1113,17 @@ class SATadawulClient:
             )
             strategic_pct = strategic["percentage"] if strategic else 0.0
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(date.today()),
-                "inst_ownership_pct": round(foreign_pct, 2),
-                "inst_top5_concentration": 0.0,
-                "inst_holder_count": len(holders),
-                "foreign_strategic_pct": round(strategic_pct, 2),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(date.today()),
+                        "inst_ownership_pct": round(foreign_pct, 2),
+                        "inst_top5_concentration": 0.0,
+                        "inst_holder_count": len(holders),
+                        "foreign_strategic_pct": round(strategic_pct, 2),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("Tadawul holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -1125,32 +1173,43 @@ class SATadawulClient:
                 return transactions
 
             # Parse board report dates from the table
-            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.I)
+            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.DOTALL | re.IGNORECASE)
             for row in rows:
                 cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL)
                 cells_clean = [re.sub(r"<[^>]+>", "", c).strip() for c in cells]
                 if not cells_clean:
                     continue
                 report_type = cells_clean[0] if cells_clean else ""
-                if report_type not in ("Annual", "Q1", "Q2", "Q3", "Q4", "Board Report", "ESG Report"):
+                if report_type not in (
+                    "Annual",
+                    "Q1",
+                    "Q2",
+                    "Q3",
+                    "Q4",
+                    "Board Report",
+                    "ESG Report",
+                ):
                     continue
                 # Each subsequent cell is a date for a year column
-                for cell in cells_clean[1:]:
-                    if cell and cell != "-" and re.match(r"\d{4}-\d{2}-\d{2}", cell):
-                        transactions.append({
-                            "insider_name": f"Board ({report_type})",
-                            "position": "Board of Directors",
-                            "date": cell,
-                            "transaction": f"Board Report Filing ({report_type})",
-                            "shares": 0,
-                            "value": 0.0,
-                            "source": "tadawul_statementsTabData_type5",
-                        })
+                transactions.extend(
+                    {
+                        "insider_name": f"Board ({report_type})",
+                        "position": "Board of Directors",
+                        "date": cell,
+                        "transaction": f"Board Report Filing ({report_type})",
+                        "shares": 0,
+                        "value": 0.0,
+                        "source": "tadawul_statementsTabData_type5",
+                    }
+                    for cell in cells_clean[1:]
+                    if cell and cell != "-" and re.match(r"\d{4}-\d{2}-\d{2}", cell)
+                )
 
             if transactions:
                 logger.info(
                     "Tadawul board report dates for %s: %d filings",
-                    identifier, len(transactions),
+                    identifier,
+                    len(transactions),
                 )
         except Exception as exc:
             logger.debug("Tadawul board report fetch failed for %s: %s", identifier, exc)

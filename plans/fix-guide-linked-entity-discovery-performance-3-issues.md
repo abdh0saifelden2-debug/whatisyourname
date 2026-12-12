@@ -22,9 +22,9 @@ The linked entity discovery pipeline **works correctly** -- the code logic is so
 **Evidence:**
 ```python
 # LLM response for Samsung:
-{'name': 'Samsung Electronics', 'market_id': '', 'ticker': ''}
+{"name": "Samsung Electronics", "market_id": "", "ticker": ""}
 # Expected:
-{'name': 'Samsung Electronics', 'market_id': 'kr_dart', 'ticker': '005930'}
+{"name": "Samsung Electronics", "market_id": "kr_dart", "ticker": "005930"}
 ```
 
 **Impact:** Path A (direct routing, 1-2 API calls) at [`entity_discovery.py:694`](operator1/steps/entity_discovery.py:694) is always skipped. Every entity falls through to Path B (cross-region search, up to 25 API calls).
@@ -167,6 +167,7 @@ At the start of the resolution loop (line 658), record start time:
 
 ```python
 import time
+
 _discovery_start = time.time()
 _discovery_timeout = cfg.get("entity_discovery_timeout_s", 120)  # 2 minutes
 ```

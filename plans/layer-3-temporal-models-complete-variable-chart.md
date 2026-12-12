@@ -15,7 +15,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.1 Regime Detector
 
-**File:** `operator1/models/regime_detector.py` (1,103 lines)
+**File:** `operator1/models/regime_detector.py` (1,158 lines)
 **Pipeline step:** Step 5.5 / Step 6a
 
 ### Cache Variables
@@ -82,7 +82,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.4 Transfer Entropy
 
-**File:** `operator1/models/causality.py` (417 lines)
+**File:** `operator1/models/causality.py` (424 lines)
 **Pipeline step:** Step 6d
 
 ### Result Object (TransferEntropyResult)
@@ -98,7 +98,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.5 Model Synergies
 
-**File:** `operator1/models/model_synergies.py` (797 lines)
+**File:** `operator1/models/model_synergies.py` (789 lines)
 **Pipeline step:** Step 6g
 
 ### Cache Variables (injected synergy features)
@@ -121,7 +121,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.6 Forecasting
 
-**File:** `operator1/models/forecasting.py` (4,588 lines)
+**File:** `operator1/models/forecasting.py` (5,674 lines)
 **Pipeline step:** Step 6h
 
 ### Result Object (ForecastResult)
@@ -160,7 +160,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.8 Walk-Forward Evaluation
 
-**File:** `operator1/models/walk_forward.py` (700 lines)
+**File:** `operator1/models/walk_forward.py` (703 lines)
 **Pipeline step:** Step 6k
 
 ### Result Object (WalkForwardResult)
@@ -200,7 +200,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.10 Monte Carlo Simulation
 
-**File:** `operator1/models/monte_carlo.py` (1,304 lines)
+**File:** `operator1/models/monte_carlo.py` (1,998 lines)
 **Pipeline step:** Step 6l
 
 ### Result Object (MonteCarloResult)
@@ -238,7 +238,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.12 Conformal Prediction
 
-**File:** `operator1/models/conformal.py` (1,029 lines)
+**File:** `operator1/models/conformal.py` (1,077 lines)
 **Pipeline step:** Step 6p
 
 ### Result Object (ConformalResult)
@@ -256,7 +256,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.13 Copula Analysis
 
-**File:** `operator1/models/copula.py` (417 lines)
+**File:** `operator1/models/copula.py` (511 lines)
 **Pipeline step:** Step 6m
 
 ### Result Object (CopulaResult)
@@ -274,7 +274,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.14 Transformer Forecaster
 
-**File:** `operator1/models/transformer_forecaster.py` (451 lines)
+**File:** `operator1/models/transformer_forecaster.py` (454 lines)
 **Pipeline step:** Step 6n
 
 ### Result Object (TransformerResult)
@@ -343,7 +343,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.18 SHAP Explainability
 
-**File:** `operator1/models/explainability.py` (509 lines)
+**File:** `operator1/models/explainability.py` (610 lines)
 **Pipeline step:** Step 6s
 
 ### Result Object (SHAPResult)
@@ -360,7 +360,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.19 Sobol Sensitivity
 
-**File:** `operator1/models/sensitivity.py` (330 lines)
+**File:** `operator1/models/sensitivity.py` (460 lines)
 **Pipeline step:** Step 6t
 
 ### Result Object (SobolResult)
@@ -377,7 +377,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.20 Prediction Aggregator
 
-**File:** `operator1/models/prediction_aggregator.py` (2,253 lines)
+**File:** `operator1/models/prediction_aggregator.py` (3,663 lines)
 **Pipeline step:** Step 6r
 
 ### Result Object (PredictionAggregatorResult)
@@ -394,7 +394,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.21 Graph Risk
 
-**File:** `operator1/models/graph_risk.py` (654 lines)
+**File:** `operator1/models/graph_risk.py` (670 lines)
 **Pipeline step:** Step 5e
 
 ### Result Object (GraphRiskResult)
@@ -460,7 +460,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.24 DTW Historical Analogs
 
-**File:** `operator1/models/dtw_analogs.py` (453 lines)
+**File:** `operator1/models/dtw_analogs.py` (460 lines)
 **Pipeline step:** Step 6q
 
 ### Result Object (DTWAnalogResult)
@@ -477,7 +477,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.25 Genetic Optimizer
 
-**File:** `operator1/models/genetic_optimizer.py` (504 lines)
+**File:** `operator1/models/genetic_optimizer.py` (527 lines)
 **Pipeline step:** Step 6u
 
 ### Result Object (GAResult)
@@ -496,7 +496,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.26 OHLC Predictor
 
-**File:** `operator1/models/ohlc_predictor.py` (379 lines)
+**File:** `operator1/models/ohlc_predictor.py` (496 lines)
 **Pipeline step:** Step 6v
 
 ### Result Object (OHLCResult)
@@ -551,7 +551,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.29 Feature Selector
 
-**File:** `operator1/models/feature_selector.py` (~500 lines)
+**File:** `operator1/models/feature_selector.py` (~432 lines)
 **Pipeline step:** Step 6c (after Granger)
 
 ### Result Object (FeatureSelectionResult)
@@ -568,7 +568,7 @@ Every variable produced by the 25 Layer 3 modules in `operator1/models/`. These 
 
 ## 3.30 Model Diagnostics
 
-**File:** `operator1/monitoring/model_diagnostics.py` (875 lines)
+**File:** `operator1/monitoring/model_diagnostics.py` (935 lines)
 **Pipeline step:** Step 6.6
 
 ### Result Object (ModelDiagnosticsResult)

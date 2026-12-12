@@ -36,7 +36,8 @@ try:
         result.metrics.append(_dist_metrics)
         logger.info(
             "Distributional model: %s sigma=%.6f",
-            var, _dist_metrics.conditional_sigma or 0,
+            var,
+            _dist_metrics.conditional_sigma or 0,
         )
 except Exception as _de:
     logger.debug("Distributional model skipped for %s: %s", var, _de)
@@ -92,22 +93,22 @@ def run_simulation(
 
 At the nominal paths call (~line 864), add:
 ```python
-ath_barrier=ath_barrier,
-support_barrier=support_barrier,
+ath_barrier = (ath_barrier,)
+support_barrier = (support_barrier,)
 ```
 
 At the importance-sampled paths call (~line 895), add:
 ```python
-ath_barrier=ath_barrier,
-support_barrier=support_barrier,
+ath_barrier = (ath_barrier,)
+support_barrier = (support_barrier,)
 ```
 
 **Step 3:** Pass barriers from `run_monte_carlo()` to `run_simulation()`:
 
 At the `run_simulation()` call (~line 1548), add:
 ```python
-ath_barrier=_ath_barrier,
-support_barrier=_support_barrier,
+ath_barrier = (_ath_barrier,)
+support_barrier = (_support_barrier,)
 ```
 
 ### Verification
@@ -188,14 +189,14 @@ for h_label, preds in predictions.items():
                 scenarios = pred_data.get("scenarios")
             elif hasattr(pred_data, "scenarios"):
                 scenarios = getattr(pred_data, "scenarios", None)
-            
+
             if scenarios and len(scenarios) > 0:
                 _scenario_md += f"\n#### Scenario Decomposition: {var_name} ({h_label})\n\n"
                 _scenario_md += "| Scenario | Probability | Target Price |\n"
                 _scenario_md += "|----------|-------------|-------------|\n"
                 for s in scenarios:
                     _scenario_md += f"| {s['label'].title()} | {s['probability']:.0%} | ${s['target_price']:.2f} |\n"
-                
+
                 # Add skew signal if available
                 skew = None
                 if isinstance(pred_data, dict):
@@ -203,7 +204,9 @@ for h_label, preds in predictions.items():
                 elif hasattr(pred_data, "skew_signal"):
                     skew = getattr(pred_data, "skew_signal", None)
                 if skew is not None:
-                    direction = "right-skewed, more upside" if skew > 0 else "left-skewed, more downside"
+                    direction = (
+                        "right-skewed, more upside" if skew > 0 else "left-skewed, more downside"
+                    )
                     _scenario_md += f"\n**Skew Signal:** {skew:+.2f} ({direction})\n"
 
 if _scenario_md:

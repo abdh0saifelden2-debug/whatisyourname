@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 
 # BCB SGS series codes for canonical macro variables
 _BCB_SERIES: dict[str, int] = {
-    "interest_rate": 432,      # SELIC rate
-    "inflation_rate_yoy": 433, # IPCA inflation
-    "gdp_growth": 4380,        # GDP monthly proxy (IBC-Br)
+    "interest_rate": 432,  # SELIC rate
+    "inflation_rate_yoy": 433,  # IPCA inflation
+    "gdp_growth": 4380,  # GDP monthly proxy (IBC-Br)
     "unemployment_rate": 24369,  # Unemployment (PNAD)
-    "exchange_rate": 1,         # USD/BRL exchange rate
+    "exchange_rate": 1,  # USD/BRL exchange rate
 }
 
 
@@ -53,7 +53,9 @@ def fetch_macro_bcb(
                 series = df.iloc[:, 0]
                 series.name = canonical_name
                 results[canonical_name] = series
-                logger.debug("BCB %s (code %d): %d observations", canonical_name, series_code, len(series))
+                logger.debug(
+                    "BCB %s (code %d): %d observations", canonical_name, series_code, len(series)
+                )
         except Exception as exc:
             logger.debug("BCB failed for %s: %s", canonical_name, exc)
 

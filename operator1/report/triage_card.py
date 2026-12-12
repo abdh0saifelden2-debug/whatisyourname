@@ -86,7 +86,7 @@ def generate_triage_card(
     survival = profile.get("survival", {})
     fh = profile.get("financial_health", {})
     mc = profile.get("monte_carlo", {})
-    current = profile.get("current_state", {})
+    profile.get("current_state", {})
 
     regime = "unknown"
     if controller is not None:
@@ -125,7 +125,9 @@ def generate_triage_card(
     lines = []
     lines.append(f"# TRIAGE CARD -- {company_name} ({ticker})")
     lines.append("")
-    lines.append(f"**Regime:** `{regime.upper()}` | **Country:** {country} | **Date:** {date.today().isoformat()}")
+    lines.append(
+        f"**Regime:** `{regime.upper()}` | **Country:** {country} | **Date:** {date.today().isoformat()}"
+    )
     lines.append("")
 
     # Survival probability banner
@@ -133,8 +135,8 @@ def generate_triage_card(
     fh_score = fh.get("latest_composite")
     lines.append("---")
     lines.append("")
-    lines.append(f"| Survival Probability | Health Score | Regime |")
-    lines.append(f"|:---:|:---:|:---:|")
+    lines.append("| Survival Probability | Health Score | Regime |")
+    lines.append("|:---:|:---:|:---:|")
     lines.append(
         f"| **{_pct(surv_prob)}** | "
         f"**{_safe_fmt(fh_score, '.0f')}/100** ({fh.get('latest_label', 'N/A')}) | "
@@ -179,15 +181,19 @@ def generate_triage_card(
         ew = controller.get_early_warning_latest()
         lines.append("---")
         lines.append("")
-        lines.append(f"> **EARLY WARNING:** Score = {ew:.2f}/1.00. "
-                      "Company is approaching survival mode triggers.")
+        lines.append(
+            f"> **EARLY WARNING:** Score = {ew:.2f}/1.00. "
+            "Company is approaching survival mode triggers."
+        )
         lines.append("")
 
     # Footer
     lines.append("---")
     lines.append("")
-    lines.append(f"*Generated {date.today().isoformat()} by Operator 1 Unified Survival System. "
-                  "All survival-mode forecasts carry LOW confidence and 3-5x wider uncertainty bands.*")
+    lines.append(
+        f"*Generated {date.today().isoformat()} by Operator 1 Unified Survival System. "
+        "All survival-mode forecasts carry LOW confidence and 3-5x wider uncertainty bands.*"
+    )
 
     markdown = "\n".join(lines)
 
@@ -249,7 +255,9 @@ def _build_cash_runway_section(
             o = float(ocf)
             monthly_burn = o / 12.0
             if monthly_burn < 0 and c > 0:
-                runway_days = -c / (monthly_burn / 21.0)  # In business days (consistent with scenario_engine)
+                runway_days = -c / (
+                    monthly_burn / 21.0
+                )  # In business days (consistent with scenario_engine)
                 zero_cash_date = date.today() + timedelta(days=int(runway_days))
         except (TypeError, ValueError):
             pass
@@ -313,12 +321,16 @@ def _build_debt_maturity_section(
             ic = float(int_cov)
             if ic < 1.0:
                 lines.append("")
-                lines.append("> **CRITICAL:** Interest coverage < 1.0x. "
-                             "Company cannot service its debt from operating income.")
+                lines.append(
+                    "> **CRITICAL:** Interest coverage < 1.0x. "
+                    "Company cannot service its debt from operating income."
+                )
             elif ic < 1.5:
                 lines.append("")
-                lines.append("> **WARNING:** Interest coverage < 1.5x. "
-                             "Debt servicing capacity is severely constrained.")
+                lines.append(
+                    "> **WARNING:** Interest coverage < 1.5x. "
+                    "Debt servicing capacity is severely constrained."
+                )
         except (TypeError, ValueError):
             pass
 
@@ -358,7 +370,9 @@ def _build_liquidity_sources_section(
         try:
             r = float(receivables)
             factored = r * 0.85  # Typical factoring advance rate
-            lines.append(f"| Receivables (factorable at 85%) | ${_safe_fmt(factored)} | 30-60 days |")
+            lines.append(
+                f"| Receivables (factorable at 85%) | ${_safe_fmt(factored)} | 30-60 days |"
+            )
         except (TypeError, ValueError):
             pass
 
@@ -366,7 +380,9 @@ def _build_liquidity_sources_section(
         try:
             i = float(inventory)
             liquidated = i * 0.50  # Distressed liquidation rate
-            lines.append(f"| Inventory (distress liquidation at 50%) | ${_safe_fmt(liquidated)} | 60-90 days |")
+            lines.append(
+                f"| Inventory (distress liquidation at 50%) | ${_safe_fmt(liquidated)} | 60-90 days |"
+            )
         except (TypeError, ValueError):
             pass
 
@@ -385,7 +401,7 @@ def _build_competitive_survival_section(
 
     game_theory = profile.get("game_theory", {})
     conflict = profile.get("conflict_risk", {})
-    linked = profile.get("linked_entities", {})
+    profile.get("linked_entities", {})
 
     market_structure = game_theory.get("market_structure", "unknown")
     competitive_pressure = game_theory.get("competitive_pressure")
@@ -457,9 +473,11 @@ def _build_scenario_matrix_section(
 
     # Max drawdown comparison
     lines.append("")
-    lines.append(f"Median max drawdown: Orderly {o.max_drawdown_median:.1%} / "
-                  f"Muddle {m.max_drawdown_median:.1%} / "
-                  f"Catastrophic {c.max_drawdown_median:.1%}")
+    lines.append(
+        f"Median max drawdown: Orderly {o.max_drawdown_median:.1%} / "
+        f"Muddle {m.max_drawdown_median:.1%} / "
+        f"Catastrophic {c.max_drawdown_median:.1%}"
+    )
 
     data["orderly"] = {
         "cash_runway": o.cash_runway_days,

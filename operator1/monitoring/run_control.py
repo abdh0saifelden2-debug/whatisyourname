@@ -18,14 +18,15 @@ dashboard unit.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
-import sys
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from operator1.monitoring import stage_events as telemetry
 
@@ -89,7 +90,10 @@ def start_run(
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = telemetry.state_dir() / f"run_{_safe_id(run_id)}_{stamp}.log"
-    log_file = open(log_path, "wb")
+    # Deliberately not a context manager: the descriptor is handed to the child
+    # process as its stdout, and the parent closes it in `finally` once the spawn
+    # outcome is known. A `with` block would close it before the child inherits.
+    log_file = open(log_path, "wb")  # noqa: SIM115
 
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
@@ -177,10 +181,8 @@ def stop_run(grace_s: float = 5.0) -> dict[str, Any]:
             break
         time.sleep(0.2)
     else:
-        try:
+        with contextlib.suppress(OSError):
             _signal(signal.SIGKILL)
-        except OSError:
-            pass
 
     telemetry.emit("run_failed", message="stopped by user")
     return {"ok": True, "pid": pid_int}

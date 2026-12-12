@@ -100,9 +100,12 @@ _Z_COEFF = {
     "x4_market_cap_tl": 0.6,
     "x5_revenue_ta": 1.0,
 }
+
+
 def _z_safe_threshold() -> float:
     try:
         from operator1.scoring_weights import get_weight
+
         return float(get_weight("financial_health.altman_safe_zone", 2.99))
     except Exception:
         return 2.99
@@ -111,12 +114,13 @@ def _z_safe_threshold() -> float:
 def _z_distress_threshold() -> float:
     try:
         from operator1.scoring_weights import get_weight
+
         return float(get_weight("financial_health.altman_distress_zone", 1.81))
     except Exception:
         return 1.81
 
 
-_Z_SAFE_THRESHOLD = 2.99      # kept for backward compat; use _z_safe_threshold()
+_Z_SAFE_THRESHOLD = 2.99  # kept for backward compat; use _z_safe_threshold()
 _Z_DISTRESS_THRESHOLD = 1.81  # kept for backward compat; use _z_distress_threshold()
 
 # Beneish M-Score coefficients (Beneish 1999)
@@ -250,7 +254,12 @@ def _compute_adaptive_valuation_cap(
     logger.debug(
         "Adaptive valuation cap: methods=%s, consensus=%.1f, final=%.1f "
         "(floor=%.1f, ceiling=%.1f, n=%d)",
-        [round(c, 1) for c in candidates], consensus, cap, floor, ceiling, len(clean),
+        [round(c, 1) for c in candidates],
+        consensus,
+        cap,
+        floor,
+        ceiling,
+        len(clean),
     )
 
     return cap
@@ -264,6 +273,7 @@ def _compute_adaptive_valuation_cap(
 @dataclass
 class AltmanZResult:
     """Altman Z-Score computation result."""
+
     z_score_series: pd.Series | None = None
     latest_z_score: float | None = None
     zone: str = "unknown"
@@ -273,8 +283,10 @@ class AltmanZResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "available": self.available, "error": self.error,
-            "latest_z_score": self.latest_z_score, "zone": self.zone,
+            "available": self.available,
+            "error": self.error,
+            "latest_z_score": self.latest_z_score,
+            "zone": self.zone,
             "components": self.components,
         }
 
@@ -282,6 +294,7 @@ class AltmanZResult:
 @dataclass
 class BeneishMResult:
     """Beneish M-Score computation result."""
+
     m_score: float | None = None
     likely_manipulator: bool = False
     verdict: str = "unknown"
@@ -291,15 +304,19 @@ class BeneishMResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "available": self.available, "error": self.error,
-            "m_score": self.m_score, "likely_manipulator": self.likely_manipulator,
-            "verdict": self.verdict, "components": self.components,
+            "available": self.available,
+            "error": self.error,
+            "m_score": self.m_score,
+            "likely_manipulator": self.likely_manipulator,
+            "verdict": self.verdict,
+            "components": self.components,
         }
 
 
 @dataclass
 class LiquidityRunwayResult:
     """Liquidity runway estimation result."""
+
     months_of_runway: float | None = None
     verdict: str = "unknown"
     cash_available: float | None = None
@@ -309,8 +326,10 @@ class LiquidityRunwayResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "available": self.available, "error": self.error,
-            "months_of_runway": self.months_of_runway, "verdict": self.verdict,
+            "available": self.available,
+            "error": self.error,
+            "months_of_runway": self.months_of_runway,
+            "verdict": self.verdict,
             "cash_available": self.cash_available,
             "monthly_burn_rate": self.monthly_burn_rate,
         }
@@ -351,6 +370,7 @@ def _load_sector_ranges() -> dict:
         return _SECTOR_RANGES
     try:
         from operator1.config_loader import load_config
+
         _SECTOR_RANGES = load_config("sector_reference_ranges")
     except Exception:
         _SECTOR_RANGES = {}
@@ -507,7 +527,7 @@ def _ewm_percentile_rank(s: pd.Series, halflife: int = 63) -> pd.Series:
         if np.isnan(values[i]):
             continue
         start = max(0, i - max_lookback)
-        window = values[start:i + 1]
+        window = values[start : i + 1]
         valid_mask = ~np.isnan(window)
         if valid_mask.sum() < 2:
             continue
@@ -537,24 +557,26 @@ def _score_liquidity(cache: pd.DataFrame, sector: str = "") -> pd.Series:
 
     if "cash_ratio" in cache.columns:
         components.append(
-            _hybrid_score_series(cache["cash_ratio"], sector, "current_ratio", higher_is_better=True)
-            if sector else _normalize_series(cache["cash_ratio"], lower=0, upper=10)
+            _hybrid_score_series(
+                cache["cash_ratio"], sector, "current_ratio", higher_is_better=True
+            )
+            if sector
+            else _normalize_series(cache["cash_ratio"], lower=0, upper=10)
         )
 
     if "free_cash_flow_ttm_asof" in cache.columns:
         components.append(
-            _hybrid_score_series(cache["free_cash_flow_ttm_asof"], sector, "fcf_yield", higher_is_better=True)
-            if sector else _normalize_series(cache["free_cash_flow_ttm_asof"])
+            _hybrid_score_series(
+                cache["free_cash_flow_ttm_asof"], sector, "fcf_yield", higher_is_better=True
+            )
+            if sector
+            else _normalize_series(cache["free_cash_flow_ttm_asof"])
         )
     elif "operating_cash_flow" in cache.columns:
-        components.append(
-            _normalize_series(cache["operating_cash_flow"])
-        )
+        components.append(_normalize_series(cache["operating_cash_flow"]))
 
     if "cash_and_equivalents" in cache.columns:
-        components.append(
-            _normalize_series(cache["cash_and_equivalents"])
-        )
+        components.append(_normalize_series(cache["cash_and_equivalents"]))
 
     if not components:
         return pd.Series(np.nan, index=cache.index, name="fh_liquidity_score")
@@ -574,29 +596,24 @@ def _score_solvency(cache: pd.DataFrame, sector: str = "") -> pd.Series:
 
     # derived_variables.py creates debt_to_equity_abs (not debt_to_equity)
     _de_col = next(
-        (c for c in ("debt_to_equity_abs", "debt_to_equity_signed", "debt_to_equity")
-         if c in cache.columns),
+        (
+            c
+            for c in ("debt_to_equity_abs", "debt_to_equity_signed", "debt_to_equity")
+            if c in cache.columns
+        ),
         None,
     )
     if _de_col is not None:
-        components.append(
-            _normalize_series(cache[_de_col], invert=True)
-        )
+        components.append(_normalize_series(cache[_de_col], invert=True))
 
     if "net_debt_to_ebitda" in cache.columns:
-        components.append(
-            _normalize_series(cache["net_debt_to_ebitda"], invert=True)
-        )
+        components.append(_normalize_series(cache["net_debt_to_ebitda"], invert=True))
 
     if "interest_coverage" in cache.columns:
-        components.append(
-            _normalize_series(cache["interest_coverage"], lower=0, upper=50)
-        )
+        components.append(_normalize_series(cache["interest_coverage"], lower=0, upper=50))
 
     if "current_ratio" in cache.columns:
-        components.append(
-            _normalize_series(cache["current_ratio"], lower=0, upper=10)
-        )
+        components.append(_normalize_series(cache["current_ratio"], lower=0, upper=10))
 
     if not components:
         return pd.Series(np.nan, index=cache.index, name="fh_solvency_score")
@@ -619,25 +636,19 @@ def _score_stability(cache: pd.DataFrame, sector: str = "") -> pd.Series:
     # Volatility: prefer volatility_21d, fall back to financial_volatility
     for vol_col in ("volatility_21d", "financial_volatility"):
         if vol_col in cache.columns and cache[vol_col].notna().any():
-            components.append(
-                _normalize_series(cache[vol_col], invert=True)
-            )
+            components.append(_normalize_series(cache[vol_col], invert=True))
             break
 
     # Drawdown: prefer drawdown_252d, fall back to equity_drawdown
     for dd_col in ("drawdown_252d", "equity_drawdown"):
         if dd_col in cache.columns and cache[dd_col].notna().any():
-            components.append(
-                _normalize_series(cache[dd_col])
-            )
+            components.append(_normalize_series(cache[dd_col]))
             break
 
     # Volume: prefer volume, fall back to revenue_velocity
     for vol_col in ("volume", "revenue_velocity"):
         if vol_col in cache.columns and cache[vol_col].notna().any():
-            components.append(
-                _normalize_series(cache[vol_col])
-            )
+            components.append(_normalize_series(cache[vol_col]))
             break
 
     if not components:
@@ -655,11 +666,11 @@ def _score_profitability(cache: pd.DataFrame, sector: str = "") -> pd.Series:
     """
     components: list[pd.Series] = []
 
-    for col in ("gross_margin", "operating_margin", "net_margin"):
-        if col in cache.columns:
-            components.append(
-                _normalize_series(cache[col])
-            )
+    components.extend(
+        _normalize_series(cache[col])
+        for col in ("gross_margin", "operating_margin", "net_margin")
+        if col in cache.columns
+    )
 
     if not components:
         return pd.Series(np.nan, index=cache.index, name="fh_profitability_score")
@@ -680,7 +691,7 @@ def _score_growth(cache: pd.DataFrame, sector: str = "") -> pd.Series:
     # Revenue growth trend
     if "revenue" in cache.columns:
         rev = cache["revenue"]
-        rev_growth = rev.pct_change(periods=_TREND_WINDOW)
+        rev_growth = rev.pct_change(periods=_TREND_WINDOW, fill_method=None)
         components.append(_normalize_series(rev_growth))
 
     if "pe_ratio_calc" in cache.columns:
@@ -769,7 +780,9 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
     x2 = retained_earnings / ta
 
     # X3: EBIT / TA (FLOW/STOCK -- annualize EBIT at Q/A/S)
-    ebit = df.get("ebit", df.get("operating_income", df.get("ebitda", pd.Series(np.nan, index=df.index))))
+    ebit = df.get(
+        "ebit", df.get("operating_income", df.get("ebitda", pd.Series(np.nan, index=df.index)))
+    )
     x3 = (ebit * _mult) / ta
 
     # X4: Market Cap / TL (MARKET/STOCK -- OK at any freq)
@@ -804,8 +817,11 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
                 result.zone = "grey"
 
         for label, series in [
-            ("x1_working_capital_ta", x1), ("x2_retained_earnings_ta", x2),
-            ("x3_ebit_ta", x3), ("x4_market_cap_tl", x4), ("x5_revenue_ta", x5),
+            ("x1_working_capital_ta", x1),
+            ("x2_retained_earnings_ta", x2),
+            ("x3_ebit_ta", x3),
+            ("x4_market_cap_tl", x4),
+            ("x5_revenue_ta", x5),
         ]:
             val = series.dropna().iloc[-1] if series.notna().any() else None
             result.components[label] = float(val) if val is not None else None
@@ -859,7 +875,11 @@ def compute_beneish_m_score(df: pd.DataFrame) -> BeneishMResult:
 
     recv_c, recv_p = _pv("receivables", current_mask), _pv("receivables", prior_mask)
     rev_c, rev_p = _pv("revenue", current_mask), _pv("revenue", prior_mask)
-    components["DSRI"] = _sr(_sr(recv_c, rev_c), _sr(recv_p, rev_p)) if _sr(recv_c, rev_c) and _sr(recv_p, rev_p) else None
+    components["DSRI"] = (
+        _sr(_sr(recv_c, rev_c), _sr(recv_p, rev_p))
+        if _sr(recv_c, rev_c) and _sr(recv_p, rev_p)
+        else None
+    )
 
     gp_c, gp_p = _pv("gross_profit", current_mask), _pv("gross_profit", prior_mask)
     gm_c, gm_p = _sr(gp_c, rev_c), _sr(gp_p, rev_p)
@@ -883,7 +903,11 @@ def compute_beneish_m_score(df: pd.DataFrame) -> BeneishMResult:
 
     sga_c = (rev_c - ebit_c) if rev_c is not None and ebit_c is not None else None
     sga_p = (rev_p - ebit_p) if rev_p is not None and ebit_p is not None else None
-    components["SGAI"] = _sr(_sr(sga_c, rev_c), _sr(sga_p, rev_p)) if _sr(sga_c, rev_c) and _sr(sga_p, rev_p) else None
+    components["SGAI"] = (
+        _sr(_sr(sga_c, rev_c), _sr(sga_p, rev_p))
+        if _sr(sga_c, rev_c) and _sr(sga_p, rev_p)
+        else None
+    )
 
     ni_c = _pv("net_income", current_mask)
     ocf_c = _pv("operating_cash_flow", current_mask)
@@ -893,7 +917,9 @@ def compute_beneish_m_score(df: pd.DataFrame) -> BeneishMResult:
         components["TATA"] = None
 
     tl_c, tl_p = _pv("total_liabilities", current_mask), _pv("total_liabilities", prior_mask)
-    components["LVGI"] = _sr(_sr(tl_c, ta_c), _sr(tl_p, ta_p)) if _sr(tl_c, ta_c) and _sr(tl_p, ta_p) else None
+    components["LVGI"] = (
+        _sr(_sr(tl_c, ta_c), _sr(tl_p, ta_p)) if _sr(tl_c, ta_c) and _sr(tl_p, ta_p) else None
+    )
 
     m_score = _M_INTERCEPT
     n_available = 0
@@ -997,7 +1023,9 @@ def compute_liquidity_runway(df: pd.DataFrame, freq: str = "D") -> LiquidityRunw
 
     logger.info(
         "Liquidity runway: %.1f months (%s)",
-        result.months_of_runway if result.months_of_runway is not None and result.months_of_runway != float("inf") else -1,
+        result.months_of_runway
+        if result.months_of_runway is not None and result.months_of_runway != float("inf")
+        else -1,
         result.verdict,
     )
     return result
@@ -1112,9 +1140,11 @@ def compute_financial_health(
         raw_sum = composite_df.sum(axis=1)
         # Track which tiers have data per row for proper normalization
         coverage_mask = pd.concat(
-            [tier_scores[tk].notna().astype(float) * weights[tk]
-             for tk in ("tier1", "tier2", "tier3", "tier4", "tier5")
-             if not tier_scores[tk].isna().all() and weights[tk] > 0],
+            [
+                tier_scores[tk].notna().astype(float) * weights[tk]
+                for tk in ("tier1", "tier2", "tier3", "tier4", "tier5")
+                if not tier_scores[tk].isna().all() and weights[tk] > 0
+            ],
             axis=1,
         )
         weight_coverage = coverage_mask.sum(axis=1).replace(0, np.nan)
@@ -1144,7 +1174,9 @@ def compute_financial_health(
             solvency = tier_scores.get("tier2", pd.Series(50, index=cache.index))
             solvency_penalty = (50 - solvency).clip(lower=0)  # how much solvency is below average
             # Recover up to 60% of the solvency penalty
-            recovery = solvency_penalty * 0.6 * well_serviced.astype(float) * weights.get("tier2", 0.2)
+            recovery = (
+                solvency_penalty * 0.6 * well_serviced.astype(float) * weights.get("tier2", 0.2)
+            )
             composite = composite + recovery
 
     # Adjustment 2: Cash reserves bonus
@@ -1178,13 +1210,13 @@ def compute_financial_health(
     _SECTOR_FLOORS: dict[str, dict[str, float]] = {
         "technology": {
             "profitability_floor": 40.0,  # tech with high gross margins
-            "solvency_floor": 35.0,       # tech uses leverage for buybacks
-            "gross_margin_gate": 0.30,     # only apply if gross margin > 30%
+            "solvency_floor": 35.0,  # tech uses leverage for buybacks
+            "gross_margin_gate": 0.30,  # only apply if gross margin > 30%
         },
         "financial services": {
-            "solvency_floor": 40.0,       # banks are inherently leveraged
-            "liquidity_floor": 35.0,      # banks operate with low current ratio
-            "gross_margin_gate": 0.0,     # not applicable for banks
+            "solvency_floor": 40.0,  # banks are inherently leveraged
+            "liquidity_floor": 35.0,  # banks operate with low current ratio
+            "gross_margin_gate": 0.0,  # not applicable for banks
         },
         "communication services": {
             "profitability_floor": 35.0,
@@ -1196,6 +1228,7 @@ def compute_financial_health(
     # so that sector-aware floors match correctly.
     try:
         from operator1.sector_mapper import normalize_sector
+
         sector_lower = normalize_sector(sector) if sector else ""
     except ImportError:
         sector_lower = sector.lower().strip() if sector else ""
@@ -1210,7 +1243,11 @@ def compute_financial_health(
         _has_gm = "gross_margin" in cache.columns and cache["gross_margin"].notna().any()
         _gm_ok = True  # default pass if no margin data
         if _has_gm and _gm_gate > 0:
-            _latest_gm = float(cache["gross_margin"].dropna().iloc[-1]) if cache["gross_margin"].notna().any() else 0
+            _latest_gm = (
+                float(cache["gross_margin"].dropna().iloc[-1])
+                if cache["gross_margin"].notna().any()
+                else 0
+            )
             _gm_ok = _latest_gm >= _gm_gate
         _has_positive_fcf = (
             "free_cash_flow" in cache.columns
@@ -1258,7 +1295,9 @@ def compute_financial_health(
                 logger.info(
                     "FH sector adjustment (%s): composite boosted "
                     "(gross_margin_ok=%s, positive_fcf=%s)",
-                    sector, _gm_ok, _has_positive_fcf,
+                    sector,
+                    _gm_ok,
+                    _has_positive_fcf,
                 )
 
     composite = composite.clip(0, 100)
@@ -1279,7 +1318,9 @@ def compute_financial_health(
     result.n_days_scored = int(composite.notna().sum())
     result.mean_composite = float(composite.mean()) if result.n_days_scored > 0 else float("nan")
     if result.n_days_scored > 0:
-        result.latest_composite = float(composite.iloc[-1]) if not np.isnan(composite.iloc[-1]) else float("nan")
+        result.latest_composite = (
+            float(composite.iloc[-1]) if not np.isnan(composite.iloc[-1]) else float("nan")
+        )
         result.latest_label = _composite_label(result.latest_composite)
 
     # ------------------------------------------------------------------
@@ -1292,11 +1333,14 @@ def compute_financial_health(
         result.altman_z = z_result
         if z_result.available and z_result.z_score_series is not None:
             cache["fh_altman_z_score"] = z_result.z_score_series
-            zone_map = {True: "safe", False: "grey"}  # placeholder
             cache["fh_altman_z_zone"] = z_result.z_score_series.apply(
-                lambda v: "safe" if v >= _Z_SAFE_THRESHOLD
-                else ("distress" if v <= _Z_DISTRESS_THRESHOLD else "grey")
-                if not np.isnan(v) else "unknown"
+                lambda v: (
+                    "safe"
+                    if v >= _Z_SAFE_THRESHOLD
+                    else ("distress" if v <= _Z_DISTRESS_THRESHOLD else "grey")
+                    if not np.isnan(v)
+                    else "unknown"
+                )
             )
             result.columns_added.extend(["fh_altman_z_score", "fh_altman_z_zone"])
     except Exception as exc:
@@ -1339,15 +1383,16 @@ def compute_financial_health(
             _equity_fraction = (_V - _D) / _V.clip(lower=1)
             _sigma_V = _equity_vol * _V / (_V - _D).clip(lower=1)  # asset volatility
             _r = 0.04  # risk-free rate approximation
-            _T = 1.0   # 1-year horizon
+            _T = 1.0  # 1-year horizon
 
-            _dd_num = np.log(_V / _D) + (_r - 0.5 * _sigma_V ** 2) * _T
+            _dd_num = np.log(_V / _D) + (_r - 0.5 * _sigma_V**2) * _T
             _dd_den = _sigma_V * np.sqrt(_T)
             _dd = _dd_num / _dd_den.clip(lower=0.001)
             _dd = _dd.clip(-10, 20)  # bound extreme values
 
             # Probability of default: PD = N(-DD) using standard normal CDF
             from scipy.stats import norm
+
             _pd = norm.cdf(-_dd)
 
             cache["fh_merton_dd"] = _dd
@@ -1364,7 +1409,8 @@ def compute_financial_health(
             latest_dd = float(_dd.iloc[-1]) if _dd.notna().any() else float("nan")
             logger.info(
                 "Merton DD: latest=%.2f, PD=%.6f, DD>5 bonus applied",
-                latest_dd, float(_pd.iloc[-1]) if _pd.notna().any() else 0,
+                latest_dd,
+                float(_pd.iloc[-1]) if _pd.notna().any() else 0,
             )
     except Exception as exc:
         logger.warning("Merton Distance-to-Default failed: %s", exc)
@@ -1408,12 +1454,24 @@ def compute_financial_health(
             _ta_f = _ta.astype(float).clip(lower=_EPS)
             _tl_f = _tl.astype(float).fillna(0)
             _ni_f = _ni.astype(float).fillna(0)
-            _wc = (_ca.astype(float).fillna(0) - _cl.astype(float).fillna(0)) if _ca is not None and _cl is not None else pd.Series(0, index=cache.index)
-            _ffo = _ocf.astype(float).fillna(0) if _ocf is not None else pd.Series(0, index=cache.index)
-            _cl_ca = (_cl.astype(float).fillna(1) / _ca.astype(float).clip(lower=_EPS)) if _ca is not None and _cl is not None else pd.Series(0, index=cache.index)
+            _wc = (
+                (_ca.astype(float).fillna(0) - _cl.astype(float).fillna(0))
+                if _ca is not None and _cl is not None
+                else pd.Series(0, index=cache.index)
+            )
+            _ffo = (
+                _ocf.astype(float).fillna(0)
+                if _ocf is not None
+                else pd.Series(0, index=cache.index)
+            )
+            _cl_ca = (
+                (_cl.astype(float).fillna(1) / _ca.astype(float).clip(lower=_EPS))
+                if _ca is not None and _cl is not None
+                else pd.Series(0, index=cache.index)
+            )
             _oeneg = (_tl_f > _ta_f).astype(float)
             _ni_shifted = _ni_f.shift(252).fillna(_ni_f)
-            _chin = ((_ni_f - _ni_shifted) / (_ni_f.abs() + _ni_shifted.abs()).clip(lower=_EPS))
+            _chin = (_ni_f - _ni_shifted) / (_ni_f.abs() + _ni_shifted.abs()).clip(lower=_EPS)
 
             _o_score = (
                 -1.32
@@ -1424,7 +1482,8 @@ def compute_financial_health(
                 - 1.72 * _oeneg
                 - 2.37 * (_ni_f / _ta_f)
                 - 1.83 * (_ffo / _tl_f.clip(lower=_EPS))
-                + 0.285 * ((_ni_f < 0).astype(float) & (_ni_shifted < 0).astype(float)).astype(float)
+                + 0.285
+                * ((_ni_f < 0).astype(float) & (_ni_shifted < 0).astype(float)).astype(float)
                 - 0.521 * _chin
             )
             _distress_models["ohlson_o"] = 1.0 / (1.0 + np.exp(-_o_score))
@@ -1433,8 +1492,11 @@ def compute_financial_health(
         if all(x is not None for x in [_ta, _tl, _ni]):
             _zmij = -4.336 - 4.513 * (_ni_f / _ta_f) + 5.679 * (_tl_f / _ta_f)
             if _ca is not None and _cl is not None:
-                _zmij = _zmij + 0.004 * (_ca.astype(float).fillna(0) / _cl.astype(float).clip(lower=_EPS))
+                _zmij = _zmij + 0.004 * (
+                    _ca.astype(float).fillna(0) / _cl.astype(float).clip(lower=_EPS)
+                )
             from scipy.stats import norm as _norm
+
             _distress_models["zmijewski"] = pd.Series(_norm.cdf(_zmij.values), index=cache.index)
 
         # Model 4: Merton PD (already computed above)
@@ -1461,7 +1523,8 @@ def compute_financial_health(
             result.columns_added.extend(["fh_ensemble_distress_prob", "fh_ensemble_distress_label"])
             logger.info(
                 "Ensemble distress: %d models stacked, latest P(distress)=%.3f",
-                len(_distress_models), float(_ensemble.iloc[-1]) if _ensemble.notna().any() else 0,
+                len(_distress_models),
+                float(_ensemble.iloc[-1]) if _ensemble.notna().any() else 0,
             )
     except Exception as exc:
         logger.debug("Ensemble distress prediction failed: %s", exc)
@@ -1471,13 +1534,15 @@ def compute_financial_health(
     # More sensitive to the weakest tier than weighted average.
     # ------------------------------------------------------------------
     try:
-        _tier_scores = pd.DataFrame({
-            "t1": cache.get("fh_liquidity_score", pd.Series(dtype=float)),
-            "t2": cache.get("fh_solvency_score", pd.Series(dtype=float)),
-            "t3": cache.get("fh_stability_score", pd.Series(dtype=float)),
-            "t4": cache.get("fh_profitability_score", pd.Series(dtype=float)),
-            "t5": cache.get("fh_growth_score", pd.Series(dtype=float)),
-        })
+        _tier_scores = pd.DataFrame(
+            {
+                "t1": cache.get("fh_liquidity_score", pd.Series(dtype=float)),
+                "t2": cache.get("fh_solvency_score", pd.Series(dtype=float)),
+                "t3": cache.get("fh_stability_score", pd.Series(dtype=float)),
+                "t4": cache.get("fh_profitability_score", pd.Series(dtype=float)),
+                "t5": cache.get("fh_growth_score", pd.Series(dtype=float)),
+            }
+        )
         if _tier_scores.notna().sum().sum() > 0:
             _alpha = 0.30  # tail level: average of worst 30% of tiers
 
@@ -1493,7 +1558,9 @@ def compute_financial_health(
             result.columns_added.append("fh_cvar_composite")
             logger.info(
                 "CVaR composite: latest=%.1f (alpha=%.0f%%)",
-                float(cache["fh_cvar_composite"].iloc[-1]) if cache["fh_cvar_composite"].notna().any() else 0,
+                float(cache["fh_cvar_composite"].iloc[-1])
+                if cache["fh_cvar_composite"].notna().any()
+                else 0,
                 _alpha * 100,
             )
     except Exception as exc:

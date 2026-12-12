@@ -243,13 +243,14 @@ homepage: https://marketsetup.in/documentation/jugaad-data/
 # COPIED VERBATIM -- Historical stock data
 from datetime import date
 from jugaad_data.nse import stock_df
-df = stock_df(symbol="SBIN", from_date=date(2020,1,1),
-            to_date=date(2020,1,30), series="EQ")
+
+df = stock_df(symbol="SBIN", from_date=date(2020, 1, 1), to_date=date(2020, 1, 30), series="EQ")
 ```
 
 ```python
 # COPIED VERBATIM -- Live data
 from jugaad_data.nse import NSELive
+
 n = NSELive()
 q = n.stock_quote("HDFC")
 ```

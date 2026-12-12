@@ -18,11 +18,11 @@ logger = logging.getLogger(__name__)
 
 # FRED hosts many Korean macro series via OECD data feeds.
 _FRED_KR_SERIES: dict[str, str] = {
-    "gdp_growth": "KORRGDPEXP",               # Korea Real GDP growth
-    "inflation_rate_yoy": "FPCPITOTLZGKOR",   # Korea CPI inflation
-    "unemployment_rate": "LRUNTTTTKOM156S",     # Korea unemployment rate (OECD)
-    "interest_rate": "IRSTCI01KRM156N",         # Korea short-term interest rate
-    "exchange_rate": "DEXKOUS",                 # KRW/USD exchange rate
+    "gdp_growth": "KORRGDPEXP",  # Korea Real GDP growth
+    "inflation_rate_yoy": "FPCPITOTLZGKOR",  # Korea CPI inflation
+    "unemployment_rate": "LRUNTTTTKOM156S",  # Korea unemployment rate (OECD)
+    "interest_rate": "IRSTCI01KRM156N",  # Korea short-term interest rate
+    "exchange_rate": "DEXKOUS",  # KRW/USD exchange rate
 }
 
 
@@ -45,6 +45,7 @@ def fetch_macro_kosis(
     if fred_key:
         try:
             from fredapi import Fred
+
             fred = Fred(api_key=fred_key)
             start = date.today() - timedelta(days=365 * years)
 
@@ -59,7 +60,9 @@ def fetch_macro_kosis(
                     logger.debug("FRED-KR failed for %s: %s", series_id, exc)
 
             if results:
-                logger.info("Korea macro via FRED: %d/%d indicators", len(results), len(_FRED_KR_SERIES))
+                logger.info(
+                    "Korea macro via FRED: %d/%d indicators", len(results), len(_FRED_KR_SERIES)
+                )
         except ImportError:
             logger.debug("fredapi not installed for KR macro")
 
@@ -74,17 +77,25 @@ def fetch_macro_kosis(
     if missing:
         try:
             import wbgapi as wb
+
             start_year = date.today().year - years
             for canonical_name in missing:
                 wb_id = _WB_KR_SERIES[canonical_name]
                 try:
-                    df = wb.data.DataFrame(wb_id, economy="KOR", time=range(start_year, date.today().year + 1))
+                    df = wb.data.DataFrame(
+                        wb_id, economy="KOR", time=range(start_year, date.today().year + 1)
+                    )
                     if df is not None and not df.empty:
                         # wbgapi returns year columns like YR2020; transpose to series
                         series = df.iloc[0].dropna()
                         if not series.empty:
-                            idx = pd.to_datetime([f"{str(y).replace('YR','')}-12-31" for y in series.index], errors="coerce")
-                            s = pd.Series(series.values, index=idx, name=canonical_name, dtype=float)
+                            idx = pd.to_datetime(
+                                [f"{str(y).replace('YR', '')}-12-31" for y in series.index],
+                                errors="coerce",
+                            )
+                            s = pd.Series(
+                                series.values, index=idx, name=canonical_name, dtype=float
+                            )
                             s = s.dropna()
                             if not s.empty:
                                 results[canonical_name] = s
@@ -92,8 +103,11 @@ def fetch_macro_kosis(
                 except Exception as exc:
                     logger.debug("wbgapi-KR failed for %s: %s", wb_id, exc)
             if any(k in results for k in missing):
-                logger.info("Korea macro via wbgapi fallback: filled %d/%d missing indicators",
-                            sum(1 for k in missing if k in results), len(missing))
+                logger.info(
+                    "Korea macro via wbgapi fallback: filled %d/%d missing indicators",
+                    sum(1 for k in missing if k in results),
+                    len(missing),
+                )
         except ImportError:
             logger.debug("wbgapi not installed for KR macro fallback")
 

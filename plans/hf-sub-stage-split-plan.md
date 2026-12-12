@@ -50,10 +50,12 @@ Sub-stage 7.5 runs `run_hedge_fund_analysis()` which executes ~68 methods in seq
 ```python
 # NEW: 4 public entry points replacing single run_hedge_fund_analysis()
 
+
 def run_hf_base(state) -> None:
     """7.5.1: Run 15 base metrics + EVA + SOTP + CVaR + SGR + scorecard + position."""
     # Contains: Tier 1-5 + new Phase 2/4/5 inline methods
     # Stores: state.hf_result (HedgeFundResult with base metrics filled)
+
 
 def run_hf_advanced(state) -> None:
     """7.5.2: Run 15+7 advanced methods."""
@@ -61,11 +63,13 @@ def run_hf_advanced(state) -> None:
     # Requires: state.hf_result from 7.5.1
     # Stores: state.hf_result.advanced dict updated
 
+
 def run_hf_multi_freq(state) -> None:
     """7.5.3: Run 3 MF variants with coherence testing."""
     # Contains: FCF quality MF, accruals MF, growth quality MF
     # Requires: state.hf_result from 7.5.1, state.*_freq_groups
     # Stores: state.hf_result with MF-enhanced scores
+
 
 def run_hf_fusion(state) -> None:
     """7.5.4: Run 11 fusion methods."""
@@ -78,13 +82,13 @@ def run_hf_fusion(state) -> None:
 
 ```python
 # REPLACE:
-("7.5", run_7_5_hedge_fund),
+(("7.5", run_7_5_hedge_fund),)
 
 # WITH:
-("7.5.1", run_7_5_1_hf_base),
-("7.5.2", run_7_5_2_hf_advanced),
-("7.5.3", run_7_5_3_hf_multi_freq),
-("7.5.4", run_7_5_4_hf_fusion),
+(("7.5.1", run_7_5_1_hf_base),)
+(("7.5.2", run_7_5_2_hf_advanced),)
+(("7.5.3", run_7_5_3_hf_multi_freq),)
+(("7.5.4", run_7_5_4_hf_fusion),)
 ```
 
 ### runner.py Changes
@@ -113,13 +117,13 @@ def run_hf_fusion(state) -> None:
 
 ```python
 # REPLACE in ALL_STAGES:
-("7.5", "Hedge Fund Analysis (15 metrics + fusion)"),
+(("7.5", "Hedge Fund Analysis (15 metrics + fusion)"),)
 
 # WITH:
-("7.5.1", "Hedge Fund: Base Metrics + Scorecard (15 metrics)"),
-("7.5.2", "Hedge Fund: Advanced Methods (22 techniques)"),
-("7.5.3", "Hedge Fund: Multi-Frequency Variants (3 MF metrics)"),
-("7.5.4", "Hedge Fund: Cross-Pipeline Fusion (11 methods)"),
+(("7.5.1", "Hedge Fund: Base Metrics + Scorecard (15 metrics)"),)
+(("7.5.2", "Hedge Fund: Advanced Methods (22 techniques)"),)
+(("7.5.3", "Hedge Fund: Multi-Frequency Variants (3 MF metrics)"),)
+(("7.5.4", "Hedge Fund: Cross-Pipeline Fusion (11 methods)"),)
 ```
 
 ### State Persistence Between Sub-Stages

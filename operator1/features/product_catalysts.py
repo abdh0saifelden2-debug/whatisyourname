@@ -25,8 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -39,32 +38,33 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 _LAUNCH_PATTERNS = [
-    re.compile(r"\b(launch|launches|launched|launching)\b", re.I),
-    re.compile(r"\b(new product|new device|new service|new platform)\b", re.I),
-    re.compile(r"\b(release|released|releases|releasing)\b", re.I),
-    re.compile(r"\b(announce|announced|announces|unveil|unveiled)\b", re.I),
-    re.compile(r"\b(next[- ]gen|generation|upgrade|redesign)\b", re.I),
-    re.compile(r"\b(partnership|collaboration|deal|acquisition)\b", re.I),
-    re.compile(r"\b(AI|artificial intelligence|machine learning)\b", re.I),
-    re.compile(r"\b(expansion|enters? market|new market)\b", re.I),
+    re.compile(r"\b(launch|launches|launched|launching)\b", re.IGNORECASE),
+    re.compile(r"\b(new product|new device|new service|new platform)\b", re.IGNORECASE),
+    re.compile(r"\b(release|released|releases|releasing)\b", re.IGNORECASE),
+    re.compile(r"\b(announce|announced|announces|unveil|unveiled)\b", re.IGNORECASE),
+    re.compile(r"\b(next[- ]gen|generation|upgrade|redesign)\b", re.IGNORECASE),
+    re.compile(r"\b(partnership|collaboration|deal|acquisition)\b", re.IGNORECASE),
+    re.compile(r"\b(AI|artificial intelligence|machine learning)\b", re.IGNORECASE),
+    re.compile(r"\b(expansion|enters? market|new market)\b", re.IGNORECASE),
 ]
 
 _NEGATIVE_PATTERNS = [
-    re.compile(r"\b(recall|lawsuit|fine|penalty|investigation)\b", re.I),
-    re.compile(r"\b(decline|drop|fall|loss|warning|downgrade)\b", re.I),
-    re.compile(r"\b(layoff|restructur|cut|close|shut)\b", re.I),
+    re.compile(r"\b(recall|lawsuit|fine|penalty|investigation)\b", re.IGNORECASE),
+    re.compile(r"\b(decline|drop|fall|loss|warning|downgrade)\b", re.IGNORECASE),
+    re.compile(r"\b(layoff|restructur|cut|close|shut)\b", re.IGNORECASE),
 ]
 
 
 @dataclass
 class CatalystResult:
     """Result container for product catalyst detection."""
+
     available: bool = False
-    catalyst_score: float = 0.0        # 0-1 composite
-    rnd_acceleration: float = 0.0      # ratio vs average
+    catalyst_score: float = 0.0  # 0-1 composite
+    rnd_acceleration: float = 0.0  # ratio vs average
     revenue_diversification_delta: float = 0.0
-    earnings_momentum: float = 0.0     # -1 to +1
-    news_catalyst_score: float = 0.0   # 0-1
+    earnings_momentum: float = 0.0  # -1 to +1
+    news_catalyst_score: float = 0.0  # 0-1
     catalyst_type: str = "none"
     n_catalyst_articles: int = 0
     n_negative_articles: int = 0
@@ -75,6 +75,7 @@ class CatalystResult:
 # ---------------------------------------------------------------------------
 # R&D Acceleration
 # ---------------------------------------------------------------------------
+
 
 def _compute_rnd_acceleration(cache: pd.DataFrame) -> float:
     """Detect R&D spending acceleration.
@@ -120,6 +121,7 @@ def _compute_rnd_acceleration(cache: pd.DataFrame) -> float:
 # News Catalyst Score
 # ---------------------------------------------------------------------------
 
+
 def _compute_news_catalyst_score(
     news_articles: list[dict] | None,
 ) -> tuple[float, int, int]:
@@ -163,6 +165,7 @@ def _compute_news_catalyst_score(
 # Revenue Diversification
 # ---------------------------------------------------------------------------
 
+
 def _compute_revenue_diversification(cache: pd.DataFrame) -> float:
     """Detect revenue concentration changes.
 
@@ -199,6 +202,7 @@ def _compute_revenue_diversification(cache: pd.DataFrame) -> float:
 # ---------------------------------------------------------------------------
 # Earnings Momentum
 # ---------------------------------------------------------------------------
+
 
 def _compute_earnings_momentum(cache: pd.DataFrame) -> float:
     """Detect earnings surprise momentum.
@@ -247,6 +251,7 @@ def _compute_earnings_momentum(cache: pd.DataFrame) -> float:
 # Main entry point
 # ---------------------------------------------------------------------------
 
+
 def detect_product_catalysts(
     cache: pd.DataFrame,
     profile: dict | None = None,
@@ -289,12 +294,7 @@ def detect_product_catalysts(
         rnd_signal = min(1.0, max(0, (rnd_accel - 1.0) * 2.0))  # >1.0 = accelerating
         earnings_signal = (earnings_mom + 1.0) / 2.0  # normalize to 0-1
 
-        composite = (
-            rnd_signal * 0.30
-            + news_score * 0.25
-            + earnings_signal * 0.25
-            + rev_div * 0.20
-        )
+        composite = rnd_signal * 0.30 + news_score * 0.25 + earnings_signal * 0.25 + rev_div * 0.20
         composite = round(float(np.clip(composite, 0, 1)), 3)
         result.catalyst_score = composite
 
@@ -327,8 +327,12 @@ def detect_product_catalysts(
         logger.info(
             "Product catalysts: score=%.2f, type=%s, "
             "rnd_accel=%.2f, news=%.2f (%d articles), earnings=%+.2f",
-            composite, result.catalyst_type, rnd_accel,
-            news_score, n_cat, earnings_mom,
+            composite,
+            result.catalyst_type,
+            rnd_accel,
+            news_score,
+            n_cat,
+            earnings_mom,
         )
 
     except Exception as exc:

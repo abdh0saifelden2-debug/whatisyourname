@@ -19,9 +19,9 @@ logger = logging.getLogger(__name__)
 
 # FRED series for Taiwan (via IMF, OECD, central bank sources)
 _FRED_TW_SERIES: dict[str, str] = {
-    "inflation_rate_yoy": "FPCPITOTLZGTWN",   # Taiwan CPI inflation (WB via FRED)
-    "interest_rate": "IRSTCI01TWM156N",         # Taiwan short-term rate (OECD)
-    "exchange_rate": "DEXTAUS",                  # TWD/USD exchange rate
+    "inflation_rate_yoy": "FPCPITOTLZGTWN",  # Taiwan CPI inflation (WB via FRED)
+    "interest_rate": "IRSTCI01TWM156N",  # Taiwan short-term rate (OECD)
+    "exchange_rate": "DEXTAUS",  # TWD/USD exchange rate
 }
 
 # IMF SDMX JSON API -- free, no key needed
@@ -39,6 +39,7 @@ def _fetch_imf_series(url: str, canonical_name: str, years: int) -> pd.Series | 
     """Fetch a single IMF SDMX JSON series."""
     try:
         import requests
+
         resp = requests.get(
             url,
             headers={"Accept": "application/json", "User-Agent": "Operator1/1.0"},
@@ -104,6 +105,7 @@ def fetch_macro_dgbas(
     if fred_key:
         try:
             from fredapi import Fred
+
             fred = Fred(api_key=fred_key)
             start = date.today() - timedelta(days=365 * years)
 
@@ -130,8 +132,11 @@ def fetch_macro_dgbas(
                 results[canonical_name] = s
 
     if results:
-        logger.info("Taiwan macro total: %d indicators (%s)",
-                     len(results), ", ".join(sorted(results.keys())))
+        logger.info(
+            "Taiwan macro total: %d indicators (%s)",
+            len(results),
+            ", ".join(sorted(results.keys())),
+        )
     else:
         logger.debug("Taiwan macro: no data from FRED or IMF")
 

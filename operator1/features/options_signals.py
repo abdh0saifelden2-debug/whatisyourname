@@ -36,14 +36,13 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.scoring_weights import get_weight
-
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class OptionsSignalResult:
@@ -94,6 +93,7 @@ def _safe_float(val: float | None) -> float | None:
 # Black-Scholes delta approximation (for 25-delta strike interpolation)
 # ---------------------------------------------------------------------------
 
+
 def _bs_delta_call(S: float, K: float, T: float, sigma: float, r: float = 0.05) -> float:
     """Approximate Black-Scholes call delta.
 
@@ -108,7 +108,8 @@ def _bs_delta_call(S: float, K: float, T: float, sigma: float, r: float = 0.05) 
     if T <= 0 or sigma <= 0 or S <= 0 or K <= 0:
         return 0.0
     from scipy.stats import norm
-    d1 = (math.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * math.sqrt(T))
+
+    d1 = (math.log(S / K) + (r + 0.5 * sigma**2) * T) / (sigma * math.sqrt(T))
     return float(norm.cdf(d1))
 
 
@@ -156,7 +157,7 @@ def _interpolate_iv_at_delta(
         d = _bs_delta_call(spot, K, T, sigma)
         if not is_call:
             d = d - 1.0  # put delta = call delta - 1
-            d = abs(d)   # work with absolute delta for puts
+            d = abs(d)  # work with absolute delta for puts
         deltas.append(d)
 
     valid = valid.copy()
@@ -189,6 +190,7 @@ def _interpolate_iv_at_delta(
 # ---------------------------------------------------------------------------
 # Individual signal computations
 # ---------------------------------------------------------------------------
+
 
 def _compute_put_call_ratio(
     calls_df: pd.DataFrame,
@@ -327,10 +329,18 @@ def _fetch_vix_term_structure() -> float | None:
 
         if isinstance(close.columns, pd.MultiIndex):
             if "^VIX" in close.columns.get_level_values(-1):
-                vix_series = close.xs("^VIX", axis=1, level=-1) if close.columns.nlevels > 1 else close["^VIX"]
+                vix_series = (
+                    close.xs("^VIX", axis=1, level=-1)
+                    if close.columns.nlevels > 1
+                    else close["^VIX"]
+                )
                 vix_val = float(vix_series.dropna().iloc[-1])
             if "^VIX3M" in close.columns.get_level_values(-1):
-                vix3m_series = close.xs("^VIX3M", axis=1, level=-1) if close.columns.nlevels > 1 else close["^VIX3M"]
+                vix3m_series = (
+                    close.xs("^VIX3M", axis=1, level=-1)
+                    if close.columns.nlevels > 1
+                    else close["^VIX3M"]
+                )
                 vix3m_val = float(vix3m_series.dropna().iloc[-1])
         else:
             if "^VIX" in close.columns:
@@ -389,12 +399,13 @@ def _compute_variance_risk_premium(
     if iv30 < 0.001 or realized_vol < 0.001:
         return None
 
-    return round(iv30 ** 2 - realized_vol ** 2, 6)
+    return round(iv30**2 - realized_vol**2, 6)
 
 
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def compute_options_signals(
     cache: pd.DataFrame,
@@ -449,6 +460,7 @@ def compute_options_signals(
 
         # Compute time to expiry in years
         from datetime import datetime
+
         exp_date = datetime.strptime(nearest_exp, "%Y-%m-%d")
         now = datetime.now()
         T = max((exp_date - now).days / 365.0, 0.001)

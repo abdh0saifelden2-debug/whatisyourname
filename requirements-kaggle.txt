@@ -1,0 +1,90 @@
+# Kaggle-only install set. NOT used on the laptop.
+#
+# Why this file exists instead of reusing requirements.txt:
+#
+#   Kaggle's image is Python 3.13 (Kaggle/docker-python, built on the Colab
+#   runtime) and already provides, verified by Kaggle's own CI test suite:
+#   numpy, pandas, scipy, scikit-learn, matplotlib, plotly, optuna, xgboost,
+#   lightgbm, shap, plus the Colab base (torch, requests, lxml, bs4, joblib,
+#   networkx). The laptop's pins target Python 3.12.
+#
+#   Installing the laptop's pins over the image replaces the numpy/pandas that
+#   torch and sklearn were compiled against. That is the classic Kaggle failure
+#   ("_multiarray_umath" / binary ABI mismatch) and it is why this file exists.
+#
+# The rule: NEVER reinstall what the image provides. Install only the tail.
+# Concrete consequence: torch (~2 GB) is deliberately absent here -- it is in
+# the base image, and the stage3 pins must not be applied on Kaggle.
+#
+# NO VERSION PINS. The image owns the numeric stack; pinning it is how Kaggle
+# notebooks break. A Kaggle run may therefore differ in the last digits from a
+# local run. That is a property of the platform, not a bug.
+
+# --- modeling / statistics ---
+# statsmodels/networkx are expected from the Colab base but were not verified
+# directly, so they are listed: pip is idempotent and no-ops when satisfied.
+statsmodels
+ruptures
+hmmlearn
+arch
+mapie
+dtaidistance
+PyWavelets
+ta
+lifelines
+changefinder
+copulae
+stumpy
+miceforest
+SALib
+scikit-fuzzy
+tigramite
+statsforecast
+vaderSentiment
+EMD-signal
+tempdisagg
+tslearn
+ripser
+
+# --- data-source wrappers (pure-python or sdist; all install on 3.13) ---
+yfinance
+wbgapi
+fredapi
+sdmx1
+python-bcb
+banxicoapi
+pykrx
+baostock
+twstock
+nselib
+akshare
+edgartools
+sec-edgar-api
+dart-fss
+jquants-api-client
+ixbrl-parse
+xbrl-filings-api
+pycvm
+gnews
+feedparser
+curl_cffi
+dnspython
+
+# --- filing / PDF extraction ---
+pdfplumber
+pdf2image
+camelot-py
+
+# --- outputs (report stage) ---
+fpdf2
+quantstats
+mplfinance
+
+# --- explicitly NOT installed, and why ---
+# nicegui        dashboard-only; the kernel is headless (main.py never imports it)
+# pytest         tests are not shipped to Kaggle
+# python-doctr   ~800 MB OCR. Every doctr import is function-local, so a missing
+#                optional degrades one feature (UK Companies House OCR) and does
+#                not break the run.
+# onnxruntime    optional CAPTCHA solver, same reasoning (Bundesanzeiger).
+# torch          already in the image (Colab base). Reinstalling risks ABI break.

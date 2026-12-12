@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -39,30 +39,64 @@ _LOG_PATH = Path("cache/prediction_log.jsonl")
 
 
 def _load_log() -> list[dict]:
-    """Load prediction log from disk."""
+    """Load prediction log from disk, tolerating a torn line.
+
+    A crash mid-append can leave a partially-written final line.  Skipping just
+    that line (rather than aborting the whole read) matters because
+    :func:`_save_log` rewrites the file: if the loader silently dropped every
+    record after a torn line, the next save would delete them permanently.
+    """
     if not _LOG_PATH.exists():
         return []
     records = []
+    skipped = 0
     try:
-        with open(_LOG_PATH, "r", encoding="utf-8") as f:
+        with open(_LOG_PATH, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if line:
-                    records.append(json.loads(line))
-    except Exception as exc:
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                if isinstance(rec, dict):
+                    records.append(rec)
+                else:
+                    skipped += 1
+    except OSError as exc:
         logger.warning("Failed to load prediction log: %s", exc)
+        return records
+    if skipped:
+        logger.warning("Prediction log: skipped %d unreadable line(s) in %s", skipped, _LOG_PATH)
     return records
 
 
 def _save_log(records: list[dict]) -> None:
-    """Save prediction log to disk."""
+    """Write the log atomically.
+
+    Writes to a temporary file and renames it into place.  A plain
+    ``open(path, "w")`` truncates the live file first, so a crash (or a full
+    disk) mid-write would lose every prediction recorded so far -- the log is
+    the only durable record of past forecasts.
+    """
     _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _LOG_PATH.with_suffix(_LOG_PATH.suffix + ".tmp")
     try:
-        with open(_LOG_PATH, "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             for rec in records:
                 f.write(json.dumps(rec, default=str) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, _LOG_PATH)
     except Exception as exc:
         logger.warning("Failed to save prediction log: %s", exc)
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
 
 
 def store_predictions(
@@ -71,6 +105,7 @@ def store_predictions(
     model_used: dict[str, str] | None = None,
     survival_regime: str = "normal",
     run_date: date | None = None,
+    cache: pd.DataFrame | None = None,
 ) -> int:
     """Store current run predictions to the log.
 
@@ -86,6 +121,10 @@ def store_predictions(
         Current survival regime label.
     run_date:
         Override for backtesting (default: today).
+    cache:
+        Daily cache used to anchor the predicted direction to the last
+        observed value.  Without it, direction falls back to the sign of the
+        forecast, which is degenerate for level variables.
 
     Returns
     -------
@@ -102,9 +141,19 @@ def store_predictions(
             continue
         for h, pred_obj in horizons.items():
             # Extract point forecast from HorizonPrediction or raw float
+            lower = upper = None
             if hasattr(pred_obj, "point_forecast"):
                 pf = pred_obj.point_forecast
                 conf = getattr(pred_obj, "confidence", 0.5)
+                # Record the interval so empirical coverage becomes measurable.
+                # Without bands the only accuracy signal is hit-rate, and a band
+                # that is always too narrow (or clamped) is invisible.
+                _lo = getattr(pred_obj, "lower_ci", None)
+                _up = getattr(pred_obj, "upper_ci", None)
+                if _lo is not None and not np.isnan(_lo):
+                    lower = round(float(_lo), 8)
+                if _up is not None and not np.isnan(_up):
+                    upper = round(float(_up), 8)
             elif isinstance(pred_obj, (int, float)):
                 pf = float(pred_obj)
                 conf = 0.5
@@ -114,7 +163,12 @@ def store_predictions(
             if pf is None or (isinstance(pf, float) and np.isnan(pf)):
                 continue
 
-            direction = "up" if pf > 0 else "down" if pf < 0 else "flat"
+            # Direction must be about the predicted MOVE, not the sign of the
+            # level.  For close/current_ratio/revenue the forecast is always
+            # positive, so `sign(level)` would make every prediction "up" and
+            # every hit trivially true, producing a meaningless ~1.0 hit-rate.
+            baseline = _baseline_value(cache, var, run_date)
+            direction = _direction_of(float(pf), baseline)
 
             record = {
                 "ticker": ticker,
@@ -122,9 +176,13 @@ def store_predictions(
                 "variable": var,
                 "horizon": h,
                 "predicted_value": round(float(pf), 8),
+                "baseline_value": baseline,
                 "predicted_direction": direction,
+                "lower_ci": lower,
+                "upper_ci": upper,
                 "actual_value": None,
                 "actual_direction": None,
+                "in_bounds": None,
                 "hit": None,
                 "ic_contribution": None,
                 "model_used": (model_used or {}).get(var, "ensemble"),
@@ -137,6 +195,50 @@ def store_predictions(
     _save_log(records)
     logger.info("Prediction log: %d predictions stored for %s", n_stored, ticker)
     return n_stored
+
+
+def _baseline_value(
+    cache: pd.DataFrame | None,
+    variable: str,
+    run_date: date | None,
+) -> float | None:
+    """Last observed value of *variable* at or before *run_date*.
+
+    This is the anchor the forecast is judged against: a forecast is "up" only
+    if it exceeds what was last observed.
+    """
+    if cache is None or variable not in getattr(cache, "columns", ()):
+        return None
+    series = pd.to_numeric(cache[variable], errors="coerce").dropna()
+    if series.empty:
+        return None
+    if run_date is not None:
+        window = series[series.index <= pd.Timestamp(run_date)]
+        if not window.empty:
+            series = window
+    try:
+        return float(series.iloc[-1])
+    except (TypeError, ValueError):
+        return None
+
+
+def _direction_of(value: float, baseline: float | None) -> str:
+    """``"up"``/``"down"``/``"flat"`` for *value* relative to *baseline*.
+
+    Falls back to the sign of the value itself only when no baseline exists, and
+    labels that case distinctly so a degenerate hit-rate is visible rather than
+    silently inflating the metric.
+    """
+    if baseline is None:
+        return "up" if value > 0 else "down" if value < 0 else "flat"
+    if baseline == 0:
+        return "up" if value > 0 else "down" if value < 0 else "flat"
+    change = (value - baseline) / abs(baseline)
+    if change > 1e-6:
+        return "up"
+    if change < -1e-6:
+        return "down"
+    return "flat"
 
 
 def fill_actuals(
@@ -187,6 +289,7 @@ def fill_actuals(
 
         # Check if we have enough data to evaluate
         from datetime import timedelta
+
         target_date = rd + timedelta(days=int(h_days * 1.5))  # 1.5x for weekends
         if reference_date < target_date:
             continue  # not enough time has passed
@@ -203,8 +306,21 @@ def fill_actuals(
 
         if actual is not None and not np.isnan(actual):
             rec["actual_value"] = round(float(actual), 8)
-            rec["actual_direction"] = "up" if actual > 0 else "down" if actual < 0 else "flat"
-            rec["hit"] = (rec["predicted_direction"] == rec["actual_direction"])
+            # Compare the MOVE against the same baseline the prediction used.
+            # Using sign(actual) here was the other half of the degenerate
+            # hit-rate: for a level variable both sides are positive, so every
+            # prediction scored as a hit regardless of the forecast.
+            baseline = rec.get("baseline_value")
+            if baseline is None:
+                baseline = _baseline_value(cache, variable, rd)
+            rec["actual_direction"] = _direction_of(float(actual), baseline)
+            rec["hit"] = rec["predicted_direction"] == rec["actual_direction"]
+            # Empirical coverage: did the realised value land inside the band?
+            # This is the metric that exposes an interval which is always too
+            # narrow (or artificially clamped) -- hit-rate cannot see that.
+            _lo, _up = rec.get("lower_ci"), rec.get("upper_ci")
+            if _lo is not None and _up is not None:
+                rec["in_bounds"] = bool(float(_lo) <= float(actual) <= float(_up))
             n_filled += 1
             n_total += 1
             if rec["hit"]:
@@ -216,7 +332,8 @@ def fill_actuals(
 
     # Compute realized IC (Spearman correlation of predicted vs actual)
     filled = [
-        r for r in records
+        r
+        for r in records
         if r.get("ticker") == ticker
         and r.get("actual_value") is not None
         and r.get("predicted_value") is not None
@@ -224,24 +341,37 @@ def fill_actuals(
     realized_ic = 0.0
     if len(filled) >= 10:
         from scipy import stats
+
         predicted = [r["predicted_value"] for r in filled]
         actual = [r["actual_value"] for r in filled]
         ic, _ = stats.spearmanr(predicted, actual)
         if not np.isnan(ic):
             realized_ic = float(ic)
 
+    # Empirical coverage across records that actually carry a band.  Reported
+    # with its own sample size, and as NaN-like 0.0 only when there is nothing
+    # to measure -- a "0% coverage" from an empty set would be misleading.
+    banded = [r for r in filled if r.get("in_bounds") is not None]
+    coverage = sum(1 for r in banded if r["in_bounds"]) / len(banded) if banded else 0.0
+
     summary = {
         "n_filled": n_filled,
         "n_hits": n_hits,
         "hit_rate": round(hit_rate, 4),
         "realized_ic": round(realized_ic, 4),
+        "coverage": round(coverage, 4),
+        "coverage_n": len(banded),
         "total_predictions": len([r for r in records if r.get("ticker") == ticker]),
     }
 
     if n_filled > 0:
         logger.info(
-            "Prediction log: filled %d actuals, hit_rate=%.1f%%, IC=%.4f",
-            n_filled, hit_rate * 100, realized_ic,
+            "Prediction log: filled %d actuals, hit_rate=%.1f%%, IC=%.4f, coverage=%.1f%% (n=%d)",
+            n_filled,
+            hit_rate * 100,
+            realized_ic,
+            coverage * 100,
+            len(banded),
         )
 
     return summary
@@ -280,8 +410,7 @@ def _compute_actual_return(cache: pd.DataFrame, run_date: date, h_days: int) -> 
     start_val = close[start_idx]
 
     # Find the value h_days later
-    from datetime import timedelta
-    target_ts = rd_ts + pd.Timedelta(days=int(h_days * 1.5))
+    rd_ts + pd.Timedelta(days=int(h_days * 1.5))
     end_mask = close.index >= start_idx + pd.Timedelta(days=h_days)
     if not end_mask.any():
         return None

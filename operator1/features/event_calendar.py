@@ -42,8 +42,6 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.scoring_weights import get_weight
-
 logger = logging.getLogger(__name__)
 
 _CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "event_calendar.json"
@@ -52,6 +50,7 @@ _CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "event
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class EventCalendarResult:
@@ -97,13 +96,14 @@ def _safe(val: float | None) -> float | None:
 # Event loading
 # ---------------------------------------------------------------------------
 
+
 def _load_event_config() -> dict[str, Any]:
     """Load event calendar from config/event_calendar.json."""
     if not _CONFIG_PATH.exists():
         logger.debug("Event calendar config not found at %s", _CONFIG_PATH)
         return {}
     try:
-        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+        with open(_CONFIG_PATH, encoding="utf-8") as f:
             return json.load(f)
     except Exception as exc:
         logger.debug("Failed to load event calendar: %s", exc)
@@ -132,6 +132,7 @@ def _fetch_earnings_date(ticker: str) -> date | None:
     """Fetch next earnings date via yfinance Ticker.calendar."""
     try:
         import yfinance as yf
+
         t = yf.Ticker(ticker)
         cal = t.calendar
         if cal is not None:
@@ -142,11 +143,10 @@ def _fetch_earnings_date(ticker: str) -> date | None:
                     if isinstance(ed, list) and ed:
                         return pd.Timestamp(ed[0]).date()
                     return pd.Timestamp(ed).date()
-            elif isinstance(cal, pd.DataFrame) and not cal.empty:
+            elif isinstance(cal, pd.DataFrame) and not cal.empty and "Earnings Date" in cal.columns:
                 # Older yfinance format: DataFrame
-                if "Earnings Date" in cal.columns:
-                    val = cal["Earnings Date"].iloc[0]
-                    return pd.Timestamp(val).date()
+                val = cal["Earnings Date"].iloc[0]
+                return pd.Timestamp(val).date()
     except Exception as exc:
         logger.debug("Earnings date fetch failed for %s: %s", ticker, exc)
     return None
@@ -156,6 +156,7 @@ def _fetch_earnings_date(ticker: str) -> date | None:
 # Signal computations
 # ---------------------------------------------------------------------------
 
+
 def _compute_days_to_event(
     reference_date: date,
     all_event_dates: list[tuple[date, str]],
@@ -164,10 +165,7 @@ def _compute_days_to_event(
 
     Returns (days, event_type, event_date_str).
     """
-    future_events = [
-        (d, t) for d, t in all_event_dates
-        if d >= reference_date
-    ]
+    future_events = [(d, t) for d, t in all_event_dates if d >= reference_date]
     if not future_events:
         return None, "", ""
 
@@ -225,6 +223,7 @@ def _compute_fomc_proximity(reference_date: date, fomc_dates: list[date]) -> int
 # Main entry point
 # ---------------------------------------------------------------------------
 
+
 def compute_event_calendar_features(
     cache: pd.DataFrame,
     ticker: str = "",
@@ -259,8 +258,7 @@ def compute_event_calendar_features(
     all_events: list[tuple[date, str]] = []
 
     # FOMC meetings
-    for d in fomc_dates:
-        all_events.append((d, "fomc"))
+    all_events.extend((d, "fomc") for d in fomc_dates)
 
     # Political events
     for evt in political_events:

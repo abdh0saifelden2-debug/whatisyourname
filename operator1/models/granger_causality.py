@@ -86,7 +86,8 @@ def compute_granger_causality(
     # Select variables
     if variables is None:
         variables = [
-            c for c in cache.columns
+            c
+            for c in cache.columns
             if cache[c].dtype in ("float64", "float32")
             and cache[c].notna().sum() >= min_observations
         ][:30]  # Cap at 30 to keep runtime reasonable
@@ -125,14 +126,13 @@ def compute_granger_causality(
             try:
                 pair_data = df[[target, source]].values
                 test_result = grangercausalitytests(
-                    pair_data, maxlag=max_lag, verbose=False,
+                    pair_data,
+                    maxlag=max_lag,
+                    verbose=False,
                 )
 
                 # Get minimum p-value across all lags
-                min_p = min(
-                    test_result[lag][0]["ssr_ftest"][1]
-                    for lag in range(1, max_lag + 1)
-                )
+                min_p = min(test_result[lag][0]["ssr_ftest"][1] for lag in range(1, max_lag + 1))
 
                 result.causality_matrix[(source, target)] = min_p
                 n_tests += 1
@@ -141,22 +141,24 @@ def compute_granger_causality(
                     # Find best lag
                     best_lag = min(
                         range(1, max_lag + 1),
-                        key=lambda l: test_result[l][0]["ssr_ftest"][1],
+                        key=lambda lbl: test_result[lbl][0]["ssr_ftest"][1],
                     )
-                    result.significant_pairs.append({
-                        "source": source,
-                        "target": target,
-                        "p_value": round(min_p, 6),
-                        "best_lag": best_lag,
-                        "f_statistic": round(
-                            test_result[best_lag][0]["ssr_ftest"][0], 4
-                        ),
-                    })
+                    result.significant_pairs.append(
+                        {
+                            "source": source,
+                            "target": target,
+                            "p_value": round(min_p, 6),
+                            "best_lag": best_lag,
+                            "f_statistic": round(test_result[best_lag][0]["ssr_ftest"][0], 4),
+                        }
+                    )
 
             except Exception as exc:
                 logger.debug(
                     "Granger test failed for %s -> %s: %s",
-                    source, target, exc,
+                    source,
+                    target,
+                    exc,
                 )
                 continue
 
@@ -180,8 +182,11 @@ def compute_granger_causality(
     logger.info(
         "Granger causality: %d tests, %d significant pairs (density=%.3f), "
         "%d variables retained, %d pruned",
-        n_tests, len(result.significant_pairs), result.network_density,
-        len(result.retained_variables), len(result.pruned_variables),
+        n_tests,
+        len(result.significant_pairs),
+        result.network_density,
+        len(result.retained_variables),
+        len(result.pruned_variables),
     )
 
     return result
@@ -222,20 +227,22 @@ def _fallback_granger(
 
             # Convert correlation to pseudo p-value
             n = len(df)
-            t_stat = max_corr * np.sqrt(n - 2) / np.sqrt(1 - max_corr ** 2 + 1e-10)
+            t_stat = max_corr * np.sqrt(n - 2) / np.sqrt(1 - max_corr**2 + 1e-10)
             pseudo_p = 2 * (1 - min(0.9999, abs(t_stat) / (abs(t_stat) + 1)))
 
             result.causality_matrix[(source, target)] = pseudo_p
             n_tests += 1
 
             if pseudo_p < significance_level and max_corr > 0.1:
-                result.significant_pairs.append({
-                    "source": source,
-                    "target": target,
-                    "p_value": round(pseudo_p, 6),
-                    "best_lag": best_lag,
-                    "correlation": round(max_corr, 4),
-                })
+                result.significant_pairs.append(
+                    {
+                        "source": source,
+                        "target": target,
+                        "p_value": round(pseudo_p, 6),
+                        "best_lag": best_lag,
+                        "correlation": round(max_corr, 4),
+                    }
+                )
 
     result.n_tests = n_tests
 
@@ -272,8 +279,8 @@ def _try_pcmci(
     """
     try:
         from tigramite import data_processing as pp
-        from tigramite.pcmci import PCMCI
         from tigramite.independence_tests.parcorr import ParCorr
+        from tigramite.pcmci import PCMCI
     except ImportError:
         return None
 
@@ -309,14 +316,16 @@ def _try_pcmci(
                         existing_p = result.causality_matrix.get(pair_key, 1.0)
                         if p_val < existing_p:
                             result.causality_matrix[pair_key] = p_val
-                            result.significant_pairs.append({
-                                "source": var_names[i],
-                                "target": var_names[j],
-                                "p_value": round(p_val, 6),
-                                "best_lag": lag,
-                                "val_statistic": round(float(val_matrix[i, j, lag]), 4),
-                                "method": "pcmci",
-                            })
+                            result.significant_pairs.append(
+                                {
+                                    "source": var_names[i],
+                                    "target": var_names[j],
+                                    "p_value": round(p_val, 6),
+                                    "best_lag": lag,
+                                    "val_statistic": round(float(val_matrix[i, j, lag]), 4),
+                                    "method": "pcmci",
+                                }
+                            )
 
         # Deduplicate significant pairs (keep lowest p-value per pair)
         seen = {}
@@ -342,8 +351,10 @@ def _try_pcmci(
         result.fitted = True
         logger.info(
             "PCMCI causality: %d significant pairs (density=%.3f), %d retained, %d pruned",
-            len(result.significant_pairs), result.network_density,
-            len(result.retained_variables), len(result.pruned_variables),
+            len(result.significant_pairs),
+            result.network_density,
+            len(result.retained_variables),
+            len(result.pruned_variables),
         )
         return result
 
@@ -398,7 +409,8 @@ def compute_time_varying_granger(
 
     if variables is None:
         variables = [
-            c for c in cache.columns
+            c
+            for c in cache.columns
             if cache[c].dtype in ("float64", "float32")
             and cache[c].notna().sum() >= min_observations
         ][:20]
@@ -411,7 +423,6 @@ def compute_time_varying_granger(
         return {"error": "Insufficient data for rolling windows", "windows": []}
 
     windows_results: list[dict[str, Any]] = []
-    prev_pairs: set[tuple[str, str]] = set()
 
     # Slide windows
     for start in range(0, n_rows - window_size + 1, step_size):
@@ -427,32 +438,31 @@ def compute_time_varying_granger(
             min_observations=min(min_observations, window_size // 2),
         )
 
-        current_pairs = {
-            (p["source"], p["target"])
-            for p in window_result.significant_pairs
-        }
+        current_pairs = {(p["source"], p["target"]) for p in window_result.significant_pairs}
 
-        start_date = str(cache.index[start])[:10] if hasattr(cache.index, "strftime") else str(start)
+        start_date = (
+            str(cache.index[start])[:10] if hasattr(cache.index, "strftime") else str(start)
+        )
         end_date = str(cache.index[end - 1])[:10] if hasattr(cache.index, "strftime") else str(end)
 
-        windows_results.append({
-            "start_date": start_date,
-            "end_date": end_date,
-            "n_significant": len(window_result.significant_pairs),
-            "density": window_result.network_density,
-            "pairs": list(current_pairs),
-        })
-
-        prev_pairs = current_pairs
+        windows_results.append(
+            {
+                "start_date": start_date,
+                "end_date": end_date,
+                "n_significant": len(window_result.significant_pairs),
+                "density": window_result.network_density,
+                "pairs": list(current_pairs),
+            }
+        )
 
     # Identify emerging and disappearing pairs from the last two windows
     emerging: list[tuple[str, str]] = []
     disappearing: list[tuple[str, str]] = []
     if len(windows_results) >= 2:
-        prev_set = set(tuple(p) for p in windows_results[-2].get("pairs", []))
-        curr_set = set(tuple(p) for p in windows_results[-1].get("pairs", []))
-        emerging = [p for p in curr_set - prev_set]
-        disappearing = [p for p in prev_set - curr_set]
+        prev_set = {tuple(p) for p in windows_results[-2].get("pairs", [])}
+        curr_set = {tuple(p) for p in windows_results[-1].get("pairs", [])}
+        emerging = list(curr_set - prev_set)
+        disappearing = list(prev_set - curr_set)
 
     # Current window result (most recent)
     current_result = compute_granger_causality(
@@ -465,7 +475,9 @@ def compute_time_varying_granger(
 
     logger.info(
         "Time-varying Granger: %d windows, %d emerging pairs, %d disappearing",
-        len(windows_results), len(emerging), len(disappearing),
+        len(windows_results),
+        len(emerging),
+        len(disappearing),
     )
 
     return {
@@ -504,16 +516,15 @@ def prune_features_by_causality(
     always_keep = set(always_keep or [])
     retained = set(granger_result.retained_variables)
 
-    pruned = [
-        v for v in variables
-        if v in retained or v in always_keep
-    ]
+    pruned = [v for v in variables if v in retained or v in always_keep]
 
     n_removed = len(variables) - len(pruned)
     if n_removed > 0:
         logger.info(
             "Causality pruning: kept %d of %d variables (%d removed)",
-            len(pruned), len(variables), n_removed,
+            len(pruned),
+            len(variables),
+            n_removed,
         )
 
     return pruned

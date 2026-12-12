@@ -62,6 +62,29 @@ def _benford_chi_squared(values: np.ndarray) -> float | None:
     return chi_sq
 
 
+def _extract_beneish_m8(fh_result: object | None) -> float | None:
+    """Return the Beneish M8 score from a ``FinancialHealthResult`` (or dict).
+
+    ``FinancialHealthResult`` exposes ``beneish_m: BeneishMResult``
+    (``financial_health.py:331``), whose score is ``beneish_m.m_score``
+    (``financial_health.py:285``).  Earlier code read flat attributes
+    (``beneish_m_score``, ``fh_beneish_m_score``) that never existed, so this
+    value was always ``None`` and both the Component-1 score and the M5/M8
+    agreement check silently degraded.
+    """
+    if fh_result is None:
+        return None
+    if isinstance(fh_result, dict):
+        return fh_result.get("beneish_m_score")
+    nested = getattr(fh_result, "beneish_m", None)
+    if nested is not None:
+        value = getattr(nested, "m_score", None)
+        if value is not None:
+            return value
+    # Tolerate objects that do expose the flat name (e.g. a profile dict subclass).
+    return getattr(fh_result, "beneish_m_score", None)
+
+
 def compute_earnings_smoothing(
     income_df: pd.DataFrame,
     cashflow_df: pd.DataFrame,
@@ -91,7 +114,9 @@ def compute_earnings_smoothing(
     try:
         ni_series = extract_quarterly_series(income_df, "net_income", n_periods)
         ocf_series = extract_quarterly_series(cashflow_df, "operating_cash_flow", n_periods)
-        rev_series = extract_quarterly_series(income_df, "revenue", n_periods * 4)  # more for Benford
+        rev_series = extract_quarterly_series(
+            income_df, "revenue", n_periods * 4
+        )  # more for Benford
         eps_series = extract_quarterly_series(income_df, "eps", n_periods)
         if eps_series.empty:
             eps_series = extract_quarterly_series(income_df, "eps_diluted", n_periods)
@@ -99,12 +124,7 @@ def compute_earnings_smoothing(
         # --- Component 1: Beneish M-Score probability ---
         beneish_score = 50.0
         if fh_result is not None:
-            m_score = getattr(fh_result, "beneish_m_score", None)
-            if m_score is None:
-                # Try nested attribute
-                beneish_dict = getattr(fh_result, "altman_z", None)
-                if isinstance(fh_result, dict):
-                    m_score = fh_result.get("beneish_m_score")
+            m_score = _extract_beneish_m8(fh_result)
             if m_score is not None:
                 result.beneish_probability = float(m_score)
                 # M > -2.22 = likely manipulator (higher M = worse)
@@ -190,7 +210,7 @@ def compute_earnings_smoothing(
             common = ni_series.index.intersection(ocf_series.index)
             if len(common) >= 4:
                 accruals = ni_series.loc[common] - ocf_series.loc[common]
-                accruals_growth = accruals.pct_change().dropna()
+                accruals_growth = accruals.pct_change(fill_method=None).dropna()
                 if len(accruals_growth) >= 2:
                     # Rapidly growing accruals = restatement risk
                     max_growth = float(accruals_growth.abs().max())
@@ -211,7 +231,9 @@ def compute_earnings_smoothing(
         # Narrative
         parts = []
         if result.earnings_vol_ratio is not None and result.earnings_vol_ratio < 0.5:
-            parts.append(f"NI/OCF volatility ratio {result.earnings_vol_ratio:.2f} (earnings suspiciously smooth)")
+            parts.append(
+                f"NI/OCF volatility ratio {result.earnings_vol_ratio:.2f} (earnings suspiciously smooth)"
+            )
         if result.benford_deviation is not None and result.benford_deviation > 15.51:
             parts.append(f"Benford deviation chi2={result.benford_deviation:.1f} (significant)")
         if result.beneish_probability is not None and result.beneish_probability > -2.22:
@@ -219,10 +241,7 @@ def compute_earnings_smoothing(
         # --- Phase 1: Beneish M5-Score (5-variable variant, Beneish 1999) ---
         try:
             if fh_result is not None:
-                m8 = getattr(fh_result, "fh_beneish_m_score", None)
-                if m8 is None:
-                    # Try attribute name variants
-                    m8 = getattr(fh_result, "beneish_m_score", None)
+                m8 = _extract_beneish_m8(fh_result)
 
                 # M5 uses only 5 of the 8 variables: DSRI, GMI, AQI, SGI, DEPI
                 # M5 = -6.065 + 0.823*DSRI + 0.906*GMI + 0.593*AQI + 0.717*SGI + 0.107*DEPI
@@ -258,15 +277,18 @@ def compute_earnings_smoothing(
                     _aqi = 1.0  # default (requires detailed asset quality data)
                     _depi = 1.0  # default (requires detailed depreciation data)
 
-                    m5 = (-6.065
-                          + 0.823 * _dsri
-                          + 0.906 * _gmii
-                          + 0.593 * _aqi
-                          + 0.717 * _sgi
-                          + 0.107 * _depi)
+                    m5 = (
+                        -6.065
+                        + 0.823 * _dsri
+                        + 0.906 * _gmii
+                        + 0.593 * _aqi
+                        + 0.717 * _sgi
+                        + 0.107 * _depi
+                    )
                     result.beneish_m5_score = round(m5, 4)
 
                     import math
+
                     prob_m5 = 1.0 / (1.0 + math.exp(-m5))
                     result.beneish_m5_probability = round(prob_m5, 4)
 
@@ -274,10 +296,12 @@ def compute_earnings_smoothing(
                     if m8 is not None:
                         m8_flag = m8 > -2.22
                         m5_flag = m5 > -2.22
-                        result.beneish_m5_m8_agreement = (m8_flag == m5_flag)
+                        result.beneish_m5_m8_agreement = m8_flag == m5_flag
 
                     if result.beneish_m5_probability > 0.5:
-                        parts.append(f"Beneish M5 P(manipulator)={result.beneish_m5_probability:.0%}")
+                        parts.append(
+                            f"Beneish M5 P(manipulator)={result.beneish_m5_probability:.0%}"
+                        )
         except Exception as _m5_exc:
             logger.debug("Beneish M5 computation failed: %s", _m5_exc)
 

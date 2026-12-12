@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
-
-import pandas as pd
-import pytest
+from unittest.mock import patch
 
 
 class TestMacroSDMX:
@@ -13,10 +10,12 @@ class TestMacroSDMX:
 
     def test_import(self):
         from operator1.clients.macro_sdmx import fetch_macro_ecb
+
         assert callable(fetch_macro_ecb)
 
     def test_ecb_rest_base_url(self):
         from operator1.clients.macro_sdmx import _ECB_REST_BASE
+
         assert "ecb.europa.eu" in _ECB_REST_BASE
 
     def test_fetch_returns_dict(self):

@@ -102,12 +102,12 @@ This creates a strictly sequential chain. Each task only starts after its predec
 **For our implementation:** We can replicate this with a simple list:
 ```python
 SEQUENTIAL_FREQS = [
-    ("A", None),           # no prior context
-    ("Q", "A"),            # A context as prior
-    ("S", "Q"),            # Q context as prior
-    ("M", "Q"),            # Q context (not S -- S is optional)
-    ("W", "Q"),            # Q context
-    ("D", "Q"),            # Q context
+    ("A", None),  # no prior context
+    ("Q", "A"),  # A context as prior
+    ("S", "Q"),  # Q context as prior
+    ("M", "Q"),  # Q context (not S -- S is optional)
+    ("W", "Q"),  # Q context
+    ("D", "Q"),  # Q context
 ]
 ```
 
@@ -127,6 +127,7 @@ joblib's `Memory` class provides disk-cached function calls with automatic memor
 from joblib import Memory
 
 memory = Memory(location="cache/joblib", verbose=0)
+
 
 @memory.cache
 def expensive_computation(data):
@@ -229,14 +230,20 @@ This maps to our frequency cascade:
 # Fusion reconciles any remaining inconsistencies
 
 A_result = run_pipeline("A", context=None)
-Q_result = run_pipeline("Q", context={
-    "trend": A_result.trend,
-    "bounds": A_result.forecast_bounds,  # Q can't exceed A annual bounds
-})
-D_result = run_pipeline("D", context={
-    "trend": Q_result.trend,
-    "bounds": Q_result.forecast_bounds,  # D can't exceed Q quarterly bounds
-})
+Q_result = run_pipeline(
+    "Q",
+    context={
+        "trend": A_result.trend,
+        "bounds": A_result.forecast_bounds,  # Q can't exceed A annual bounds
+    },
+)
+D_result = run_pipeline(
+    "D",
+    context={
+        "trend": Q_result.trend,
+        "bounds": Q_result.forecast_bounds,  # D can't exceed Q quarterly bounds
+    },
+)
 ```
 
 This is BETTER than parallel mode where A and Q independently produce potentially inconsistent forecasts that fusion has to reconcile after the fact.
@@ -282,28 +289,30 @@ Ray's scheduler detects available resources and assigns tasks based on their req
 ```python
 import ray
 
-ray.init(num_cpus=os.cpu_count(), object_store_memory=2 * 1024 ** 3)
+ray.init(num_cpus=os.cpu_count(), object_store_memory=2 * 1024**3)
 
-@ray.remote(num_cpus=1, memory=512 * 1024 ** 2)  # 1 CPU, 512MB
-def run_freq_pipeline(freq):
-    ...
+
+@ray.remote(num_cpus=1, memory=512 * 1024**2)  # 1 CPU, 512MB
+def run_freq_pipeline(freq): ...
 ```
 
 **Useful pattern for auto-detection:**
 ```python
 import os
 
+
 def _detect_freq_mode() -> str:
     """Auto-detect frequency pipeline mode from available resources."""
     n_cpus = os.cpu_count() or 1
-    
+
     # Try to get available memory
     try:
         import psutil
+
         avail_mb = psutil.virtual_memory().available / (1024 * 1024)
     except ImportError:
         avail_mb = 4096  # assume 4GB if psutil not available
-    
+
     if n_cpus >= 4 and avail_mb >= 4096:
         return "parallel"
     elif n_cpus >= 2 and avail_mb >= 2048:
@@ -357,12 +366,12 @@ def fit(self, series):
 **Application:** If a frequency has fewer than N periods (e.g., Annual with only 2 data points), skip it automatically:
 ```python
 MINIMUM_PERIODS = {
-    "A": 3,   # need at least 3 annual observations
-    "Q": 4,   # need at least 4 quarters
-    "S": 3,   # need at least 3 semi-annual
-    "M": 6,   # need at least 6 months
+    "A": 3,  # need at least 3 annual observations
+    "Q": 4,  # need at least 4 quarters
+    "S": 3,  # need at least 3 semi-annual
+    "M": 6,  # need at least 6 months
     "W": 20,  # need at least 20 weeks
-    "D": 100, # need at least 100 daily observations
+    "D": 100,  # need at least 100 daily observations
 }
 ```
 
@@ -374,11 +383,13 @@ This is already partially implemented: [`run_single_frequency_pipeline()`](opera
 
 sktime's `ForecastingPipeline` supports optional steps that are skipped based on data:
 ```python
-pipe = ForecastingPipeline([
-    ("imputer", Imputer(), {"skip": True}),  # skip if no NaN
-    ("deseasonalize", Deseasonalizer(), {"skip_if": lambda X: not is_seasonal(X)}),
-    ("forecast", AutoETS()),
-])
+pipe = ForecastingPipeline(
+    [
+        ("imputer", Imputer(), {"skip": True}),  # skip if no NaN
+        ("deseasonalize", Deseasonalizer(), {"skip_if": lambda X: not is_seasonal(X)}),
+        ("forecast", AutoETS()),
+    ]
+)
 ```
 
 **Application:** Frequencies that don't add information should be skippable:

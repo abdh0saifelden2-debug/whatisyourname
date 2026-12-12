@@ -471,16 +471,16 @@ Post-cache validation layer:
 | LLM Filing Extractor | 571 | WORKING | None. Primary PDF extraction via Gemini/Claude/OpenRouter |
 | Macro Alignment | 323 | WORKING | None. Yearly -> daily as-of alignment + real return computation |
 | Macro Mapping | 261 | WORKING | None. Raw macro -> MacroDataset container with canonical names |
-| Hierarchy Weights | 323 | WORKING | None. 4 regimes, vanity-adjusted weight allocation |
+| Hierarchy Weights | 405 | WORKING | None. 4 regimes, vanity-adjusted weight allocation |
 | Data Quality Enforcement | 433 | WORKING | None. Look-ahead audit, ratio safety, coverage report |
-| Pipeline State | 401 | WORKING | None. Mutable state bag with Parquet/pickle serialization for checkpoint save/resume |
-| Stage Runner | 279 | WORKING | None. 30 sub-stages across Stages 3-7, dependency map, error checkpoint |
-| Stage 3 (Temporal) | 247 | WORKING | None. 7 sub-stages: regime, dual regime, Granger, TE, cycle, pattern, synergies |
-| Stage 4 (Forecasting) | 54 | WORKING | None. 1 sub-stage: full forecasting cascade |
-| Stage 5 (Forward) | 274 | WORKING | None. 6 sub-stages: forward pass, burn-out, walk-forward, MC, copula, regime shift |
-| Stage 6 (Ensemble) | 414 | WORKING | None. 11 sub-stages: transformer, PF, conformal, DTW, aggregation, SHAP, Sobol, etc. |
-| Stage 7 (Integration) | 371 | WORKING | None. 5 sub-stages: USS, retro-cal, diagnostics, multi-freq, HF |
-| Product Metrics | 289 | WORKING | None. 9 quantitative metrics from segment revenue data |
+| Pipeline State | 567 | WORKING | None. Mutable state bag with Parquet/pickle serialization for checkpoint save/resume |
+| Stage Runner | 436 | WORKING | None. 46 registered sub-stages (Stage 2: 6, Stage 3: 8, Stage 4: 1, Stage 5: 5, Stage 6: 11, Stage 7: 15), dependency map, advisory budgets, error checkpoint |
+| Stage 3 (Temporal) | 359 | WORKING | None. 8 sub-stages: regime, dual regime, Granger, TE, cycle, pattern, synergies, feature selection |
+| Stage 4 (Forecasting) | 55 | WORKING | None. 1 sub-stage: full forecasting cascade |
+| Stage 5 (Forward) | 317 | WORKING | None. 5 sub-stages: forward pass, burn-out, walk-forward, MC, copula |
+| Stage 6 (Ensemble) | 554 | WORKING | None. 11 sub-stages: transformer, PF, conformal, DTW, aggregation, SHAP, Sobol, etc. |
+| Stage 7 (Integration) | 653 | WORKING | None. 15 sub-stages: 7.1-7.3 (USS, retro-cal, diagnostics), 7.4.0-7.4.7 (multi-frequency), 7.5.1-7.5.4 (HF split) |
+| Product Metrics | 579 | WORKING | None. 9 quantitative metrics from segment revenue data |
 | Frequency Separator | 903 | WORKING | **UPGRADED (2026-05-02)**: Bayesian detection + Chow-Lin + Denton disaggregation. Revenue-ratio-scaled backfill. |
 | Stage 2 Freq Pipeline | 235 | WORKING | **NEW (2026-05-07)**: Frequency-first architecture. Each freq runs own pipeline. Fusion forward-fills Q/A ratios. |
 | freq_constants.py | ~50 | WORKING | **NEW (2026-05-08)**: `steps_per_year(freq)` replacing hardcoded 252 across 7+ modules. |
@@ -505,7 +505,7 @@ Multi-frequency sub-directory helpers for per-frequency cache/state serializatio
 
 **Lines:** 279 | **Status:** WORKING
 
-Dispatches 30 sub-stages across Stages 3-7:
+Dispatches 46 registered sub-stages across Stages 2-7:
 - Stage spec parser: `"3"` (all stage 3), `"4.1"` (just forecasting), `"3-6"` (range), `"all"`
 - Dependency map: each sub-stage knows its predecessor for checkpoint loading
 - Error handling: failed sub-stage saved as `{sub_id}_failed` checkpoint

@@ -96,15 +96,30 @@ def select_regime_series(df: pd.DataFrame) -> pd.Series:
     pd.Series
         String series with regime labels.
     """
-    company = df.get(
-        "company_survival_mode_flag", pd.Series(0, index=df.index),
-    ).fillna(0).astype(int)
-    country = df.get(
-        "country_survival_mode_flag", pd.Series(0, index=df.index),
-    ).fillna(0).astype(int)
-    protected = df.get(
-        "country_protected_flag", pd.Series(0, index=df.index),
-    ).fillna(0).astype(int)
+    company = (
+        df.get(
+            "company_survival_mode_flag",
+            pd.Series(0, index=df.index),
+        )
+        .fillna(0)
+        .astype(int)
+    )
+    country = (
+        df.get(
+            "country_survival_mode_flag",
+            pd.Series(0, index=df.index),
+        )
+        .fillna(0)
+        .astype(int)
+    )
+    protected = (
+        df.get(
+            "country_protected_flag",
+            pd.Series(0, index=df.index),
+        )
+        .fillna(0)
+        .astype(int)
+    )
 
     regimes = pd.Series("normal", index=df.index, dtype="object")
 
@@ -273,7 +288,7 @@ def _entropy_blend_weights(
     # Blend: alpha * regime_default + (1-alpha) * entropy_derived
     # Cap shift at +/- 10% from regime defaults
     blended = []
-    for bw, ew in zip(base_weights, entropy_weights):
+    for bw, ew in zip(base_weights, entropy_weights, strict=False):
         shift = (1 - alpha) * (ew - bw)
         shift = max(-0.10, min(0.10, shift))
         blended.append(bw + shift)
@@ -337,7 +352,8 @@ def compute_hierarchy_weights(
             }
     else:
         vanity_pct = result.get(
-            "vanity_percentage", pd.Series(np.nan, index=result.index),
+            "vanity_percentage",
+            pd.Series(np.nan, index=result.index),
         )
         vanity_trend = pd.Series(np.nan, index=result.index)
 
@@ -345,12 +361,13 @@ def compute_hierarchy_weights(
     regime_weights_cache: dict[str, list[float]] = {}
     for regime_name in ("normal", "company_survival", "modified_survival", "extreme_survival"):
         regime_weights_cache[regime_name] = _get_weight_vector(
-            regime_name, regimes_cfg,
+            regime_name,
+            regimes_cfg,
         )
 
     # Build weight columns
     tier_columns: dict[str, list[float]] = {
-        f"hierarchy_tier{i+1}_weight": [] for i in range(_NUM_TIERS)
+        f"hierarchy_tier{i + 1}_weight": [] for i in range(_NUM_TIERS)
     }
 
     for idx in range(len(result)):
@@ -361,7 +378,9 @@ def compute_hierarchy_weights(
         # Shifts weight toward tiers with higher prediction uncertainty
         if forward_pass_errors:
             base_weights = _entropy_blend_weights(
-                base_weights, forward_pass_errors, alpha=0.7,
+                base_weights,
+                forward_pass_errors,
+                alpha=0.7,
             )
 
         # Apply vanity adjustment (only active in survival regimes)
@@ -377,7 +396,7 @@ def compute_hierarchy_weights(
         adjusted = _apply_vanity_adjustment(base_weights, vp, regime, effective_cfg)
 
         for tier_idx in range(_NUM_TIERS):
-            col = f"hierarchy_tier{tier_idx+1}_weight"
+            col = f"hierarchy_tier{tier_idx + 1}_weight"
             tier_columns[col].append(adjusted[tier_idx])
 
     for col, values in tier_columns.items():
@@ -388,7 +407,7 @@ def compute_hierarchy_weights(
     logger.info("Regime distribution:\n%s", regime_counts.to_string())
 
     # Verify weights sum to 1.0
-    weight_cols = [f"hierarchy_tier{i+1}_weight" for i in range(_NUM_TIERS)]
+    weight_cols = [f"hierarchy_tier{i + 1}_weight" for i in range(_NUM_TIERS)]
     weight_sums = result[weight_cols].sum(axis=1)
     max_drift = (weight_sums - 1.0).abs().max()
     if max_drift > 1e-6:
@@ -399,7 +418,8 @@ def compute_hierarchy_weights(
 
     logger.info(
         "Hierarchy weights computed: %d days, %d unique regimes",
-        len(result), result["survival_regime"].nunique(),
+        len(result),
+        result["survival_regime"].nunique(),
     )
 
     return result

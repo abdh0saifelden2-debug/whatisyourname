@@ -104,12 +104,16 @@ quantile_forecasts = None
 if metrics.model_name == "xgboost":
     try:
         from xgboost import XGBRegressor
+
         _quantiles = [0.05, 0.25, 0.50, 0.75, 0.95]
         quantile_forecasts = {}
         for q in _quantiles:
             _qmodel = XGBRegressor(
-                objective="reg:quantileerror", quantile_alpha=q,
-                n_estimators=100, max_depth=5, learning_rate=0.05,
+                objective="reg:quantileerror",
+                quantile_alpha=q,
+                n_estimators=100,
+                max_depth=5,
+                learning_rate=0.05,
                 random_state=random_state,
             )
             _qmodel.fit(X, y)
@@ -119,12 +123,16 @@ if metrics.model_name == "xgboost":
 elif metrics.model_name in ("gradient_boosting",):
     try:
         from sklearn.ensemble import GradientBoostingRegressor
+
         _quantiles = [0.05, 0.25, 0.50, 0.75, 0.95]
         quantile_forecasts = {}
         for q in _quantiles:
             _qmodel = GradientBoostingRegressor(
-                loss="quantile", alpha=q, n_estimators=100,
-                max_depth=3, learning_rate=0.05,
+                loss="quantile",
+                alpha=q,
+                n_estimators=100,
+                max_depth=3,
+                learning_rate=0.05,
             )
             _qmodel.fit(X, y)
             quantile_forecasts[q] = float(_qmodel.predict(last_features)[0])
@@ -168,30 +176,31 @@ def fit_distributional(
 ) -> tuple[np.ndarray | None, ModelMetrics]:
     """NGBoost-lite: two-tree distributional forecast (mean + variance)."""
     metrics = ModelMetrics(model_name="distributional")
-    
+
     clean = features.dropna()
     if len(clean) < _MIN_OBS_TREE:
         metrics.error = f"Insufficient data ({len(clean)})"
         return None, metrics
-    
+
     try:
         from sklearn.ensemble import GradientBoostingRegressor
+
         feature_cols = [c for c in clean.columns if c != target_col]
         X = clean[feature_cols].values
         y = clean[target_col].values
         split = max(1, int(len(X) * 0.85))
-        
+
         # Model 1: conditional mean
         mean_model = GradientBoostingRegressor(n_estimators=100, max_depth=5)
         mean_model.fit(X[:split], y[:split])
         mu = float(mean_model.predict(X[-1:])[0])
-        
+
         # Model 2: conditional log-variance (heteroscedastic)
         residuals = y[:split] - mean_model.predict(X[:split])
         var_model = GradientBoostingRegressor(n_estimators=100, max_depth=3)
-        var_model.fit(X[:split], residuals ** 2)
+        var_model.fit(X[:split], residuals**2)
         sigma2 = max(float(var_model.predict(X[-1:])[0]), 1e-8)
-        
+
         # Validation metrics
         if len(X) > split:
             preds = mean_model.predict(X[split:])
@@ -199,20 +208,20 @@ def fit_distributional(
             metrics.test_residuals = _compute_residuals(y[split:], preds)
         else:
             mae, rmse = float("nan"), float("nan")
-        
+
         # Refit on all data
         mean_model.fit(X, y)
         residuals_all = y - mean_model.predict(X)
-        var_model.fit(X, residuals_all ** 2)
-        
+        var_model.fit(X, residuals_all**2)
+
         mu = float(mean_model.predict(X[-1:])[0])
         sigma2 = max(float(var_model.predict(X[-1:])[0]), 1e-8)
-        
+
         metrics.mae = mae
         metrics.rmse = rmse
         metrics.fitted = True
         metrics.conditional_sigma = float(np.sqrt(sigma2))
-        
+
         return np.array([mu]), metrics
     except Exception as exc:
         metrics.error = str(exc)
@@ -254,23 +263,21 @@ def _constrained_point_forecast(
         return raw_forecast
     if lower_bound >= upper_bound:
         return raw_forecast
-    
+
     try:
         from scipy.optimize import minimize_scalar
-        
+
         # Regime-dependent mean reversion strength
         mr_weight = 0.15 if regime == "normal" else 0.05
         mom_weight = 0.30 if regime != "extreme_survival" else 0.10
-        
+
         def objective(x):
             model_loss = (x - raw_forecast) ** 2
             momentum_loss = -(x - last_close) * momentum_5d * mom_weight
             mean_rev = (x - last_close) ** 2 * mr_weight
             return model_loss + momentum_loss + mean_rev
-        
-        result = minimize_scalar(
-            objective, bounds=(lower_bound, upper_bound), method='bounded'
-        )
+
+        result = minimize_scalar(objective, bounds=(lower_bound, upper_bound), method="bounded")
         return float(result.x) if result.success else raw_forecast
     except Exception:
         return raw_forecast
@@ -281,9 +288,16 @@ def _constrained_point_forecast(
 ```python
 # After computing lower, upper at line ~2700:
 if var_name == "close" and not math.isnan(point):
-    _mom_5d = cache.get("return_5d", pd.Series([0.0])).iloc[-1] if "return_5d" in cache.columns else 0.0
+    _mom_5d = (
+        cache.get("return_5d", pd.Series([0.0])).iloc[-1] if "return_5d" in cache.columns else 0.0
+    )
     point = _constrained_point_forecast(
-        point, lower, upper, _last_close, float(_mom_5d), result.current_regime,
+        point,
+        lower,
+        upper,
+        _last_close,
+        float(_mom_5d),
+        result.current_regime,
     )
 ```
 
@@ -311,52 +325,54 @@ def _entropy_pooling_scenarios(
     """Reweight MC paths to match model view via entropy pooling (Meucci 2010)."""
     if mc_terminal_values is None or len(mc_terminal_values) < 100:
         return {"available": False}
-    
+
     try:
         from scipy.optimize import minimize, Bounds
-        
+
         S = len(mc_terminal_values)
         p = np.ones(S) / S  # uniform prior
         log_p = np.log(p)
-        
+
         # View: expected return = model_forecast_return
         A = mc_terminal_values.reshape(1, -1) - 1.0  # excess returns
         b = np.array([[model_forecast_return]])
-        
+
         # Solve dual problem for posterior weights
         def dual_obj(lam):
             log_x = log_p.reshape(-1) - 1 - A.T.flatten() * lam[0]
             x = np.exp(np.clip(log_x, -500, 500))
-            obj = x @ (log_x - log_p.flatten()) - lam[0] * (b[0,0] - A.flatten() @ x)
-            grad = np.array([b[0,0] - A.flatten() @ x])
+            obj = x @ (log_x - log_p.flatten()) - lam[0] * (b[0, 0] - A.flatten() @ x)
+            grad = np.array([b[0, 0] - A.flatten() @ x])
             return -obj, grad
-        
-        result = minimize(dual_obj, x0=np.array([0.0]), jac=True, method='L-BFGS-B')
+
+        result = minimize(dual_obj, x0=np.array([0.0]), jac=True, method="L-BFGS-B")
         log_q = log_p.flatten() - 1 - A.T.flatten() * result.x[0]
         q = np.exp(np.clip(log_q, -500, 500))
         q = q / q.sum()  # normalize
-        
+
         # Scenario decomposition
         mc_prices = last_close * mc_terminal_values
         pcts = [0, 25, 50, 75, 100]
         boundaries = np.percentile(mc_prices, pcts)
-        
+
         scenarios = []
         labels = ["bear", "base_low", "base_high", "bull"]
         for i in range(len(pcts) - 1):
-            mask = (mc_prices >= boundaries[i]) & (mc_prices < boundaries[i+1])
+            mask = (mc_prices >= boundaries[i]) & (mc_prices < boundaries[i + 1])
             if i == len(pcts) - 2:
-                mask = (mc_prices >= boundaries[i])  # include upper boundary
+                mask = mc_prices >= boundaries[i]  # include upper boundary
             if mask.sum() > 0:
-                scenarios.append({
-                    "label": labels[i],
-                    "probability": float(q[mask].sum()),
-                    "target_price": float(np.average(mc_prices[mask], weights=q[mask])),
-                    "n_paths": int(mask.sum()),
-                })
-        
+                scenarios.append(
+                    {
+                        "label": labels[i],
+                        "probability": float(q[mask].sum()),
+                        "target_price": float(np.average(mc_prices[mask], weights=q[mask])),
+                        "n_paths": int(mask.sum()),
+                    }
+                )
+
         weighted_point = float(last_close * np.average(mc_terminal_values, weights=q))
-        
+
         return {
             "available": True,
             "weighted_point": weighted_point,
@@ -406,7 +422,7 @@ z = rng.normal(tilted_mean, tilted_std)
 # 252-day lows. Reflection creates naturally asymmetric
 # distributions near boundaries.
 if _barriers_active:
-    cum_price = _start_price * np.exp(np.sum(return_paths[i, :t+1]))
+    cum_price = _start_price * np.exp(np.sum(return_paths[i, : t + 1]))
     if cum_price > _ath_barrier:
         # Reflect: overshoot becomes undershoot
         excess = np.log(cum_price / _ath_barrier)
@@ -418,8 +434,8 @@ if _barriers_active:
 
 **New parameters for `simulate_return_paths()`:**
 ```python
-ath_barrier: float = 0.0,       # ATH price (0 = disabled)
-support_barrier: float = 0.0,   # Support price (0 = disabled)
+ath_barrier: float = (0.0,)  # ATH price (0 = disabled)
+support_barrier: float = (0.0,)  # Support price (0 = disabled)
 ```
 
 **Wiring in `run_monte_carlo()`** (line 1170): Extract barriers from cache:
@@ -454,7 +470,7 @@ def compute_bma_weights(
     horizon: str,
 ) -> tuple[dict[str, float], float]:
     """Bayesian Model Averaging: weights + between-model variance.
-    
+
     Returns
     -------
     (weights, between_model_std)
@@ -464,7 +480,7 @@ def compute_bma_weights(
     base_weights = compute_ensemble_weights(metrics)
     if not base_weights:
         return {}, 0.0
-    
+
     # Collect per-model forecasts for this variable/horizon
     model_forecasts = {}
     for m in metrics:
@@ -472,22 +488,18 @@ def compute_bma_weights(
             fc = forecasts.get(m.variable, {}).get(horizon)
             if fc is not None and not math.isnan(fc):
                 model_forecasts[m.model_name] = fc
-    
+
     if len(model_forecasts) < 2:
         return base_weights, 0.0
-    
+
     # BMA posterior mean
-    mu_bma = sum(
-        base_weights.get(name, 0) * fc
-        for name, fc in model_forecasts.items()
-    )
-    
+    mu_bma = sum(base_weights.get(name, 0) * fc for name, fc in model_forecasts.items())
+
     # Between-model variance (Law of Total Variance)
     between_var = sum(
-        base_weights.get(name, 0) * (fc - mu_bma) ** 2
-        for name, fc in model_forecasts.items()
+        base_weights.get(name, 0) * (fc - mu_bma) ** 2 for name, fc in model_forecasts.items()
     )
-    
+
     return base_weights, math.sqrt(max(between_var, 0.0))
 ```
 
@@ -496,13 +508,18 @@ def compute_bma_weights(
 Add `between_model_std` parameter:
 ```python
 def compute_uncertainty_bands(
-    point_forecast, rmse, horizon_days, *,
-    survival_probability=1.0, survival_risk_multiplier=2.0, z_score=1.645,
+    point_forecast,
+    rmse,
+    horizon_days,
+    *,
+    survival_probability=1.0,
+    survival_risk_multiplier=2.0,
+    z_score=1.645,
     between_model_std: float = 0.0,  # NEW: BMA between-model uncertainty
 ) -> tuple[float, float]:
     # ... existing code ...
     # NEW: Add between-model variance (Law of Total Variance)
-    within_var = base_spread ** 2
+    within_var = base_spread**2
     between_var = (between_model_std * math.sqrt(max(horizon_days, 1))) ** 2
     total_spread = math.sqrt(within_var + between_var)
     adjusted_spread = total_spread * risk_factor

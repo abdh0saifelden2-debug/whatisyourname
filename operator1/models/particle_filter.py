@@ -23,9 +23,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    import pd
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +209,7 @@ class ParticleFilter:
 
     def effective_sample_size(self) -> float:
         """Compute ESS = 1 / sum(w_i^2). Higher is better."""
-        return 1.0 / (np.sum(self.weights ** 2) + 1e-300)
+        return 1.0 / (np.sum(self.weights**2) + 1e-300)
 
     def get_state_estimate(self) -> np.ndarray:
         """Return weighted mean of particle cloud."""
@@ -253,7 +256,7 @@ class ParticleFilter:
 
 
 def run_particle_filter(
-    cache: "pd.DataFrame",
+    cache: pd.DataFrame,
     variables: list[str] | None = None,
     n_particles: int = _DEFAULT_N_PARTICLES,
 ) -> ParticleFilterResult:
@@ -272,7 +275,6 @@ def run_particle_filter(
     -------
     ParticleFilterResult
     """
-    import pandas as pd
 
     if variables is None:
         variables = ["cash_ratio", "free_cash_flow_ttm_asof", "current_ratio"]
@@ -337,7 +339,10 @@ def run_particle_filter(
 
     logger.info(
         "Particle filter: %d steps, %d states, %d resamples, final ESS=%.0f",
-        T, n_states, n_resamples, ess_history[-1] if ess_history else 0,
+        T,
+        n_states,
+        n_resamples,
+        ess_history[-1] if ess_history else 0,
     )
 
     return ParticleFilterResult(
@@ -359,14 +364,19 @@ def predict_next_step(pf: ParticleFilter, n_steps: int = 1) -> dict[str, np.ndar
     Returns percentile forecasts for each step ahead.
     """
     predictions: dict[str, list] = {
-        "mean": [], "p5": [], "p25": [], "p50": [], "p75": [], "p95": [],
+        "mean": [],
+        "p5": [],
+        "p25": [],
+        "p50": [],
+        "p75": [],
+        "p95": [],
     }
 
     # Save state for rollback
     saved_particles = pf.particles.copy()
     saved_weights = pf.weights.copy()
 
-    for step in range(n_steps):
+    for _step in range(n_steps):
         pf.predict()
         predictions["mean"].append(pf.get_state_estimate())
         dist = pf.get_distribution()

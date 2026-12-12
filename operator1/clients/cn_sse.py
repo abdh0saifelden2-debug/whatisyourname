@@ -21,15 +21,14 @@ Coverage: ~5,000+ listed companies on SSE/SZSE, ~$10T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-
-from operator1.http_utils import cached_get, HTTPError
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +155,9 @@ class CNSseClient:
         self._company_cache: list[dict[str, Any]] | None = None
 
         try:
-            import baostock
+            # Availability gate: download succeeds -> flag set below.
+            import baostock  # noqa: F401
+
             self._baostock_available = True
             logger.info("baostock available for Chinese market data")
         except ImportError:
@@ -170,7 +171,10 @@ class CNSseClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -201,9 +205,9 @@ class CNSseClient:
 
         q = query.lower()
         return [
-            c for c in self._company_cache
-            if q in c.get("ticker", "").lower()
-            or q in c.get("name", "").lower()
+            c
+            for c in self._company_cache
+            if q in c.get("ticker", "").lower() or q in c.get("name", "").lower()
         ]
 
     def search_company(self, name: str) -> list[dict[str, Any]]:
@@ -216,6 +220,7 @@ class CNSseClient:
 
         try:
             import baostock as bs
+
             lg = bs.login()
             if lg.error_code != "0":
                 return []
@@ -229,14 +234,16 @@ class CNSseClient:
                     code = row[0]  # e.g. "sh.600519"
                     name = row[1]
                     ticker = code.split(".")[-1] if "." in code else code
-                    companies.append({
-                        "ticker": ticker,
-                        "name": name,
-                        "cik": ticker,
-                        "exchange": "SSE" if code.startswith("sh") else "SZSE",
-                        "country": "CN",
-                        "market_id": self.market_id,
-                    })
+                    companies.append(
+                        {
+                            "ticker": ticker,
+                            "name": name,
+                            "cik": ticker,
+                            "exchange": "SSE" if code.startswith("sh") else "SZSE",
+                            "country": "CN",
+                            "market_id": self.market_id,
+                        }
+                    )
             bs.logout()
             return companies
         except Exception as exc:
@@ -283,6 +290,7 @@ class CNSseClient:
                 raw["name"] = matches[0].get("name", "")
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -291,6 +299,7 @@ class CNSseClient:
         """Enrich profile with baostock data (basic info + financial ratios)."""
         try:
             import baostock as bs
+
             bs_code = _to_baostock_code(identifier)
 
             lg = bs.login()
@@ -315,7 +324,7 @@ class CNSseClient:
                     if rows:
                         row = rows[0]
                         fields = rs.fields
-                        data = dict(zip(fields, row))
+                        data = dict(zip(fields, row, strict=False))
                         if data.get("totalShare"):
                             raw["shares_outstanding"] = data["totalShare"]
                         break
@@ -326,15 +335,14 @@ class CNSseClient:
 
         except Exception as exc:
             logger.debug("baostock profile enrichment failed for %s: %s", identifier, exc)
-            try:
+            with contextlib.suppress(Exception):
                 bs.logout()
-            except Exception:
-                pass
 
     def _enrich_from_yfinance(self, identifier: str, raw: dict) -> None:
         """Enrich profile with yfinance data (name, sector, industry, market_cap)."""
         try:
             import yfinance as yf
+
             yf_ticker = _to_yfinance_ticker(identifier)
             t = yf.Ticker(yf_ticker)
             info = t.info or {}
@@ -405,7 +413,7 @@ class CNSseClient:
             ticker = identifier.strip()
             for prefix in ("sh.", "sz.", "sh", "sz"):
                 if ticker.startswith(prefix):
-                    ticker = ticker[len(prefix):]
+                    ticker = ticker[len(prefix) :]
                     break
             ticker = ticker.split(".")[0]
 
@@ -415,14 +423,18 @@ class CNSseClient:
 
             # Filter to last 2 years
             if "报告日" in df.columns:
-                df["report_date"] = pd.to_datetime(df["报告日"].astype(str), format="%Y%m%d", errors="coerce")
+                df["report_date"] = pd.to_datetime(
+                    df["报告日"].astype(str), format="%Y%m%d", errors="coerce"
+                )
                 cutoff = pd.Timestamp.now() - pd.Timedelta(days=730)
                 df = df[df["report_date"].notna() & (df["report_date"] >= cutoff)]
 
             # Extract filing_date from 公告日期 (announcement date = PIT date)
             if "公告日期" in df.columns:
                 df["filing_date"] = pd.to_datetime(
-                    df["公告日期"].astype(str), format="%Y%m%d", errors="coerce",
+                    df["公告日期"].astype(str),
+                    format="%Y%m%d",
+                    errors="coerce",
                 )
             else:
                 # Estimate: Chinese companies report within 1-2 months
@@ -441,12 +453,14 @@ class CNSseClient:
                                 val = float(val)
                             except (ValueError, TypeError):
                                 continue
-                            rows.append({
-                                "canonical_name": canonical_name,
-                                "value": val,
-                                "report_date": rd,
-                                "filing_date": fd,
-                            })
+                            rows.append(
+                                {
+                                    "canonical_name": canonical_name,
+                                    "value": val,
+                                    "report_date": rd,
+                                    "filing_date": fd,
+                                }
+                            )
 
             if not rows:
                 return pd.DataFrame()
@@ -458,7 +472,9 @@ class CNSseClient:
 
             logger.info(
                 "akshare %s/%s: %d rows (%d periods) from Sina Finance",
-                identifier, statement_type, len(result),
+                identifier,
+                statement_type,
+                len(result),
                 result["report_date"].nunique(),
             )
             return result
@@ -477,6 +493,7 @@ class CNSseClient:
 
         try:
             import baostock as bs
+
             bs_code = _to_baostock_code(identifier)
 
             lg = bs.login()
@@ -503,7 +520,7 @@ class CNSseClient:
                         rs = query_fn(code=bs_code, year=year, quarter=quarter)
                         while rs.next():
                             row = rs.get_row_data()
-                            all_rows.append(dict(zip(rs.fields, row)))
+                            all_rows.append(dict(zip(rs.fields, row, strict=False)))
                     except Exception:
                         continue
 
@@ -529,12 +546,16 @@ class CNSseClient:
             logger.info("baostock %s/%s: %d rows (fallback)", identifier, statement_type, len(df))
 
             from operator1.clients.canonical_translator import translate_financials
+
             return translate_financials(df, self.market_id, statement_type)
 
         except Exception as exc:
-            logger.debug("baostock financials failed for %s/%s: %s", identifier, statement_type, exc)
+            logger.debug(
+                "baostock financials failed for %s/%s: %s", identifier, statement_type, exc
+            )
             try:
                 import baostock as bs
+
                 bs.logout()
             except Exception:
                 pass
@@ -561,8 +582,7 @@ class CNSseClient:
         code = identifier.split(".")[0].strip()
         # Strip exchange prefixes (sh, sz, bj)
         for prefix in ("sh", "sz", "bj", "SH", "SZ", "BJ"):
-            if code.startswith(prefix):
-                code = code[len(prefix):]
+            code = code.removeprefix(prefix)
         return code.zfill(6)
 
     def get_holders(self, identifier: str) -> list[dict[str, Any]]:
@@ -620,15 +640,17 @@ class CNSseClient:
                         holder_type = "institutional"
 
                     if name and (pct > 0 or shares > 0):
-                        holders.append({
-                            "name": name,
-                            "shares": shares,
-                            "value": 0.0,
-                            "percentage": round(pct, 2),
-                            "holder_type": holder_type,
-                            "date_reported": date_str,
-                            "source": "akshare_sina",
-                        })
+                        holders.append(
+                            {
+                                "name": name,
+                                "shares": shares,
+                                "value": 0.0,
+                                "percentage": round(pct, 2),
+                                "holder_type": holder_type,
+                                "date_reported": date_str,
+                                "source": "akshare_sina",
+                            }
+                        )
 
             if holders:
                 logger.info("CN holders for %s: %d from akshare/Sina", identifier, len(holders))
@@ -650,7 +672,11 @@ class CNSseClient:
                     pct = 0.0
                     try:
                         pct_raw = row.get("持股比例", 0)
-                        if pct_raw is not None and str(pct_raw).strip() and str(pct_raw).strip() != "nan":
+                        if (
+                            pct_raw is not None
+                            and str(pct_raw).strip()
+                            and str(pct_raw).strip() != "nan"
+                        ):
                             pct = float(str(pct_raw).replace("%", "").strip())
                     except (ValueError, TypeError):
                         pass
@@ -664,28 +690,34 @@ class CNSseClient:
                     date_str = str(row.get("截止日期", ""))
 
                     if name and (pct > 0 or shares > 0):
-                        holders.append({
-                            "name": name,
-                            "shares": shares,
-                            "value": 0.0,
-                            "percentage": round(pct, 2),
-                            "holder_type": "institutional",
-                            "date_reported": date_str,
-                            "source": "akshare_sina_circulate",
-                        })
+                        holders.append(
+                            {
+                                "name": name,
+                                "shares": shares,
+                                "value": 0.0,
+                                "percentage": round(pct, 2),
+                                "holder_type": "institutional",
+                                "date_reported": date_str,
+                                "source": "akshare_sina_circulate",
+                            }
+                        )
 
             if holders:
-                logger.info("CN holders for %s: %d from akshare/Sina (circulating)", identifier, len(holders))
+                logger.info(
+                    "CN holders for %s: %d from akshare/Sina (circulating)",
+                    identifier,
+                    len(holders),
+                )
         except Exception as exc:
             logger.debug("akshare circulating holder lookup failed for %s: %s", identifier, exc)
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -696,7 +728,9 @@ class CNSseClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -753,23 +787,31 @@ class CNSseClient:
                     pass
 
                 if date_str and holder_count > 0:
-                    result_rows.append({
-                        "date_reported": date_str,
-                        "inst_holder_count": holder_count,
-                        # Proxy: declining holder count with stable float
-                        # implies institutional accumulation (fewer, larger holders)
-                        "inst_ownership_pct": 0.0,  # not directly available
-                        "inst_top5_concentration": 0.0,  # not directly available
-                        "holder_avg_shares": avg_shares,
-                        "holder_count_change_pct": change_ratio,
-                    })
+                    result_rows.append(
+                        {
+                            "date_reported": date_str,
+                            "inst_holder_count": holder_count,
+                            # Proxy: declining holder count with stable float
+                            # implies institutional accumulation (fewer, larger holders)
+                            "inst_ownership_pct": 0.0,  # not directly available
+                            "inst_top5_concentration": 0.0,  # not directly available
+                            "holder_avg_shares": avg_shares,
+                            "holder_count_change_pct": change_ratio,
+                        }
+                    )
 
             if result_rows:
                 result_df = pd.DataFrame(result_rows)
-                result_df["date_reported"] = pd.to_datetime(result_df["date_reported"], errors="coerce")
+                result_df["date_reported"] = pd.to_datetime(
+                    result_df["date_reported"], errors="coerce"
+                )
                 result_df = result_df.dropna(subset=["date_reported"])
                 result_df = result_df.sort_values("date_reported")
-                logger.info("CN holder history for %s: %d periods from akshare/EastMoney", identifier, len(result_df))
+                logger.info(
+                    "CN holder history for %s: %d periods from akshare/EastMoney",
+                    identifier,
+                    len(result_df),
+                )
                 return result_df
 
         except ImportError:
@@ -803,16 +845,14 @@ class CNSseClient:
                         name = str(row.get("股东名称", row.get("shareholder_name", "")))
                         change_type = str(row.get("变动方向", row.get("change_direction", "")))
                         shares = 0
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             shares = int(float(row.get("变动数量", row.get("change_num", 0))))
-                        except (ValueError, TypeError):
-                            pass
                         date_str = str(row.get("变动日期", row.get("change_date", "")))
                         pct_after = 0.0
-                        try:
-                            pct_after = float(row.get("变动后持股比例", row.get("hold_ratio_after", 0)))
-                        except (ValueError, TypeError):
-                            pass
+                        with contextlib.suppress(ValueError, TypeError):
+                            pct_after = float(
+                                row.get("变动后持股比例", row.get("hold_ratio_after", 0))
+                            )
 
                         # Map Chinese transaction types
                         if "增" in change_type or "买" in change_type:
@@ -823,19 +863,25 @@ class CNSseClient:
                             txn_type = change_type or "Unknown"
 
                         if name and shares > 0:
-                            transactions.append({
-                                "insider_name": name,
-                                "position": "Shareholder",
-                                "date": date_str,
-                                "transaction": txn_type,
-                                "shares": shares,
-                                "value": 0.0,
-                                "percentage_after": round(pct_after, 2),
-                                "source": "akshare_ths",
-                            })
+                            transactions.append(
+                                {
+                                    "insider_name": name,
+                                    "position": "Shareholder",
+                                    "date": date_str,
+                                    "transaction": txn_type,
+                                    "shares": shares,
+                                    "value": 0.0,
+                                    "percentage_after": round(pct_after, 2),
+                                    "source": "akshare_ths",
+                                }
+                            )
 
             if transactions:
-                logger.info("CN insider transactions for %s: %d from akshare/THS", identifier, len(transactions))
+                logger.info(
+                    "CN insider transactions for %s: %d from akshare/THS",
+                    identifier,
+                    len(transactions),
+                )
 
         except ImportError:
             logger.debug("akshare not available for CN insider transactions")
@@ -876,8 +922,11 @@ class CNSseClient:
         ``n_segments``, ``has_revenue``, ``has_descriptions``, ``source``.
         """
         empty: dict[str, Any] = {
-            "n_segments": 0, "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False,
+            "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
         }
 
         try:
@@ -908,10 +957,7 @@ class CNSseClient:
 
         # Prefer annual reports (12-31) over quarterly
         annual = df[df["报告日期"].dt.month == 12]
-        if not annual.empty:
-            latest_date = annual["报告日期"].max()
-        else:
-            latest_date = df["报告日期"].max()
+        latest_date = annual["报告日期"].max() if not annual.empty else df["报告日期"].max()
 
         latest = df[df["报告日期"] == latest_date]
 
@@ -951,7 +997,9 @@ class CNSseClient:
         fiscal_year = latest_date.strftime("%Y-%m-%d")
         logger.info(
             "CN segment extraction via akshare/EastMoney for %s (%s): %d segments",
-            identifier, fiscal_year, len(segments),
+            identifier,
+            fiscal_year,
+            len(segments),
         )
 
         return {

@@ -25,6 +25,7 @@ Architecture: Extends sklearn's `ForestRegressor` with a Cython-accelerated `Qua
 ```python
 # zillow approach: ONE model, ANY quantile at prediction time
 from quantile_forest import RandomForestQuantileRegressor
+
 qrf = RandomForestQuantileRegressor(n_estimators=100, max_samples_leaf=None)
 qrf.fit(X_train, y_train)
 # Get P5, P25, P50, P75, P95 in a SINGLE call
@@ -50,10 +51,10 @@ def arctan_loss(y_true, y_pred, taus, s=0.1):
     # Reshape to (n_samples, n_quantiles)
     y_pred = np.reshape(y_pred, (n_rows, n_dim))
     for i, tau in enumerate(taus):
-        z = (y_true[:,i] - y_pred[:,i]) / s  # smoothing parameter s
-        grad[:,i] = tau - 0.5 + 1/pi * np.arctan(z) + z/(pi * (1+z**2))
-        hess[:,i] = 2/(pi*s * (1+z**2)**2)
-    return -grad.reshape(size)/n_dim, hess.reshape(size)/n_dim
+        z = (y_true[:, i] - y_pred[:, i]) / s  # smoothing parameter s
+        grad[:, i] = tau - 0.5 + 1 / pi * np.arctan(z) + z / (pi * (1 + z**2))
+        hess[:, i] = 2 / (pi * s * (1 + z**2) ** 2)
+    return -grad.reshape(size) / n_dim, hess.reshape(size) / n_dim
 ```
 
 Key insight: The smoothing parameter `s` controls the bias-variance tradeoff of the quantile estimates. Small `s` (0.01) gives sharp quantiles but unstable gradients; large `s` (0.5) gives smooth gradients but biased quantiles. Their recommendation: `s=0.1` for financial data.
@@ -74,8 +75,8 @@ Key innovations:
 e_low = max(0, lower_bound - actual)  # how much we underestimated the lower bound
 e_high = max(0, actual - upper_bound)  # how much we underestimated the upper bound
 # Conformalized bounds
-conf_lower = raw_lower - quantile(epsilon_low, 1 - alpha/2)
-conf_upper = raw_upper + quantile(epsilon_hi, 1 - alpha/2)
+conf_lower = raw_lower - quantile(epsilon_low, 1 - alpha / 2)
+conf_upper = raw_upper + quantile(epsilon_hi, 1 - alpha / 2)
 ```
 
 **Benefit for us:** We already have `ConformalPIDCalibrator` in `conformal.py`. The EnCQR insight of **asymmetric nonconformity scores** is directly applicable -- our current calibrator uses symmetric residuals (`abs(actual - predicted)`). Switching to separate lower/upper residuals would let our conformal intervals widen asymmetrically, matching the quantile regression asymmetry.
@@ -144,11 +145,11 @@ def fit_distributional(X, y, n_estimators=100):
     mean_model = GradientBoostingRegressor(n_estimators=n_estimators)
     mean_model.fit(X, y)
     residuals = y - mean_model.predict(X)
-    
+
     # Model 2: conditional log-variance (heteroscedastic)
     var_model = GradientBoostingRegressor(n_estimators=n_estimators)
-    var_model.fit(X, residuals ** 2)
-    
+    var_model.fit(X, residuals**2)
+
     return mean_model, var_model
 ```
 
@@ -200,16 +201,18 @@ result = minimize(objective, x0, method="SLSQP", constraints=constraints, bounds
 
 **Implementation sketch:**
 ```python
-def _constrained_point_forecast(raw_forecast, lower_bound, upper_bound,
-                                 last_close, momentum_5d, regime):
+def _constrained_point_forecast(
+    raw_forecast, lower_bound, upper_bound, last_close, momentum_5d, regime
+):
     def objective(x):
         model_loss = (x - raw_forecast) ** 2
         momentum_loss = -(x - last_close) * momentum_5d * 0.3
         mean_rev = (x - last_close) ** 2 * (0.2 if regime == "normal" else 0.05)
         return model_loss + momentum_loss + mean_rev
-    
-    result = minimize(objective, x0=raw_forecast,
-                     bounds=[(lower_bound, upper_bound)], method='L-BFGS-B')
+
+    result = minimize(
+        objective, x0=raw_forecast, bounds=[(lower_bound, upper_bound)], method="L-BFGS-B"
+    )
     return result.x[0]
 ```
 
@@ -234,15 +237,17 @@ Architecture: The core `entropy_pooling()` function is remarkably clean -- ~60 l
 Key implementation from source:
 
 ```python
-def entropy_pooling(p, A, b, G=None, h=None, method='TNC'):
+def entropy_pooling(p, A, b, G=None, h=None, method="TNC"):
     """Compute posterior probabilities from prior p subject to views (A, b)."""
     log_p = np.log(p)
     # Solve the dual problem (Lagrange multipliers)
-    dual = minimize(_dual_objective, x0=zeros, args=(log_p, lhs, rhs),
-                    method=method, jac=True, bounds=bounds)
+    dual = minimize(
+        _dual_objective, x0=zeros, args=(log_p, lhs, rhs), method=method, jac=True, bounds=bounds
+    )
     # Posterior: q = exp(log_p - 1 - A.T @ lambda)
     q = np.exp(log_p - 1 - lhs.T @ dual.x[:, np.newaxis])
     return q
+
 
 def _dual_objective(lagrange_multipliers, log_p, lhs, rhs):
     log_x = log_p - 1 - lhs.T @ lagrange_multipliers
@@ -280,7 +285,10 @@ point = last_close * np.average(mc_returns, weights=q.flatten())
 # Scenarios
 bull_mask = mc_returns > np.percentile(mc_returns, 75)
 scenarios = {
-    "bull": {"prob": q[bull_mask].sum(), "target": last_close * np.average(mc_returns[bull_mask], weights=q[bull_mask].flatten())},
+    "bull": {
+        "prob": q[bull_mask].sum(),
+        "target": last_close * np.average(mc_returns[bull_mask], weights=q[bull_mask].flatten()),
+    },
     "base": ...,
     "bear": ...,
 }
@@ -318,9 +326,9 @@ The method of images (Karlin & Taylor 1975) gives the exact PDF of reflected Bro
 def reflected_bm_pdf(x_final, x_start, mu, sigma, t, barrier):
     """PDF of BM with reflecting barrier."""
     # Direct path term
-    direct = norm.pdf(x_final, loc=x_start + mu*t, scale=sigma*np.sqrt(t))
+    direct = norm.pdf(x_final, loc=x_start + mu * t, scale=sigma * np.sqrt(t))
     # Reflected path term (image charge)
-    reflected = norm.pdf(x_final, loc=2*barrier - x_start + mu*t, scale=sigma*np.sqrt(t))
+    reflected = norm.pdf(x_final, loc=2 * barrier - x_start + mu * t, scale=sigma * np.sqrt(t))
     return direct + reflected
 ```
 
@@ -370,13 +378,13 @@ No high-star dedicated BMA library was found in Python. However, the concept is 
 def bayesian_model_average(forecasts, rmses):
     """
     BMA with proper between-model variance.
-    
+
     The key insight missing from naive inverse-RMSE weighting:
     total_variance = within_model_variance + between_model_variance
-    
+
     Within-model: how uncertain each model is (approximated by RMSE^2)
     Between-model: how much models DISAGREE (variance of point forecasts)
-    
+
     Ignoring between-model variance underestimates total uncertainty
     when models disagree (which is exactly when you need wider bands).
     """
@@ -385,15 +393,15 @@ def bayesian_model_average(forecasts, rmses):
     max_ll = max(log_likes)
     weights = np.exp([ll - max_ll for ll in log_likes])
     weights /= weights.sum()
-    
+
     # Posterior predictive mean
     mu = sum(w * f for w, f in zip(weights, forecasts))
-    
+
     # Total variance = within + between (LAW OF TOTAL VARIANCE)
     within_var = sum(w * rmse**2 for w, rmse in zip(weights, rmses))
-    between_var = sum(w * (f - mu)**2 for w, f in zip(weights, forecasts))
+    between_var = sum(w * (f - mu) ** 2 for w, f in zip(weights, forecasts))
     total_var = within_var + between_var
-    
+
     return mu, np.sqrt(total_var)
 ```
 
@@ -410,8 +418,8 @@ def bayesian_model_average(forecasts, rmses):
 **Implementation sketch:**
 ```python
 # In prediction_aggregator.py, after computing ensemble weights
-within_var = sum(w * metrics[var].rmse**2 for w, metrics in ...)
-between_var = sum(w * (forecast - ensemble_mean)**2 for w, forecast in ...)
+within_var = sum(w * metrics[var].rmse ** 2 for w, metrics in ...)
+between_var = sum(w * (forecast - ensemble_mean) ** 2 for w, forecast in ...)
 bma_sigma = np.sqrt(within_var + between_var)
 # Use bma_sigma instead of best_model_rmse for band width
 ```

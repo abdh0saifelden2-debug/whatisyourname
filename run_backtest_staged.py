@@ -27,10 +27,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-
 # ---------------------------------------------------------------------------
 # All sub-stages in execution order
 # ---------------------------------------------------------------------------
+
 
 def _frequency_mode() -> str:
     """Read ``frequency_pipeline.mode`` without importing the pipeline.
@@ -68,9 +68,7 @@ _FREQ_STAGES_SEQUENTIAL = [
 ]
 
 _FREQ_STAGES = (
-    _FREQ_STAGES_SEQUENTIAL
-    if _frequency_mode() == "sequential"
-    else _FREQ_STAGES_PARALLEL
+    _FREQ_STAGES_SEQUENTIAL if _frequency_mode() == "sequential" else _FREQ_STAGES_PARALLEL
 )
 
 ALL_STAGES = [
@@ -141,17 +139,35 @@ ALL_STAGES = [
 # Terminal helpers
 # ---------------------------------------------------------------------------
 
+
 def _color(text: str, code: str) -> str:
     if os.name == "nt":
         return text
     return f"\033[{code}m{text}\033[0m"
 
-def _green(t: str) -> str: return _color(t, "32")
-def _yellow(t: str) -> str: return _color(t, "33")
-def _red(t: str) -> str: return _color(t, "31")
-def _cyan(t: str) -> str: return _color(t, "36")
-def _bold(t: str) -> str: return _color(t, "1")
-def _dim(t: str) -> str: return _color(t, "2")
+
+def _green(t: str) -> str:
+    return _color(t, "32")
+
+
+def _yellow(t: str) -> str:
+    return _color(t, "33")
+
+
+def _red(t: str) -> str:
+    return _color(t, "31")
+
+
+def _cyan(t: str) -> str:
+    return _color(t, "36")
+
+
+def _bold(t: str) -> str:
+    return _color(t, "1")
+
+
+def _dim(t: str) -> str:
+    return _color(t, "2")
 
 
 def _progress_bar(current: int, total: int, width: int = 40) -> str:
@@ -164,6 +180,7 @@ def _progress_bar(current: int, total: int, width: int = 40) -> str:
 # ---------------------------------------------------------------------------
 # Stage execution
 # ---------------------------------------------------------------------------
+
 
 def run_single_stage(
     stage_id: str,
@@ -187,13 +204,20 @@ def run_single_stage(
 
     if stage_id == "1" or stage_id.startswith("1."):
         # Stage 1 (full or sub-stage) needs market/company/end-date
-        cmd.extend([
-            "--stage", stage_id,
-            "--market", market,
-            "--company", company,
-            "--end-date", end_date,
-            "--years", str(years),
-        ])
+        cmd.extend(
+            [
+                "--stage",
+                stage_id,
+                "--market",
+                market,
+                "--company",
+                company,
+                "--end-date",
+                end_date,
+                "--years",
+                str(years),
+            ]
+        )
         if run_dir:
             cmd.extend(["--run-dir", run_dir])
     elif stage_id == "3:profile":
@@ -284,7 +308,7 @@ def _load_progress(run_dir: str) -> dict:
     path = Path(run_dir) / _PROGRESS_FILENAME
     if path.exists():
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
             pass
@@ -296,7 +320,7 @@ def _save_progress(run_dir: str, progress: dict) -> None:
     rd = Path(run_dir)
     rd.mkdir(parents=True, exist_ok=True)
     progress["timestamp"] = datetime.now().isoformat()
-    with open(rd / _PROGRESS_FILENAME, "w") as f:
+    with open(rd / _PROGRESS_FILENAME, "w", encoding="utf-8") as f:
         json.dump(progress, f, indent=2)
 
 
@@ -330,23 +354,28 @@ def _print_summary(run_dir: str) -> None:
 
     # Also save the compiler results JSON
     results_path = Path(run_dir) / "staged_compiler_results.json"
-    with open(results_path, "w") as f:
-        json.dump({
-            "market": progress.get("market", ""),
-            "company": progress.get("company", ""),
-            "end_date": progress.get("end_date", ""),
-            "total_stages": total,
-            "completed": completed,
-            "total_time_s": round(total_elapsed, 1),
-            "failed_stage": failed[-1]["stage"] if failed else None,
-            "stages": stages,
-            "timestamp": datetime.now().isoformat(),
-        }, f, indent=2)
+    with open(results_path, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "market": progress.get("market", ""),
+                "company": progress.get("company", ""),
+                "end_date": progress.get("end_date", ""),
+                "total_stages": total,
+                "completed": completed,
+                "total_time_s": round(total_elapsed, 1),
+                "failed_stage": failed[-1]["stage"] if failed else None,
+                "stages": stages,
+                "timestamp": datetime.now().isoformat(),
+            },
+            f,
+            indent=2,
+        )
 
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -364,16 +393,17 @@ Examples:
     parser.add_argument("--end-date", type=str, default="2024-12-31")
     parser.add_argument("--years", type=float, default=2.0)
     parser.add_argument("--run-dir", type=str, default="")
-    parser.add_argument("--resume", action="store_true",
-                        help="Resume from last checkpoint")
-    parser.add_argument("--start-from", type=str, default="",
-                        help="Start from a specific sub-stage (e.g., 7.4.5)")
-    parser.add_argument("--validate", action="store_true",
-                        help="Run validation after completion")
-    parser.add_argument("--detach", action="store_true",
-                        help="Detach the whole supervisor loop and exit this terminal")
-    parser.add_argument("--_detached", action="store_true",
-                        help=argparse.SUPPRESS)
+    parser.add_argument("--resume", action="store_true", help="Resume from last checkpoint")
+    parser.add_argument(
+        "--start-from", type=str, default="", help="Start from a specific sub-stage (e.g., 7.4.5)"
+    )
+    parser.add_argument("--validate", action="store_true", help="Run validation after completion")
+    parser.add_argument(
+        "--detach",
+        action="store_true",
+        help="Detach the whole supervisor loop and exit this terminal",
+    )
+    parser.add_argument("--_detached", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     run_dir = args.run_dir or f"cache/backtest_{args.company}_{args.end_date}"
@@ -474,15 +504,14 @@ Examples:
                 "elapsed": round(elapsed, 1),
             }
             stages_by_id[stage_id] = stage_result
-            progress["stages"] = [
-                stages_by_id[sid] for sid, _ in ALL_STAGES if sid in stages_by_id
-            ]
+            progress["stages"] = [stages_by_id[sid] for sid, _ in ALL_STAGES if sid in stages_by_id]
             progress["last_completed_idx"] = i if success else i - 1
             progress["last_completed_id"] = (
                 stage_id if success else (ALL_STAGES[i - 1][0] if i > 0 else None)
             )
             progress["total_elapsed"] = round(
-                sum(s["elapsed"] for s in progress["stages"]), 1,
+                sum(s["elapsed"] for s in progress["stages"]),
+                1,
             )
             progress["market"] = args.market
             progress["company"] = args.company
@@ -502,7 +531,11 @@ Examples:
             return 1
     except KeyboardInterrupt:
         print()
-        print(_yellow(f"  Interrupted. Resume: python run_backtest_staged.py --resume --run-dir {run_dir}"))
+        print(
+            _yellow(
+                f"  Interrupted. Resume: python run_backtest_staged.py --resume --run-dir {run_dir}"
+            )
+        )
         _save_progress(run_dir, progress)
         return 130
 
@@ -515,7 +548,9 @@ Examples:
         print(_bold("  Running validation..."))
         runner = Path(__file__).resolve().with_name("backtest_runner.py")
         cmd = [sys.executable, str(runner), "--validate", "--run-dir", run_dir]
-        subprocess.run(cmd)
+        # Validation is informational: its exit code does not change the run's
+        # own success, so it is deliberately not checked.
+        subprocess.run(cmd, check=False)
 
     return 0
 

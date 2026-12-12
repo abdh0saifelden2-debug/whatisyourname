@@ -103,10 +103,16 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
             issues.append(f"Key '{key}' is None (produced by: {producer})")
 
     # Check that available sections have the 'available' flag
-    for key in ("graph_risk", "game_theory", "fuzzy_protection",
-                "pid_controller", "conflict_risk",
-                "predicted_regime_shifts", "model_diagnostics",
-                "supply_chain_stress"):
+    for key in (
+        "graph_risk",
+        "game_theory",
+        "fuzzy_protection",
+        "pid_controller",
+        "conflict_risk",
+        "predicted_regime_shifts",
+        "model_diagnostics",
+        "supply_chain_stress",
+    ):
         section = profile.get(key, {})
         if isinstance(section, dict) and "available" not in section:
             issues.append(
@@ -117,7 +123,8 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
     if issues:
         logger.warning(
             "Profile validation found %d issues:\n  %s",
-            len(issues), "\n  ".join(issues),
+            len(issues),
+            "\n  ".join(issues),
         )
     else:
         logger.debug("Profile validation passed (%d keys present).", len(profile))

@@ -22,11 +22,11 @@ logger = logging.getLogger(__name__)
 
 # FRED series IDs for UK macro indicators (sourced from OECD/BoE feeds)
 _FRED_GB_SERIES: dict[str, str] = {
-    "gdp_growth": "CLVMNACSCAB1GQUK",       # UK Real GDP (quarterly)
+    "gdp_growth": "CLVMNACSCAB1GQUK",  # UK Real GDP (quarterly)
     "inflation_rate_yoy": "FPCPITOTLZGGBR",  # UK CPI inflation (WB via FRED)
-    "unemployment_rate": "LRUNTTTTGBM156S",   # UK unemployment rate (OECD)
-    "interest_rate": "IRSTCI01GBM156N",       # UK short-term interest rate
-    "exchange_rate": "DEXUSUK",               # USD/GBP exchange rate
+    "unemployment_rate": "LRUNTTTTGBM156S",  # UK unemployment rate (OECD)
+    "interest_rate": "IRSTCI01GBM156N",  # UK short-term interest rate
+    "exchange_rate": "DEXUSUK",  # USD/GBP exchange rate
 }
 
 

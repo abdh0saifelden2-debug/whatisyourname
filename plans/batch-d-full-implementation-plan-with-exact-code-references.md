@@ -59,7 +59,7 @@ The classifier should run AFTER feature selection (sub-stage 3.8) and BEFORE for
 
 Three classes:
 - TICK: changes most trading days (return_1d, volume, MACD, z-scores)
-- PERIODIC: changes at filing frequency (current_ratio, PE, margins)  
+- PERIODIC: changes at filing frequency (current_ratio, PE, margins)
 - STATIC: changes rarely or never (conflict flags, sector scores)
 
 Models consume different classes:
@@ -100,14 +100,20 @@ Add classification AFTER feature selection (sub-stage 3.8), storing result in Pi
 ```python
 # At end of run_3_8_feature_selection():
 from operator1.features.feature_classifier import FeatureClassifier
+
 classifier = FeatureClassifier()
 state.model_feature_sets = classifier.build_model_feature_sets(
-    state.cache, state.extra_vars,
+    state.cache,
+    state.extra_vars,
 )
 n_tick = len(state.model_feature_sets.get("lstm", []))
 n_tree = len(state.model_feature_sets.get("tree", []))
-logger.info("Feature routing: lstm=%d tick, tree=%d tick+norm, total=%d",
-            n_tick, n_tree, len(state.extra_vars))
+logger.info(
+    "Feature routing: lstm=%d tick, tree=%d tick+norm, total=%d",
+    n_tick,
+    n_tree,
+    len(state.extra_vars),
+)
 ```
 
 Also add preference logic in `_init_extra_vars()`: when both `current_ratio` and `current_ratio_zscore_63d` exist, prefer z-score and exclude raw periodic from extra_vars.

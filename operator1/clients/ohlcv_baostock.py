@@ -10,6 +10,7 @@ Package: baostock (pip install baostock)
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import date, timedelta
 
@@ -93,9 +94,7 @@ def fetch_ohlcv_baostock(
         )
 
         if rs.error_code != "0":
-            logger.warning(
-                "baostock query failed for %s: %s", bs_code, rs.error_msg
-            )
+            logger.warning("baostock query failed for %s: %s", bs_code, rs.error_msg)
             bs.logout()
             return pd.DataFrame()
 
@@ -130,8 +129,6 @@ def fetch_ohlcv_baostock(
 
     except Exception as exc:
         logger.warning("baostock failed for %s: %s", ticker, exc)
-        try:
+        with contextlib.suppress(Exception):
             bs.logout()
-        except Exception:
-            pass
         return pd.DataFrame()

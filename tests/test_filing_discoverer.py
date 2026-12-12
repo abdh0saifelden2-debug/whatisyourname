@@ -5,27 +5,25 @@ Tests the protocol, BSE and ASX discoverers with mocked API responses.
 
 from __future__ import annotations
 
-import json
-from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from operator1.clients.filing_discoverer import (
+    DISCOVERER_REGISTRY,
     ASXFilingDiscoverer,
     BSEFilingDiscoverer,
     FilingDiscovery,
     FilingMetadata,
-    DISCOVERER_REGISTRY,
-    get_discoverer,
-    _parse_bse_report_date,
     _classify_bse_filing_type,
+    _parse_bse_report_date,
+    get_discoverer,
 )
-
 
 # ---------------------------------------------------------------------------
 # BSE filing date parsing tests
 # ---------------------------------------------------------------------------
+
 
 class TestBSEReportDateParsing:
     """Test parsing of fiscal period end dates from BSE subject lines."""
@@ -61,7 +59,9 @@ class TestBSEFilingTypeClassification:
         assert _classify_bse_filing_type("Results For The Quarter Ended June 2025") == "quarterly"
 
     def test_interim(self):
-        assert _classify_bse_filing_type("Results For The Half Year Ended September 2024") == "interim"
+        assert (
+            _classify_bse_filing_type("Results For The Half Year Ended September 2024") == "interim"
+        )
 
     def test_default_quarterly(self):
         assert _classify_bse_filing_type("Unaudited Financial Results") == "quarterly"
@@ -70,6 +70,7 @@ class TestBSEFilingTypeClassification:
 # ---------------------------------------------------------------------------
 # BSE Filing Discoverer tests
 # ---------------------------------------------------------------------------
+
 
 class TestBSEFilingDiscoverer:
     """Test BSE India filing discovery with mocked API."""
@@ -173,7 +174,8 @@ class TestBSEFilingDiscoverer:
 
         discoverer = BSEFilingDiscoverer()
         filing = FilingMetadata(
-            title="Test", document_url="https://example.com/test.pdf",
+            title="Test",
+            document_url="https://example.com/test.pdf",
         )
 
         with pytest.raises(ValueError, match="Expected PDF"):
@@ -184,6 +186,7 @@ class TestBSEFilingDiscoverer:
 # ASX Filing Discoverer tests
 # ---------------------------------------------------------------------------
 
+
 class TestASXFilingDiscoverer:
     """Test ASX filing discovery with mocked MarkitDigital API."""
 
@@ -192,8 +195,13 @@ class TestASXFilingDiscoverer:
         """Test successful announcement discovery from ASX."""
         mock_response = MagicMock()
         mock_response.status_code = 200
+        # `discover_filings` first resolves the company xid via
+        # `/companies/<ticker>/header`, then reads announcements.  The fixture
+        # must therefore carry `data.xid`; without it `_resolve_xid` returns ""
+        # and discovery aborts before any announcement is parsed.
         mock_response.json.return_value = {
             "data": {
+                "xid": "12345",
                 "displayName": "BHP GROUP LIMITED",
                 "items": [
                     {
@@ -227,7 +235,24 @@ class TestASXFilingDiscoverer:
             },
         }
         mock_response.raise_for_status = MagicMock()
-        mock_get.return_value = mock_response
+        # Paginate like the real endpoint: the first announcements page returns
+        # items, every later page is empty so the loop terminates.  A single
+        # static payload would be re-appended on each of the 5 page requests,
+        # duplicating every filing.
+        _page_items = mock_response.json.return_value["data"]["items"]
+
+        def _side_effect(url, *args, **kwargs):
+            payload = MagicMock()
+            payload.status_code = 200
+            payload.raise_for_status = MagicMock()
+            if "announcements" in str(url):
+                page = str((kwargs.get("params") or {}).get("page", "0"))
+                payload.json.return_value = {"data": {"items": _page_items if page == "0" else []}}
+            else:
+                payload.json.return_value = mock_response.json.return_value
+            return payload
+
+        mock_get.side_effect = _side_effect
 
         discoverer = ASXFilingDiscoverer()
         result = discoverer.discover_filings("BHP", years=2)
@@ -254,6 +279,7 @@ class TestASXFilingDiscoverer:
 # ---------------------------------------------------------------------------
 # Registry tests
 # ---------------------------------------------------------------------------
+
 
 class TestRegistry:
     """Test the discoverer registry."""

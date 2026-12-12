@@ -23,14 +23,13 @@ from math import factorial, log
 import numpy as np
 import pandas as pd
 
-from operator1.scoring_weights import get_weight
-
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Inlined entropy implementations (from antropy + tsfresh patterns)
 # ---------------------------------------------------------------------------
+
 
 def _sample_entropy(x: np.ndarray, order: int = 2, r: float | None = None) -> float:
     """Sample entropy (Richman & Moorman 2000).
@@ -47,11 +46,12 @@ def _sample_entropy(x: np.ndarray, order: int = 2, r: float | None = None) -> fl
         return float("nan")
 
     n = len(x)
+
     # Build template vectors of length m and m+1
     # Count matches within tolerance r (Chebyshev / max distance)
     def _count_matches(template_len: int) -> int:
         count = 0
-        templates = np.array([x[i: i + template_len] for i in range(n - template_len + 1)])
+        templates = np.array([x[i : i + template_len] for i in range(n - template_len + 1)])
         for i in range(len(templates)):
             for j in range(i + 1, len(templates)):
                 if np.max(np.abs(templates[i] - templates[j])) < r:
@@ -88,7 +88,7 @@ def _approx_entropy(x: np.ndarray, order: int = 2, r: float | None = None) -> fl
     n = len(x)
 
     def _phi(m: int) -> float:
-        templates = np.array([x[i: i + m] for i in range(n - m + 1)])
+        templates = np.array([x[i : i + m] for i in range(n - m + 1)])
         n_t = len(templates)
         counts = np.zeros(n_t)
         for i in range(n_t):
@@ -135,9 +135,7 @@ def _lz_complexity(binary_string: str, normalize: bool = True) -> float:
     return float(c)
 
 
-def _perm_entropy(
-    x: np.ndarray, order: int = 3, delay: int = 1, normalize: bool = True
-) -> float:
+def _perm_entropy(x: np.ndarray, order: int = 3, delay: int = 1, normalize: bool = True) -> float:
     """Permutation entropy (Bandt & Pompe 2002).
 
     Counts ordinal pattern frequencies. Most robust entropy for short,
@@ -153,7 +151,7 @@ def _perm_entropy(
     # Build ordinal patterns
     pattern_counts: dict[tuple, int] = {}
     for i in range(n_patterns):
-        pattern = tuple(np.argsort(x[i: i + order * delay: delay]))
+        pattern = tuple(np.argsort(x[i : i + order * delay : delay]))
         pattern_counts[pattern] = pattern_counts.get(pattern, 0) + 1
 
     # Convert to probabilities
@@ -174,6 +172,7 @@ def _perm_entropy(
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def compute_complexity_signals(
     cache: pd.DataFrame,
@@ -200,7 +199,9 @@ def compute_complexity_signals(
     ret = result.get("return_1d")
 
     if ret is None or ret.notna().sum() < window + 10:
-        logger.info("Complexity signals: insufficient data (need %d+ return observations)", window + 10)
+        logger.info(
+            "Complexity signals: insufficient data (need %d+ return observations)", window + 10
+        )
         return result
 
     ret_arr = ret.fillna(0).values
@@ -211,7 +212,7 @@ def compute_complexity_signals(
     # ------------------------------------------------------------------
     se_vals = np.full(len(ret_arr), np.nan)
     for i in range(window, len(ret_arr)):
-        chunk = ret_arr[i - window: i]
+        chunk = ret_arr[i - window : i]
         se_vals[i] = _sample_entropy(chunk, order=2)
     result["sample_entropy_21d"] = se_vals
 
@@ -221,7 +222,7 @@ def compute_complexity_signals(
     # ------------------------------------------------------------------
     pe_vals = np.full(len(ret_arr), np.nan)
     for i in range(window, len(ret_arr)):
-        chunk = ret_arr[i - window: i]
+        chunk = ret_arr[i - window : i]
         pe_vals[i] = _perm_entropy(chunk, order=3, delay=1)
     result["perm_entropy_21d"] = pe_vals
 
@@ -231,7 +232,7 @@ def compute_complexity_signals(
     # ------------------------------------------------------------------
     lz_vals = np.full(len(ret_arr), np.nan)
     for i in range(window, len(ret_arr)):
-        chunk = ret_arr[i - window: i]
+        chunk = ret_arr[i - window : i]
         binary = "".join(["1" if v > 0 else "0" for v in chunk])
         lz_vals[i] = _lz_complexity(binary, normalize=True)
     result["lz_complexity"] = lz_vals
@@ -245,7 +246,7 @@ def compute_complexity_signals(
         close_arr = close.ffill().values
         ae_vals = np.full(len(close_arr), np.nan)
         for i in range(price_window, len(close_arr)):
-            chunk = close_arr[i - price_window: i]
+            chunk = close_arr[i - price_window : i]
             ae_vals[i] = _approx_entropy(chunk, order=2)
         result["approx_entropy_price"] = ae_vals
 

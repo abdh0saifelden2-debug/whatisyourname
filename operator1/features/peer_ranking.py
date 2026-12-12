@@ -15,12 +15,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
-
-from operator1.features.linked_aggregates import AGGREGATE_VARIABLES
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +118,7 @@ def _compute_daily_percentile(
         return pd.Series(np.nan, index=target_series.index)
 
     # Build a matrix: target + all peers, columns are entities
-    all_series = [target_series] + peer_series_list
+    all_series = [target_series, *peer_series_list]
     matrix = pd.concat(all_series, axis=1)
 
     # For each row, compute where target ranks
@@ -198,7 +195,7 @@ def compute_peer_ranking(
 
         # Collect peer values for this variable, aligned to target index
         peer_series: list[pd.Series] = []
-        for isin, peer_cache in linked_caches.items():
+        for peer_cache in linked_caches.values():
             if var in peer_cache.columns:
                 # Reindex peer to target's date index
                 aligned = peer_cache[var].reindex(cache.index)
@@ -241,9 +238,11 @@ def compute_peer_ranking(
         if var not in cache.columns:
             continue
         peer_vals = []
-        for isin, peer_cache in linked_caches.items():
-            if var in peer_cache.columns:
-                peer_vals.append(peer_cache[var].reindex(cache.index))
+        peer_vals.extend(
+            peer_cache[var].reindex(cache.index)
+            for peer_cache in linked_caches.values()
+            if var in peer_cache.columns
+        )
         if peer_vals:
             peer_matrix = pd.concat(peer_vals, axis=1)
             peer_mean = peer_matrix.mean(axis=1)

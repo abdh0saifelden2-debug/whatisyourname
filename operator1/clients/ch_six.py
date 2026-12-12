@@ -36,13 +36,13 @@ notices data.
 
 Coverage: ~250+ listed companies on SIX, ~$1.8T market cap.
 """
+
 from __future__ import annotations
 
 import io
 import json
 import logging
 import re
-import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -81,6 +81,7 @@ _SIX_HEADERS = {
 # ---------------------------------------------------------------------------
 # FQS reference data helpers
 # ---------------------------------------------------------------------------
+
 
 def _fqs_search(
     ticker: str = "",
@@ -134,17 +135,19 @@ def _fqs_search(
 
         results: list[dict[str, Any]] = []
         for row in rows:
-            record = dict(zip(col_names, row))
-            results.append({
-                "name": record.get("ShortName", ""),
-                "ticker": record.get("ValorSymbol", ""),
-                "isin": record.get("ISIN", ""),
-                "valor_number": record.get("ValorNumber"),
-                "valor_id": record.get("ValorId", ""),
-                "country": "CH",
-                "exchange": "SIX",
-                "market_id": "ch_six",
-            })
+            record = dict(zip(col_names, row, strict=False))
+            results.append(
+                {
+                    "name": record.get("ShortName", ""),
+                    "ticker": record.get("ValorSymbol", ""),
+                    "isin": record.get("ISIN", ""),
+                    "valor_number": record.get("ValorNumber"),
+                    "valor_id": record.get("ValorId", ""),
+                    "country": "CH",
+                    "exchange": "SIX",
+                    "market_id": "ch_six",
+                }
+            )
         return results
 
     except Exception as exc:
@@ -167,6 +170,7 @@ def _get_valor_id(ticker: str = "", isin: str = "") -> str:
 # ---------------------------------------------------------------------------
 # Share details helpers
 # ---------------------------------------------------------------------------
+
 
 def _fetch_share_detail(valor_id: str, path: str) -> dict[str, Any]:
     """Fetch a share details endpoint for a given ValorId."""
@@ -202,6 +206,7 @@ def _fetch_share_detail_list(valor_id: str, path: str) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Official notices helpers
 # ---------------------------------------------------------------------------
+
 
 def _six_search_notices(
     isin: str = "",
@@ -286,6 +291,7 @@ def _parse_shares_outstanding(text: str) -> int | None:
 # Historic market data (close + volume CSV)
 # ---------------------------------------------------------------------------
 
+
 def _fetch_historic_csv(valor_id: str) -> pd.DataFrame:
     """Fetch ~5 months of daily close+volume from SIX historic CSV.
 
@@ -298,10 +304,14 @@ def _fetch_historic_csv(valor_id: str) -> pd.DataFrame:
 
     url = f"{_MARKET_DATA_BASE}/{valor_id}/historic.csv"
     try:
-        resp = requests.get(url, headers={
-            "User-Agent": "Operator1/1.0 (financial-research)",
-            "Accept": "text/csv",
-        }, timeout=30)
+        resp = requests.get(
+            url,
+            headers={
+                "User-Agent": "Operator1/1.0 (financial-research)",
+                "Accept": "text/csv",
+            },
+            timeout=30,
+        )
         resp.raise_for_status()
 
         # SIX CSV format: 2 metadata lines, then "Date;Price;Volume" header.
@@ -365,10 +375,13 @@ def _fetch_historic_csv(valor_id: str) -> pd.DataFrame:
         if "close" in df.columns:
             df = df[df["close"] > 0]
 
-        logger.info("SIX historic CSV for %s: %d rows (%s to %s)",
-                     valor_id, len(df),
-                     df.index[0].date() if len(df) > 0 else "N/A",
-                     df.index[-1].date() if len(df) > 0 else "N/A")
+        logger.info(
+            "SIX historic CSV for %s: %d rows (%s to %s)",
+            valor_id,
+            len(df),
+            df.index[0].date() if len(df) > 0 else "N/A",
+            df.index[-1].date() if len(df) > 0 else "N/A",
+        )
         return df
 
     except Exception as exc:
@@ -382,15 +395,25 @@ def _fetch_historic_csv(valor_id: str) -> pd.DataFrame:
 
 # SMI constituents and their sectors (as of 2025)
 _SMI_SECTOR_MAP: dict[str, str] = {
-    "NESN": "Consumer Defensive", "NOVN": "Healthcare", "ROG": "Healthcare",
-    "UBSG": "Financial Services", "ZURN": "Financial Services",
-    "ABBN": "Industrials", "SREN": "Financial Services",
-    "LONN": "Healthcare", "CSGN": "Financial Services",
-    "HOLN": "Basic Materials", "SIKA": "Basic Materials",
-    "GIVN": "Basic Materials", "SCMN": "Communication Services",
-    "SLHN": "Financial Services", "PGHN": "Financial Services",
-    "GEBN": "Industrials", "LOGN": "Technology",
-    "BAER": "Financial Services", "SOON": "Industrials",
+    "NESN": "Consumer Defensive",
+    "NOVN": "Healthcare",
+    "ROG": "Healthcare",
+    "UBSG": "Financial Services",
+    "ZURN": "Financial Services",
+    "ABBN": "Industrials",
+    "SREN": "Financial Services",
+    "LONN": "Healthcare",
+    "CSGN": "Financial Services",
+    "HOLN": "Basic Materials",
+    "SIKA": "Basic Materials",
+    "GIVN": "Basic Materials",
+    "SCMN": "Communication Services",
+    "SLHN": "Financial Services",
+    "PGHN": "Financial Services",
+    "GEBN": "Industrials",
+    "LOGN": "Technology",
+    "BAER": "Financial Services",
+    "SOON": "Industrials",
     "ALC": "Healthcare",
 }
 
@@ -464,7 +487,10 @@ class CHSixClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -555,13 +581,15 @@ class CHSixClient:
         if fqs_results:
             fqs = fqs_results[0]
             valor_id = fqs.get("valor_id", "")
-            profile.update({
-                "name": fqs.get("name", identifier),
-                "ticker": fqs.get("ticker", identifier),
-                "isin": fqs.get("isin", ""),
-                "valor_number": fqs.get("valor_number"),
-                "valor_id": valor_id,
-            })
+            profile.update(
+                {
+                    "name": fqs.get("name", identifier),
+                    "ticker": fqs.get("ticker", identifier),
+                    "isin": fqs.get("isin", ""),
+                    "valor_number": fqs.get("valor_number"),
+                    "valor_id": valor_id,
+                }
+            )
             logger.info("SIX FQS resolved %s -> ValorId=%s", identifier, valor_id)
 
         # Step 2: Share info (shares outstanding, indices, regulatory standard)
@@ -628,7 +656,12 @@ class CHSixClient:
                     profile["market_cap"] = int(float(profile["shares_outstanding"]) * latest_close)
                     profile["latest_close"] = latest_close
                     profile["close_date"] = str(csv_df.index[-1].date())
-                    logger.info("SIX market_cap for %s: %s (close=%.2f)", identifier, profile["market_cap"], latest_close)
+                    logger.info(
+                        "SIX market_cap for %s: %s (close=%.2f)",
+                        identifier,
+                        profile["market_cap"],
+                        latest_close,
+                    )
             except Exception as exc:
                 logger.debug("SIX historic CSV failed for market_cap: %s", exc)
 
@@ -652,7 +685,8 @@ class CHSixClient:
         return self._fetch_financials(identifier, "cashflow")
 
     def get_quarterly_financials(
-        self, identifier: str,
+        self,
+        identifier: str,
     ) -> dict[str, pd.DataFrame]:
         """Generate quarterly synthetic financials from SIX dividend data.
 
@@ -670,7 +704,9 @@ class CHSixClient:
         }
 
     def _fetch_financials(
-        self, identifier: str, statement_type: str,
+        self,
+        identifier: str,
+        statement_type: str,
         target_frequency: str = "A",
     ) -> pd.DataFrame:
         """Fetch financials via synthetic generation from SIX data.
@@ -709,12 +745,18 @@ class CHSixClient:
                 profile = self.get_profile(identifier)
 
             synthetics = generate_synthetic_financials(
-                profile, target_frequency=target_frequency,
+                profile,
+                target_frequency=target_frequency,
             )
             df = synthetics.get(statement_type, pd.DataFrame())
             if df is not None and not df.empty:
-                logger.info("SIX %s %s (%s): %d rows from synthetic financials",
-                           identifier, statement_type, target_frequency, len(df))
+                logger.info(
+                    "SIX %s %s (%s): %d rows from synthetic financials",
+                    identifier,
+                    statement_type,
+                    target_frequency,
+                    len(df),
+                )
                 return df
         except Exception as exc:
             logger.debug("SIX synthetic financials failed for %s: %s", identifier, exc)
@@ -722,6 +764,7 @@ class CHSixClient:
         # Path 2: EU ESEF wrapper (Swiss companies rarely file ESEF)
         try:
             from operator1.clients.eu_esef_wrapper import EUEsefClient
+
             esef = EUEsefClient()
             if statement_type == "income":
                 df = esef.get_income_statement(identifier)
@@ -730,8 +773,9 @@ class CHSixClient:
             else:
                 df = esef.get_cashflow_statement(identifier)
             if df is not None and not df.empty:
-                logger.info("SIX %s %s: %d rows from EU ESEF crossover",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "SIX %s %s: %d rows from EU ESEF crossover", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("EU ESEF crossover failed for SIX %s: %s", identifier, exc)
@@ -739,6 +783,7 @@ class CHSixClient:
         # Path 3: SIX filing discovery + LLM extraction
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -746,8 +791,9 @@ class CHSixClient:
                 llm_client=None,
             )
             if df is not None and not df.empty:
-                logger.info("SIX %s %s: %d rows from filing discovery",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "SIX %s %s: %d rows from filing discovery", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("SIX filing discovery failed for %s: %s", identifier, exc)
@@ -824,8 +870,11 @@ class CHSixClient:
         ``has_descriptions``, ``n_segments``.
         """
         empty: dict[str, Any] = {
-            "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False, "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
+            "n_segments": 0,
         }
 
         # --- Path 1: EU ESEF XBRL segment extraction ---
@@ -838,7 +887,8 @@ class CHSixClient:
                 segments["source"] = "esef_xbrl_segments"
                 logger.info(
                     "CH segment data for %s: %d segments from ESEF XBRL",
-                    identifier, segments["n_segments"],
+                    identifier,
+                    segments["n_segments"],
                 )
                 return segments
         except Exception as exc:
@@ -849,6 +899,7 @@ class CHSixClient:
             pdf_bytes = self._download_annual_report_pdf(identifier)
             if pdf_bytes:
                 from operator1.clients.fuzzy_pdf_parser import extract_product_data_from_pdf
+
                 result = extract_product_data_from_pdf(
                     pdf_bytes,
                     market_id="ch_six",
@@ -857,7 +908,8 @@ class CHSixClient:
                     result["source"] = "annual_report_pdf"
                     logger.info(
                         "CH segment data for %s: %d segments from PDF",
-                        identifier, result["n_segments"],
+                        identifier,
+                        result["n_segments"],
                     )
                     return result
         except Exception as exc:
@@ -870,7 +922,8 @@ class CHSixClient:
                 segments["source"] = "six_adhoc_notices"
                 logger.info(
                     "CH segment data for %s: %d segments from SIX notices",
-                    identifier, segments["n_segments"],
+                    identifier,
+                    segments["n_segments"],
                 )
                 return segments
         except Exception as exc:
@@ -886,6 +939,7 @@ class CHSixClient:
         """
         try:
             from operator1.clients.eu_esef_wrapper import EUEsefClient
+
             esef = EUEsefClient()
 
             # Try to find the ESEF filing for this Swiss company
@@ -898,7 +952,8 @@ class CHSixClient:
             # we need the raw data to find segment dimensions
             logger.debug(
                 "ESEF crossover for CH %s: %d entities found",
-                identifier, len(companies),
+                identifier,
+                len(companies),
             )
         except ImportError:
             pass
@@ -916,7 +971,8 @@ class CHSixClient:
         """
         try:
             import yfinance as yf
-            tick = yf.Ticker(self._yf_ticker(identifier))
+
+            yf.Ticker(self._yf_ticker(identifier))
             # yfinance doesn't directly provide annual report PDFs
             # but some companies have them linked
         except Exception:
@@ -934,8 +990,11 @@ class CHSixClient:
         Parses these patterns from SIX official notice text.
         """
         result: dict[str, Any] = {
-            "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False, "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
+            "n_segments": 0,
         }
 
         # Resolve ISIN for notice search
@@ -957,9 +1016,15 @@ class CHSixClient:
 
         # Filter for results/revenue-related notices
         revenue_keywords = [
-            "full-year results", "annual results", "half-year results",
-            "quarterly results", "sales", "revenue", "umsatz",
-            "jahresergebnis", "halbjahresergebnis",
+            "full-year results",
+            "annual results",
+            "half-year results",
+            "quarterly results",
+            "sales",
+            "revenue",
+            "umsatz",
+            "jahresergebnis",
+            "halbjahresergebnis",
         ]
 
         segments: dict[str, float] = {}
@@ -1010,7 +1075,8 @@ class CHSixClient:
             r"CHF\s*"
             r"([\d,.]+)\s*"
             r"(billion|bn|million|mn|mio|mrd)",
-            text, _re.IGNORECASE,
+            text,
+            _re.IGNORECASE,
         )
         for m in pat1:
             name = m.group(1).strip().rstrip(":")
@@ -1023,8 +1089,15 @@ class CHSixClient:
                 # val is now in millions
                 if name and len(name) >= 3 and val > 0:
                     name_lower = name.lower()
-                    skip = {"total", "group", "consolidated", "net",
-                            "operating", "adjusted", "underlying"}
+                    skip = {
+                        "total",
+                        "group",
+                        "consolidated",
+                        "net",
+                        "operating",
+                        "adjusted",
+                        "underlying",
+                    }
                     if not any(s in name_lower for s in skip):
                         segments[name] = val
             except (ValueError, TypeError):
@@ -1049,8 +1122,15 @@ class CHSixClient:
                     val = float(val_str)
                     if val >= 100:  # at least CHF 100M
                         name_lower = name.lower()
-                        skip = {"total", "group", "net income", "operating",
-                                "adjusted", "less", "corporate"}
+                        skip = {
+                            "total",
+                            "group",
+                            "net income",
+                            "operating",
+                            "adjusted",
+                            "less",
+                            "corporate",
+                        }
                         if not any(s in name_lower for s in skip):
                             segments[name] = val
                 except (ValueError, TypeError):
@@ -1085,6 +1165,7 @@ class CHSixClient:
         # --- Primary: MarketScreener ---
         try:
             from operator1.clients.marketscreener import fetch_shareholders
+
             # Resolve company name from profile
             company_name = identifier
             cached = self._read_cache(identifier, "profile.json")
@@ -1101,6 +1182,7 @@ class CHSixClient:
         holders: list[dict[str, Any]] = []
         try:
             import yfinance as yf
+
             tick = yf.Ticker(self._yf_ticker(identifier))
 
             # Institutional holders
@@ -1110,15 +1192,17 @@ class CHSixClient:
                     pct = row.get("pctHeld", 0) or row.get("% Out", 0) or 0
                     if isinstance(pct, (int, float)) and 0 < pct < 1:
                         pct = pct * 100
-                    holders.append({
-                        "name": str(row.get("Holder", "")),
-                        "shares": int(row.get("Shares", 0)),
-                        "value": float(row.get("Value", 0)),
-                        "percentage": round(float(pct), 2),
-                        "holder_type": "institutional",
-                        "date_reported": str(row.get("Date Reported", "")),
-                        "source": "yfinance",
-                    })
+                    holders.append(
+                        {
+                            "name": str(row.get("Holder", "")),
+                            "shares": int(row.get("Shares", 0)),
+                            "value": float(row.get("Value", 0)),
+                            "percentage": round(float(pct), 2),
+                            "holder_type": "institutional",
+                            "date_reported": str(row.get("Date Reported", "")),
+                            "source": "yfinance",
+                        }
+                    )
 
             # Mutual fund holders
             mf = tick.mutualfund_holders
@@ -1127,15 +1211,17 @@ class CHSixClient:
                     pct = row.get("pctHeld", 0) or row.get("% Out", 0) or 0
                     if isinstance(pct, (int, float)) and 0 < pct < 1:
                         pct = pct * 100
-                    holders.append({
-                        "name": str(row.get("Holder", "")),
-                        "shares": int(row.get("Shares", 0)),
-                        "value": float(row.get("Value", 0)),
-                        "percentage": round(float(pct), 2),
-                        "holder_type": "mutualfund",
-                        "date_reported": str(row.get("Date Reported", "")),
-                        "source": "yfinance",
-                    })
+                    holders.append(
+                        {
+                            "name": str(row.get("Holder", "")),
+                            "shares": int(row.get("Shares", 0)),
+                            "value": float(row.get("Value", 0)),
+                            "percentage": round(float(pct), 2),
+                            "holder_type": "mutualfund",
+                            "date_reported": str(row.get("Date Reported", "")),
+                            "source": "yfinance",
+                        }
+                    )
 
             # Major holders aggregate stats
             major = tick.major_holders
@@ -1147,9 +1233,7 @@ class CHSixClient:
                         else str(idx).lower()
                     )
                     val = (
-                        row.get("Value", row.iloc[-1])
-                        if "Value" in major.columns
-                        else row.iloc[-1]
+                        row.get("Value", row.iloc[-1]) if "Value" in major.columns else row.iloc[-1]
                     )
                     try:
                         pct = float(val) * 100 if float(val) < 1 else float(val)
@@ -1157,28 +1241,34 @@ class CHSixClient:
                         continue
 
                     if "insider" in breakdown:
-                        holders.append({
-                            "name": "Insiders / Directors",
-                            "shares": 0,
-                            "percentage": round(pct, 2),
-                            "holder_type": "insider_aggregate",
-                            "date_reported": "",
-                            "source": "yfinance_major",
-                        })
+                        holders.append(
+                            {
+                                "name": "Insiders / Directors",
+                                "shares": 0,
+                                "percentage": round(pct, 2),
+                                "holder_type": "insider_aggregate",
+                                "date_reported": "",
+                                "source": "yfinance_major",
+                            }
+                        )
                     elif "institution" in breakdown and "percent" in breakdown:
-                        holders.append({
-                            "name": "Institutional Investors",
-                            "shares": 0,
-                            "percentage": round(pct, 2),
-                            "holder_type": "institutional_aggregate",
-                            "date_reported": "",
-                            "source": "yfinance_major",
-                        })
+                        holders.append(
+                            {
+                                "name": "Institutional Investors",
+                                "shares": 0,
+                                "percentage": round(pct, 2),
+                                "holder_type": "institutional_aggregate",
+                                "date_reported": "",
+                                "source": "yfinance_major",
+                            }
+                        )
 
             if holders:
                 logger.info(
                     "SIX holders for %s: %d from yfinance (%s)",
-                    identifier, len(holders), self._yf_ticker(identifier),
+                    identifier,
+                    len(holders),
+                    self._yf_ticker(identifier),
                 )
         except Exception as exc:
             logger.debug("yfinance holders failed for SIX %s: %s", identifier, exc)
@@ -1193,6 +1283,7 @@ class CHSixClient:
         """
         try:
             import yfinance as yf
+
             tick = yf.Ticker(self._yf_ticker(identifier))
 
             major = tick.major_holders
@@ -1207,11 +1298,7 @@ class CHSixClient:
                     if "Breakdown" in major.columns
                     else str(idx).lower()
                 )
-                val = (
-                    row.get("Value", row.iloc[-1])
-                    if "Value" in major.columns
-                    else row.iloc[-1]
-                )
+                val = row.get("Value", row.iloc[-1]) if "Value" in major.columns else row.iloc[-1]
                 try:
                     fval = float(val)
                 except (ValueError, TypeError):
@@ -1222,12 +1309,16 @@ class CHSixClient:
                 elif "institution" in breakdown and "count" in breakdown:
                     holder_count = int(fval)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp.now(),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": 0.0,
-                "inst_holder_count": holder_count,
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp.now(),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": 0.0,
+                        "inst_holder_count": holder_count,
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("yfinance holder history failed for SIX %s: %s", identifier, exc)
             return pd.DataFrame()
@@ -1331,21 +1422,25 @@ class CHSixClient:
             price = float(item.get("transactionAmountPerSecurityCHF", 0) or 0)
             submitter = item.get("notificationSubmitter", "")
 
-            transactions.append({
-                "insider_name": submitter,
-                "position": position,
-                "date": tx_date,
-                "transaction": tx_type,
-                "shares": abs(shares),
-                "value": value,
-                "price_per_share": price,
-                "notification_id": item.get("notificationId", ""),
-                "source": "six_management_transactions",
-            })
+            transactions.append(
+                {
+                    "insider_name": submitter,
+                    "position": position,
+                    "date": tx_date,
+                    "transaction": tx_type,
+                    "shares": abs(shares),
+                    "value": value,
+                    "price_per_share": price,
+                    "notification_id": item.get("notificationId", ""),
+                    "source": "six_management_transactions",
+                }
+            )
 
         if transactions:
             logger.info(
                 "SIX management transactions for %s (%s): %d from native API",
-                identifier, isin, len(transactions),
+                identifier,
+                isin,
+                len(transactions),
             )
         return transactions

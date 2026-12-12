@@ -32,6 +32,7 @@ import os
 import pandas as pd
 import pytest
 
+
 # ---------------------------------------------------------------------------
 # Helper: check if an env var is set (loaded from .env or shell)
 # ---------------------------------------------------------------------------
@@ -55,7 +56,10 @@ class TestLiveUSEdgar:
 
     def test_get_profile_aapl(self):
         from operator1.clients.us_edgar import USEdgarClient, USEdgarError
-        client = USEdgarClient(user_agent=os.environ.get("EDGAR_IDENTITY", "Test/1.0 (test@example.com)"))
+
+        client = USEdgarClient(
+            user_agent=os.environ.get("EDGAR_IDENTITY", "Test/1.0 (test@example.com)")
+        )
         try:
             profile = client.get_profile("AAPL")
             assert profile.get("name"), "Profile should have a company name"
@@ -67,6 +71,7 @@ class TestLiveUSEdgar:
 
     def test_get_income_statement_aapl(self):
         from operator1.clients.us_edgar import USEdgarClient
+
         client = USEdgarClient()
         df = client.get_income_statement("AAPL")
         assert isinstance(df, pd.DataFrame)
@@ -88,6 +93,7 @@ class TestLiveUKCompaniesHouse:
 
     def test_get_profile_bp(self):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient()
         # BP plc company number
         profile = client.get_profile("00102498")
@@ -96,6 +102,7 @@ class TestLiveUKCompaniesHouse:
 
     def test_search_company(self):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient()
         results = client.list_companies("BP")
         assert len(results) > 0
@@ -103,6 +110,7 @@ class TestLiveUKCompaniesHouse:
 
     def test_get_income_statement_bp(self):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient()
         df = client.get_income_statement("00102498")
         assert isinstance(df, pd.DataFrame)
@@ -124,17 +132,25 @@ class TestLiveJPJquants:
 
     def test_get_profile_toyota(self):
         from operator1.clients.equity_provider import create_pit_client
-        client = create_pit_client("jp_jquants", secrets={
-            "JQUANTS_API_KEY": os.environ["JQUANTS_API_KEY"],
-        })
+
+        client = create_pit_client(
+            "jp_jquants",
+            secrets={
+                "JQUANTS_API_KEY": os.environ["JQUANTS_API_KEY"],
+            },
+        )
         profile = client.get_profile("7203")
         assert isinstance(profile, dict)
 
     def test_list_companies(self):
         from operator1.clients.equity_provider import create_pit_client
-        client = create_pit_client("jp_jquants", secrets={
-            "JQUANTS_API_KEY": os.environ["JQUANTS_API_KEY"],
-        })
+
+        client = create_pit_client(
+            "jp_jquants",
+            secrets={
+                "JQUANTS_API_KEY": os.environ["JQUANTS_API_KEY"],
+            },
+        )
         companies = client.list_companies("toyota")
         assert isinstance(companies, list)
 
@@ -154,6 +170,7 @@ class TestLiveKRDart:
 
     def test_get_profile_samsung(self):
         from operator1.clients.kr_dart_wrapper import KRDartClient, KRDartError
+
         client = KRDartClient()
         try:
             profile = client.get_profile("005930")
@@ -166,6 +183,7 @@ class TestLiveKRDart:
 
     def test_get_income_statement_samsung(self):
         from operator1.clients.kr_dart_wrapper import KRDartClient
+
         client = KRDartClient()
         df = client.get_income_statement("005930")
         assert isinstance(df, pd.DataFrame)
@@ -186,25 +204,29 @@ class TestLiveFRED:
 
     def test_fetch_us_macro(self):
         from operator1.clients.macro_fredapi import fetch_macro_fred
+
         result = fetch_macro_fred(api_key=os.environ["FRED_API_KEY"])
         assert len(result) > 0, "Should return at least one indicator"
-        for name, series in result.items():
+        for series in result.values():
             assert isinstance(series, pd.Series)
             assert len(series) > 0
 
     def test_fetch_uk_macro_via_fred(self):
         """ONS was rewritten to use FRED UK series."""
         from operator1.clients.macro_ons import fetch_macro_ons
+
         result = fetch_macro_ons()
         assert len(result) > 0
 
     def test_fetch_jp_macro_via_fred(self):
         from operator1.clients.macro_estat import fetch_macro_estat
+
         result = fetch_macro_estat()
         assert len(result) > 0
 
     def test_fetch_kr_macro_via_fred(self):
         from operator1.clients.macro_kosis import fetch_macro_kosis
+
         result = fetch_macro_kosis()
         assert len(result) > 0
 
@@ -224,6 +246,7 @@ class TestLiveBanxico:
 
     def test_fetch_mx_macro(self):
         from operator1.clients.macro_banxico import fetch_macro_banxico
+
         result = fetch_macro_banxico(api_token=os.environ["BANXICO_API_TOKEN"])
         assert len(result) > 0
 
@@ -248,6 +271,7 @@ class TestLiveGemini:
 
     def test_gemini_generate(self):
         from operator1.clients.gemini import GeminiClient
+
         client = GeminiClient(api_key=os.environ["GEMINI_API_KEY"])
         # Just verify instantiation works with a real key
         assert client.provider_name == "Gemini"
@@ -260,6 +284,7 @@ class TestLiveClaude:
 
     def test_claude_instantiation(self):
         from operator1.clients.claude import ClaudeClient
+
         client = ClaudeClient(api_key=os.environ["ANTHROPIC_API_KEY"])
         assert client.provider_name == "Claude"
         assert client.max_output_tokens > 0
@@ -278,6 +303,7 @@ class TestLiveZeroKeyWrappers:
     def test_yfinance_aapl(self):
         """yfinance -- no key needed."""
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         df = fetch_ohlcv_yfinance("AAPL", market_id="us_sec_edgar")
         assert not df.empty, "yfinance should return OHLCV data for AAPL"
         assert "close" in df.columns
@@ -285,16 +311,18 @@ class TestLiveZeroKeyWrappers:
     def test_wbgapi_us(self):
         """World Bank -- no key needed but wbgapi must be installed."""
         try:
-            import wbgapi
+            import wbgapi  # noqa: F401
         except ImportError:
             pytest.skip("wbgapi not installed")
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
         result = fetch_macro_wbgapi("US", years=3)
         assert len(result) > 0, "wbgapi should return macro indicators"
 
     def test_eu_esef_search(self):
         """EU ESEF/XBRL -- no key needed."""
         from operator1.clients.eu_esef_wrapper import EUEsefClient
+
         client = EUEsefClient()
         # Just verify instantiation and search don't crash
         results = client.list_companies("Siemens")
@@ -303,5 +331,6 @@ class TestLiveZeroKeyWrappers:
     def test_brazil_bcb_macro(self):
         """Brazil BCB -- no key needed."""
         from operator1.clients.macro_bcb import fetch_macro_bcb
+
         result = fetch_macro_bcb(years=1)
         assert isinstance(result, dict)

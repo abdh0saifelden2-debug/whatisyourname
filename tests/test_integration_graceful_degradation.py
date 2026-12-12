@@ -43,18 +43,20 @@ class TestFHGracefulDegradation:
     )
     def test_fh_with_partial_data(self, extra_cols, expected_min):
         from operator1.models.financial_health import compute_financial_health
+
         cache = _minimal_cache(**extra_cols)
-        cache_out, result = compute_financial_health(cache)
+        _cache_out, result = compute_financial_health(cache)
         assert result is not None
         assert result.latest_composite >= expected_min
 
     def test_fh_with_all_nan_ratios(self):
         from operator1.models.financial_health import compute_financial_health
+
         cache = _minimal_cache(
             current_ratio=float("nan"),
             gross_margin=float("nan"),
         )
-        cache_out, result = compute_financial_health(cache)
+        _cache_out, result = compute_financial_health(cache)
         assert result is not None  # should not crash
 
 
@@ -63,6 +65,7 @@ class TestSurvivalGracefulDegradation:
 
     def test_survival_with_no_trigger_columns(self):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         cache = _minimal_cache()
         flag = compute_company_survival_flag(cache)
         assert isinstance(flag, pd.Series)
@@ -70,6 +73,7 @@ class TestSurvivalGracefulDegradation:
 
     def test_survival_probability_with_minimal_data(self):
         from operator1.analysis.survival_mode import compute_survival_probability
+
         cache = _minimal_cache()
         prob = compute_survival_probability(cache)
         assert isinstance(prob, pd.Series)
@@ -85,6 +89,7 @@ class TestMCGracefulDegradation:
     def test_mc_with_no_regime_labels(self):
         """MC should run with single 'unknown' regime when labels missing."""
         from operator1.models.monte_carlo import run_monte_carlo
+
         cache = _minimal_cache(n=200)
         mc = run_monte_carlo(cache, n_paths=100, random_state=42)
         assert mc is not None
@@ -93,6 +98,7 @@ class TestMCGracefulDegradation:
     def test_mc_with_short_history(self):
         """MC should handle very short history (50 days)."""
         from operator1.models.monte_carlo import run_monte_carlo
+
         cache = _minimal_cache(n=50)
         cache["regime_label"] = "unknown"
         mc = run_monte_carlo(cache, n_paths=100, random_state=42)
@@ -101,6 +107,7 @@ class TestMCGracefulDegradation:
     def test_mc_with_constant_returns(self):
         """MC should handle zero-variance returns (constant price)."""
         from operator1.models.monte_carlo import run_monte_carlo
+
         cache = _minimal_cache(n=200)
         cache["return_1d"] = 0.0
         cache["regime_label"] = "bull"
@@ -113,6 +120,7 @@ class TestHFGracefulDegradation:
 
     def test_hf_with_empty_statements(self):
         from operator1.hedge_fund.engine import run_hedge_fund_analysis
+
         cache = _minimal_cache(n=200)
         hf = run_hedge_fund_analysis(
             income_df=pd.DataFrame(),
@@ -126,17 +134,22 @@ class TestHFGracefulDegradation:
     def test_hf_with_single_quarter(self):
         """HF with only 1 quarter of data (below 4Q minimum for most metrics)."""
         from operator1.hedge_fund.engine import run_hedge_fund_analysis
+
         cache = _minimal_cache(n=200)
-        income = pd.DataFrame({
-            "report_date": [pd.Timestamp("2024-03-31")],
-            "revenue": [1e10],
-            "net_income": [2e9],
-        })
-        balance = pd.DataFrame({
-            "report_date": [pd.Timestamp("2024-03-31")],
-            "total_assets": [5e10],
-            "total_equity": [2e10],
-        })
+        income = pd.DataFrame(
+            {
+                "report_date": [pd.Timestamp("2024-03-31")],
+                "revenue": [1e10],
+                "net_income": [2e9],
+            }
+        )
+        balance = pd.DataFrame(
+            {
+                "report_date": [pd.Timestamp("2024-03-31")],
+                "total_assets": [5e10],
+                "total_equity": [2e10],
+            }
+        )
         hf = run_hedge_fund_analysis(
             income_df=income,
             balance_df=balance,

@@ -104,11 +104,13 @@ Golden AAPL Cache (frozen parquet, ~500 rows x ~400 cols)
 Pattern: Deepchecks session-scoped model fixtures + GE validator architecture.
 Expensive computations (FH scoring, forecasting) run once per pytest session.
 """
+
 import pytest
 import pandas as pd
 from pathlib import Path
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
 
 @pytest.fixture(scope="session")
 def aapl_cache():
@@ -117,6 +119,7 @@ def aapl_cache():
     if not path.exists():
         pytest.skip("Golden fixture not generated. Run: python tests/generate_golden_data.py")
     return pd.read_parquet(path)
+
 
 @pytest.fixture(scope="session")
 def aapl_statements():
@@ -127,30 +130,35 @@ def aapl_statements():
         stmts[name] = pd.read_parquet(path) if path.exists() else pd.DataFrame()
     return stmts
 
+
 @pytest.fixture(scope="session")
 def aapl_profile():
     """Frozen AAPL target profile dict."""
     import json
+
     path = FIXTURE_DIR / "aapl_profile.json"
     if not path.exists():
         return {"name": "Apple Inc", "ticker": "AAPL", "sector": "Technology"}
     return json.loads(path.read_text())
 
+
 @pytest.fixture(scope="session")
 def aapl_fh_result(aapl_cache):
     """Session-scoped FH result (computed once, reused across tests)."""
     from operator1.models.financial_health import compute_financial_health
-    cache, result = compute_financial_health(
-        aapl_cache.copy(), sector="Technology"
-    )
+
+    cache, result = compute_financial_health(aapl_cache.copy(), sector="Technology")
     return cache, result
+
 
 @pytest.fixture(scope="session")
 def aapl_survival(aapl_cache):
     """Session-scoped survival flag + probability (computed once)."""
     from operator1.analysis.survival_mode import (
-        compute_company_survival_flag, compute_survival_probability,
+        compute_company_survival_flag,
+        compute_survival_probability,
     )
+
     flag = compute_company_survival_flag(aapl_cache, sector="Technology")
     prob = compute_survival_probability(aapl_cache)
     return flag, prob

@@ -4,6 +4,49 @@ Step-by-step instructions for running Operator 1 on Linux Mint and Windows.
 
 ---
 
+## Entry points
+
+Operator 1 has exactly **three** ways to start it. Everything else that used to
+live in the repository root was scratch work and has been removed.
+
+| Command | Use it for | Writes |
+|---|---|---|
+| `python3 run.py` | Interactive menus: pick a region, market, and company. Best for a first run. | run directory |
+| `python3 main.py --market … --company …` | Scripted, repeatable runs (CI, cron, a single company). | run directory |
+| `python3 backtest_runner.py --stage N` | Resumable staged backtest: each stage checkpoints, so a failure resumes rather than restarting. | run directory + checkpoints |
+| `python3 run_backtest_staged.py` | All stages, one child process per stage (a fresh timeout window per stage). Wraps `backtest_runner.py`. | run directory + per-stage logs |
+
+`main.py --help` lists every flag. The ones that matter most:
+
+| Flag | Effect |
+|---|---|
+| `--market` | Data source, e.g. `us_sec_edgar`, `jp_edinet`, `kr_dart`, `eu_esef`, `br_cvm` |
+| `--company` | Ticker or company name |
+| `--years` | Lookback window (default 2.0) |
+| `--end-date` | Freeze the analysis at a date (backtest mode) |
+| `--skip-models` | Skip temporal modelling for a fast data-only run |
+| `--stage` | Run specific sub-stages, resuming from checkpoints |
+
+### Where results go
+
+Every run writes to `{output_dir}/{company}_{end_date}/` (default `cache/`).
+The files worth knowing:
+
+| File | Contents |
+|---|---|
+| `company_profile.json` | The entire analysis: financials, survival, model outputs |
+| `report/` | Markdown reports in three tiers, plus charts |
+| `cache.parquet` | The daily point-in-time cache the models consumed |
+| `config.json` | Run parameters |
+| `provenance.jsonl` | Git commit, branch, dirty files, and a diff fingerprint for this run |
+
+`provenance.jsonl` exists because a fix was once implemented, shipped, and lost
+locally -- the only record of what had run was an archived bundle. Now each run
+records the code that produced it, so a result can never be orphaned from its
+source. See `operator1/monitoring/provenance.py`.
+
+---
+
 ## Section 1: Linux Mint (and Ubuntu/Debian-based distros)
 
 ### Prerequisites

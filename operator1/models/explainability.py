@@ -108,7 +108,7 @@ class SHAPResult:
 def from_inline_importance(
     inline_data: dict[str, dict[str, Any]],
     predictions: dict[str, float] | None = None,
-) -> "SHAPResult":
+) -> SHAPResult:
     """Build a SHAPResult from forward-pass inline feature importance.
 
     This is the primary path when running in staged mode where model
@@ -149,18 +149,21 @@ def from_inline_importance(
         for d in drivers[:MAX_TOP_FEATURES]:
             imp = d.get("importance", 0.0)
             pct = (imp / total_magnitude * 100) if total_magnitude > 0 else 0.0
-            top_features.append(FeatureAttribution(
-                feature_name=d.get("feature", ""),
-                shap_value=imp,
-                feature_value=0.0,
-                direction=d.get("direction", "positive"),
-                contribution_pct=pct,
-            ))
+            top_features.append(
+                FeatureAttribution(
+                    feature_name=d.get("feature", ""),
+                    shap_value=imp,
+                    feature_value=0.0,
+                    direction=d.get("direction", "positive"),
+                    contribution_pct=pct,
+                )
+            )
 
         # Build narrative from top 5 drivers
         narrative_parts = []
-        for fa in top_features[:5]:
-            narrative_parts.append(f"{fa.shap_value:.4f} from {fa.feature_name}")
+        narrative_parts.extend(
+            f"{fa.shap_value:.4f} from {fa.feature_name}" for fa in top_features[:5]
+        )
         narrative = f"Prediction driven by: {'; '.join(narrative_parts)}" if narrative_parts else ""
 
         predicted_value = predictions.get(var, 0.0) if predictions else 0.0
@@ -178,7 +181,9 @@ def from_inline_importance(
 
         # Accumulate global importance
         for fa in top_features:
-            global_shap_sum[fa.feature_name] = global_shap_sum.get(fa.feature_name, 0.0) + fa.shap_value
+            global_shap_sum[fa.feature_name] = (
+                global_shap_sum.get(fa.feature_name, 0.0) + fa.shap_value
+            )
             global_shap_count[fa.feature_name] = global_shap_count.get(fa.feature_name, 0) + 1
 
     # Compute mean importance for global ranking
@@ -186,9 +191,7 @@ def from_inline_importance(
         count = global_shap_count.get(feat, 1)
         result.global_importance[feat] = global_shap_sum[feat] / count
 
-    result.global_importance = dict(
-        sorted(result.global_importance.items(), key=lambda x: -x[1])
-    )
+    result.global_importance = dict(sorted(result.global_importance.items(), key=lambda x: -x[1]))
 
     result.available = len(result.explanations) > 0
 
@@ -288,21 +291,21 @@ def _build_explanation(
 
         pct = (abs(sv) / total_magnitude * 100) if total_magnitude > 0 else 0.0
 
-        top_features.append(FeatureAttribution(
-            feature_name=name,
-            shap_value=sv,
-            feature_value=fv,
-            direction="positive" if sv > 0 else "negative",
-            contribution_pct=pct,
-        ))
+        top_features.append(
+            FeatureAttribution(
+                feature_name=name,
+                shap_value=sv,
+                feature_value=fv,
+                direction="positive" if sv > 0 else "negative",
+                contribution_pct=pct,
+            )
+        )
 
     # Build narrative string
     narrative_parts: list[str] = []
     for fa in top_features[:5]:
         sign = "+" if fa.shap_value > 0 else ""
-        narrative_parts.append(
-            f"{sign}{fa.shap_value:.4f} from {fa.feature_name}"
-        )
+        narrative_parts.append(f"{sign}{fa.shap_value:.4f} from {fa.feature_name}")
     narrative = f"Prediction driven by: {'; '.join(narrative_parts)}"
 
     return PredictionExplanation(
@@ -348,17 +351,16 @@ def explain_tree_prediction(
     X_last = X[-1:]
 
     shap_values, base_value, explainer_type = _try_tree_shap(
-        model, X_last, feature_names,
+        model,
+        X_last,
+        feature_names,
     )
 
     if shap_values is None:
         return None
 
     # Handle multi-output or single-row
-    if shap_values.ndim == 1:
-        sv_row = shap_values
-    else:
-        sv_row = shap_values[0]
+    sv_row = shap_values if shap_values.ndim == 1 else shap_values[0]
 
     return _build_explanation(
         variable=target_variable,
@@ -405,16 +407,16 @@ def explain_any_prediction(
     background = X[:-1] if len(X) > 1 else X
 
     shap_values, base_value, explainer_type = _try_kernel_shap(
-        predict_fn, X_last, background, feature_names,
+        predict_fn,
+        X_last,
+        background,
+        feature_names,
     )
 
     if shap_values is None:
         return None
 
-    if shap_values.ndim == 1:
-        sv_row = shap_values
-    else:
-        sv_row = shap_values[0]
+    sv_row = shap_values if shap_values.ndim == 1 else shap_values[0]
 
     return _build_explanation(
         variable=target_variable,
@@ -482,8 +484,7 @@ def compute_shap_explanations(
     # Determine feature columns
     if feature_columns is None:
         feature_columns = [
-            c for c in cache.columns
-            if cache[c].dtype in (np.float64, np.float32, np.int64)
+            c for c in cache.columns if cache[c].dtype in (np.float64, np.float32, np.int64)
         ]
 
     if len(feature_columns) < 2:
@@ -538,12 +539,10 @@ def compute_shap_explanations(
 
             # Accumulate global importance
             for fa in explanation.top_features:
-                global_shap_sum[fa.feature_name] = (
-                    global_shap_sum.get(fa.feature_name, 0.0) + abs(fa.shap_value)
+                global_shap_sum[fa.feature_name] = global_shap_sum.get(fa.feature_name, 0.0) + abs(
+                    fa.shap_value
                 )
-                global_shap_count[fa.feature_name] = (
-                    global_shap_count.get(fa.feature_name, 0) + 1
-                )
+                global_shap_count[fa.feature_name] = global_shap_count.get(fa.feature_name, 0) + 1
 
     # Compute mean absolute SHAP for global importance
     for feat in global_shap_sum:
@@ -551,15 +550,12 @@ def compute_shap_explanations(
         result.global_importance[feat] = global_shap_sum[feat] / count
 
     # Sort by importance
-    result.global_importance = dict(
-        sorted(result.global_importance.items(), key=lambda x: -x[1])
-    )
+    result.global_importance = dict(sorted(result.global_importance.items(), key=lambda x: -x[1]))
 
     result.available = len(result.explanations) > 0
 
     logger.info(
-        "SHAP explanations computed for %d/%d variables, "
-        "top global feature: %s",
+        "SHAP explanations computed for %d/%d variables, top global feature: %s",
         len(result.explanations),
         len(variables_to_explain),
         list(result.global_importance.keys())[:1] or ["none"],
@@ -584,9 +580,7 @@ def format_shap_for_profile(shap_result: SHAPResult) -> dict[str, Any]:
     output: dict[str, Any] = {
         "available": True,
         "n_variables_explained": len(shap_result.explanations),
-        "global_feature_importance": dict(
-            list(shap_result.global_importance.items())[:15]
-        ),
+        "global_feature_importance": dict(list(shap_result.global_importance.items())[:15]),
         "per_variable": {},
     }
 

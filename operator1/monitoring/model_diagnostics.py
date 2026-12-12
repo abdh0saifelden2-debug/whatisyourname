@@ -21,7 +21,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -64,7 +63,7 @@ def _extract_data_characteristics(cache: pd.DataFrame) -> dict[str, Any]:
 
             # ARCH LM proxy: autocorrelation of squared returns
             # High value suggests GARCH should fit well
-            sq_returns = clean ** 2
+            sq_returns = clean**2
             if len(sq_returns) > 5:
                 chars["arch_proxy"] = float(sq_returns.autocorr(lag=1))
             else:
@@ -157,9 +156,7 @@ def _expected_regime_detector(chars: dict) -> dict[str, Any]:
         )
     elif skew > 0.3:
         expected["expected_dominant"] = "bull"
-        expected["reasoning"].append(
-            f"Positive skew ({skew:.2f}) indicates upward drift dominance"
-        )
+        expected["reasoning"].append(f"Positive skew ({skew:.2f}) indicates upward drift dominance")
 
     # High vol ratio suggests distinct vol regimes
     if vol_ratio > 3:
@@ -191,9 +188,7 @@ def _expected_forecasting(chars: dict) -> dict[str, Any]:
     # ARCH effects -> GARCH
     elif arch > 0.15:
         expected["expected_best_model"] = "garch"
-        expected["reasoning"].append(
-            f"Volatility clustering (ARCH proxy={arch:.3f}) favors GARCH"
-        )
+        expected["reasoning"].append(f"Volatility clustering (ARCH proxy={arch:.3f}) favors GARCH")
     # Enough data for deep learning
     elif n_obs > 300:
         expected["expected_best_model"] = "lstm"
@@ -258,14 +253,10 @@ def _expected_financial_health(chars: dict) -> dict[str, Any]:
 
     if survival_pct > 0.3:
         expected["expected_score_range"] = [0, 30]
-        expected["reasoning"].append(
-            "Frequent survival triggers indicate poor financial health"
-        )
+        expected["reasoning"].append("Frequent survival triggers indicate poor financial health")
     elif survival_pct > 0.05:
         expected["expected_score_range"] = [20, 50]
-        expected["reasoning"].append(
-            "Occasional survival triggers suggest stressed health"
-        )
+        expected["reasoning"].append("Occasional survival triggers suggest stressed health")
     else:
         expected["expected_score_range"] = [40, 80]
         expected["reasoning"].append(
@@ -288,7 +279,7 @@ def _expected_estimation(chars: dict) -> dict[str, Any]:
         "reasoning": [],
     }
 
-    freshness = chars.get("avg_filing_freshness", 0.5)
+    chars.get("avg_filing_freshness", 0.5)
     coverage = chars.get("data_coverage", 0.0)
 
     if coverage > 0.8:
@@ -345,10 +336,14 @@ def _expected_granger(chars: dict) -> dict[str, Any]:
         expected["reasoning"].append(f"Sufficient data ({n_obs} obs) for causal detection")
     elif n_obs > 50:
         expected["expected_density_range"] = [0.0, 0.2]
-        expected["reasoning"].append(f"Limited data ({n_obs} obs) -- sparse causal network expected")
+        expected["reasoning"].append(
+            f"Limited data ({n_obs} obs) -- sparse causal network expected"
+        )
     else:
         expected["expected_density_range"] = [0.0, 0.05]
-        expected["reasoning"].append(f"Very short series ({n_obs} obs) -- minimal causality detectable")
+        expected["reasoning"].append(
+            f"Very short series ({n_obs} obs) -- minimal causality detectable"
+        )
     return expected
 
 
@@ -390,7 +385,9 @@ def _expected_dtw(chars: dict) -> dict[str, Any]:
         expected["expected_match_quality"] = "low"
         expected["reasoning"].append(f"Short history ({n_obs} days) limits analog quality")
     if vol_ratio > 3:
-        expected["reasoning"].append(f"High vol ratio ({vol_ratio:.1f}) -- analogs from similar vol regimes preferred")
+        expected["reasoning"].append(
+            f"High vol ratio ({vol_ratio:.1f}) -- analogs from similar vol regimes preferred"
+        )
     return expected
 
 
@@ -510,8 +507,16 @@ def _compare_dtw(expected: dict, dtw_result: Any) -> dict[str, Any]:
     exp_n = quality_map.get(exp_quality, 3)
     actual_quality = "high" if n_matches >= 5 else "medium" if n_matches >= 2 else "low"
     result["actual"]["match_quality"] = actual_quality
-    result["deviation"] = 0.0 if actual_quality == exp_quality else 0.3 if abs(quality_map.get(actual_quality, 0) - exp_n) <= 2 else 0.7
-    result["robustness"] = "high" if result["deviation"] < 0.2 else "medium" if result["deviation"] < 0.5 else "low"
+    result["deviation"] = (
+        0.0
+        if actual_quality == exp_quality
+        else 0.3
+        if abs(quality_map.get(actual_quality, 0) - exp_n) <= 2
+        else 0.7
+    )
+    result["robustness"] = (
+        "high" if result["deviation"] < 0.2 else "medium" if result["deviation"] < 0.5 else "low"
+    )
     return result
 
 
@@ -580,7 +585,8 @@ def _compare_conformal(expected: dict, conformal_result: Any) -> dict[str, Any]:
 
 
 def _compare_regime_detector(
-    expected: dict, cache: pd.DataFrame,
+    expected: dict,
+    cache: pd.DataFrame,
 ) -> dict[str, Any]:
     """Compare expected regime detection against actual."""
     result = {**expected, "actual": {}, "deviation": 0.0, "robustness": "unknown"}
@@ -598,7 +604,9 @@ def _compare_regime_detector(
 
     n_actual = len(regimes.unique())
     result["actual"]["n_regimes"] = n_actual
-    result["actual"]["regime_distribution"] = regimes.value_counts(normalize=True).round(3).to_dict()
+    result["actual"]["regime_distribution"] = (
+        regimes.value_counts(normalize=True).round(3).to_dict()
+    )
 
     # Deviation: how far from expected regime count
     exp_n = expected.get("expected_n_regimes", 2)
@@ -610,7 +618,8 @@ def _compare_regime_detector(
 
 
 def _compare_forecasting(
-    expected: dict, forecast_result: Any,
+    expected: dict,
+    forecast_result: Any,
 ) -> dict[str, Any]:
     """Compare expected forecasting model against actual."""
     result = {**expected, "actual": {}, "deviation": 0.0, "robustness": "unknown"}
@@ -628,7 +637,7 @@ def _compare_forecasting(
 
     # Find most common model type
     model_counts: dict[str, int] = {}
-    for var, model in model_used.items():
+    for model in model_used.values():
         base = model.split("_")[0] if model else "baseline"
         model_counts[base] = model_counts.get(base, 0) + 1
 
@@ -645,7 +654,8 @@ def _compare_forecasting(
 
 
 def _compare_monte_carlo(
-    expected: dict, mc_result: Any,
+    expected: dict,
+    mc_result: Any,
 ) -> dict[str, Any]:
     """Compare expected MC survival against actual."""
     result = {**expected, "actual": {}, "deviation": 0.0, "robustness": "unknown"}
@@ -679,7 +689,8 @@ def _compare_monte_carlo(
 
 
 def _compare_financial_health(
-    expected: dict, cache: pd.DataFrame,
+    expected: dict,
+    cache: pd.DataFrame,
 ) -> dict[str, Any]:
     """Compare expected FH score against actual."""
     result = {**expected, "actual": {}, "deviation": 0.0, "robustness": "unknown"}
@@ -713,7 +724,8 @@ def _compare_financial_health(
 
 
 def _compare_estimation(
-    expected: dict, cache: pd.DataFrame,
+    expected: dict,
+    cache: pd.DataFrame,
 ) -> dict[str, Any]:
     """Compare expected estimation coverage against actual."""
     result = {**expected, "actual": {}, "deviation": 0.0, "robustness": "unknown"}
@@ -732,10 +744,7 @@ def _compare_estimation(
         total += len(vals)
         estimated += (vals != "observed").sum()
 
-    if total > 0:
-        est_pct = estimated / total
-    else:
-        est_pct = 0.0
+    est_pct = estimated / total if total > 0 else 0.0
 
     result["actual"]["estimated_pct"] = round(est_pct, 3)
     result["actual"]["n_source_columns"] = len(source_cols)
@@ -827,8 +836,7 @@ def compute_model_diagnostics(
         # Step 1: Extract data characteristics
         chars = _extract_data_characteristics(cache)
         result.data_characteristics = {
-            k: round(v, 4) if isinstance(v, float) else v
-            for k, v in chars.items()
+            k: round(v, 4) if isinstance(v, float) else v for k, v in chars.items()
         }
 
         # Step 2: Compute expected paths for each model
@@ -848,47 +856,60 @@ def compute_model_diagnostics(
         # Step 3: Compare expected vs actual
         comparisons = {
             "regime_detector": _compare_regime_detector(
-                expectations["regime_detector"], cache,
+                expectations["regime_detector"],
+                cache,
             ),
             "forecasting": _compare_forecasting(
-                expectations["forecasting"], forecast_result,
+                expectations["forecasting"],
+                forecast_result,
             ),
             "monte_carlo": _compare_monte_carlo(
-                expectations["monte_carlo"], mc_result,
+                expectations["monte_carlo"],
+                mc_result,
             ),
             "financial_health": _compare_financial_health(
-                expectations["financial_health"], cache,
+                expectations["financial_health"],
+                cache,
             ),
             "estimation": _compare_estimation(
-                expectations["estimation"], cache,
+                expectations["estimation"],
+                cache,
             ),
             "copula": _compare_copula(
-                expectations["copula"], copula_result,
+                expectations["copula"],
+                copula_result,
             ),
             "granger_causality": _compare_granger(
-                expectations["granger_causality"], granger_result,
+                expectations["granger_causality"],
+                granger_result,
             ),
             "cycle_decomposition": _compare_cycle(
-                expectations["cycle_decomposition"], cycle_result,
+                expectations["cycle_decomposition"],
+                cycle_result,
             ),
             "dtw_analogs": _compare_dtw(
-                expectations["dtw_analogs"], dtw_result,
+                expectations["dtw_analogs"],
+                dtw_result,
             ),
             "conformal_prediction": _compare_conformal(
-                expectations["conformal_prediction"], conformal_result,
+                expectations["conformal_prediction"],
+                conformal_result,
             ),
             "transformer": _compare_simple_model(
-                "transformer", transformer_result,
+                "transformer",
+                transformer_result,
                 check_fitted=True,
                 expected_when=chars.get("n_observations", 0) > 100,
             ),
             "particle_filter": _compare_simple_model(
-                "particle_filter", particle_filter_result,
+                "particle_filter",
+                particle_filter_result,
                 check_fitted=True,
                 expected_when=any(c in cache.columns for c in ["cash_ratio", "current_ratio"]),
             ),
             "recursive_aggregator": _compare_simple_model(
-                "recursive_aggregator", recursive_result,
+                "recursive_aggregator",
+                recursive_result,
                 check_fitted=False,
                 expected_when=forecast_result is not None,
             ),
@@ -898,14 +919,8 @@ def compute_model_diagnostics(
         result.n_models_assessed = len(comparisons)
 
         # Count on-track vs deviated
-        on_track = sum(
-            1 for m in comparisons.values()
-            if m.get("robustness") in ("high", "n/a")
-        )
-        deviated = sum(
-            1 for m in comparisons.values()
-            if m.get("robustness") == "low"
-        )
+        on_track = sum(1 for m in comparisons.values() if m.get("robustness") in ("high", "n/a"))
+        deviated = sum(1 for m in comparisons.values() if m.get("robustness") == "low")
         result.n_models_on_track = on_track
         result.n_models_deviated = deviated
 
@@ -920,8 +935,7 @@ def compute_model_diagnostics(
         result.available = True
 
         logger.info(
-            "Model diagnostics: %d models assessed, %d on track, %d deviated, "
-            "overall=%s",
+            "Model diagnostics: %d models assessed, %d on track, %d deviated, overall=%s",
             result.n_models_assessed,
             result.n_models_on_track,
             result.n_models_deviated,

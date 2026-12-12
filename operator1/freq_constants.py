@@ -117,6 +117,7 @@ SKIP_AT_FREQ: dict[str, set[str]] = {
 # Accessor functions (use these instead of raw dict lookups)
 # ---------------------------------------------------------------------------
 
+
 def get_periods_per_year(freq: str | None = None) -> int:
     """Trading periods per year for the given or current frequency."""
     return PERIODS_PER_YEAR.get(freq or get_freq(), 252)
@@ -167,7 +168,7 @@ def get_hurst_vol_annualization(
     ppy = get_periods_per_year(freq)
     # Clamp H to [0.1, 0.9] for numerical safety
     h = max(0.1, min(0.9, hurst))
-    return ppy ** h
+    return ppy**h
 
 
 def get_horizons(freq: str | None = None) -> dict[str, int]:

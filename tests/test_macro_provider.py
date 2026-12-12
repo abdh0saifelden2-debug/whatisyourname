@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroProvider:
@@ -13,10 +12,12 @@ class TestMacroProvider:
 
     def test_import(self):
         from operator1.clients.macro_provider import fetch_macro
+
         assert callable(fetch_macro)
 
     def test_primary_fetcher_mapping(self):
         from operator1.clients.macro_provider import _PRIMARY_FETCHERS
+
         assert _PRIMARY_FETCHERS["US"] == "fred"
         assert _PRIMARY_FETCHERS["BR"] == "bcb"
         assert _PRIMARY_FETCHERS["MX"] == "banxico"

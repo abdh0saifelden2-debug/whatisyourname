@@ -34,15 +34,16 @@ Macro Request for {country_code}
 **Verbatim usage**:
 ```python
 from fredapi import Fred
-fred = Fred(api_key='your_key')
+
+fred = Fred(api_key="your_key")
 # GDP growth
-gdp = fred.get_series('GDP')
+gdp = fred.get_series("GDP")
 # CPI
-cpi = fred.get_series('CPIAUCSL')
+cpi = fred.get_series("CPIAUCSL")
 # Unemployment
-unemp = fred.get_series('UNRATE')
+unemp = fred.get_series("UNRATE")
 # Federal funds rate
-ffr = fred.get_series('FEDFUNDS')
+ffr = fred.get_series("FEDFUNDS")
 ```
 
 **Key indicators**: GDP, CPIAUCSL, UNRATE, FEDFUNDS, DGS10
@@ -65,14 +66,14 @@ ffr = fred.get_series('FEDFUNDS')
 import sdmx
 
 # ECB: Euro area GDP
-ecb = sdmx.Client('ECB')
-data = ecb.data('MNA', key={'FREQ': 'A', 'REF_AREA': 'I8'})
+ecb = sdmx.Client("ECB")
+data = ecb.data("MNA", key={"FREQ": "A", "REF_AREA": "I8"})
 
 # Bundesbank: German rates
-bbk = sdmx.Client('BBK')
+bbk = sdmx.Client("BBK")
 
 # INSEE: French CPI (needs key)
-insee = sdmx.Client('INSEE')
+insee = sdmx.Client("INSEE")
 ```
 
 **Fallback**: wbgapi economy="EMU"/"DEU"/"FRA"
@@ -89,6 +90,7 @@ insee = sdmx.Client('INSEE')
 **Usage**: Direct HTTP requests to ONS REST API.
 ```python
 import requests
+
 resp = requests.get("https://api.ons.gov.uk/dataset/gdp/timeseries/IHYQ/data")
 ```
 
@@ -109,12 +111,13 @@ resp = requests.get("https://api.ons.gov.uk/dataset/gdp/timeseries/IHYQ/data")
 **Verbatim usage** (from README):
 ```python
 from bcb import sgs
+
 # SELIC rate (series 432)
-selic = sgs.get({'selic': 432}, start='2020-01-01')
+selic = sgs.get({"selic": 432}, start="2020-01-01")
 # IPCA inflation (series 433)
-ipca = sgs.get({'ipca': 433}, start='2020-01-01')
+ipca = sgs.get({"ipca": 433}, start="2020-01-01")
 # GDP monthly proxy (series 4380)
-gdp = sgs.get({'gdp': 4380}, start='2020-01-01')
+gdp = sgs.get({"gdp": 4380}, start="2020-01-01")
 ```
 
 **Key indicators**: 432 (SELIC), 433 (IPCA), 4380 (GDP proxy), 3698 (unemployment)
@@ -135,9 +138,10 @@ gdp = sgs.get({'gdp': 4380}, start='2020-01-01')
 **Verbatim usage** (from README):
 ```python
 import banxicoapi
-api = banxicoapi.BanxicoApi('YOUR_API_TOKEN')
+
+api = banxicoapi.BanxicoApi("YOUR_API_TOKEN")
 # Interest rate
-rate = api.get_series_data('SF61745', '2020-01-01', '2025-12-31')
+rate = api.get_series_data("SF61745", "2020-01-01", "2025-12-31")
 ```
 
 **Fallback**: wbgapi economy="MEX"
@@ -205,6 +209,7 @@ rate = api.get_series_data('SF61745', '2020-01-01', '2025-12-31')
 
 ```python
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
     economy="USA",

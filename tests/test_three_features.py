@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
-import pytest
-
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -48,40 +45,50 @@ def _make_cache(n: int = 252, seed: int = 42) -> pd.DataFrame:
 @dataclass
 class MockMacroDataset:
     """Mimics MacroDataset from macro_mapping."""
+
     indicators: dict[str, pd.DataFrame] = field(default_factory=dict)
 
 
 def _make_macro_data() -> MockMacroDataset:
     """Build mock macro data with GDP growth and inflation."""
     ds = MockMacroDataset()
-    ds.indicators["gdp_growth"] = pd.DataFrame({
-        "year": [2021, 2022, 2023, 2024],
-        "value": [5.7, 2.1, 2.5, 1.8],
-    })
-    ds.indicators["inflation_rate_yoy"] = pd.DataFrame({
-        "year": [2021, 2022, 2023, 2024],
-        "value": [4.7, 8.0, 4.1, 2.9],
-    })
+    ds.indicators["gdp_growth"] = pd.DataFrame(
+        {
+            "year": [2021, 2022, 2023, 2024],
+            "value": [5.7, 2.1, 2.5, 1.8],
+        }
+    )
+    ds.indicators["inflation_rate_yoy"] = pd.DataFrame(
+        {
+            "year": [2021, 2022, 2023, 2024],
+            "value": [4.7, 8.0, 4.1, 2.9],
+        }
+    )
     return ds
 
 
 class TestMacroQuadrant:
     def test_columns_injected(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         macro = _make_macro_data()
-        result_cache, result = compute_macro_quadrant(cache, macro)
+        result_cache, _result = compute_macro_quadrant(cache, macro)
 
         expected = [
-            "macro_growth_vs_trend", "macro_inflation_vs_target",
-            "macro_quadrant", "macro_quadrant_numeric",
-            "macro_quadrant_stability_21d", "is_missing_macro_quadrant",
+            "macro_growth_vs_trend",
+            "macro_inflation_vs_target",
+            "macro_quadrant",
+            "macro_quadrant_numeric",
+            "macro_quadrant_stability_21d",
+            "is_missing_macro_quadrant",
         ]
         for col in expected:
             assert col in result_cache.columns, f"Missing: {col}"
 
     def test_quadrant_labels_valid(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         macro = _make_macro_data()
         result_cache, _ = compute_macro_quadrant(cache, macro)
@@ -92,6 +99,7 @@ class TestMacroQuadrant:
 
     def test_result_summary(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         macro = _make_macro_data()
         _, result = compute_macro_quadrant(cache, macro)
@@ -103,6 +111,7 @@ class TestMacroQuadrant:
 
     def test_no_macro_data(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         result_cache, result = compute_macro_quadrant(cache, None)
 
@@ -111,6 +120,7 @@ class TestMacroQuadrant:
 
     def test_stability_range(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         macro = _make_macro_data()
         result_cache, _ = compute_macro_quadrant(cache, macro)
@@ -122,6 +132,7 @@ class TestMacroQuadrant:
 
     def test_custom_inflation_target(self):
         from operator1.features.macro_quadrant import compute_macro_quadrant
+
         cache = _make_cache()
         macro = _make_macro_data()
         _, result_low = compute_macro_quadrant(cache.copy(), macro, inflation_target=1.0)
@@ -160,9 +171,10 @@ def _make_peer_caches(n_peers: int = 3, n_days: int = 100) -> dict[str, pd.DataF
 class TestPeerRanking:
     def test_columns_injected(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         peers = _make_peer_caches(3, 100)
-        result_cache, result = compute_peer_ranking(cache, peers)
+        result_cache, _result = compute_peer_ranking(cache, peers)
 
         assert "peer_rank_composite" in result_cache.columns
         assert "peer_rank_label" in result_cache.columns
@@ -170,6 +182,7 @@ class TestPeerRanking:
 
     def test_percentile_range(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         peers = _make_peer_caches(5, 100)
         result_cache, _ = compute_peer_ranking(cache, peers)
@@ -181,6 +194,7 @@ class TestPeerRanking:
 
     def test_result_summary(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         peers = _make_peer_caches(3, 100)
         _, result = compute_peer_ranking(cache, peers)
@@ -188,10 +202,17 @@ class TestPeerRanking:
         assert result.n_peers == 3
         assert result.n_variables_ranked > 0
         assert not math.isnan(result.latest_composite_rank)
-        assert result.latest_label in ("Laggard", "Below Average", "Average", "Above Average", "Leader")
+        assert result.latest_label in (
+            "Laggard",
+            "Below Average",
+            "Average",
+            "Above Average",
+            "Leader",
+        )
 
     def test_no_peers(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         result_cache, result = compute_peer_ranking(cache, None)
 
@@ -201,6 +222,7 @@ class TestPeerRanking:
 
     def test_single_peer(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         peers = _make_peer_caches(1, 100)
         result_cache, result = compute_peer_ranking(cache, peers)
@@ -212,6 +234,7 @@ class TestPeerRanking:
 
     def test_zscore_columns_present(self):
         from operator1.features.peer_ranking import compute_peer_ranking
+
         cache = _make_cache(100)
         peers = _make_peer_caches(3, 100)
         result_cache, _ = compute_peer_ranking(cache, peers)
@@ -264,12 +287,14 @@ def _make_news_df(n_articles: int = 50, n_days: int = 100) -> pd.DataFrame:
         else:
             title = rng.choice(neutral)
 
-        articles.append({
-            "title": title,
-            "text": f"Full text for article {i}",
-            "publishedDate": rng.choice(dates),
-            "site": "mocksite.com",
-        })
+        articles.append(
+            {
+                "title": title,
+                "text": f"Full text for article {i}",
+                "publishedDate": rng.choice(dates),
+                "site": "mocksite.com",
+            }
+        )
 
     return pd.DataFrame(articles)
 
@@ -277,30 +302,36 @@ def _make_news_df(n_articles: int = 50, n_days: int = 100) -> pd.DataFrame:
 class TestNewsSentiment:
     def test_columns_injected(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         news = _make_news_df(30, 100)
-        result_cache, result = compute_news_sentiment(cache, news_df=news)
+        result_cache, _result = compute_news_sentiment(cache, news_df=news)
 
         expected = [
-            "sentiment_score", "sentiment_count",
-            "sentiment_momentum_5d", "sentiment_momentum_21d",
-            "sentiment_volatility_21d", "is_missing_sentiment",
+            "sentiment_score",
+            "sentiment_count",
+            "sentiment_momentum_5d",
+            "sentiment_momentum_21d",
+            "sentiment_volatility_21d",
+            "is_missing_sentiment",
         ]
         for col in expected:
             assert col in result_cache.columns, f"Missing: {col}"
 
     def test_keyword_fallback(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         news = _make_news_df(20, 100)
         # No Gemini client -> keyword fallback
-        result_cache, result = compute_news_sentiment(cache, news_df=news)
+        _result_cache, result = compute_news_sentiment(cache, news_df=news)
 
         assert result.scoring_method == "keyword"
         assert result.n_articles_scored == 20
 
     def test_sentiment_range(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         news = _make_news_df(50, 100)
         result_cache, _ = compute_news_sentiment(cache, news_df=news)
@@ -312,6 +343,7 @@ class TestNewsSentiment:
 
     def test_result_summary(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         news = _make_news_df(30, 100)
         _, result = compute_news_sentiment(cache, news_df=news)
@@ -319,10 +351,17 @@ class TestNewsSentiment:
         assert result.n_articles_fetched == 30
         assert result.n_articles_scored == 30
         assert not math.isnan(result.mean_sentiment)
-        assert result.latest_label in ("Bearish", "Slightly Bearish", "Neutral", "Slightly Bullish", "Bullish")
+        assert result.latest_label in (
+            "Bearish",
+            "Slightly Bearish",
+            "Neutral",
+            "Slightly Bullish",
+            "Bullish",
+        )
 
     def test_no_news(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         result_cache, result = compute_news_sentiment(cache)
 
@@ -332,6 +371,7 @@ class TestNewsSentiment:
 
     def test_momentum_columns(self):
         from operator1.features.news_sentiment import compute_news_sentiment
+
         cache = _make_cache(100)
         news = _make_news_df(50, 100)
         result_cache, _ = compute_news_sentiment(cache, news_df=news)
@@ -341,18 +381,50 @@ class TestNewsSentiment:
 
     def test_keyword_scorer_positive(self):
         from operator1.features.news_sentiment import _keyword_score
+
         score = _keyword_score("Record revenue and strong growth beat estimates")
         assert score > 0
 
     def test_keyword_scorer_negative(self):
         from operator1.features.news_sentiment import _keyword_score
+
         score = _keyword_score("Decline in sales and lawsuit leads to loss")
         assert score < 0
 
-    def test_keyword_scorer_neutral(self):
+    def test_keyword_scorer_neutral(self, monkeypatch):
+        """A sentiment-free sentence scores ~0 under the KEYWORD fallback.
+
+        `_keyword_score` prefers VADER when it is installed, and VADER assigns
+        this sentence a small non-zero compound (it is a learned lexicon, not a
+        keyword counter). The test's intent is the keyword path, so VADER is
+        forced unavailable rather than the assertion being loosened -- otherwise
+        a scoring change would silently pass.
+        """
+        import builtins
+
+        from operator1.features import news_sentiment
+
+        real_import = builtins.__import__
+
+        def _no_vader(name, *args, **kwargs):
+            if name.startswith("vaderSentiment"):
+                raise ImportError("VADER disabled for this test")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", _no_vader)
+        score = news_sentiment._keyword_score("The quick brown fox jumps over the lazy dog")
+        assert score == 0.0, f"keyword fallback scored {score!r}, expected 0.0"
+
+    def test_scorer_neutral_tolerance_with_vader(self):
+        """With VADER (or the fallback), a sentiment-free sentence is near zero.
+
+        This is the tolerant contract: whichever scorer is active, an
+        emotionally empty sentence must not swing to a strong signal.
+        """
         from operator1.features.news_sentiment import _keyword_score
+
         score = _keyword_score("The quick brown fox jumps over the lazy dog")
-        assert score == 0.0
+        assert abs(score) < 0.5, f"neutral sentence scored {score!r}, expected near zero"
 
 
 # ===========================================================================
@@ -363,47 +435,60 @@ class TestNewsSentiment:
 class TestProfileBuilderNewSections:
     def test_sentiment_section(self):
         from operator1.report.profile_builder import _build_sentiment_section
-        section = _build_sentiment_section(None, {
-            "n_articles_scored": 50,
-            "scoring_method": "keyword",
-            "mean_sentiment": 0.15,
-            "latest_sentiment": 0.2,
-            "latest_label": "Slightly Bullish",
-        })
+
+        section = _build_sentiment_section(
+            None,
+            {
+                "n_articles_scored": 50,
+                "scoring_method": "keyword",
+                "mean_sentiment": 0.15,
+                "latest_sentiment": 0.2,
+                "latest_label": "Slightly Bullish",
+            },
+        )
         assert section["available"] is True
         assert section["n_articles_scored"] == 50
 
     def test_peer_ranking_section(self):
         from operator1.report.profile_builder import _build_peer_ranking_section
-        section = _build_peer_ranking_section(None, {
-            "n_peers": 5,
-            "n_variables_ranked": 10,
-            "latest_composite_rank": 65.0,
-            "latest_label": "Above Average",
-            "variable_ranks": {"current_ratio": 70.0},
-        })
+
+        section = _build_peer_ranking_section(
+            None,
+            {
+                "n_peers": 5,
+                "n_variables_ranked": 10,
+                "latest_composite_rank": 65.0,
+                "latest_label": "Above Average",
+                "variable_ranks": {"current_ratio": 70.0},
+            },
+        )
         assert section["available"] is True
         assert section["n_peers"] == 5
 
     def test_macro_quadrant_section(self):
         from operator1.report.profile_builder import _build_macro_quadrant_section
-        section = _build_macro_quadrant_section(None, {
-            "current_quadrant": "goldilocks",
-            "quadrant_distribution": {"goldilocks": 0.6, "reflation": 0.4},
-            "n_transitions": 3,
-            "growth_trend": 2.5,
-            "inflation_target": 2.0,
-            "n_days_classified": 252,
-        })
+
+        section = _build_macro_quadrant_section(
+            None,
+            {
+                "current_quadrant": "goldilocks",
+                "quadrant_distribution": {"goldilocks": 0.6, "reflation": 0.4},
+                "n_transitions": 3,
+                "growth_trend": 2.5,
+                "inflation_target": 2.0,
+                "n_days_classified": 252,
+            },
+        )
         assert section["available"] is True
         assert section["current_quadrant"] == "goldilocks"
 
     def test_all_sections_unavailable(self):
         from operator1.report.profile_builder import (
-            _build_sentiment_section,
-            _build_peer_ranking_section,
             _build_macro_quadrant_section,
+            _build_peer_ranking_section,
+            _build_sentiment_section,
         )
+
         assert _build_sentiment_section(None, None)["available"] is False
         assert _build_peer_ranking_section(None, None)["available"] is False
         assert _build_macro_quadrant_section(None, None)["available"] is False

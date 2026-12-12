@@ -76,10 +76,7 @@ elif _atl_score < 1.15:
 else:
     _mom_weight = 0.30  # original weight
 
-_horizon_forecasts[_ml] = (
-    (1.0 - _mom_weight) * _horizon_forecasts[_ml]
-    + _mom_weight * _mom_pred
-)
+_horizon_forecasts[_ml] = (1.0 - _mom_weight) * _horizon_forecasts[_ml] + _mom_weight * _mom_pred
 ```
 
 **Impact:** At AAPL's 2024 year-end (near ATH, `anchoring_52w_high` ~ 0.97), the momentum weight drops from 0.30 to ~0.05, reducing the upward bias from ~$7.77 to ~$1.30.

@@ -8,4 +8,9 @@ requests==2.32.5
 pyyaml==6.0.3
 python-dotenv==1.2.1
 matplotlib==3.10.8
+# plotly is imported at module scope by operator1/monitoring/evaluation_charts.py,
+# so importing that module fails without it. It used to be declared only in
+# stage4-wrappers.txt, which meant a stage1-only install could not import the
+# module at all -- and pytest aborts collection on the first such ImportError.
+plotly>=6.0.0
 pytest==9.0.2

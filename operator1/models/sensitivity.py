@@ -13,6 +13,7 @@ not installed.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,9 +23,28 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
+def _sobol_skip_values(n_samples: int) -> int:
+    """The ``skip_values`` SALib's deprecated ``saltelli.sample`` chose itself.
+
+    Reproduced from the installed SALib source (1.5.2):
+
+        if skip_values is None:
+            skip_values = int(2 ** math.ceil(math.log(N) / math.log(2)))
+            skip_values = max(skip_values, 16)
+
+    Without it, ``sobol.sample`` defaults to ``skip_values=0`` and returns a
+    DIFFERENT matrix, so the swap would silently change every sensitivity result.
+    Verified numerically identical to ``saltelli.sample`` for N = 8, 32, 64, 100,
+    256 and 1024.
+    """
+    n = max(int(n_samples), 2)  # math.log(0) raises; 1 gives 0 -> clamped by max()
+    return max(int(2 ** math.ceil(math.log(n) / math.log(2))), 16)
+
+
 @dataclass
 class SobolResult:
     """Result from Sobol sensitivity analysis."""
+
     # First-order Sobol indices: {variable: S1}
     first_order: dict[str, float] = field(default_factory=dict)
     # Total-order Sobol indices: {variable: ST}
@@ -50,6 +70,7 @@ def _load_tier_map() -> dict[str, int]:
     """Load variable -> tier mapping from config."""
     try:
         from operator1.config_loader import load_config
+
         cfg = load_config("survival_hierarchy")
         tier_map: dict[str, int] = {}
         for tier_key, tier_data in cfg.get("tiers", {}).items():
@@ -69,8 +90,8 @@ def _try_sobol(
 ) -> tuple[dict[str, float], dict[str, float]] | None:
     """Attempt SALib-based Sobol analysis. Returns None if SALib unavailable."""
     try:
-        from SALib.sample import saltelli
         from SALib.analyze import sobol as sobol_analyze
+        from SALib.sample import sobol as sobol_sample
         from sklearn.ensemble import GradientBoostingRegressor
     except ImportError:
         logger.info("SALib not available, falling back to permutation importance")
@@ -84,10 +105,7 @@ def _try_sobol(
     problem = {
         "num_vars": n_vars,
         "names": variable_names,
-        "bounds": [
-            [float(X[:, i].min()), float(X[:, i].max())]
-            for i in range(n_vars)
-        ],
+        "bounds": [[float(X[:, i].min()), float(X[:, i].max())] for i in range(n_vars)],
     }
 
     # Sanitise bounds (SALib requires lb < ub)
@@ -98,12 +116,23 @@ def _try_sobol(
     try:
         # Train a surrogate model
         model = GradientBoostingRegressor(
-            n_estimators=50, max_depth=4, random_state=42,
+            n_estimators=50,
+            max_depth=4,
+            random_state=42,
         )
         model.fit(X, y)
 
         # Generate Sobol sample
-        param_values = saltelli.sample(problem, n_samples, calc_second_order=False)
+        # sobol.sample replaced the deprecated saltelli.sample. scramble=False
+        # and the skip_values helper reproduce saltelli.sample's matrix exactly;
+        # scramble (the new default) would make results non-reproducible.
+        param_values = sobol_sample(
+            problem,
+            n_samples,
+            calc_second_order=False,
+            scramble=False,
+            skip_values=_sobol_skip_values(n_samples),
+        )
 
         # Clip to training bounds
         for i in range(n_vars):
@@ -119,14 +148,8 @@ def _try_sobol(
         # Analyse
         Si = sobol_analyze.analyze(problem, Y, calc_second_order=False)
 
-        first_order = {
-            name: max(0.0, float(Si["S1"][i]))
-            for i, name in enumerate(variable_names)
-        }
-        total_order = {
-            name: max(0.0, float(Si["ST"][i]))
-            for i, name in enumerate(variable_names)
-        }
+        first_order = {name: max(0.0, float(Si["S1"][i])) for i, name in enumerate(variable_names)}
+        total_order = {name: max(0.0, float(Si["ST"][i])) for i, name in enumerate(variable_names)}
 
         return first_order, total_order
 
@@ -152,8 +175,8 @@ def _try_morris(
     substitute for Sobol S1 indices -- sufficient for hierarchy nudging.
     """
     try:
-        from SALib.sample import morris as morris_sample
         from SALib.analyze import morris as morris_analyze
+        from SALib.sample import morris as morris_sample
         from sklearn.ensemble import GradientBoostingRegressor
     except ImportError:
         logger.info("SALib.sample.morris not available")
@@ -173,10 +196,7 @@ def _try_morris(
     problem = {
         "num_vars": n_vars,
         "names": variable_names,
-        "bounds": [
-            [float(X[:, i].min()), float(X[:, i].max())]
-            for i in range(n_vars)
-        ],
+        "bounds": [[float(X[:, i].min()), float(X[:, i].max())] for i in range(n_vars)],
     }
 
     # Sanitise bounds
@@ -187,13 +207,17 @@ def _try_morris(
     try:
         # Train a surrogate model (same as Sobol path)
         model = GradientBoostingRegressor(
-            n_estimators=50, max_depth=4, random_state=42,
+            n_estimators=50,
+            max_depth=4,
+            random_state=42,
         )
         model.fit(X, y)
 
         # Generate Morris samples
         X_morris = morris_sample.sample(
-            problem, N=n_trajectories, num_levels=4,
+            problem,
+            N=n_trajectories,
+            num_levels=4,
         )
 
         # Clip to training bounds
@@ -224,14 +248,15 @@ def _try_morris(
             return None
 
         first_order = {
-            name: max(0.0, float(mu_star[i]) / total_mu)
-            for i, name in enumerate(variable_names)
+            name: max(0.0, float(mu_star[i]) / total_mu) for i, name in enumerate(variable_names)
         }
 
         if sigma is not None:
             total_sigma = float(np.sum(np.abs(sigma)))
             total_order = {
-                name: max(0.0, float(sigma[i]) / total_sigma) if total_sigma > 0 else first_order[name]
+                name: max(0.0, float(sigma[i]) / total_sigma)
+                if total_sigma > 0
+                else first_order[name]
                 for i, name in enumerate(variable_names)
             }
         else:
@@ -239,7 +264,9 @@ def _try_morris(
 
         logger.info(
             "Morris screening: %d trajectories, %d variables, %d surrogate samples",
-            n_trajectories, n_vars, len(X_morris),
+            n_trajectories,
+            n_vars,
+            len(X_morris),
         )
 
         return first_order, total_order
@@ -260,7 +287,9 @@ def _permutation_importance(
     from sklearn.metrics import mean_squared_error
 
     model = GradientBoostingRegressor(
-        n_estimators=50, max_depth=4, random_state=42,
+        n_estimators=50,
+        max_depth=4,
+        random_state=42,
     )
     model.fit(X, y)
 
@@ -328,11 +357,12 @@ def _run_sensitivity_impl(
 
     if target_variable not in cache.columns:
         return SobolResult(
-            available=False, error=f"Target variable '{target_variable}' not in cache",
+            available=False,
+            error=f"Target variable '{target_variable}' not in cache",
         )
 
     # Prepare clean data
-    cols = feature_variables + [target_variable]
+    cols = [*feature_variables, target_variable]
     df = cache[cols].dropna()
     if len(df) < 50:
         return SobolResult(available=False, error="Insufficient data for sensitivity analysis")
@@ -378,7 +408,9 @@ def _run_sensitivity_impl(
 
     logger.info(
         "Sensitivity analysis (%s): %d variables, tier importance: %s",
-        method, len(feature_variables), tier_importance,
+        method,
+        len(feature_variables),
+        tier_importance,
     )
 
     return SobolResult(
@@ -425,10 +457,7 @@ def adjust_hierarchy_from_sobol(
     if total_sobol <= 0:
         return dict(current_weights)
 
-    sobol_pct = {
-        k: (v / total_sobol) * 100.0
-        for k, v in sobol_result.tier_importance.items()
-    }
+    sobol_pct = {k: (v / total_sobol) * 100.0 for k, v in sobol_result.tier_importance.items()}
 
     adjusted = dict(current_weights)
     any_adjusted = False

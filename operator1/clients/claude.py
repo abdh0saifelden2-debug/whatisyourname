@@ -11,10 +11,10 @@ import logging
 from typing import Any
 
 from operator1.clients.llm_base import (
-    LLMClient,
     CLAUDE_MODELS,
-    validate_model,
+    LLMClient,
     get_best_model,
+    validate_model,
 )
 from operator1.constants import CLAUDE_BASE_URL
 

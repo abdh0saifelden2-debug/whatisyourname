@@ -52,7 +52,10 @@ class AUAsxClient:
         if not p.exists():
             return None
         try:
-            if fn == "profile.json" and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7:
+            if (
+                fn == "profile.json"
+                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
+            ):
                 return None
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -104,8 +107,7 @@ class AUAsxClient:
             if query:
                 q = query.lower()
                 companies = [
-                    c for c in companies
-                    if q in c["ticker"].lower() or q in c["name"].lower()
+                    c for c in companies if q in c["ticker"].lower() or q in c["name"].lower()
                 ]
             return companies
         except Exception as exc:
@@ -154,12 +156,15 @@ class AUAsxClient:
                 raw["date_listed"] = data["dateListed"]
             logger.info(
                 "ASX profile for %s: %s (sector=%s)",
-                identifier, raw["name"], raw["sector"],
+                identifier,
+                raw["name"],
+                raw["sector"],
             )
         except Exception as exc:
             logger.info("ASX MarkitDigital profile failed for %s: %s", identifier, exc)
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -181,6 +186,7 @@ class AUAsxClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_filing_extraction
+
             df = try_filing_extraction(
                 ticker=identifier,
                 market_id=self.market_id,
@@ -188,8 +194,9 @@ class AUAsxClient:
                 llm_client=None,
             )
             if df is not None and not df.empty:
-                logger.info("ASX %s %s: %d rows from filing discovery",
-                           identifier, statement_type, len(df))
+                logger.info(
+                    "ASX %s %s: %d rows from filing discovery", identifier, statement_type, len(df)
+                )
                 return df
         except Exception as exc:
             logger.debug("ASX filing discovery failed for %s: %s", identifier, exc)
@@ -248,7 +255,8 @@ class AUAsxClient:
                 holders.extend(ms_holders)
                 logger.info(
                     "ASX holders for %s: %d from MarketScreener",
-                    identifier, len(ms_holders),
+                    identifier,
+                    len(ms_holders),
                 )
         except Exception as exc:
             logger.debug("MarketScreener holder lookup failed for %s: %s", identifier, exc)
@@ -259,6 +267,7 @@ class AUAsxClient:
         # --- Path 2: ASX substantial holder notices via announcements API ---
         try:
             import re
+
             ticker = identifier.upper().strip()
             url = f"{_MARKIT_BASE}/companies/{ticker}/announcements"
             params = {
@@ -273,10 +282,18 @@ class AUAsxClient:
                 for item in items:
                     headline = str(item.get("headline", "")).lower()
                     # Filter for substantial holder notices
-                    if any(kw in headline for kw in (
-                        "substantial", "holder", "shareholder", "ceasing",
-                        "becoming", "change in", "interest",
-                    )):
+                    if any(
+                        kw in headline
+                        for kw in (
+                            "substantial",
+                            "holder",
+                            "shareholder",
+                            "ceasing",
+                            "becoming",
+                            "change in",
+                            "interest",
+                        )
+                    ):
                         date_str = item.get("document_date", "")
                         title = item.get("headline", "")
 
@@ -288,7 +305,8 @@ class AUAsxClient:
                         # or "Change in substantial holding for ABC"
                         name_match = re.search(
                             r"(?:from|by|for|of)\s+([A-Z][\w\s&.,\'-]+?)(?:\s*-|\s*$)",
-                            title, re.IGNORECASE,
+                            title,
+                            re.IGNORECASE,
                         )
                         if name_match:
                             name = name_match.group(1).strip()
@@ -297,20 +315,23 @@ class AUAsxClient:
                         if pct_match:
                             pct = float(pct_match.group(1))
 
-                        holders.append({
-                            "name": name or title[:60],
-                            "shares": 0,
-                            "value": 0.0,
-                            "percentage": round(pct, 2),
-                            "holder_type": "substantial",
-                            "date_reported": date_str,
-                            "source": "asx_announcement",
-                        })
+                        holders.append(
+                            {
+                                "name": name or title[:60],
+                                "shares": 0,
+                                "value": 0.0,
+                                "percentage": round(pct, 2),
+                                "holder_type": "substantial",
+                                "date_reported": date_str,
+                                "source": "asx_announcement",
+                            }
+                        )
 
                 if holders:
                     logger.info(
                         "ASX holders for %s: %d from substantial holder notices",
-                        identifier, len(holders),
+                        identifier,
+                        len(holders),
                     )
         except Exception as exc:
             logger.debug("ASX substantial holder search failed for %s: %s", identifier, exc)
@@ -319,6 +340,7 @@ class AUAsxClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_filing_extraction
+
                 df = try_filing_extraction(
                     ticker=identifier,
                     market_id=self.market_id,
@@ -329,7 +351,8 @@ class AUAsxClient:
                     logger.info(
                         "ASX filings available for %s (%d rows); "
                         "holder extraction available via LLM",
-                        identifier, len(df),
+                        identifier,
+                        len(df),
                     )
             except Exception as exc:
                 logger.debug("ASX filing discovery for holders failed: %s", exc)
@@ -338,6 +361,7 @@ class AUAsxClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_shareholding_extraction
+
                 holders = try_shareholding_extraction(identifier, market_id=self.market_id)
                 if holders:
                     logger.info("ASX holders from PDF shareholding extraction: %d", len(holders))
@@ -369,12 +393,16 @@ class AUAsxClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(with_pct),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(with_pct),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("ASX holder history failed for %s: %s", identifier, exc)
             return pd.DataFrame()
@@ -389,7 +417,6 @@ class AUAsxClient:
         """
         transactions: list[dict[str, Any]] = []
         try:
-            import re
             ticker = identifier.upper().strip()
             url = f"{_MARKIT_BASE}/companies/{ticker}/announcements"
             params = {"count": "50"}
@@ -401,24 +428,33 @@ class AUAsxClient:
                 for item in items:
                     headline = str(item.get("headline", "")).lower()
                     # Filter for director interest notices (Appendix 3Y)
-                    if any(kw in headline for kw in (
-                        "appendix 3y", "director", "interest notice",
-                        "change of director", "3y",
-                    )):
-                        transactions.append({
-                            "insider_name": item.get("headline", "")[:60],
-                            "position": "Director",
-                            "date": item.get("document_date", ""),
-                            "transaction": "Director Interest Change",
-                            "shares": 0,
-                            "value": 0.0,
-                            "source": "asx_announcement",
-                        })
+                    if any(
+                        kw in headline
+                        for kw in (
+                            "appendix 3y",
+                            "director",
+                            "interest notice",
+                            "change of director",
+                            "3y",
+                        )
+                    ):
+                        transactions.append(
+                            {
+                                "insider_name": item.get("headline", "")[:60],
+                                "position": "Director",
+                                "date": item.get("document_date", ""),
+                                "transaction": "Director Interest Change",
+                                "shares": 0,
+                                "value": 0.0,
+                                "source": "asx_announcement",
+                            }
+                        )
 
                 if transactions:
                     logger.info(
                         "ASX insider transactions for %s: %d from announcements",
-                        identifier, len(transactions),
+                        identifier,
+                        len(transactions),
                     )
         except Exception as exc:
             logger.debug("ASX insider transaction search failed for %s: %s", identifier, exc)
@@ -433,11 +469,14 @@ class AUAsxClient:
         """
         try:
             from operator1.clients.filing_discoverer import try_segment_extraction
+
             return try_segment_extraction(identifier, "au_asx")
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).debug(
-                "AUAsxClient segment extraction failed for %s: %s", identifier, exc,
+                "AUAsxClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
             )
             return {"n_segments": 0, "segments": {}, "descriptions": {}}
-

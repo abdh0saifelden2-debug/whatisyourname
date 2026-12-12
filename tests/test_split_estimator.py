@@ -11,10 +11,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture
 def sample_feature_table():
@@ -75,8 +75,8 @@ def sample_feature_table():
 # Missingness Classifier Tests
 # ---------------------------------------------------------------------------
 
-class TestMissingnessClassifier:
 
+class TestMissingnessClassifier:
     def test_classify_returns_types_for_all_vars(self, sample_feature_table):
         from operator1.estimation.missingness_classifier import classify_missingness
 
@@ -124,8 +124,8 @@ class TestMissingnessClassifier:
 # Missing Data Estimator Tests (MAR)
 # ---------------------------------------------------------------------------
 
-class TestMissingDataEstimator:
 
+class TestMissingDataEstimator:
     def test_mice_produces_estimates(self, sample_feature_table):
         from operator1.estimation.missing_data_estimator import estimate_missing_data
 
@@ -156,9 +156,7 @@ class TestMissingDataEstimator:
         df = sample_feature_table
         result = estimate_missing_data(df, ["revenue"])
 
-        actual_count = sum(
-            int(v.notna().sum()) for v in result.estimated_values.values()
-        )
+        actual_count = sum(int(v.notna().sum()) for v in result.estimated_values.values())
         assert result.n_estimated == actual_count
 
 
@@ -166,8 +164,8 @@ class TestMissingDataEstimator:
 # Hidden Data Estimator Tests (MNAR)
 # ---------------------------------------------------------------------------
 
-class TestHiddenDataEstimator:
 
+class TestHiddenDataEstimator:
     def test_heckman_produces_estimates(self, sample_feature_table):
         from operator1.estimation.hidden_data_estimator import estimate_hidden_data
 
@@ -211,16 +209,18 @@ class TestHiddenDataEstimator:
 # Full Pipeline Integration Test
 # ---------------------------------------------------------------------------
 
-class TestSplitEstimationPipeline:
 
+class TestSplitEstimationPipeline:
     def test_run_estimation_with_split_method(self, sample_feature_table):
         from operator1.estimation.estimator import run_estimation
 
         df = sample_feature_table
         variables = ["revenue", "net_income", "short_term_debt", "long_term_debt"]
 
-        result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="split",
+        result_df, _coverage = run_estimation(
+            df,
+            variables=variables,
+            imputer_method="split",
         )
 
         # Should have estimation columns for each variable
@@ -233,15 +233,18 @@ class TestSplitEstimationPipeline:
         from operator1.estimation.estimator import run_estimation
 
         df = sample_feature_table
-        result_df, coverage = run_estimation(
-            df, variables=["free_cash_flow", "net_debt"],
+        _result_df, coverage = run_estimation(
+            df,
+            variables=["free_cash_flow", "net_debt"],
             imputer_method="split",
         )
 
         # Pass 1 should have filled free_cash_flow and net_debt
         # from operating_cash_flow - capex and total_debt - cash
-        assert coverage.pass1_fills.get("free_cash_flow", 0) > 0 or \
-               coverage.pass1_fills.get("net_debt", 0) > 0
+        assert (
+            coverage.pass1_fills.get("free_cash_flow", 0) > 0
+            or coverage.pass1_fills.get("net_debt", 0) > 0
+        )
 
     def test_coverage_improves_after_estimation(self, sample_feature_table):
         from operator1.estimation.estimator import run_estimation
@@ -249,8 +252,10 @@ class TestSplitEstimationPipeline:
         df = sample_feature_table
         variables = ["revenue", "net_income"]
 
-        result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="split",
+        _result_df, coverage = run_estimation(
+            df,
+            variables=variables,
+            imputer_method="split",
         )
 
         for var in variables:
@@ -265,7 +270,9 @@ class TestSplitEstimationPipeline:
 
         df = sample_feature_table
         result_df, _ = run_estimation(
-            df, variables=["short_term_debt"], imputer_method="split",
+            df,
+            variables=["short_term_debt"],
+            imputer_method="split",
         )
 
         assert "short_term_debt_missingness_type" in result_df.columns
@@ -294,8 +301,10 @@ class TestSplitEstimationPipeline:
         from operator1.estimation.estimator import run_estimation
 
         df = sample_feature_table
-        result_df, coverage = run_estimation(
-            df, variables=["revenue"], imputer_method="bayesian_ridge",
+        result_df, _coverage = run_estimation(
+            df,
+            variables=["revenue"],
+            imputer_method="bayesian_ridge",
         )
 
         assert "revenue_final" in result_df.columns

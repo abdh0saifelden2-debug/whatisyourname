@@ -28,10 +28,12 @@ def run_4_1_forecasting(state: PipelineState) -> None:
 
     if not state.extra_vars:
         from operator1.stages.stage3_temporal import _init_extra_vars
+
         _init_extra_vars(state)
 
     try:
         from operator1.models.forecasting import run_forecasting
+
         cache, state.forecast_result = run_forecasting(
             cache,
             extra_variables=state.extra_vars,

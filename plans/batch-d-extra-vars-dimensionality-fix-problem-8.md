@@ -74,31 +74,55 @@ Models consume different classes:
 
 from enum import Enum
 
-class FeatureClass(Enum):
-    TICK = "tick"          # changes daily
-    PERIODIC = "periodic"  # changes at filing frequency
-    STATIC = "static"      # changes rarely
 
-def classify_feature(col_name: str, series: pd.Series, 
-                     filing_frequency: str = "quarterly") -> FeatureClass:
+class FeatureClass(Enum):
+    TICK = "tick"  # changes daily
+    PERIODIC = "periodic"  # changes at filing frequency
+    STATIC = "static"  # changes rarely
+
+
+def classify_feature(
+    col_name: str, series: pd.Series, filing_frequency: str = "quarterly"
+) -> FeatureClass:
     """Classify a feature by its temporal resolution.
-    
+
     Uses two signals:
     1. Name-based heuristics (fast, covers known features)
     2. Variance-based detection (handles unknown features)
     """
     # Name-based classification (covers ~90% of known features)
     TICK_PREFIXES = (
-        "return_", "log_return", "volatility_", "volume", "close", "open",
-        "high", "low", "macd", "rsi", "adx", "obv", "bb_", "sma_",
-        "benchmark_return", "online_change_score", "sentiment_score",
+        "return_",
+        "log_return",
+        "volatility_",
+        "volume",
+        "close",
+        "open",
+        "high",
+        "low",
+        "macd",
+        "rsi",
+        "adx",
+        "obv",
+        "bb_",
+        "sma_",
+        "benchmark_return",
+        "online_change_score",
+        "sentiment_score",
     )
     STATIC_PREFIXES = (
-        "country_conflict", "company_conflict", "sanctions_flag",
-        "fragile_state", "conflict_type", "geo_hhi", "china_revenue",
-        "macro_quadrant", "fuzzy_protection", "fuzzy_sector",
+        "country_conflict",
+        "company_conflict",
+        "sanctions_flag",
+        "fragile_state",
+        "conflict_type",
+        "geo_hhi",
+        "china_revenue",
+        "macro_quadrant",
+        "fuzzy_protection",
+        "fuzzy_sector",
     )
-    
+
     col_lower = col_name.lower()
     if any(col_lower.startswith(p) for p in TICK_PREFIXES):
         return FeatureClass.TICK
@@ -106,9 +130,13 @@ def classify_feature(col_name: str, series: pd.Series,
         return FeatureClass.STATIC
     # Normalized features (_zscore, _percentile, _change) are TICK
     # even if the underlying variable is PERIODIC
-    if col_lower.endswith("_zscore_63d") or col_lower.endswith("_percentile_252d") or col_lower.endswith("_change_21d"):
+    if (
+        col_lower.endswith("_zscore_63d")
+        or col_lower.endswith("_percentile_252d")
+        or col_lower.endswith("_change_21d")
+    ):
         return FeatureClass.TICK
-    
+
     # Variance-based fallback: count distinct values in recent window
     recent = series.tail(63).dropna()
     if len(recent) < 10:
@@ -129,7 +157,7 @@ def build_model_feature_sets(
     filing_frequency: str = "quarterly",
 ) -> dict[str, list[str]]:
     """Build per-model-type feature sets from classified features.
-    
+
     Returns:
         {
             "lstm": [...tick features...],
@@ -173,18 +201,22 @@ After `_init_extra_vars()` and feature selection (sub-stage 3.8), classify and r
 ```python
 def run_3_8_feature_selection(state):
     # ... existing Boruta/PIMP/mRMR ...
-    
+
     # NEW: Classify selected features by temporal resolution
     from operator1.features.feature_classifier import build_model_feature_sets
+
     state.model_feature_sets = build_model_feature_sets(
-        state.cache, state.extra_vars,
-        filing_frequency=state.filing_calendar_result.detected_frequency 
-            if state.filing_calendar_result else "quarterly",
+        state.cache,
+        state.extra_vars,
+        filing_frequency=state.filing_calendar_result.detected_frequency
+        if state.filing_calendar_result
+        else "quarterly",
     )
     logger.info(
         "Feature routing: tick=%d, periodic_norm=%d, static=%d",
         len(state.model_feature_sets.get("lstm", [])),
-        len(state.model_feature_sets.get("tree", [])) - len(state.model_feature_sets.get("lstm", [])),
+        len(state.model_feature_sets.get("tree", []))
+        - len(state.model_feature_sets.get("lstm", [])),
         len([v for v in state.extra_vars if v not in state.model_feature_sets.get("tree", [])]),
     )
 ```
@@ -217,12 +249,13 @@ _normalized_available = set()
 for v in state.extra_vars:
     for suffix in _normalized_suffixes:
         if v.endswith(suffix):
-            base = v[:len(v)-len(suffix)]
+            base = v[: len(v) - len(suffix)]
             _normalized_available.add(base)
 
 # Remove raw periodic features that have normalized versions
 state.extra_vars = [
-    v for v in state.extra_vars
+    v
+    for v in state.extra_vars
     if v not in _normalized_available  # keep if no normalized version
     or any(v.endswith(s) for s in _normalized_suffixes)  # keep normalized
 ]

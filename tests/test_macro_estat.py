@@ -6,7 +6,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroEstat:
@@ -14,10 +13,12 @@ class TestMacroEstat:
 
     def test_import(self):
         from operator1.clients.macro_estat import fetch_macro_estat
+
         assert callable(fetch_macro_estat)
 
     def test_fred_jp_series_defined(self):
         from operator1.clients.macro_estat import _FRED_JP_SERIES
+
         assert "gdp_growth" in _FRED_JP_SERIES
         assert "inflation_rate_yoy" in _FRED_JP_SERIES
         assert "unemployment_rate" in _FRED_JP_SERIES

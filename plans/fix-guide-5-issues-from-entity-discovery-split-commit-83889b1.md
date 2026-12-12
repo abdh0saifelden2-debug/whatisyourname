@@ -31,10 +31,10 @@ The fix guide and `run_backtest_staged.py` describe 1.6a as including "graph ris
 **File 1: `run_backtest_staged.py` line 38**
 ```python
 # BEFORE:
-("1.6a", "Entity Discovery (LLM entities, GLEIF, graph risk, game theory)"),
+(("1.6a", "Entity Discovery (LLM entities, GLEIF, graph risk, game theory)"),)
 
 # AFTER:
-("1.6a", "Entity Discovery (LLM entities, GLEIF corporate structure)"),
+(("1.6a", "Entity Discovery (LLM entities, GLEIF corporate structure)"),)
 ```
 
 **File 2: `plans/fix-guide-split-entity-discovery-into-2-sub-stages.md` lines 18-21**
@@ -72,9 +72,20 @@ _STAGE1_SUBSTAGES = {"1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.6a", "1.6b", "
 
 # AFTER:
 _STAGE1_SUBSTAGES = {
-    "1.1", "1.2", "1.3", "1.4", "1.4a", "1.4b",
-    "1.5", "1.6", "1.6a", "1.6b",
-    "1.7", "1.8", "1.8a", "1.8b",
+    "1.1",
+    "1.2",
+    "1.3",
+    "1.4",
+    "1.4a",
+    "1.4b",
+    "1.5",
+    "1.6",
+    "1.6a",
+    "1.6b",
+    "1.7",
+    "1.8",
+    "1.8a",
+    "1.8b",
 }
 ```
 
@@ -162,13 +173,20 @@ This works in practice because `backtest_runner.py` has argparse defaults and `s
 # BEFORE:
 if stage_id == "1":
     # Stage 1 needs market/company/end-date
-    cmd.extend([
-        "--stage", "1",
-        "--market", market,
-        "--company", company,
-        "--end-date", end_date,
-        "--years", str(years),
-    ])
+    cmd.extend(
+        [
+            "--stage",
+            "1",
+            "--market",
+            market,
+            "--company",
+            company,
+            "--end-date",
+            end_date,
+            "--years",
+            str(years),
+        ]
+    )
 elif stage_id == "3:profile":
     # Stage 3 (profile build)
     cmd.extend(["--stage", "3", "--run-dir", run_dir])
@@ -179,13 +197,20 @@ else:
 # AFTER:
 if stage_id == "1" or stage_id.startswith("1."):
     # Stage 1 (full or sub-stage) needs market/company/end-date
-    cmd.extend([
-        "--stage", stage_id,
-        "--market", market,
-        "--company", company,
-        "--end-date", end_date,
-        "--years", str(years),
-    ])
+    cmd.extend(
+        [
+            "--stage",
+            stage_id,
+            "--market",
+            market,
+            "--company",
+            company,
+            "--end-date",
+            end_date,
+            "--years",
+            str(years),
+        ]
+    )
     if run_dir:
         cmd.extend(["--run-dir", run_dir])
 elif stage_id == "3:profile":

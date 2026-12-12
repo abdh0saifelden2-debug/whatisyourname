@@ -9,10 +9,10 @@ Stage 1.7 "Adaptive Calibration" in the AAPL backtest takes **299.3s** (hitting 
 Triple-nested Python loop with per-window `scipy.stats.spearmanr()` calls:
 
 ```python
-for col in signal_cols:              # ~300 numeric columns
-    for h in horizons:               # 3 horizons (5d, 21d, 63d)
-        for start in range(...):     # ~12 rolling windows (step=rolling_window//4)
-            stats.spearmanr(...)     # ~25ms per call on 126-point windows
+for col in signal_cols:  # ~300 numeric columns
+    for h in horizons:  # 3 horizons (5d, 21d, 63d)
+        for start in range(...):  # ~12 rolling windows (step=rolling_window//4)
+            stats.spearmanr(...)  # ~25ms per call on 126-point windows
 ```
 
 **Math:** `300 * 3 * 12 * 0.025s = 270s` -- matches observed 299.3s almost exactly.
@@ -41,7 +41,7 @@ Spearman correlation = Pearson correlation of ranks. pandas `.rolling().corr()` 
 ```python
 # Instead of:
 for start in range(0, n - window + 1, step):
-    ic, _ = stats.spearmanr(signal[start:start+window], forward[start:start+window])
+    ic, _ = stats.spearmanr(signal[start : start + window], forward[start : start + window])
 
 # Use:
 ranked_signal = signal.rank()
@@ -78,7 +78,7 @@ for col in signal_cols:
             continue
         rolling_ics = []
         for start in range(0, len(aligned) - rolling_window + 1, rolling_window // 4):
-            window = aligned.iloc[start:start + rolling_window]
+            window = aligned.iloc[start : start + rolling_window]
             if len(window) >= min_observations // 2:
                 ic, _ = stats.spearmanr(window["signal"], window["forward"])
                 if not np.isnan(ic):
@@ -112,7 +112,9 @@ for col in signal_cols:
 
         ranked_sig = signal[both_valid].rank()
         ranked_fr = fr[both_valid].rank()
-        rolling_ic = ranked_sig.rolling(rolling_window, min_periods=min_observations // 2).corr(ranked_fr)
+        rolling_ic = ranked_sig.rolling(rolling_window, min_periods=min_observations // 2).corr(
+            ranked_fr
+        )
         rolling_ic = rolling_ic.dropna()
 
         if len(rolling_ic) > 0:

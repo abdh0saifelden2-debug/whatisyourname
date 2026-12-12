@@ -79,17 +79,21 @@ def get_regime_distributions(self) -> dict:
         if len(returns) >= 5:
             arr = np.array(returns)
 
+
 # AFTER:
 def get_regime_distributions(self, variable: str = "return_1d") -> dict:
     for regime, entries in self._regime_weighted_returns.items():
-        filtered = [e["actual"] for e in entries
-                    if isinstance(e, dict) and e.get("variable") == variable]
+        filtered = [
+            e["actual"] for e in entries if isinstance(e, dict) and e.get("variable") == variable
+        ]
         if not filtered:
             # Fallback: use entries where actual is in return-like range
-            filtered = [e["actual"] if isinstance(e, dict) else e
-                        for e in entries
-                        if (isinstance(e, dict) and abs(e.get("actual", 999)) < 1.0)
-                        or (not isinstance(e, dict) and abs(e) < 1.0)]
+            filtered = [
+                e["actual"] if isinstance(e, dict) else e
+                for e in entries
+                if (isinstance(e, dict) and abs(e.get("actual", 999)) < 1.0)
+                or (not isinstance(e, dict) and abs(e) < 1.0)
+            ]
         if len(filtered) >= 5:
             arr = np.array(filtered)
 ```
@@ -105,7 +109,9 @@ if abs(params.get("mean", 0)) > 1.0 or abs(params.get("std", 0)) > 1.0:
     logger.warning(
         "MC: rejecting burn-out override for regime '%s' "
         "(mean=%.2f, std=%.2f -- non-return-scale values detected)",
-        regime, params.get("mean", 0), params.get("std", 0),
+        regime,
+        params.get("mean", 0),
+        params.get("std", 0),
     )
     continue
 ```
@@ -131,8 +137,11 @@ _cash_adequate = (_cash > 0) & (_mcap > 0) & (_cash / _mcap > 0.05)
 # AFTER:
 try:
     from operator1.scoring_weights import get_weight
+
     _cash_ratio_thresh = float(get_weight("survival_thresholds.cash_adequacy_ratio", 0.05))
-    _cash_abs_thresh = float(get_weight("survival_thresholds.cash_adequacy_absolute", 10_000_000_000))
+    _cash_abs_thresh = float(
+        get_weight("survival_thresholds.cash_adequacy_absolute", 10_000_000_000)
+    )
 except Exception:
     _cash_ratio_thresh = 0.05
     _cash_abs_thresh = 10_000_000_000
@@ -205,6 +214,7 @@ t = dict(thresholds or _COMPANY_THRESHOLDS)  # copy to avoid mutating defaults
 if sector:
     try:
         from operator1.scoring_weights import get_weight
+
         _sector_key = sector.lower().replace(" ", "_").replace("&", "and")
         _overrides = get_weight(f"survival_thresholds.sector_overrides.{_sector_key}", {})
         if isinstance(_overrides, dict):
@@ -241,11 +251,13 @@ survival_thresholds:
 ```python
 # L771:
 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-    cache, sector=state.target_profile.get("sector", ""))
+    cache, sector=state.target_profile.get("sector", "")
+)
 
 # L979:
 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-    cache, thresholds=adapted, sector=state.target_profile.get("sector", ""))
+    cache, thresholds=adapted, sector=state.target_profile.get("sector", "")
+)
 ```
 
 **File 4: `main.py`**
@@ -255,11 +267,13 @@ cache["company_survival_mode_flag"] = compute_company_survival_flag(
 ```python
 # L1547:
 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-    cache, sector=target_profile.get("sector", ""))
+    cache, sector=target_profile.get("sector", "")
+)
 
 # L2326: already has freq="Q", add sector
 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-    cache, freq="Q", sector=target_profile.get("sector", ""))
+    cache, freq="Q", sector=target_profile.get("sector", "")
+)
 ```
 
 **File 5: `operator1/stages/stage2_freq_pipeline.py`**
@@ -268,7 +282,8 @@ cache["company_survival_mode_flag"] = compute_company_survival_flag(
 
 ```python
 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-    cache, freq="Q", sector=state.target_profile.get("sector", ""))
+    cache, freq="Q", sector=state.target_profile.get("sector", "")
+)
 ```
 
 ---
@@ -301,18 +316,20 @@ _STATIC_PEERS = {
 
 if len(peers) < 3 and target_ticker in _STATIC_PEERS:
     static = [p for p in _STATIC_PEERS[target_ticker] if p != target_ticker]
-    peers.extend(static[:max(0, 5 - len(peers))])
+    peers.extend(static[: max(0, 5 - len(peers))])
     logger.info("Static peer map fallback: %d peers for %s", len(static), target_ticker)
 
 # Fallback 3: yfinance sector peers
 if len(peers) < 3:
     try:
         import yfinance as yf
+
         sector_obj = yf.Sector(yf.Ticker(target_ticker).info.get("sectorKey", ""))
         if hasattr(sector_obj, "top_companies") and sector_obj.top_companies is not None:
-            yf_peers = [str(t) for t in sector_obj.top_companies.index
-                        if str(t).upper() != target_ticker][:10]
-            peers.extend(yf_peers[:max(0, 5 - len(peers))])
+            yf_peers = [
+                str(t) for t in sector_obj.top_companies.index if str(t).upper() != target_ticker
+            ][:10]
+            peers.extend(yf_peers[: max(0, 5 - len(peers))])
             logger.info("yfinance sector fallback: %d peers", len(yf_peers))
     except Exception as exc:
         logger.debug("yfinance peer fallback failed: %s", exc)

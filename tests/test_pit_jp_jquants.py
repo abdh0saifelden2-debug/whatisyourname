@@ -6,14 +6,14 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestJPJquantsClient:
     """Tests for operator1.clients.jp_jquants_wrapper.JPJquantsClient."""
 
     def test_import(self):
-        from operator1.clients.jp_jquants_wrapper import JPJquantsClient, JPJquantsError
+        from operator1.clients.jp_jquants_wrapper import JPJquantsClient
+
         assert JPJquantsClient is not None
 
     def test_instantiation_without_key(self, tmp_path):
@@ -26,6 +26,7 @@ class TestJPJquantsClient:
     def test_client_class_exists(self, tmp_path):
         """JPJquantsClient is a raw client; market_id is on the adapter."""
         from operator1.clients.jp_jquants_wrapper import JPJquantsClient
+
         client = JPJquantsClient(cache_dir=tmp_path)
         # The raw client doesn't expose market_id -- the adapter does
         assert hasattr(client, "get_profile")
@@ -33,10 +34,11 @@ class TestJPJquantsClient:
 
     def test_v2_column_mappings(self):
         from operator1.clients.jp_jquants_wrapper import (
-            _V2_INCOME_MAP,
             _V2_BALANCE_MAP,
             _V2_CASHFLOW_MAP,
+            _V2_INCOME_MAP,
         )
+
         assert "Sales" in _V2_INCOME_MAP
         assert _V2_INCOME_MAP["Sales"] == "revenue"
         assert "TA" in _V2_BALANCE_MAP

@@ -127,10 +127,20 @@ PERIODS_PER_QUARTER = {"D": 63, "W": 13, "M": 3, "Q": 1, "S": 0.5, "A": 0.25}
 PERIODS_PER_MONTH = {"D": 21, "W": 4.3, "M": 1, "Q": 0.33, "S": 0.17, "A": 0.08}
 
 ANNUALIZATION_FACTOR = {
-    "D": 252, "W": 52, "M": 12, "Q": 4, "S": 2, "A": 1,
+    "D": 252,
+    "W": 52,
+    "M": 12,
+    "Q": 4,
+    "S": 2,
+    "A": 1,
 }
 VOL_ANNUALIZATION = {
-    "D": 252**0.5, "W": 52**0.5, "M": 12**0.5, "Q": 2.0, "S": 2**0.5, "A": 1.0,
+    "D": 252**0.5,
+    "W": 52**0.5,
+    "M": 12**0.5,
+    "Q": 2.0,
+    "S": 2**0.5,
+    "A": 1.0,
 }
 
 # Models that should not run at certain frequencies
@@ -151,6 +161,7 @@ SKIP_AT_FREQ = {
 Then each freq-blind model replaces `252` with:
 ```python
 from operator1.freq_constants import ANNUALIZATION_FACTOR, _get_freq
+
 _ann = ANNUALIZATION_FACTOR.get(_get_freq(), 252)
 ```
 

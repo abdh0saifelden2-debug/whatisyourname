@@ -74,7 +74,9 @@ if mc_result is not None and var_name == "close":
     if _mc_paths is not None and len(_mc_paths) > 100:
         _mc_arr = np.array(_mc_paths)
         _mc_base = last_value if last_value and not math.isnan(last_value) else point
-        _mc_range = (float(np.percentile(_mc_arr, 95)) - float(np.percentile(_mc_arr, 5))) * _mc_base
+        _mc_range = (
+            float(np.percentile(_mc_arr, 95)) - float(np.percentile(_mc_arr, 5))
+        ) * _mc_base
         _max_hw = _mc_range  # MC range is the maximum reasonable uncertainty
         _cur_hw = (upper - lower) / 2.0
         if _cur_hw > _max_hw and _max_hw > 0:

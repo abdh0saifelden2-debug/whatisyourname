@@ -7,24 +7,27 @@ Usage:
 
 Each run processes 50 pages then exits. Re-run to continue.
 """
-import json
+
 import logging
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-    datefmt="%H:%M:%S",
-    stream=sys.stdout,
+from operator1.clients.fuzzy_pdf_parser import (
+    _ocr_extract_segments,
+    _load_ocr_cache,
 )
+
+from operator1.logging_setup import setup_logging
+
+setup_logging()
 logger = logging.getLogger("ocr_batch")
 
 # Handle --reset flag
 if "--reset" in sys.argv:
     import shutil
+
     cache_dir = Path("cache/ocr_pages")
     if cache_dir.exists():
         shutil.rmtree(cache_dir)
@@ -39,12 +42,6 @@ except FileNotFoundError:
     logger.error("PDF not found at %s -- download it first", pdf_path)
     sys.exit(1)
 
-from operator1.clients.fuzzy_pdf_parser import (
-    _ocr_extract_segments,
-    _load_ocr_cache,
-    _ocr_cache_path,
-)
-
 # Check existing cache
 cached = _load_ocr_cache(pdf_bytes)
 n_cached = len(cached.get("page_texts", {}))
@@ -55,9 +52,17 @@ if n_cached:
 
 # UK/IFRS + Unilever segment keywords
 keywords = [
-    "segment", "revenue", "operating profit", "turnover",
-    "beauty", "personal care", "home care", "nutrition",
-    "ice cream", "foods", "refreshment",
+    "segment",
+    "revenue",
+    "operating profit",
+    "turnover",
+    "beauty",
+    "personal care",
+    "home care",
+    "nutrition",
+    "ice cream",
+    "foods",
+    "refreshment",
     "beauty & wellbeing",
 ]
 

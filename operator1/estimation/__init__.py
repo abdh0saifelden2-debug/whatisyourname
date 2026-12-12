@@ -49,11 +49,11 @@ def select_feature_columns(
     for col in df.columns:
         if col in target_vars:
             continue
-        if col.startswith("is_missing_") or col.startswith("invalid_math_"):
+        if col.startswith(("is_missing_", "invalid_math_")):
             continue
-        if col.endswith("_source") or col.endswith("_confidence"):
+        if col.endswith(("_source", "_confidence")):
             continue
-        if col.endswith("_observed") or col.endswith("_estimated"):
+        if col.endswith(("_observed", "_estimated")):
             continue
         if col.endswith("_missingness_type"):
             continue

@@ -13,16 +13,14 @@ Tests the profile JSON builder and report generator:
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -39,43 +37,54 @@ def _make_cache(days: int = 250, *, seed: int = 42) -> pd.DataFrame:
     idx = _make_daily_index(days)
     mid = days // 2
 
-    returns = np.concatenate([
-        np.random.randn(mid) * 0.005 + 0.001,
-        np.random.randn(days - mid) * 0.03 - 0.002,
-    ])
+    returns = np.concatenate(
+        [
+            np.random.randn(mid) * 0.005 + 0.001,
+            np.random.randn(days - mid) * 0.03 - 0.002,
+        ]
+    )
     close = 100 + np.cumsum(returns * 100)
 
-    regime_labels = np.concatenate([
-        np.full(mid, "bull"),
-        np.full(days - mid, "bear"),
-    ])
+    regime_labels = np.concatenate(
+        [
+            np.full(mid, "bull"),
+            np.full(days - mid, "bear"),
+        ]
+    )
 
-    return pd.DataFrame({
-        "close": close,
-        "open": close + np.random.randn(days) * 0.5,
-        "high": close + np.abs(np.random.randn(days)) * 1.0,
-        "low": close - np.abs(np.random.randn(days)) * 1.0,
-        "return_1d": returns,
-        "volatility_21d": np.abs(np.random.randn(days)) * 0.15,
-        "regime_label": regime_labels,
-        "structural_break": np.where(np.random.rand(days) > 0.95, 1, 0),
-        "company_survival_mode_flag": np.where(
-            np.arange(days) > mid, 1, 0,
-        ),
-        "country_survival_mode_flag": np.zeros(days, dtype=int),
-        "country_protected_flag": np.zeros(days, dtype=int),
-        "survival_regime": np.where(
-            np.arange(days) > mid, "company_survival", "normal",
-        ),
-        "hierarchy_tier1_weight": np.full(days, 0.35),
-        "hierarchy_tier2_weight": np.full(days, 0.25),
-        "hierarchy_tier3_weight": np.full(days, 0.20),
-        "hierarchy_tier4_weight": np.full(days, 0.12),
-        "hierarchy_tier5_weight": np.full(days, 0.08),
-        "vanity_percentage": np.clip(np.random.randn(days) * 5 + 3, 0, 100),
-        "current_ratio": 1.5 + np.random.randn(days) * 0.2,
-        "debt_to_equity_abs": 1.0 + np.random.randn(days) * 0.3,
-    }, index=idx)
+    return pd.DataFrame(
+        {
+            "close": close,
+            "open": close + np.random.randn(days) * 0.5,
+            "high": close + np.abs(np.random.randn(days)) * 1.0,
+            "low": close - np.abs(np.random.randn(days)) * 1.0,
+            "return_1d": returns,
+            "volatility_21d": np.abs(np.random.randn(days)) * 0.15,
+            "regime_label": regime_labels,
+            "structural_break": np.where(np.random.rand(days) > 0.95, 1, 0),
+            "company_survival_mode_flag": np.where(
+                np.arange(days) > mid,
+                1,
+                0,
+            ),
+            "country_survival_mode_flag": np.zeros(days, dtype=int),
+            "country_protected_flag": np.zeros(days, dtype=int),
+            "survival_regime": np.where(
+                np.arange(days) > mid,
+                "company_survival",
+                "normal",
+            ),
+            "hierarchy_tier1_weight": np.full(days, 0.35),
+            "hierarchy_tier2_weight": np.full(days, 0.25),
+            "hierarchy_tier3_weight": np.full(days, 0.20),
+            "hierarchy_tier4_weight": np.full(days, 0.12),
+            "hierarchy_tier5_weight": np.full(days, 0.08),
+            "vanity_percentage": np.clip(np.random.randn(days) * 5 + 3, 0, 100),
+            "current_ratio": 1.5 + np.random.randn(days) * 0.2,
+            "debt_to_equity_abs": 1.0 + np.random.randn(days) * 0.3,
+        },
+        index=idx,
+    )
 
 
 def _make_verified_target() -> dict:
@@ -235,12 +244,27 @@ class TestProfileBuilder(unittest.TestCase):
         profile = self._build()
         # Core sections that must always be present
         required_keys = {
-            "meta", "identity", "survival", "vanity",
-            "linked_entities", "regimes", "predictions",
-            "monte_carlo", "model_metrics", "data_quality",
-            "estimation", "failed_modules", "filters",
-            "graph_risk", "game_theory", "fuzzy_protection", "pid_controller",
-            "financial_health", "sentiment", "peer_ranking", "macro_quadrant",
+            "meta",
+            "identity",
+            "survival",
+            "vanity",
+            "linked_entities",
+            "regimes",
+            "predictions",
+            "monte_carlo",
+            "model_metrics",
+            "data_quality",
+            "estimation",
+            "failed_modules",
+            "filters",
+            "graph_risk",
+            "game_theory",
+            "fuzzy_protection",
+            "pid_controller",
+            "financial_health",
+            "sentiment",
+            "peer_ranking",
+            "macro_quadrant",
         }
         # Profile may contain additional keys from extended models,
         # canonical translation, or pipeline enrichment -- that's fine.
@@ -385,8 +409,11 @@ class TestReportGenerator(unittest.TestCase):
                 "survival_regime": "normal",
                 "regime_distribution_pct": {"normal": 0.8, "company_survival": 0.2},
                 "hierarchy_weights": {
-                    "tier1": 0.35, "tier2": 0.25, "tier3": 0.20,
-                    "tier4": 0.12, "tier5": 0.08,
+                    "tier1": 0.35,
+                    "tier2": 0.25,
+                    "tier3": 0.20,
+                    "tier4": 0.12,
+                    "tier5": 0.08,
                 },
             },
             "vanity": {
@@ -410,13 +437,15 @@ class TestReportGenerator(unittest.TestCase):
             "predictions": {
                 "available": True,
                 "horizons": {
-                    "1d": [{
-                        "variable": "close",
-                        "point_forecast": 155.0,
-                        "lower_ci": 150.0,
-                        "upper_ci": 160.0,
-                        "confidence": 0.8,
-                    }],
+                    "1d": [
+                        {
+                            "variable": "close",
+                            "point_forecast": 155.0,
+                            "lower_ci": 150.0,
+                            "upper_ci": 160.0,
+                            "confidence": 0.8,
+                        }
+                    ],
                 },
                 "technical_alpha": {"next_day_low": 149.5, "mask_applied": True},
                 "ensemble_weights": {"kalman": 0.6, "baseline": 0.4},
@@ -579,9 +608,7 @@ class TestReportGenerator(unittest.TestCase):
         from operator1.report.report_generator import generate_report
 
         mock_gemini = MagicMock()
-        mock_gemini.generate_report.return_value = (
-            "# Report\n\nSome analysis without limitations."
-        )
+        mock_gemini.generate_report.return_value = "# Report\n\nSome analysis without limitations."
 
         result = generate_report(
             self.profile,
@@ -600,7 +627,8 @@ class TestReportGenerator(unittest.TestCase):
 
         # Should generate at least one chart if matplotlib is available
         try:
-            import matplotlib
+            import matplotlib  # noqa: F401
+
             self.assertTrue(len(paths) > 0, "Expected at least one chart")
             for p in paths:
                 self.assertTrue(Path(p).exists(), f"Chart not found: {p}")
@@ -724,6 +752,7 @@ class TestHelpers(unittest.TestCase):
 
     def test_safe_float_nan(self) -> None:
         from operator1.report.profile_builder import _safe_float
+
         self.assertIsNone(_safe_float(float("nan")))
         self.assertIsNone(_safe_float(float("inf")))
         self.assertIsNone(_safe_float(None))
@@ -732,6 +761,7 @@ class TestHelpers(unittest.TestCase):
 
     def test_safe_str(self) -> None:
         from operator1.report.profile_builder import _safe_str
+
         self.assertIsNone(_safe_str(None))
         self.assertIsNone(_safe_str(float("nan")))
         self.assertEqual(_safe_str("hello"), "hello")

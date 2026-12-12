@@ -21,8 +21,7 @@ Output columns:
 from __future__ import annotations
 
 import logging
-import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -105,6 +104,7 @@ _DEFAULT_DEMAND = {
 @dataclass
 class BuyingPowerResult:
     """Result container for market buying power analysis."""
+
     available: bool = False
     buying_power_index: float = 50.0
     sector_demand_momentum: float = 0.0
@@ -138,7 +138,6 @@ def _compute_pce_momentum(macro_data: dict | None) -> tuple[float | None, float]
         gdp_clean = gdp.dropna()
         if len(gdp_clean) >= 2:
             latest = float(gdp_clean.iloc[-1])
-            prev = float(gdp_clean.iloc[-2])
             # GDP growth -> spending momentum (positive GDP = positive spending)
             momentum = np.clip(latest / 100.0, -1.0, 1.0) if abs(latest) < 50 else 0.0
             return latest, momentum
@@ -353,9 +352,10 @@ def compute_market_buying_power(
         )
 
         logger.info(
-            "Market buying power: index=%.0f, momentum=%+.3f, "
-            "demand_risk=%s, trend=%s",
-            bpi, sector_demand, result.demand_risk_flag,
+            "Market buying power: index=%.0f, momentum=%+.3f, demand_risk=%s, trend=%s",
+            bpi,
+            sector_demand,
+            result.demand_risk_flag,
             result.consumer_confidence_trend,
         )
 

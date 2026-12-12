@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -28,6 +26,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Classification result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class MissingnessClassification:
@@ -82,7 +81,7 @@ def _compute_peer_coverage(
     coverage: dict[str, float] = {}
     n = len(df)
     if n == 0:
-        return {v: 0.0 for v in variables}
+        return dict.fromkeys(variables, 0.0)
     for var in variables:
         if var in df.columns:
             coverage[var] = float(df[var].notna().sum() / n)
@@ -102,9 +101,15 @@ def _detect_reporting_disappearance(
     """
     is_null = series.isna()
     # Count non-null values in rolling window ending at previous row
-    prior_observed = series.notna().shift(1).rolling(
-        window=lookback, min_periods=1,
-    ).sum()
+    prior_observed = (
+        series.notna()
+        .shift(1)
+        .rolling(
+            window=lookback,
+            min_periods=1,
+        )
+        .sum()
+    )
     # Disappearance: currently null but was observed in most prior periods
     threshold = max(1, lookback * 0.5)
     return is_null & (prior_observed >= threshold)
@@ -207,7 +212,9 @@ def classify_missingness(
             conf[is_missing] = 0.7
             logger.debug(
                 "%s: coverage=%.2f < %.2f -- classifying as MCAR",
-                var, cov, _PEER_COVERAGE_LOW,
+                var,
+                cov,
+                _PEER_COVERAGE_LOW,
             )
 
         # --- Rule 2: High coverage but this entity missing -> MNAR ---
@@ -241,21 +248,16 @@ def classify_missingness(
         # Summary
         counts = types.value_counts().to_dict()
         result.summary[var] = {
-            k: int(counts.get(k, 0))
-            for k in ("observed", "mar", "mcar", "mnar")
+            k: int(counts.get(k, 0)) for k in ("observed", "mar", "mcar", "mnar")
         }
 
-    n_mnar_total = sum(
-        s.get("mnar", 0) for s in result.summary.values()
-    )
-    n_mar_total = sum(
-        s.get("mar", 0) + s.get("mcar", 0)
-        for s in result.summary.values()
-    )
+    n_mnar_total = sum(s.get("mnar", 0) for s in result.summary.values())
+    n_mar_total = sum(s.get("mar", 0) + s.get("mcar", 0) for s in result.summary.values())
     logger.info(
-        "Missingness classification: %d MAR/MCAR cells, %d MNAR cells "
-        "across %d variables",
-        n_mar_total, n_mnar_total, len(variables),
+        "Missingness classification: %d MAR/MCAR cells, %d MNAR cells across %d variables",
+        n_mar_total,
+        n_mnar_total,
+        len(variables),
     )
 
     return result

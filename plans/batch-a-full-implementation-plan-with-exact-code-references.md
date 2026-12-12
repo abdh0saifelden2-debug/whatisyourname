@@ -204,6 +204,7 @@ Also wire in [`backtest_runner.py`](backtest_runner.py) at equivalent location (
 - Line 97: Replace `t = dict(thresholds or _COMPANY_THRESHOLDS)` with:
   ```python
   from operator1.analysis.threshold_registry import get_registry
+
   t = dict(thresholds or get_registry().survival_dict)
   ```
 - Line 322 (`compute_survival_probability`): Same change
@@ -213,6 +214,7 @@ Also wire in [`backtest_runner.py`](backtest_runner.py) at equivalent location (
 - Line 915: Replace `survival_thresholds = DEFAULT_SURVIVAL_THRESHOLDS` with:
   ```python
   from operator1.analysis.threshold_registry import get_registry
+
   survival_thresholds = get_registry().mc_dict
   ```
 - Line 1373 (multivariate MC): Same change
@@ -222,6 +224,7 @@ Also wire in [`backtest_runner.py`](backtest_runner.py) at equivalent location (
 - Line 458-463: Replace `_load_company_thresholds()` / hardcoded fallback with:
   ```python
   from operator1.analysis.threshold_registry import get_registry
+
   thresholds = get_registry().survival_dict
   ```
 
@@ -229,6 +232,7 @@ Also wire in [`backtest_runner.py`](backtest_runner.py) at equivalent location (
 - Lines 169-183: Remove `get_sector_aware_thresholds()` call, replace with:
   ```python
   from operator1.analysis.threshold_registry import get_registry
+
   _mc_thresholds = get_registry().mc_dict
   ```
 

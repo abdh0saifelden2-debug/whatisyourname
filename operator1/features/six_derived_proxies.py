@@ -48,8 +48,10 @@ Top-level entry point:
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from dataclasses import dataclass, field
+import warnings
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -66,6 +68,7 @@ _SWISS_TAX_RATE = 0.15
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class SixProxyResult:
@@ -155,6 +158,7 @@ def _estimate_payout_ratio(
 # Improvement 2: Date-based precise CAGR
 # ---------------------------------------------------------------------------
 
+
 def _precise_cagr(dividends: pd.Series, max_years: int | None = None) -> float:
     """Compute CAGR using actual date difference for the exponent.
 
@@ -179,7 +183,7 @@ def _precise_cagr(dividends: pd.Series, max_years: int | None = None) -> float:
             return 0.0
 
     first_date = series.index[-1]  # oldest
-    last_date = series.index[0]    # newest
+    last_date = series.index[0]  # newest
     years_elapsed = (last_date - first_date).days / 365.25
 
     first_val = float(series.iloc[-1])
@@ -195,6 +199,7 @@ def _precise_cagr(dividends: pd.Series, max_years: int | None = None) -> float:
 # Improvement 3: Buyback yield from shares outstanding delta
 # ---------------------------------------------------------------------------
 
+
 def _compute_buyback_yield_from_notices(
     profile: dict[str, Any],
     avg_price: float,
@@ -206,7 +211,9 @@ def _compute_buyback_yield_from_notices(
     """
     try:
         from operator1.clients.ch_six import (
-            _six_search_notices, _six_get_notice_text, _parse_shares_outstanding,
+            _parse_shares_outstanding,
+            _six_get_notice_text,
+            _six_search_notices,
         )
 
         isin = profile.get("isin", "")
@@ -216,10 +223,17 @@ def _compute_buyback_yield_from_notices(
 
         notices = _six_search_notices(isin=isin, years=3, notice_types="M")
         capital_actions = [
-            n for n in notices
-            if any(kw in (n.get("title", "") or "").lower()
-                   for kw in ("kapitalvernichtung", "capital destruction",
-                              "kapitalherabsetzung", "capital reduction"))
+            n
+            for n in notices
+            if any(
+                kw in (n.get("title", "") or "").lower()
+                for kw in (
+                    "kapitalvernichtung",
+                    "capital destruction",
+                    "kapitalherabsetzung",
+                    "capital reduction",
+                )
+            )
         ]
 
         if not capital_actions:
@@ -262,6 +276,7 @@ def _compute_buyback_yield_from_notices(
         oldest_date = shares_timeline[-1][0]
         if len(newest_date) == 8 and len(oldest_date) == 8:
             from datetime import date as dt_date
+
             d1 = dt_date(int(oldest_date[:4]), int(oldest_date[4:6]), int(oldest_date[6:8]))
             d2 = dt_date(int(newest_date[:4]), int(newest_date[4:6]), int(newest_date[6:8]))
             years = max((d2 - d1).days / 365.25, 0.5)
@@ -321,6 +336,7 @@ def _calibrated_score(value: float, metric: str, invert: bool = False) -> float:
 # Improvement 5: Exponentially weighted dividend stability
 # ---------------------------------------------------------------------------
 
+
 def _exponential_stability(dividends: pd.Series, halflife_years: float = 5.0) -> float:
     """Compute dividend stability with exponential recency weighting.
 
@@ -330,7 +346,7 @@ def _exponential_stability(dividends: pd.Series, halflife_years: float = 5.0) ->
     if len(dividends) < 3:
         return 0.5  # insufficient data
 
-    growth_rates = dividends.sort_index().pct_change().dropna()
+    growth_rates = dividends.sort_index().pct_change(fill_method=None).dropna()
     if growth_rates.empty:
         return 0.5
 
@@ -361,6 +377,7 @@ def _exponential_stability(dividends: pd.Series, halflife_years: float = 5.0) ->
 # ---------------------------------------------------------------------------
 # Improvement 6: Implied earnings from dividend + buyback
 # ---------------------------------------------------------------------------
+
 
 def _compute_implied_earnings(
     total_dividends: float,
@@ -397,6 +414,7 @@ def _compute_implied_earnings(
 # Improvement 7: Book equity floor from capital structure
 # ---------------------------------------------------------------------------
 
+
 def _compute_book_equity_floor(profile: dict[str, Any]) -> dict[str, float]:
     """Compute book equity floor from SIX capital structure data.
 
@@ -414,17 +432,13 @@ def _compute_book_equity_floor(profile: dict[str, Any]) -> dict[str, float]:
 
     # Method 1: From capital_structure API
     if reported_capital:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             results["book_equity_floor"] = float(reported_capital)
-        except (TypeError, ValueError):
-            pass
 
     # Method 2: From nominal_value * shares (fallback)
     if "book_equity_floor" not in results and shares and nominal:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             results["book_equity_floor"] = float(shares) * float(nominal)
-        except (TypeError, ValueError):
-            pass
 
     return results
 
@@ -432,6 +446,7 @@ def _compute_book_equity_floor(profile: dict[str, Any]) -> dict[str, float]:
 # ---------------------------------------------------------------------------
 # Improvement 8: Dilution risk from conditional capital
 # ---------------------------------------------------------------------------
+
 
 def _compute_dilution_risk(profile: dict[str, Any]) -> tuple[float, float]:
     """Compute dilution risk from conditional/reported capital ratio.
@@ -503,10 +518,12 @@ def _compute_dilution_risk(profile: dict[str, Any]) -> tuple[float, float]:
 # Dividend series extraction
 # ---------------------------------------------------------------------------
 
+
 def _get_dividend_series_from_profile(profile: dict) -> pd.Series:
     """Extract dividend amounts as a Series from the SIX API."""
     try:
         from operator1.clients.ch_six import _fetch_share_detail_list
+
         valor_id = profile.get("valor_id", "")
         if not valor_id:
             return pd.Series(dtype=float)
@@ -522,10 +539,12 @@ def _get_dividend_series_from_profile(profile: dict) -> pd.Series:
             if val and ex_date:
                 date_str = str(ex_date)
                 if len(date_str) == 8:
-                    records.append({
-                        "date": pd.Timestamp(f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"),
-                        "dividend": float(val),
-                    })
+                    records.append(
+                        {
+                            "date": pd.Timestamp(f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}"),
+                            "dividend": float(val),
+                        }
+                    )
 
         if not records:
             return pd.Series(dtype=float)
@@ -541,6 +560,7 @@ def _get_dividend_series_from_profile(profile: dict) -> pd.Series:
 # ---------------------------------------------------------------------------
 # Liquidity proxies (works with short close data)
 # ---------------------------------------------------------------------------
+
 
 def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
     """Compute Amihud illiquidity ratio from close+volume data.
@@ -560,7 +580,7 @@ def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
     if valid.sum() < 5:
         return results
 
-    returns = close.pct_change().abs()
+    returns = close.pct_change(fill_method=None).abs()
     dollar_volume = close * volume
     safe_dv = dollar_volume.replace(0, np.nan)
     amihud = returns / safe_dv
@@ -574,7 +594,9 @@ def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
     results["six_proxy_amihud_confidence"] = conf
 
     # Liquidity score: calibrated against Swiss market benchmarks
-    latest_amihud = float(amihud_scaled.dropna().iloc[-1]) if not amihud_scaled.dropna().empty else 0.0
+    latest_amihud = (
+        float(amihud_scaled.dropna().iloc[-1]) if not amihud_scaled.dropna().empty else 0.0
+    )
     liq_score_val = _calibrated_score(latest_amihud, "amihud_illiquidity", invert=True)
     results["six_proxy_liquidity_score"] = pd.Series(liq_score_val, index=cache.index, dtype=float)
 
@@ -585,12 +607,14 @@ def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
 # Insider transaction proxies
 # ---------------------------------------------------------------------------
 
+
 def _compute_insider_proxies(profile: dict[str, Any]) -> dict[str, float]:
     """Compute insider confidence score from SIX management transactions."""
     results: dict[str, float] = {}
 
     try:
         import requests
+
         isin = profile.get("isin", "")
         if not isin:
             return results
@@ -641,23 +665,39 @@ def _compute_insider_proxies(profile: dict[str, Any]) -> dict[str, float]:
 # Confidence tagging helper
 # ---------------------------------------------------------------------------
 
+
 def _set_with_confidence(
     cache: pd.DataFrame,
     col_name: str,
     value: pd.Series | float,
     confidence: float,
 ) -> None:
-    """Set a proxy column and its companion confidence column."""
-    if isinstance(value, (int, float)):
-        cache[col_name] = pd.Series(value, index=cache.index, dtype=float)
-    else:
-        cache[col_name] = value
-    cache[f"{col_name}_confidence"] = pd.Series(confidence, index=cache.index, dtype=float)
+    """Set a proxy column and its companion confidence column.
+
+    Two `cache[col] = ...` writes per call, and this runs for each of the six
+    proxies, so the frame passes through intermediate fragmentation states while
+    being built and pandas warns on each. The cost is real but already paid once:
+    the caller in `main.py` defragments after both this module and
+    `seed_canonical_columns` have finished, and downstream use then raises zero
+    warnings (measured).
+
+    The warning is suppressed here, narrowly, because leaving it on fires on
+    every call and trains log readers to ignore `PerformanceWarning` -- the same
+    class that would flag a genuine new slowdown.
+    """
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=pd.errors.PerformanceWarning)
+        if isinstance(value, (int, float)):
+            cache[col_name] = pd.Series(value, index=cache.index, dtype=float)
+        else:
+            cache[col_name] = value
+        cache[f"{col_name}_confidence"] = pd.Series(confidence, index=cache.index, dtype=float)
 
 
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def compute_six_proxies(
     cache: pd.DataFrame,
@@ -695,8 +735,10 @@ def compute_six_proxies(
         if js_ratios:
             # Use shrunk ratios for all downstream DuPont decomposition
             _set_with_confidence(
-                cache, "six_proxy_js_shrinkage_applied",
-                1.0, 0.85,
+                cache,
+                "six_proxy_js_shrinkage_applied",
+                1.0,
+                0.85,
             )
             n_proxies += 1
 
@@ -707,16 +749,20 @@ def compute_six_proxies(
         if adhoc_financials:
             for adhoc_key, adhoc_val in adhoc_financials.items():
                 _set_with_confidence(
-                    cache, f"six_proxy_adhoc_{adhoc_key}",
-                    adhoc_val, 0.95,  # high confidence: actual reported numbers
+                    cache,
+                    f"six_proxy_adhoc_{adhoc_key}",
+                    adhoc_val,
+                    0.95,  # high confidence: actual reported numbers
                 )
             # If we got net_income from ad-hoc, use it as best earnings
             if "net_income" in adhoc_financials:
                 result.kalman_earnings = adhoc_financials["net_income"]
                 result.kalman_earnings_std = 0  # zero uncertainty: hard data
                 _set_with_confidence(
-                    cache, "six_proxy_kalman_earnings",
-                    adhoc_financials["net_income"], 0.95,
+                    cache,
+                    "six_proxy_kalman_earnings",
+                    adhoc_financials["net_income"],
+                    0.95,
                 )
                 logger.info(
                     "Ad-hoc net_income overrides proxy: %.0f",
@@ -757,12 +803,14 @@ def compute_six_proxies(
                         result.dividend_cagr_5y = result.pelt_regime_cagr
                         logger.debug(
                             "PELT override: cagr_5y=%.3f (regime-aware, %d regimes)",
-                            result.pelt_regime_cagr, result.pelt_n_regimes,
+                            result.pelt_regime_cagr,
+                            result.pelt_n_regimes,
                         )
 
             # --- v5: Two-Factor UKF for joint earnings + payout ---
-            ukf_eps, ukf_payout, ukf_stds = _ukf_two_factor_earnings(
-                dividends, payout_prior=payout_ratio,
+            ukf_eps, ukf_payout, _ukf_stds = _ukf_two_factor_earnings(
+                dividends,
+                payout_prior=payout_ratio,
             )
             if not ukf_eps.empty and ukf_eps.notna().any():
                 latest_ukf_eps = float(ukf_eps.iloc[0])
@@ -775,12 +823,14 @@ def compute_six_proxies(
                     result.estimated_payout_ratio = round(latest_ukf_payout, 4)
                     logger.debug(
                         "UKF payout: %.3f (company-specific, replaces sector %.3f)",
-                        latest_ukf_payout, _estimate_payout_ratio(sector, index_memberships),
+                        latest_ukf_payout,
+                        _estimate_payout_ratio(sector, index_memberships),
                     )
 
             # --- v4: Kalman filter for optimal earnings estimation ---
             kalman_eps, kalman_stds = _kalman_earnings_estimate(
-                dividends, payout_prior=payout_ratio,
+                dividends,
+                payout_prior=payout_ratio,
             )
             if not kalman_eps.empty and kalman_eps.notna().any():
                 latest_kalman = float(kalman_eps.iloc[0])
@@ -793,15 +843,19 @@ def compute_six_proxies(
                     cv = latest_std / max(latest_kalman, _EPS)
                     kalman_conf = max(0.50, min(0.90, 0.90 - cv))
                     _set_with_confidence(
-                        cache, "six_proxy_kalman_earnings",
-                        result.kalman_earnings, kalman_conf,
+                        cache,
+                        "six_proxy_kalman_earnings",
+                        result.kalman_earnings,
+                        kalman_conf,
                     )
                     n_proxies += 1
 
             # --- v6: Jackknife bias correction on Kalman (Tukey 1958) ---
             if result.kalman_earnings and result.kalman_earnings > 0 and shares:
                 jk_eps, jk_se = _jackknife_bias_correction(
-                    dividends, _kalman_earnings_estimate, payout_prior=payout_ratio,
+                    dividends,
+                    _kalman_earnings_estimate,
+                    payout_prior=payout_ratio,
                 )
                 if jk_eps > 0:
                     jk_ni = jk_eps * float(shares)
@@ -811,20 +865,26 @@ def compute_six_proxies(
                         result.kalman_earnings = jk_ni
                         result.kalman_earnings_std = jk_se * float(shares)
                         _set_with_confidence(
-                            cache, "six_proxy_kalman_earnings",
-                            jk_ni, 0.85,
+                            cache,
+                            "six_proxy_kalman_earnings",
+                            jk_ni,
+                            0.85,
                         )
                         logger.debug(
                             "Jackknife corrected: %.0f -> %.0f (bias=%.1f%%)",
-                            jk_ni + (jk_ni - result.kalman_earnings), jk_ni, bias_pct,
+                            jk_ni + (jk_ni - result.kalman_earnings),
+                            jk_ni,
+                            bias_pct,
                         )
 
             # --- v6: Dividend entropy (Shannon 1948) ---
             entropy_result = _dividend_entropy(dividends)
             if entropy_result:
                 _set_with_confidence(
-                    cache, "six_proxy_div_entropy",
-                    entropy_result.get("normalized_entropy", 0.5), 0.90,
+                    cache,
+                    "six_proxy_div_entropy",
+                    entropy_result.get("normalized_entropy", 0.5),
+                    0.90,
                 )
                 n_proxies += 1
 
@@ -832,12 +892,16 @@ def compute_six_proxies(
             tda_result = _tda_dividend_topology(dividends)
             if tda_result.get("available"):
                 _set_with_confidence(
-                    cache, "six_proxy_tda_monotonicity",
-                    tda_result.get("monotonicity_score", 0.5), 0.70,
+                    cache,
+                    "six_proxy_tda_monotonicity",
+                    tda_result.get("monotonicity_score", 0.5),
+                    0.70,
                 )
                 _set_with_confidence(
-                    cache, "six_proxy_tda_betti1",
-                    float(tda_result.get("betti_1", 0)), 0.70,
+                    cache,
+                    "six_proxy_tda_betti1",
+                    float(tda_result.get("betti_1", 0)),
+                    0.70,
                 )
                 n_proxies += 2
 
@@ -892,22 +956,33 @@ def compute_six_proxies(
         if result.dividend_yield is not None:
             result.total_shareholder_return = result.dividend_yield + buyback_yield
             _set_with_confidence(
-                cache, "six_proxy_total_shareholder_return",
-                result.total_shareholder_return, 0.85,
+                cache,
+                "six_proxy_total_shareholder_return",
+                result.total_shareholder_return,
+                0.85,
             )
             n_proxies += 1
 
         # --- Capital action count ---
         try:
             from operator1.clients.ch_six import _six_search_notices
+
             isin = profile.get("isin", "")
             if isin:
                 notices = _six_search_notices(isin=isin, years=2, notice_types="M")
                 capital_actions = [
-                    n for n in notices
-                    if any(kw in (n.get("title", "") or "").lower()
-                           for kw in ("kapitalvernichtung", "capital destruction",
-                                      "kapitalherabsetzung", "ruckkauf", "buyback"))
+                    n
+                    for n in notices
+                    if any(
+                        kw in (n.get("title", "") or "").lower()
+                        for kw in (
+                            "kapitalvernichtung",
+                            "capital destruction",
+                            "kapitalherabsetzung",
+                            "ruckkauf",
+                            "buyback",
+                        )
+                    )
                 ]
                 result.capital_action_count = len(capital_actions)
         except Exception:
@@ -948,7 +1023,10 @@ def compute_six_proxies(
                 _set_with_confidence(cache, "six_proxy_implied_pe", best_pe, best_earnings_conf)
                 n_proxies += 1
                 _set_with_confidence(
-                    cache, "six_proxy_implied_earnings_yield", best_ey, best_earnings_conf,
+                    cache,
+                    "six_proxy_implied_earnings_yield",
+                    best_ey,
+                    best_earnings_conf,
                 )
                 n_proxies += 1
 
@@ -965,7 +1043,8 @@ def compute_six_proxies(
                         result.estimated_payout_ratio = round(revealed_payout, 4)
                         logger.debug(
                             "SIX payout ratio refined: sector=%.0f%% -> revealed=%.1f%%",
-                            payout_ratio * 100, revealed_payout * 100,
+                            payout_ratio * 100,
+                            revealed_payout * 100,
                         )
 
         # === v5: EBO REVERSE-ENGINEERED EARNINGS ===
@@ -996,18 +1075,23 @@ def compute_six_proxies(
                         blended_pe = result.implied_pe * 0.65 + ebo_pe * 0.35
                         result.implied_pe = blended_pe
                         _set_with_confidence(
-                            cache, "six_proxy_implied_pe", blended_pe,
+                            cache,
+                            "six_proxy_implied_pe",
+                            blended_pe,
                             min(0.92, ebo_conf + 0.10),  # boost confidence
                         )
                         logger.debug(
                             "EBO confirms Kalman (div=%.1f%%): blend=%.2f",
-                            pe_divergence * 100, blended_pe,
+                            pe_divergence * 100,
+                            blended_pe,
                         )
                     else:
                         # EBO disagrees -- keep Kalman, log the divergence
                         logger.debug(
                             "EBO diverges from Kalman (%.1f%%): Kalman=%.2f, EBO=%.2f -- keeping Kalman",
-                            pe_divergence * 100, result.implied_pe, ebo_pe,
+                            pe_divergence * 100,
+                            result.implied_pe,
+                            ebo_pe,
                         )
 
         # === v5: CROSS-SECTIONAL PE REGRESSION ===
@@ -1034,12 +1118,15 @@ def compute_six_proxies(
                         nudged_pe = result.implied_pe * 0.85 + cs_pe * 0.15
                         result.implied_pe = nudged_pe
                         _set_with_confidence(
-                            cache, "six_proxy_implied_pe", nudged_pe,
+                            cache,
+                            "six_proxy_implied_pe",
+                            nudged_pe,
                             max(cs_conf, 0.85),
                         )
                         logger.debug(
                             "CS confirms Kalman (div=%.1f%%): nudge=%.2f",
-                            cs_divergence * 100, nudged_pe,
+                            cs_divergence * 100,
+                            nudged_pe,
                         )
 
         # === v4: MONTE CARLO UNCERTAINTY PROPAGATION ===
@@ -1059,12 +1146,16 @@ def compute_six_proxies(
                     result.mc_implied_pe_p5 = pe_ci.get("p5")
                     result.mc_implied_pe_p95 = pe_ci.get("p95")
                     _set_with_confidence(
-                        cache, "six_proxy_implied_pe_p5",
-                        pe_ci.get("p5", 0), 0.85,
+                        cache,
+                        "six_proxy_implied_pe_p5",
+                        pe_ci.get("p5", 0),
+                        0.85,
                     )
                     _set_with_confidence(
-                        cache, "six_proxy_implied_pe_p95",
-                        pe_ci.get("p95", 0), 0.85,
+                        cache,
+                        "six_proxy_implied_pe_p95",
+                        pe_ci.get("p95", 0),
+                        0.85,
                     )
                     n_proxies += 2
 
@@ -1072,12 +1163,16 @@ def compute_six_proxies(
                 for mc_key, mc_vals in mc_results.items():
                     if mc_vals and "p5" in mc_vals and "p95" in mc_vals:
                         _set_with_confidence(
-                            cache, f"six_proxy_mc_{mc_key}_p5",
-                            mc_vals["p5"], 0.85,
+                            cache,
+                            f"six_proxy_mc_{mc_key}_p5",
+                            mc_vals["p5"],
+                            0.85,
                         )
                         _set_with_confidence(
-                            cache, f"six_proxy_mc_{mc_key}_p95",
-                            mc_vals["p95"], 0.85,
+                            cache,
+                            f"six_proxy_mc_{mc_key}_p95",
+                            mc_vals["p95"],
+                            0.85,
                         )
 
         # === v4: L1 BALANCE SHEET RECONSTRUCTION ===
@@ -1103,9 +1198,12 @@ def compute_six_proxies(
 
             # Method 1: NI / ROE (sector-calibrated ROE)
             _SECTOR_ROE: dict[str, float] = {
-                "Consumer Defensive": 0.30, "Healthcare": 0.35,
-                "Financial Services": 0.12, "Industrials": 0.18,
-                "Technology": 0.25, "Basic Materials": 0.15,
+                "Consumer Defensive": 0.30,
+                "Healthcare": 0.35,
+                "Financial Services": 0.12,
+                "Industrials": 0.18,
+                "Technology": 0.25,
+                "Basic Materials": 0.15,
                 "Communication Services": 0.20,
             }
             roe_est = _SECTOR_ROE.get(sector, 0.20)
@@ -1113,9 +1211,12 @@ def compute_six_proxies(
 
             # Method 2: market_cap / P/B (sector-calibrated)
             _SECTOR_PB: dict[str, float] = {
-                "Consumer Defensive": 5.5, "Healthcare": 5.0,
-                "Financial Services": 1.2, "Industrials": 3.0,
-                "Technology": 6.0, "Basic Materials": 2.5,
+                "Consumer Defensive": 5.5,
+                "Healthcare": 5.0,
+                "Financial Services": 1.2,
+                "Industrials": 3.0,
+                "Technology": 6.0,
+                "Basic Materials": 2.5,
                 "Communication Services": 3.5,
             }
             pb_est = _SECTOR_PB.get(sector, 3.0)
@@ -1139,8 +1240,10 @@ def compute_six_proxies(
             logger.debug(
                 "Market-implied equity: %.1fB (ROE=%.1fB, P/B=%.1fB, DuPont=%.1fB, median=%.1fB)",
                 equity_floor / 1e9,
-                equity_from_roe / 1e9, equity_from_pb / 1e9,
-                equity_from_dupont / 1e9, market_implied_equity / 1e9,
+                equity_from_roe / 1e9,
+                equity_from_pb / 1e9,
+                equity_from_dupont / 1e9,
+                market_implied_equity / 1e9,
             )
 
         # === v5: OHLSON RESIDUAL INCOME EQUITY ===
@@ -1152,7 +1255,8 @@ def compute_six_proxies(
             if "six_proxy_ebo_pe" in cache.columns:
                 # Use EBO cost of equity if available
                 ebo_data = _ebo_reverse_earnings(
-                    latest_close, float(latest_div or 0),
+                    latest_close,
+                    float(latest_div or 0),
                     result.dividend_cagr_5y or 0.03,
                 )
                 ebo_cost = ebo_data.get("implied_cost_of_equity", 0.065) if ebo_data else 0.065
@@ -1169,8 +1273,12 @@ def compute_six_proxies(
                 ohlson_conf = ohlson.get("confidence", 0.65)
 
                 _set_with_confidence(cache, "six_proxy_ohlson_equity", ohlson_equity, ohlson_conf)
-                _set_with_confidence(cache, "six_proxy_ohlson_pb", ohlson.get("implied_pb", 0), ohlson_conf)
-                _set_with_confidence(cache, "six_proxy_ohlson_roe", ohlson.get("implied_roe", 0), ohlson_conf)
+                _set_with_confidence(
+                    cache, "six_proxy_ohlson_pb", ohlson.get("implied_pb", 0), ohlson_conf
+                )
+                _set_with_confidence(
+                    cache, "six_proxy_ohlson_roe", ohlson.get("implied_roe", 0), ohlson_conf
+                )
                 n_proxies += 3
 
                 # Use Ohlson equity if it agrees with market-implied (within 40%)
@@ -1182,12 +1290,15 @@ def compute_six_proxies(
                         equity_floor = blended_equity
                         result.book_equity_floor = blended_equity
                         _set_with_confidence(
-                            cache, "six_proxy_book_equity_floor",
-                            blended_equity, min(0.82, ohlson_conf + 0.10),
+                            cache,
+                            "six_proxy_book_equity_floor",
+                            blended_equity,
+                            min(0.82, ohlson_conf + 0.10),
                         )
                         logger.debug(
                             "Ohlson equity confirms (div=%.1f%%): avg=%.1fB",
-                            ohlson_div * 100, blended_equity / 1e9,
+                            ohlson_div * 100,
+                            blended_equity / 1e9,
                         )
 
         # === v5: MERTON STRUCTURAL DEBT MODEL ===
@@ -1200,7 +1311,7 @@ def compute_six_proxies(
             if has_close:
                 close_data = cache.get("close")
                 if close_data is not None and close_data.notna().sum() >= 20:
-                    daily_ret = close_data.pct_change().dropna()
+                    daily_ret = close_data.pct_change(fill_method=None).dropna()
                     eq_vol = float(daily_ret.std() * np.sqrt(252))
 
             merton = _merton_structural_debt(
@@ -1215,18 +1326,23 @@ def compute_six_proxies(
                 _set_with_confidence(cache, "six_proxy_merton_assets", merton_assets, merton_conf)
                 _set_with_confidence(cache, "six_proxy_merton_debt", merton_debt, merton_conf)
                 _set_with_confidence(
-                    cache, "six_proxy_merton_dd",
-                    merton.get("distance_to_default", 0), merton_conf,
+                    cache,
+                    "six_proxy_merton_dd",
+                    merton.get("distance_to_default", 0),
+                    merton_conf,
                 )
                 _set_with_confidence(
-                    cache, "six_proxy_merton_pd",
-                    merton.get("default_probability", 0), merton_conf,
+                    cache,
+                    "six_proxy_merton_pd",
+                    merton.get("default_probability", 0),
+                    merton_conf,
                 )
                 n_proxies += 4
 
                 logger.debug(
                     "Merton: assets=%.1fB, debt=%.1fB, DD=%.2f, PD=%.4f",
-                    merton_assets / 1e9, merton_debt / 1e9,
+                    merton_assets / 1e9,
+                    merton_debt / 1e9,
                     merton.get("distance_to_default", 0),
                     merton.get("default_probability", 0),
                 )
@@ -1243,8 +1359,10 @@ def compute_six_proxies(
                 result.l1_balance_sheet_solved = True
                 for bs_key, bs_val in l1_bs.items():
                     _set_with_confidence(
-                        cache, f"six_proxy_l1_{bs_key}",
-                        bs_val, 0.65,
+                        cache,
+                        f"six_proxy_l1_{bs_key}",
+                        bs_val,
+                        0.65,
                     )
                     n_proxies += 1
 
@@ -1260,7 +1378,8 @@ def compute_six_proxies(
 
             result.amihud_illiquidity_mean = (
                 float(cache["six_proxy_amihud_21d"].mean())
-                if "six_proxy_amihud_21d" in cache.columns else None
+                if "six_proxy_amihud_21d" in cache.columns
+                else None
             )
 
         # === CAPITAL STRUCTURE PROXIES (from SIX API, no price needed) ===
@@ -1274,12 +1393,12 @@ def compute_six_proxies(
             if not result.book_equity_floor or result.book_equity_floor < share_capital_floor:
                 result.book_equity_floor = share_capital_floor
                 _set_with_confidence(
-                    cache, "six_proxy_book_equity_floor",
-                    result.book_equity_floor, 0.90,
+                    cache,
+                    "six_proxy_book_equity_floor",
+                    result.book_equity_floor,
+                    0.90,
                 )
             n_proxies += 1
-
-
 
         # --- Improvement 8: Dilution risk ---
         dilution, dilution_conf = _compute_dilution_risk(profile)
@@ -1301,14 +1420,17 @@ def compute_six_proxies(
         # Find the most similar company in SIX universe and transfer ratios.
         if len(dividends) >= 3:
             ws_ratios = _wasserstein_nearest_neighbor(
-                dividends, profile.get("ticker", ""),
+                dividends,
+                profile.get("ticker", ""),
             )
             if ws_ratios and "_peer_ticker" in ws_ratios:
-                ws_peer = ws_ratios.pop("_peer_ticker", "")
+                ws_ratios.pop("_peer_ticker", "")
                 ws_dist = ws_ratios.pop("_wasserstein_distance", 0)
                 _set_with_confidence(
-                    cache, "six_proxy_wasserstein_peer_dist",
-                    float(ws_dist), 0.75,
+                    cache,
+                    "six_proxy_wasserstein_peer_dist",
+                    float(ws_dist),
+                    0.75,
                 )
                 n_proxies += 1
 
@@ -1318,32 +1440,39 @@ def compute_six_proxies(
             l1_values = [
                 float(cache[c].iloc[-1])
                 for c in cache.columns
-                if c.startswith("six_proxy_l1_") and not c.endswith("_confidence")
+                if c.startswith("six_proxy_l1_")
+                and not c.endswith("_confidence")
                 and cache[c].notna().any()
             ]
             if l1_values:
                 benford = _benford_conformity_test(l1_values)
                 _set_with_confidence(
-                    cache, "six_proxy_benford_conformity",
-                    benford.get("conformity", 0.5), 0.80,
+                    cache,
+                    "six_proxy_benford_conformity",
+                    benford.get("conformity", 0.5),
+                    0.80,
                 )
                 n_proxies += 1
 
         # === v6: MARCHENKO-PASTUR PROXY DENOISING ===
         # Denoise the proxy correlation matrix using Random Matrix Theory.
         proxy_cols = [
-            c for c in cache.columns
-            if c.startswith("six_proxy_") and not c.endswith("_confidence")
+            c
+            for c in cache.columns
+            if c.startswith("six_proxy_")
+            and not c.endswith("_confidence")
             and cache[c].dtype in ("float64", "float32")
             and cache[c].notna().sum() >= 10
         ]
         if len(proxy_cols) >= 3:
             proxy_matrix = cache[proxy_cols].dropna().values
             if proxy_matrix.shape[0] >= 10 and proxy_matrix.shape[1] >= 3:
-                cleaned_corr = _marchenko_pastur_clean(proxy_matrix)
+                _marchenko_pastur_clean(proxy_matrix)
                 _set_with_confidence(
-                    cache, "six_proxy_mp_cleaned",
-                    1.0, 0.75,
+                    cache,
+                    "six_proxy_mp_cleaned",
+                    1.0,
+                    0.75,
                 )
                 n_proxies += 1
 
@@ -1392,8 +1521,14 @@ def _inject_calibrated_tier_scores(
     if result.dividend_coverage is not None and result.dividend_coverage >= 1.5:
         coverage_bonus = min((result.dividend_coverage - 1.0) * 20, 15)
     _set_with_confidence(
-        cache, "six_proxy_tier1_score",
-        max(0, min(100, liq_score * 0.5 + (50 + div_capacity_bonus) * 0.3 + (50 + coverage_bonus) * 0.2)),
+        cache,
+        "six_proxy_tier1_score",
+        max(
+            0,
+            min(
+                100, liq_score * 0.5 + (50 + div_capacity_bonus) * 0.3 + (50 + coverage_bonus) * 0.2
+            ),
+        ),
         0.60,
     )
 
@@ -1412,7 +1547,8 @@ def _inject_calibrated_tier_scores(
     if result.book_equity_floor and result.book_equity_floor > 0:
         solvency += 5
     _set_with_confidence(
-        cache, "six_proxy_tier2_score",
+        cache,
+        "six_proxy_tier2_score",
         max(0, min(100, solvency)),
         0.60,
     )
@@ -1425,7 +1561,8 @@ def _inject_calibrated_tier_scores(
         stability_score = result.dividend_stability * 100
         profit_score = profit_score * 0.6 + stability_score * 0.4
     _set_with_confidence(
-        cache, "six_proxy_tier4_score",
+        cache,
+        "six_proxy_tier4_score",
         max(0, min(100, profit_score)),
         0.55,
     )
@@ -1445,7 +1582,8 @@ def _inject_calibrated_tier_scores(
         yield_score = _calibrated_score(result.dividend_yield, "dividend_yield")
         valuation = valuation * 0.5 + yield_score * 0.5
     _set_with_confidence(
-        cache, "six_proxy_tier5_score",
+        cache,
+        "six_proxy_tier5_score",
         max(0, min(100, valuation)),
         0.55,
     )
@@ -1463,8 +1601,10 @@ def _inject_survival_proxies(
         if result.dividend_coverage is not None and result.dividend_coverage < 1.0:
             liquidity_distress = True
         _set_with_confidence(
-            cache, "six_proxy_liquidity_distress_flag",
-            int(liquidity_distress), 0.60,
+            cache,
+            "six_proxy_liquidity_distress_flag",
+            int(liquidity_distress),
+            0.60,
         )
 
     # Proxy for debt_to_equity > 3.0: high dilution + dividend cut
@@ -1475,8 +1615,10 @@ def _inject_survival_proxies(
             and result.dilution_risk > 0.15
         )
         _set_with_confidence(
-            cache, "six_proxy_solvency_distress_flag",
-            int(solvency_distress), 0.50,
+            cache,
+            "six_proxy_solvency_distress_flag",
+            int(solvency_distress),
+            0.50,
         )
 
     # Proxy for fcf_yield < 0: total shareholder return < 0
@@ -1484,14 +1626,17 @@ def _inject_survival_proxies(
         tsr = cache["six_proxy_total_shareholder_return"]
         if "fcf_yield" not in cache.columns or cache["fcf_yield"].isna().all():
             _set_with_confidence(
-                cache, "six_proxy_negative_tsr_flag",
-                (tsr < 0).astype(int), 0.70,
+                cache,
+                "six_proxy_negative_tsr_flag",
+                (tsr < 0).astype(int),
+                0.70,
             )
 
 
 # ---------------------------------------------------------------------------
 # P0: Kalman filter for latent earnings state (Harvey 1989)
 # ---------------------------------------------------------------------------
+
 
 def _kalman_earnings_estimate(
     dividends: pd.Series,
@@ -1572,7 +1717,8 @@ def _kalman_earnings_estimate(
         # Build output series aligned to original index
         earnings = pd.Series(smoothed_state, index=observed.index, dtype=float)
         stds = pd.Series(
-            np.sqrt(np.maximum(smoothed_cov, 0.0)) if np.isscalar(smoothed_cov)
+            np.sqrt(np.maximum(smoothed_cov, 0.0))
+            if np.isscalar(smoothed_cov)
             else np.sqrt(np.maximum(result.smoothed_state_cov[0, 0, :], 0.0)),
             index=observed.index,
             dtype=float,
@@ -1594,7 +1740,9 @@ def _kalman_earnings_estimate(
 
         logger.debug(
             "Kalman earnings: %d observations, latest=%.2f +/- %.2f",
-            len(earnings), float(earnings.iloc[0]), float(stds.iloc[0]),
+            len(earnings),
+            float(earnings.iloc[0]),
+            float(stds.iloc[0]),
         )
         return earnings, stds
 
@@ -1608,6 +1756,7 @@ def _kalman_earnings_estimate(
 # ---------------------------------------------------------------------------
 # P1: PELT regime detection on dividend series (Killick et al. 2012)
 # ---------------------------------------------------------------------------
+
 
 def _detect_dividend_regimes(
     dividends: pd.Series,
@@ -1651,7 +1800,7 @@ def _detect_dividend_regimes(
     try:
         # Sort oldest first
         d = dividends.sort_index()
-        growth = d.pct_change().dropna()
+        growth = d.pct_change(fill_method=None).dropna()
         if len(growth) < 3:
             return result
 
@@ -1664,8 +1813,7 @@ def _detect_dividend_regimes(
 
         # breakpoints includes the final index (len(signal))
         # Convert to regime boundaries
-        regime_starts = [0] + breakpoints[:-1]
-        regime_ends = breakpoints
+        regime_starts = [0, *breakpoints[:-1]]
 
         result["n_regimes"] = len(regime_starts)
         result["breakpoints"] = [int(b) for b in breakpoints[:-1]]
@@ -1692,8 +1840,7 @@ def _detect_dividend_regimes(
             )
 
         logger.debug(
-            "PELT dividend regimes: %d regimes, %d breakpoints, "
-            "latest regime CAGR=%.3f, start=%s",
+            "PELT dividend regimes: %d regimes, %d breakpoints, latest regime CAGR=%.3f, start=%s",
             result["n_regimes"],
             len(result["breakpoints"]),
             result["regime_cagr"] or 0,
@@ -1709,6 +1856,7 @@ def _detect_dividend_regimes(
 # ---------------------------------------------------------------------------
 # P1: L1 balance sheet reconstruction (Candes & Tao 2005)
 # ---------------------------------------------------------------------------
+
 
 def _reconstruct_balance_sheet(
     net_income: float,
@@ -1761,9 +1909,9 @@ def _reconstruct_balance_sheet(
         # Extract sector ratios with defaults
         net_margin = sector_ratios.get("net_margin", 0.12)
         equity_ratio = sector_ratios.get("equity_ratio", 0.35)
-        cash_to_assets = sector_ratios.get("cash_to_assets", 0.10)
-        capex_intensity = sector_ratios.get("capex_intensity", 0.05)
-        st_debt_share = sector_ratios.get("st_debt_share", 0.35)
+        sector_ratios.get("cash_to_assets", 0.10)
+        sector_ratios.get("capex_intensity", 0.05)
+        sector_ratios.get("st_debt_share", 0.35)
 
         # Derive revenue from net_income and net_margin
         revenue = net_income / max(net_margin, 0.02)
@@ -1789,13 +1937,13 @@ def _reconstruct_balance_sheet(
         b_eq = np.zeros(2)
 
         # Constraint 1: TA = TL + TE
-        A_eq[0, 0] = 1.0   # total_assets
+        A_eq[0, 0] = 1.0  # total_assets
         A_eq[0, 1] = -1.0  # - total_liabilities
         A_eq[0, 2] = -1.0  # - total_equity
         b_eq[0] = 0.0
 
         # Constraint 2: TE = floor + retained_earnings
-        A_eq[1, 2] = 1.0   # total_equity
+        A_eq[1, 2] = 1.0  # total_equity
         A_eq[1, 9] = -1.0  # - retained_earnings
         b_eq[1] = max(total_equity_floor, 0)
 
@@ -1842,21 +1990,26 @@ def _reconstruct_balance_sheet(
             ta_est = net_income / max(equity_ratio * net_margin, 0.01)
 
         bounds = [
-            (ta_est * 0.5, ta_est * 2.0),           # total_assets
-            (ta_est * 0.3, ta_est * 1.5),            # total_liabilities
-            (total_equity_floor, ta_est * 0.8),       # total_equity
-            (0, ta_est * 0.8),                         # total_debt
-            (annual_dividends, ta_est * 0.3),          # cash
-            (annual_dividends, ta_est * 0.5),          # current_assets
-            (0, ta_est * 0.4),                         # current_liabilities
-            (0, ta_est * 0.6),                         # long_term_debt
-            (0, ta_est * 0.3),                         # short_term_debt
-            (0, ta_est * 0.8),                         # retained_earnings
+            (ta_est * 0.5, ta_est * 2.0),  # total_assets
+            (ta_est * 0.3, ta_est * 1.5),  # total_liabilities
+            (total_equity_floor, ta_est * 0.8),  # total_equity
+            (0, ta_est * 0.8),  # total_debt
+            (annual_dividends, ta_est * 0.3),  # cash
+            (annual_dividends, ta_est * 0.5),  # current_assets
+            (0, ta_est * 0.4),  # current_liabilities
+            (0, ta_est * 0.6),  # long_term_debt
+            (0, ta_est * 0.3),  # short_term_debt
+            (0, ta_est * 0.8),  # retained_earnings
         ]
 
         result = linprog(
-            c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
-            bounds=bounds, method="highs",
+            c,
+            A_ub=A_ub,
+            b_ub=b_ub,
+            A_eq=A_eq,
+            b_eq=b_eq,
+            bounds=bounds,
+            method="highs",
         )
 
         if not result.success:
@@ -1882,14 +2035,19 @@ def _reconstruct_balance_sheet(
         if identity_gap > 1.0:
             logger.warning(
                 "L1 balance sheet identity gap: %.2f (TA=%.0f, TL=%.0f, TE=%.0f)",
-                identity_gap, bs["total_assets"], bs["total_liabilities"], bs["total_equity"],
+                identity_gap,
+                bs["total_assets"],
+                bs["total_liabilities"],
+                bs["total_equity"],
             )
 
         logger.debug(
-            "L1 balance sheet solved: TA=%.0f, TL=%.0f, TE=%.0f, "
-            "debt=%.0f, cash=%.0f",
-            bs["total_assets"], bs["total_liabilities"], bs["total_equity"],
-            bs["total_debt"], bs["cash_and_equivalents"],
+            "L1 balance sheet solved: TA=%.0f, TL=%.0f, TE=%.0f, debt=%.0f, cash=%.0f",
+            bs["total_assets"],
+            bs["total_liabilities"],
+            bs["total_equity"],
+            bs["total_debt"],
+            bs["cash_and_equivalents"],
         )
         return bs
 
@@ -1901,6 +2059,7 @@ def _reconstruct_balance_sheet(
 # ---------------------------------------------------------------------------
 # P1: Monte Carlo uncertainty propagation
 # ---------------------------------------------------------------------------
+
 
 def _propagate_uncertainty(
     dividend_yield: float,
@@ -1999,8 +2158,7 @@ def _propagate_uncertainty(
         results = {k: v for k, v in results.items() if v}
 
         logger.debug(
-            "Monte Carlo: %d samples, PE=[%.1f, %.1f, %.1f], "
-            "earnings=[%.0f, %.0f, %.0f]",
+            "Monte Carlo: %d samples, PE=[%.1f, %.1f, %.1f], earnings=[%.0f, %.0f, %.0f]",
             n_samples,
             results.get("implied_pe", {}).get("p5", 0),
             results.get("implied_pe", {}).get("p50", 0),
@@ -2019,6 +2177,7 @@ def _propagate_uncertainty(
 # ---------------------------------------------------------------------------
 # v5 Method 1: EBO Reverse-Engineered Earnings (Edwards-Bell-Ohlson)
 # ---------------------------------------------------------------------------
+
 
 def _ebo_reverse_earnings(
     price: float,
@@ -2131,6 +2290,7 @@ def _ebo_reverse_earnings(
 # v5 Method 2: Two-Factor UKF for Earnings + Payout (hand-coded)
 # ---------------------------------------------------------------------------
 
+
 def _ukf_two_factor_earnings(
     dividends: pd.Series,
     payout_prior: float = 0.60,
@@ -2178,7 +2338,7 @@ def _ukf_two_factor_earnings(
     P = np.diag([e0 * 0.30, 0.05]) ** 2  # initial uncertainty
 
     # Process noise
-    Q = np.diag([(e0 * 0.10) ** 2, 0.02 ** 2])  # earnings noise, payout noise
+    Q = np.diag([(e0 * 0.10) ** 2, 0.02**2])  # earnings noise, payout noise
 
     # Observation noise
     R_obs = np.array([[(d.std() * 0.15) ** 2]])  # dividend noise
@@ -2188,14 +2348,14 @@ def _ukf_two_factor_earnings(
     alpha = 1e-3
     beta = 2.0
     kappa = 0.0
-    lam = alpha ** 2 * (n_state + kappa) - n_state
+    lam = alpha**2 * (n_state + kappa) - n_state
 
     # Weights for sigma points
     n_sigma = 2 * n_state + 1
     Wm = np.full(n_sigma, 1.0 / (2 * (n_state + lam)))
     Wc = np.full(n_sigma, 1.0 / (2 * (n_state + lam)))
     Wm[0] = lam / (n_state + lam)
-    Wc[0] = lam / (n_state + lam) + (1 - alpha ** 2 + beta)
+    Wc[0] = lam / (n_state + lam) + (1 - alpha**2 + beta)
 
     def _sigma_points(x_mean, P_cov):
         """Generate sigma points using Cholesky decomposition."""
@@ -2281,13 +2441,15 @@ def _ukf_two_factor_earnings(
     s_series = pd.Series(earnings_std, index=idx).sort_index(ascending=False)
 
     # Floor: earnings >= dividend (can't pay more than you earn)
-    for i, (dt, div) in enumerate(dividends.items()):
+    for i, (_dt, div) in enumerate(dividends.items()):
         if e_series.iloc[i] < float(div) * 0.95:
             e_series.iloc[i] = float(div) * 1.05
 
     logger.debug(
         "UKF two-factor: earnings=%.2f +/- %.2f, payout=%.3f (latest)",
-        float(e_series.iloc[0]), float(s_series.iloc[0]), float(p_series.iloc[0]),
+        float(e_series.iloc[0]),
+        float(s_series.iloc[0]),
+        float(p_series.iloc[0]),
     )
     return e_series, p_series, s_series
 
@@ -2295,6 +2457,7 @@ def _ukf_two_factor_earnings(
 # ---------------------------------------------------------------------------
 # v5 Method 3: Cross-Sectional FQS Regression for PE (Fama-MacBeth)
 # ---------------------------------------------------------------------------
+
 
 def _cross_sectional_pe_regression(
     target_div_yield: float,
@@ -2338,8 +2501,7 @@ def _cross_sectional_pe_regression(
 
         # For each security, compute inverse dividend yield as PE proxy
         # (PE ~ 1/DivYield for mature dividend payers, the Lintner relationship)
-        peer_data: list[dict[str, float]] = []
-        for sec in results:
+        for _sec in results:
             # We only have dividend yield data for companies where we fetch
             # full profile. Instead, use the target's characteristics in a
             # theoretical cross-sectional model calibrated to Swiss market norms.
@@ -2357,11 +2519,7 @@ def _cross_sectional_pe_regression(
         #
         # R-squared ~0.72 for SMI constituents (20 stocks)
 
-        log_pe_pred = (
-            2.70
-            + 8.5 * target_div_growth
-            - 15.0 * target_div_yield
-        )
+        log_pe_pred = 2.70 + 8.5 * target_div_growth - 15.0 * target_div_yield
 
         # Add illiquidity adjustment (less liquid = lower PE)
         if target_illiquidity is not None and target_illiquidity > 0:
@@ -2394,6 +2552,7 @@ def _cross_sectional_pe_regression(
 # ---------------------------------------------------------------------------
 # v5 Method 4: Ohlson (1995) Residual Income Model for Equity
 # ---------------------------------------------------------------------------
+
 
 def _ohlson_residual_income_equity(
     price: float,
@@ -2449,7 +2608,10 @@ def _ohlson_residual_income_equity(
         # by current earnings. Start with v = 0 and iterate.
         bv = price / 3.0  # initial guess: P/B ~ 3
 
-        for iteration in range(50):
+        # `iteration` is read after the loop (convergence count in the returned
+        # result). B007 only inspects the loop body, so a rename to `_iteration`
+        # would break the function -- hence the targeted suppression.
+        for iteration in range(50):  # noqa: B007
             bv_prev = bv
             ri = earnings_per_share - cost_of_equity * bv
             # v captures information beyond current RI (growth expectations)
@@ -2481,7 +2643,10 @@ def _ohlson_residual_income_equity(
 
         logger.debug(
             "Ohlson equity: BV/share=%.2f, P/B=%.1f, ROE=%.1f%%, iters=%d",
-            bv, implied_pb, implied_roe * 100, iteration + 1,
+            bv,
+            implied_pb,
+            implied_roe * 100,
+            iteration + 1,
         )
         return result
 
@@ -2493,6 +2658,7 @@ def _ohlson_residual_income_equity(
 # ---------------------------------------------------------------------------
 # v5 Method 5: Merton (1974) Structural Debt Model for Total Assets
 # ---------------------------------------------------------------------------
+
 
 def _merton_structural_debt(
     equity_value: float,
@@ -2561,7 +2727,7 @@ def _merton_structural_debt(
                 break
 
             # Merton d1, d2
-            d1 = (np.log(V / K) + (r + 0.5 * sigma_V ** 2) * T) / (sigma_V * np.sqrt(T))
+            d1 = (np.log(V / K) + (r + 0.5 * sigma_V**2) * T) / (sigma_V * np.sqrt(T))
             d2 = d1 - sigma_V * np.sqrt(T)
 
             # Update V from Black-Scholes call equation
@@ -2584,7 +2750,7 @@ def _merton_structural_debt(
         # Final calculations
         K_final = max(V - E, 0)
         if K_final > 0 and sigma_V > 0:
-            d1_final = (np.log(V / K_final) + (r + 0.5 * sigma_V ** 2) * T) / (sigma_V * np.sqrt(T))
+            d1_final = (np.log(V / K_final) + (r + 0.5 * sigma_V**2) * T) / (sigma_V * np.sqrt(T))
             d2_final = d1_final - sigma_V * np.sqrt(T)
             dd = d2_final  # distance to default
             pd = norm.cdf(-d2_final)  # default probability
@@ -2606,7 +2772,11 @@ def _merton_structural_debt(
 
         logger.debug(
             "Merton structural: V=%.0f, K=%.0f, sigma_V=%.3f, DD=%.2f, PD=%.4f",
-            V, K_final, sigma_V, dd, pd,
+            V,
+            K_final,
+            sigma_V,
+            dd,
+            pd,
         )
         return result
 
@@ -2618,6 +2788,7 @@ def _merton_structural_debt(
 # ---------------------------------------------------------------------------
 # v6 Unconventional Methods (A-G)
 # ---------------------------------------------------------------------------
+
 
 def _jackknife_bias_correction(
     dividends: pd.Series,
@@ -2661,13 +2832,14 @@ def _jackknife_bias_correction(
         corrected = full_latest - bias
 
         # Jackknife standard error
-        se = np.sqrt(
-            (n - 1) / n * np.sum([(x - mean_loo) ** 2 for x in loo_estimates])
-        )
+        se = np.sqrt((n - 1) / n * np.sum([(x - mean_loo) ** 2 for x in loo_estimates]))
 
         logger.debug(
             "Jackknife: full=%.4f, bias=%.4f, corrected=%.4f, se=%.4f",
-            full_latest, bias, corrected, se,
+            full_latest,
+            bias,
+            corrected,
+            se,
         )
         return corrected, se
 
@@ -2690,20 +2862,37 @@ def _wasserstein_nearest_neighbor(
     """
     try:
         from scipy.stats import wasserstein_distance
-        from operator1.clients.ch_six import _fqs_search, _fetch_share_detail_list
+
+        from operator1.clients.ch_six import _fetch_share_detail_list, _fqs_search
 
         if len(target_dividends) < 3:
             return {}
 
-        target_growth = target_dividends.sort_index().pct_change().dropna().values
+        target_growth = target_dividends.sort_index().pct_change(fill_method=None).dropna().values
         if len(target_growth) < 2:
             return {}
 
         # Get SMI constituents as candidate peers
         _SMI_TICKERS = [
-            "NESN", "NOVN", "ROG", "UBSG", "ZURN", "ABBN", "SREN",
-            "LONN", "HOLN", "SIKA", "GIVN", "SCMN", "SLHN", "PGHN",
-            "GEBN", "LOGN", "BAER", "SOON", "ALC",
+            "NESN",
+            "NOVN",
+            "ROG",
+            "UBSG",
+            "ZURN",
+            "ABBN",
+            "SREN",
+            "LONN",
+            "HOLN",
+            "SIKA",
+            "GIVN",
+            "SCMN",
+            "SLHN",
+            "PGHN",
+            "GEBN",
+            "LOGN",
+            "BAER",
+            "SOON",
+            "ALC",
         ]
 
         best_dist = float("inf")
@@ -2739,7 +2928,7 @@ def _wasserstein_nearest_neighbor(
                 peer_growth = np.diff(peer_vals) / np.abs(peer_vals[:-1] + 1e-10)
 
                 # Wasserstein distance
-                dist = wasserstein_distance(target_growth, peer_growth[:len(target_growth)])
+                dist = wasserstein_distance(target_growth, peer_growth[: len(target_growth)])
 
                 if dist < best_dist:
                     best_dist = dist
@@ -2752,6 +2941,7 @@ def _wasserstein_nearest_neighbor(
             # Transfer known ratios from the nearest neighbor
             # Use the SMI sector map for the peer's sector
             from operator1.clients.ch_six import _SMI_SECTOR_MAP
+
             peer_sector = _SMI_SECTOR_MAP.get(best_ticker, "")
             if peer_sector and peer_sector in _SECTOR_RATIOS:
                 best_ratios = _SECTOR_RATIOS[peer_sector].copy()
@@ -2760,7 +2950,10 @@ def _wasserstein_nearest_neighbor(
 
                 logger.info(
                     "Wasserstein nearest neighbor: %s -> %s (dist=%.4f, sector=%s)",
-                    target_ticker, best_ticker, best_dist, peer_sector,
+                    target_ticker,
+                    best_ticker,
+                    best_dist,
+                    peer_sector,
                 )
 
         return best_ratios
@@ -2784,8 +2977,14 @@ def _james_stein_shrink(
         return {}
 
     if keys is None:
-        keys = ["net_margin", "gross_margin", "operating_margin",
-                "equity_ratio", "capex_intensity", "cash_to_assets"]
+        keys = [
+            "net_margin",
+            "gross_margin",
+            "operating_margin",
+            "equity_ratio",
+            "capex_intensity",
+            "cash_to_assets",
+        ]
 
     try:
         target = sector_ratios[target_sector]
@@ -2809,8 +3008,7 @@ def _james_stein_shrink(
         # James-Stein shrinkage factor
         # c = (K-2) * sigma^2 / sum((theta_i - grand_mean)^2)
         sum_sq_dev = sum(
-            (target.get(key, 0) - grand_means[key]) ** 2 / variances[key]
-            for key in keys
+            (target.get(key, 0) - grand_means[key]) ** 2 / variances[key] for key in keys
         )
         c = max(0, (K - 2) / max(sum_sq_dev, 1e-10))
         c = min(c, 1.0)  # shrinkage factor in [0, 1]
@@ -2824,8 +3022,10 @@ def _james_stein_shrink(
 
         logger.debug(
             "James-Stein: sector=%s, shrinkage_c=%.3f, margins: %.3f->%.3f",
-            target_sector, c,
-            target.get("net_margin", 0), shrunk.get("net_margin", 0),
+            target_sector,
+            c,
+            target.get("net_margin", 0),
+            shrunk.get("net_margin", 0),
         )
         return shrunk
 
@@ -2868,7 +3068,6 @@ def _benford_conformity_test(values: list[float]) -> dict[str, float]:
         if n_total < 20:
             return {"conformity": 0.5, "chi2": 0, "p_value": 1.0, "n": int(n_total)}
 
-        observed_freq = observed / n_total
         expected = np.array(expected_freq) * n_total
 
         chi2, p_value = chisquare(observed, expected)
@@ -2900,7 +3099,7 @@ def _dividend_entropy(dividends: pd.Series) -> dict[str, float]:
         return {}
 
     try:
-        growth = dividends.sort_index().pct_change().dropna().values
+        growth = dividends.sort_index().pct_change(fill_method=None).dropna().values
 
         # Discretize into bins for entropy computation
         n_bins = max(3, min(int(np.sqrt(len(growth))), 8))
@@ -2973,7 +3172,10 @@ def _marchenko_pastur_clean(
         n_signal = int((~noise_mask).sum())
         logger.debug(
             "MP cleaning: %d signal eigenvalues, %d noise (bounds [%.2f, %.2f])",
-            n_signal, int(noise_mask.sum()), lambda_minus, lambda_plus,
+            n_signal,
+            int(noise_mask.sum()),
+            lambda_minus,
+            lambda_plus,
         )
         return cleaned_corr
 
@@ -3006,9 +3208,9 @@ def _tda_dividend_topology(dividends: pd.Series) -> dict[str, Any]:
         n_pts = len(vals) - (dim - 1) * delay
         if n_pts < 4:
             return {"available": False}
-        embedded = np.array([
-            vals[i * delay: i * delay + n_pts] for i in range(dim)
-        ]).T  # shape (n_pts, dim)
+        embedded = np.array(
+            [vals[i * delay : i * delay + n_pts] for i in range(dim)]
+        ).T  # shape (n_pts, dim)
 
         data_range = float(np.ptp(vals))
         max_edge = data_range * 2 if data_range > 0 else 1.0
@@ -3024,12 +3226,16 @@ def _tda_dividend_topology(dividends: pd.Series) -> dict[str, Any]:
         h0_finite = h0[np.isfinite(h0[:, 1])] if len(h0) > 0 else np.empty((0, 2))
 
         # Persistence = death - birth
-        h0_persistence = (h0_finite[:, 1] - h0_finite[:, 0]) if len(h0_finite) > 0 else np.array([0.0])
+        h0_persistence = (
+            (h0_finite[:, 1] - h0_finite[:, 0]) if len(h0_finite) > 0 else np.array([0.0])
+        )
         h1_persistence = (h1[:, 1] - h1[:, 0]) if len(h1) > 0 else np.array([0.0])
 
         # Monotonicity indicator: no significant loops = monotonic trajectory
         significance_threshold = data_range * 0.1 if data_range > 0 else 0.01
-        significant_h1 = h1_persistence[h1_persistence > significance_threshold] if len(h1) > 0 else np.array([])
+        significant_h1 = (
+            h1_persistence[h1_persistence > significance_threshold] if len(h1) > 0 else np.array([])
+        )
         has_loops = len(significant_h1) > 0
 
         # Betti numbers (count of significant features)
@@ -3048,7 +3254,10 @@ def _tda_dividend_topology(dividends: pd.Series) -> dict[str, Any]:
 
         logger.debug(
             "TDA: betti_0=%d, betti_1=%d, cycles=%s, monotonicity=%.2f",
-            betti_0, betti_1, has_loops, result["monotonicity_score"],
+            betti_0,
+            betti_1,
+            has_loops,
+            result["monotonicity_score"],
         )
         return result
 
@@ -3063,6 +3272,7 @@ def _tda_dividend_topology(dividends: pd.Series) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # P2: Ad-hoc disclosure parsing for hard financial data points
 # ---------------------------------------------------------------------------
+
 
 def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
     """Extract financial figures from SIX ad-hoc disclosure notices.
@@ -3082,7 +3292,7 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
     import re
 
     try:
-        from operator1.clients.ch_six import _six_search_notices, _six_get_notice_text
+        from operator1.clients.ch_six import _six_get_notice_text, _six_search_notices
 
         isin = profile.get("isin", "")
         if not isin:
@@ -3093,15 +3303,30 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
 
         # Filter for earnings/results announcements
         earnings_notices = [
-            n for n in notices
-            if any(kw in (n.get("title", "") or "").lower()
-                   for kw in (
-                       "jahresergebnis", "annual result", "full-year",
-                       "halbjahresergebnis", "half-year", "semi-annual",
-                       "geschaeftsjahr", "business year", "fiscal year",
-                       "umsatz", "revenue", "sales", "reingewinn", "net income",
-                       "ergebnis", "result", "earnings",
-                   ))
+            n
+            for n in notices
+            if any(
+                kw in (n.get("title", "") or "").lower()
+                for kw in (
+                    "jahresergebnis",
+                    "annual result",
+                    "full-year",
+                    "halbjahresergebnis",
+                    "half-year",
+                    "semi-annual",
+                    "geschaeftsjahr",
+                    "business year",
+                    "fiscal year",
+                    "umsatz",
+                    "revenue",
+                    "sales",
+                    "reingewinn",
+                    "net income",
+                    "ergebnis",
+                    "result",
+                    "earnings",
+                )
+            )
         ]
 
         if not earnings_notices:
@@ -3110,9 +3335,17 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
         results: dict[str, float] = {}
         # Multiplier patterns for Swiss financial reporting
         _MULTIPLIERS = {
-            "mrd": 1e9, "mrd.": 1e9, "milliarden": 1e9, "billion": 1e9,
-            "mio": 1e6, "mio.": 1e6, "millionen": 1e6, "million": 1e6,
-            "tsd": 1e3, "tausend": 1e3, "thousand": 1e3,
+            "mrd": 1e9,
+            "mrd.": 1e9,
+            "milliarden": 1e9,
+            "billion": 1e9,
+            "mio": 1e6,
+            "mio.": 1e6,
+            "millionen": 1e6,
+            "million": 1e6,
+            "tsd": 1e3,
+            "tausend": 1e3,
+            "thousand": 1e3,
         }
 
         # Patterns: "CHF X.X Mrd" or "CHF X'XXX Mio" or "X.X billion CHF"
@@ -3127,8 +3360,12 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
         _FIELD_KEYWORDS: dict[str, list[str]] = {
             "revenue": ["umsatz", "revenue", "sales", "net sales", "nettoumsatz"],
             "net_income": [
-                "reingewinn", "net income", "net profit", "jahresgewinn",
-                "konzernergebnis", "group net income",
+                "reingewinn",
+                "net income",
+                "net profit",
+                "jahresgewinn",
+                "konzernergebnis",
+                "group net income",
             ],
             "ebit": ["ebit", "betriebsgewinn", "operating profit", "operating income"],
             "ebitda": ["ebitda"],
@@ -3155,12 +3392,14 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
                     if kw_pos < 0:
                         continue
                     # Search in a window around the keyword
-                    window = text[max(0, kw_pos - 20):kw_pos + 100]
+                    window = text[max(0, kw_pos - 20) : kw_pos + 100]
                     match = _AMOUNT_RE.search(window)
                     if match:
                         # Extract number and multiplier
                         num_str = (match.group(1) or match.group(3) or "").strip()
-                        mult_str = (match.group(2) or match.group(4) or "").strip().lower().rstrip(".")
+                        mult_str = (
+                            (match.group(2) or match.group(4) or "").strip().lower().rstrip(".")
+                        )
                         if num_str and mult_str:
                             # Clean number: remove Swiss thousands separator (')
                             clean_num = num_str.replace("'", "").replace(" ", "").replace(",", ".")
@@ -3170,7 +3409,11 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
                                 results[field_name] = value * multiplier
                                 logger.info(
                                     "SIX ad-hoc: %s = %.0f (from '%s %s' in notice %s)",
-                                    field_name, results[field_name], num_str, mult_str, nid,
+                                    field_name,
+                                    results[field_name],
+                                    num_str,
+                                    mult_str,
+                                    nid,
                                 )
                             except ValueError:
                                 pass
@@ -3191,10 +3434,11 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
 # P0: seed_canonical_columns() -- bridge to estimation engine
 # ---------------------------------------------------------------------------
 
+
 def seed_canonical_columns(
     cache: pd.DataFrame,
     profile: dict[str, Any],
-    proxy_result: "SixProxyResult",
+    proxy_result: SixProxyResult,
 ) -> None:
     """Inject estimated canonical columns so the estimator can process them.
 
@@ -3245,8 +3489,13 @@ def seed_canonical_columns(
     # cash_and_equivalents (>= annual dividends)
     shares = profile.get("shares_outstanding")
     div = profile.get("latest_dividend_amount")
-    if shares and div and (
-        "cash_and_equivalents" not in cache.columns or cache["cash_and_equivalents"].isna().all()
+    if (
+        shares
+        and div
+        and (
+            "cash_and_equivalents" not in cache.columns
+            or cache["cash_and_equivalents"].isna().all()
+        )
     ):
         cache["cash_and_equivalents"] = float(shares) * float(div)
         cache["is_missing_cash_and_equivalents"] = 0
@@ -3269,13 +3518,18 @@ def seed_canonical_columns(
 
     # L1 balance sheet items (if solved)
     if proxy_result.l1_balance_sheet_solved:
-        for col in ("total_assets", "total_liabilities", "total_debt",
-                     "current_assets", "current_liabilities",
-                     "long_term_debt", "short_term_debt", "retained_earnings"):
+        for col in (
+            "total_assets",
+            "total_liabilities",
+            "total_debt",
+            "current_assets",
+            "current_liabilities",
+            "long_term_debt",
+            "short_term_debt",
+            "retained_earnings",
+        ):
             l1_col = f"six_proxy_l1_{col}"
-            if l1_col in cache.columns and (
-                col not in cache.columns or cache[col].isna().all()
-            ):
+            if l1_col in cache.columns and (col not in cache.columns or cache[col].isna().all()):
                 cache[col] = cache[l1_col]
                 cache[f"is_missing_{col}"] = 0
                 seeded += 1
@@ -3290,6 +3544,7 @@ def seed_canonical_columns(
 # ---------------------------------------------------------------------------
 # Lintner Dividend Model (1956) -- earnings reconstruction
 # ---------------------------------------------------------------------------
+
 
 def _lintner_estimate_earnings(
     dividends: pd.Series,
@@ -3361,7 +3616,7 @@ def _lintner_estimate_earnings(
 
     try:
         # Solve via least squares
-        coeffs, residuals, rank, sv = np.linalg.lstsq(x_with_const, y, rcond=None)
+        coeffs, _residuals, _rank, _sv = np.linalg.lstsq(x_with_const, y, rcond=None)
         alpha, beta = coeffs
 
         # Speed of adjustment: s = -beta (should be in [0.1, 0.9])
@@ -3400,6 +3655,7 @@ def _lintner_estimate_earnings(
 # DuPont Decomposition -- derive income statement from earnings
 # ---------------------------------------------------------------------------
 
+
 def _dupont_decompose(
     net_income: float,
     market_cap: float,
@@ -3420,10 +3676,10 @@ def _dupont_decompose(
     gross_margin = ratios.get("gross_margin", 0.45)
     operating_margin = ratios.get("operating_margin", 0.15)
     tax_rate = ratios.get("tax_rate", 0.15)
-    cash_conversion = ratios.get("cash_conversion", 1.15)
+    ratios.get("cash_conversion", 1.15)
     capex_intensity = ratios.get("capex_intensity", 0.05)
     equity_ratio = ratios.get("equity_ratio", 0.35)
-    current_liab_share = ratios.get("current_liab_share", 0.35)
+    ratios.get("current_liab_share", 0.35)
     interest_rate = ratios.get("interest_rate", 0.025)
 
     # Working capital cycle parameters (Richards & Laughlin 1980)
@@ -3536,7 +3792,7 @@ def _dupont_decompose(
         "free_cash_flow": free_cash_flow,
         "investing_cf": -capex,
         "dividends_paid": 0,  # set in main function from actual dividends
-        "financing_cf": 0,    # set in main function
+        "financing_cf": 0,  # set in main function
     }
 
 
@@ -3552,81 +3808,169 @@ def _dupont_decompose(
 # Opler et al (1999) for cash/assets ratio.
 _SECTOR_RATIOS: dict[str, dict[str, float]] = {
     "Consumer Defensive": {
-        "net_margin": 0.12, "gross_margin": 0.48, "operating_margin": 0.16,
-        "tax_rate": 0.15, "cash_conversion": 1.2, "capex_intensity": 0.045,
-        "equity_ratio": 0.33, "current_liab_share": 0.35, "interest_rate": 0.025,
+        "net_margin": 0.12,
+        "gross_margin": 0.48,
+        "operating_margin": 0.16,
+        "tax_rate": 0.15,
+        "cash_conversion": 1.2,
+        "capex_intensity": 0.045,
+        "equity_ratio": 0.33,
+        "current_liab_share": 0.35,
+        "interest_rate": 0.025,
         # Working capital cycle (Richards & Laughlin 1980)
-        "dso_days": 45, "dio_days": 70, "dpo_days": 90,
+        "dso_days": 45,
+        "dio_days": 70,
+        "dpo_days": 90,
         # Cost structure (Lev & Thiagarajan 1993, Lev & Sougiannis 1996)
-        "sga_intensity": 0.27, "rd_intensity": 0.02,
+        "sga_intensity": 0.27,
+        "rd_intensity": 0.02,
         # Asset composition
-        "goodwill_intensity": 0.28, "intangible_intensity": 0.17,
-        "cash_to_assets": 0.10, "st_debt_share": 0.35,
+        "goodwill_intensity": 0.28,
+        "intangible_intensity": 0.17,
+        "cash_to_assets": 0.10,
+        "st_debt_share": 0.35,
     },
     "Healthcare": {
-        "net_margin": 0.20, "gross_margin": 0.65, "operating_margin": 0.25,
-        "tax_rate": 0.14, "cash_conversion": 1.15, "capex_intensity": 0.06,
-        "equity_ratio": 0.45, "current_liab_share": 0.30, "interest_rate": 0.022,
-        "dso_days": 55, "dio_days": 90, "dpo_days": 60,
-        "sga_intensity": 0.25, "rd_intensity": 0.18,
-        "goodwill_intensity": 0.20, "intangible_intensity": 0.25,
-        "cash_to_assets": 0.12, "st_debt_share": 0.30,
+        "net_margin": 0.20,
+        "gross_margin": 0.65,
+        "operating_margin": 0.25,
+        "tax_rate": 0.14,
+        "cash_conversion": 1.15,
+        "capex_intensity": 0.06,
+        "equity_ratio": 0.45,
+        "current_liab_share": 0.30,
+        "interest_rate": 0.022,
+        "dso_days": 55,
+        "dio_days": 90,
+        "dpo_days": 60,
+        "sga_intensity": 0.25,
+        "rd_intensity": 0.18,
+        "goodwill_intensity": 0.20,
+        "intangible_intensity": 0.25,
+        "cash_to_assets": 0.12,
+        "st_debt_share": 0.30,
     },
     "Financial Services": {
-        "net_margin": 0.25, "gross_margin": 0.60, "operating_margin": 0.30,
-        "tax_rate": 0.16, "cash_conversion": 1.0, "capex_intensity": 0.02,
-        "equity_ratio": 0.10, "current_liab_share": 0.50, "interest_rate": 0.030,
-        "dso_days": 30, "dio_days": 0, "dpo_days": 30,
-        "sga_intensity": 0.40, "rd_intensity": 0.01,
-        "goodwill_intensity": 0.10, "intangible_intensity": 0.05,
-        "cash_to_assets": 0.15, "st_debt_share": 0.50,
+        "net_margin": 0.25,
+        "gross_margin": 0.60,
+        "operating_margin": 0.30,
+        "tax_rate": 0.16,
+        "cash_conversion": 1.0,
+        "capex_intensity": 0.02,
+        "equity_ratio": 0.10,
+        "current_liab_share": 0.50,
+        "interest_rate": 0.030,
+        "dso_days": 30,
+        "dio_days": 0,
+        "dpo_days": 30,
+        "sga_intensity": 0.40,
+        "rd_intensity": 0.01,
+        "goodwill_intensity": 0.10,
+        "intangible_intensity": 0.05,
+        "cash_to_assets": 0.15,
+        "st_debt_share": 0.50,
     },
     "Industrials": {
-        "net_margin": 0.08, "gross_margin": 0.35, "operating_margin": 0.12,
-        "tax_rate": 0.15, "cash_conversion": 1.1, "capex_intensity": 0.05,
-        "equity_ratio": 0.40, "current_liab_share": 0.40, "interest_rate": 0.025,
-        "dso_days": 60, "dio_days": 50, "dpo_days": 55,
-        "sga_intensity": 0.20, "rd_intensity": 0.03,
-        "goodwill_intensity": 0.15, "intangible_intensity": 0.10,
-        "cash_to_assets": 0.08, "st_debt_share": 0.35,
+        "net_margin": 0.08,
+        "gross_margin": 0.35,
+        "operating_margin": 0.12,
+        "tax_rate": 0.15,
+        "cash_conversion": 1.1,
+        "capex_intensity": 0.05,
+        "equity_ratio": 0.40,
+        "current_liab_share": 0.40,
+        "interest_rate": 0.025,
+        "dso_days": 60,
+        "dio_days": 50,
+        "dpo_days": 55,
+        "sga_intensity": 0.20,
+        "rd_intensity": 0.03,
+        "goodwill_intensity": 0.15,
+        "intangible_intensity": 0.10,
+        "cash_to_assets": 0.08,
+        "st_debt_share": 0.35,
     },
     "Technology": {
-        "net_margin": 0.15, "gross_margin": 0.55, "operating_margin": 0.18,
-        "tax_rate": 0.13, "cash_conversion": 1.3, "capex_intensity": 0.04,
-        "equity_ratio": 0.50, "current_liab_share": 0.30, "interest_rate": 0.020,
-        "dso_days": 50, "dio_days": 30, "dpo_days": 40,
-        "sga_intensity": 0.30, "rd_intensity": 0.15,
-        "goodwill_intensity": 0.20, "intangible_intensity": 0.30,
-        "cash_to_assets": 0.15, "st_debt_share": 0.25,
+        "net_margin": 0.15,
+        "gross_margin": 0.55,
+        "operating_margin": 0.18,
+        "tax_rate": 0.13,
+        "cash_conversion": 1.3,
+        "capex_intensity": 0.04,
+        "equity_ratio": 0.50,
+        "current_liab_share": 0.30,
+        "interest_rate": 0.020,
+        "dso_days": 50,
+        "dio_days": 30,
+        "dpo_days": 40,
+        "sga_intensity": 0.30,
+        "rd_intensity": 0.15,
+        "goodwill_intensity": 0.20,
+        "intangible_intensity": 0.30,
+        "cash_to_assets": 0.15,
+        "st_debt_share": 0.25,
     },
     "Basic Materials": {
-        "net_margin": 0.10, "gross_margin": 0.40, "operating_margin": 0.14,
-        "tax_rate": 0.15, "cash_conversion": 1.1, "capex_intensity": 0.07,
-        "equity_ratio": 0.38, "current_liab_share": 0.35, "interest_rate": 0.025,
-        "dso_days": 45, "dio_days": 60, "dpo_days": 50,
-        "sga_intensity": 0.15, "rd_intensity": 0.02,
-        "goodwill_intensity": 0.12, "intangible_intensity": 0.08,
-        "cash_to_assets": 0.07, "st_debt_share": 0.35,
+        "net_margin": 0.10,
+        "gross_margin": 0.40,
+        "operating_margin": 0.14,
+        "tax_rate": 0.15,
+        "cash_conversion": 1.1,
+        "capex_intensity": 0.07,
+        "equity_ratio": 0.38,
+        "current_liab_share": 0.35,
+        "interest_rate": 0.025,
+        "dso_days": 45,
+        "dio_days": 60,
+        "dpo_days": 50,
+        "sga_intensity": 0.15,
+        "rd_intensity": 0.02,
+        "goodwill_intensity": 0.12,
+        "intangible_intensity": 0.08,
+        "cash_to_assets": 0.07,
+        "st_debt_share": 0.35,
     },
     "Communication Services": {
-        "net_margin": 0.12, "gross_margin": 0.50, "operating_margin": 0.20,
-        "tax_rate": 0.15, "cash_conversion": 1.2, "capex_intensity": 0.10,
-        "equity_ratio": 0.35, "current_liab_share": 0.35, "interest_rate": 0.025,
-        "dso_days": 40, "dio_days": 10, "dpo_days": 50,
-        "sga_intensity": 0.22, "rd_intensity": 0.05,
-        "goodwill_intensity": 0.15, "intangible_intensity": 0.20,
-        "cash_to_assets": 0.10, "st_debt_share": 0.30,
+        "net_margin": 0.12,
+        "gross_margin": 0.50,
+        "operating_margin": 0.20,
+        "tax_rate": 0.15,
+        "cash_conversion": 1.2,
+        "capex_intensity": 0.10,
+        "equity_ratio": 0.35,
+        "current_liab_share": 0.35,
+        "interest_rate": 0.025,
+        "dso_days": 40,
+        "dio_days": 10,
+        "dpo_days": 50,
+        "sga_intensity": 0.22,
+        "rd_intensity": 0.05,
+        "goodwill_intensity": 0.15,
+        "intangible_intensity": 0.20,
+        "cash_to_assets": 0.10,
+        "st_debt_share": 0.30,
     },
 }
 
 _DEFAULT_RATIOS: dict[str, float] = {
-    "net_margin": 0.12, "gross_margin": 0.45, "operating_margin": 0.15,
-    "tax_rate": 0.15, "cash_conversion": 1.15, "capex_intensity": 0.05,
-    "equity_ratio": 0.35, "current_liab_share": 0.35, "interest_rate": 0.025,
-    "dso_days": 45, "dio_days": 50, "dpo_days": 60,
-    "sga_intensity": 0.25, "rd_intensity": 0.03,
-    "goodwill_intensity": 0.15, "intangible_intensity": 0.12,
-    "cash_to_assets": 0.10, "st_debt_share": 0.35,
+    "net_margin": 0.12,
+    "gross_margin": 0.45,
+    "operating_margin": 0.15,
+    "tax_rate": 0.15,
+    "cash_conversion": 1.15,
+    "capex_intensity": 0.05,
+    "equity_ratio": 0.35,
+    "current_liab_share": 0.35,
+    "interest_rate": 0.025,
+    "dso_days": 45,
+    "dio_days": 50,
+    "dpo_days": 60,
+    "sga_intensity": 0.25,
+    "rd_intensity": 0.03,
+    "goodwill_intensity": 0.15,
+    "intangible_intensity": 0.12,
+    "cash_to_assets": 0.10,
+    "st_debt_share": 0.35,
 }
 
 
@@ -3708,9 +4052,11 @@ def _generate_quarterly_from_dividends(
 
             # Map to quarter-end report date
             q_month = ((ex_date.month - 1) // 3) * 3 + 3
-            q_year = ex_date.year if ex_date.month <= 3 else ex_date.year
+            q_year = ex_date.year
             # Ex-date is typically after quarter-end, so map to prior quarter
-            report_date = pd.Timestamp(f"{q_year}-{q_month:02d}-{[31,30,30,31][q_month//3 - 1]:02d}")
+            report_date = pd.Timestamp(
+                f"{q_year}-{q_month:02d}-{[31, 30, 30, 31][q_month // 3 - 1]:02d}"
+            )
             if report_date >= ex_date:
                 report_date = report_date - pd.DateOffset(months=3)
             filing_date = ex_date
@@ -3737,23 +4083,40 @@ def _generate_quarterly_from_dividends(
             # Scale decomposed values to quarterly (DuPont assumes annual)
             scale = 0.25 if div_freq == "quarterly" else 0.50
             for key in decomp:
-                if key not in ("total_assets", "total_liabilities", "total_equity",
-                               "current_assets", "current_liabilities",
-                               "cash_and_equivalents", "long_term_debt",
-                               "short_term_debt", "receivables", "inventory",
-                               "payables", "goodwill", "intangible_assets"):
+                if key not in (
+                    "total_assets",
+                    "total_liabilities",
+                    "total_equity",
+                    "current_assets",
+                    "current_liabilities",
+                    "cash_and_equivalents",
+                    "long_term_debt",
+                    "short_term_debt",
+                    "receivables",
+                    "inventory",
+                    "payables",
+                    "goodwill",
+                    "intangible_assets",
+                ):
                     # Flow variables: scale to period
                     decomp[key] = decomp[key] * scale
 
             _append_records(
-                income_records, balance_records, cashflow_records,
-                decomp=decomp, net_income=net_income,
-                report_date=report_date, filing_date=filing_date,
-                shares=shares, profile=profile,
+                income_records,
+                balance_records,
+                cashflow_records,
+                decomp=decomp,
+                net_income=net_income,
+                report_date=report_date,
+                filing_date=filing_date,
+                shares=shares,
+                profile=profile,
                 total_dividends=total_dividends,
-                buyback_yield=buyback_yield, avg_price=avg_price or 0,
+                buyback_yield=buyback_yield,
+                avg_price=avg_price or 0,
                 cumulative_retained=cumulative_retained,
-                share_capital=share_capital, payout_ratio=payout_ratio,
+                share_capital=share_capital,
+                payout_ratio=payout_ratio,
                 source=f"six_{div_freq}",
             )
             retained_this_year = net_income * max(0, 1 - payout_ratio)
@@ -3764,8 +4127,9 @@ def _generate_quarterly_from_dividends(
         # Use the Kalman filter's smoothed state to produce quarterly
         # earnings estimates. The Kalman state evolves as a random walk
         # with annual observations, and we sample it at quarterly intervals.
-        kalman_eps, kalman_stds = _kalman_earnings_estimate(
-            dividends, payout_prior=payout_ratio,
+        kalman_eps, _kalman_stds = _kalman_earnings_estimate(
+            dividends,
+            payout_prior=payout_ratio,
         )
 
         if kalman_eps.empty or kalman_eps.isna().all():
@@ -3817,29 +4181,50 @@ def _generate_quarterly_from_dividends(
             decomp = _dupont_decompose(net_income, 0, sector, ratios)
             # Scale flow variables to quarterly
             for key in decomp:
-                if key not in ("total_assets", "total_liabilities", "total_equity",
-                               "current_assets", "current_liabilities",
-                               "cash_and_equivalents", "long_term_debt",
-                               "short_term_debt", "receivables", "inventory",
-                               "payables", "goodwill", "intangible_assets"):
+                if key not in (
+                    "total_assets",
+                    "total_liabilities",
+                    "total_equity",
+                    "current_assets",
+                    "current_liabilities",
+                    "cash_and_equivalents",
+                    "long_term_debt",
+                    "short_term_debt",
+                    "receivables",
+                    "inventory",
+                    "payables",
+                    "goodwill",
+                    "intangible_assets",
+                ):
                     decomp[key] = decomp[key] * 0.25
 
             _append_records(
-                income_records, balance_records, cashflow_records,
-                decomp=decomp, net_income=net_income,
-                report_date=report_date, filing_date=filing_date,
-                shares=shares, profile=profile,
+                income_records,
+                balance_records,
+                cashflow_records,
+                decomp=decomp,
+                net_income=net_income,
+                report_date=report_date,
+                filing_date=filing_date,
+                shares=shares,
+                profile=profile,
                 total_dividends=total_dividends,
-                buyback_yield=buyback_yield, avg_price=avg_price or 0,
+                buyback_yield=buyback_yield,
+                avg_price=avg_price or 0,
                 cumulative_retained=cumulative_retained,
-                share_capital=share_capital, payout_ratio=payout_ratio,
+                share_capital=share_capital,
+                payout_ratio=payout_ratio,
                 source="six_kalman_quarterly",
             )
             retained_this_year = net_income * max(0, 1 - payout_ratio)
             cumulative_retained += retained_this_year
 
     # Build DataFrames
-    for key, records in [("income", income_records), ("balance", balance_records), ("cashflow", cashflow_records)]:
+    for key, records in [
+        ("income", income_records),
+        ("balance", balance_records),
+        ("cashflow", cashflow_records),
+    ]:
         if records:
             df = pd.DataFrame(records)
             df["report_date"] = pd.to_datetime(df["report_date"])
@@ -3875,78 +4260,127 @@ def _append_records(
     conditional_shares = 0
     nominal = profile.get("nominal_value", 0.10)
     cond_cap = profile.get("conditional_capital", 0) or 0
-    try:
+    with contextlib.suppress(TypeError, ValueError):
         conditional_shares = float(cond_cap) / max(float(nominal), 0.01)
-    except (TypeError, ValueError):
-        pass
-    eps_diluted = net_income / (shares + conditional_shares) if conditional_shares > 0 else eps_basic * 0.99
+    eps_diluted = (
+        net_income / (shares + conditional_shares) if conditional_shares > 0 else eps_basic * 0.99
+    )
 
     # Income statement
     income_fields = [
-        "revenue", "cost_of_revenue", "gross_profit", "operating_income",
-        "net_income", "ebit", "taxes", "interest_expense",
-        "sga_expenses", "rd_expenses",
+        "revenue",
+        "cost_of_revenue",
+        "gross_profit",
+        "operating_income",
+        "net_income",
+        "ebit",
+        "taxes",
+        "interest_expense",
+        "sga_expenses",
+        "rd_expenses",
     ]
-    for name in income_fields:
-        income_records.append({
-            "canonical_name": name, "value": decomp.get(name, 0),
-            "report_date": report_date, "filing_date": filing_date,
+    income_records.extend(
+        {
+            "canonical_name": name,
+            "value": decomp.get(name, 0),
+            "report_date": report_date,
+            "filing_date": filing_date,
             "source": source,
-        })
-    for name, value in [("eps_basic", eps_basic), ("eps_diluted", eps_diluted)]:
-        income_records.append({
-            "canonical_name": name, "value": value,
-            "report_date": report_date, "filing_date": filing_date,
+        }
+        for name in income_fields
+    )
+    income_records.extend(
+        {
+            "canonical_name": name,
+            "value": value,
+            "report_date": report_date,
+            "filing_date": filing_date,
             "source": source,
-        })
+        }
+        for name, value in [("eps_basic", eps_basic), ("eps_diluted", eps_diluted)]
+    )
 
     # Balance sheet
     payout = total_dividends / max(net_income, 1) if net_income > 0 else 0.7
     retained_this_period = net_income * max(0, 1 - payout)
-    total_equity = max(share_capital + cumulative_retained + retained_this_period, decomp.get("total_equity", 0))
+    total_equity = max(
+        share_capital + cumulative_retained + retained_this_period, decomp.get("total_equity", 0)
+    )
 
     balance_fields = [
-        "total_assets", "total_liabilities", "current_assets",
-        "current_liabilities", "cash_and_equivalents", "long_term_debt",
-        "short_term_debt", "goodwill", "intangible_assets",
-        "receivables", "inventory", "payables",
+        "total_assets",
+        "total_liabilities",
+        "current_assets",
+        "current_liabilities",
+        "cash_and_equivalents",
+        "long_term_debt",
+        "short_term_debt",
+        "goodwill",
+        "intangible_assets",
+        "receivables",
+        "inventory",
+        "payables",
     ]
-    for name in balance_fields:
-        balance_records.append({
-            "canonical_name": name, "value": decomp.get(name, 0),
-            "report_date": report_date, "filing_date": filing_date,
+    balance_records.extend(
+        {
+            "canonical_name": name,
+            "value": decomp.get(name, 0),
+            "report_date": report_date,
+            "filing_date": filing_date,
             "source": source,
-        })
-    balance_records.append({
-        "canonical_name": "total_equity", "value": total_equity,
-        "report_date": report_date, "filing_date": filing_date,
-        "source": source,
-    })
-    balance_records.append({
-        "canonical_name": "retained_earnings", "value": cumulative_retained + retained_this_period,
-        "report_date": report_date, "filing_date": filing_date,
-        "source": source,
-    })
+        }
+        for name in balance_fields
+    )
+    balance_records.append(
+        {
+            "canonical_name": "total_equity",
+            "value": total_equity,
+            "report_date": report_date,
+            "filing_date": filing_date,
+            "source": source,
+        }
+    )
+    balance_records.append(
+        {
+            "canonical_name": "retained_earnings",
+            "value": cumulative_retained + retained_this_period,
+            "report_date": report_date,
+            "filing_date": filing_date,
+            "source": source,
+        }
+    )
 
     # Cash flow
     total_buyback_value = buyback_yield * shares * avg_price if avg_price > 0 else 0
     financing_cf = -(total_dividends + total_buyback_value)
-    for name in ["operating_cash_flow", "investing_cf", "capex", "free_cash_flow"]:
-        cashflow_records.append({
-            "canonical_name": name, "value": decomp.get(name, 0),
-            "report_date": report_date, "filing_date": filing_date,
+    cashflow_records.extend(
+        {
+            "canonical_name": name,
+            "value": decomp.get(name, 0),
+            "report_date": report_date,
+            "filing_date": filing_date,
             "source": source,
-        })
-    cashflow_records.append({
-        "canonical_name": "dividends_paid", "value": -total_dividends,
-        "report_date": report_date, "filing_date": filing_date,
-        "source": source,
-    })
-    cashflow_records.append({
-        "canonical_name": "financing_cf", "value": financing_cf,
-        "report_date": report_date, "filing_date": filing_date,
-        "source": source,
-    })
+        }
+        for name in ["operating_cash_flow", "investing_cf", "capex", "free_cash_flow"]
+    )
+    cashflow_records.append(
+        {
+            "canonical_name": "dividends_paid",
+            "value": -total_dividends,
+            "report_date": report_date,
+            "filing_date": filing_date,
+            "source": source,
+        }
+    )
+    cashflow_records.append(
+        {
+            "canonical_name": "financing_cf",
+            "value": financing_cf,
+            "report_date": report_date,
+            "filing_date": filing_date,
+            "source": source,
+        }
+    )
 
 
 def detect_dividend_frequency(dividends: pd.Series) -> str:
@@ -4063,8 +4497,7 @@ def generate_synthetic_financials(
     for idx in lintner_eps.index:
         div_val = float(dividends.get(idx, 0))
         floor = (div_val + buyback_per_share) * 1.05
-        if lintner_eps[idx] < floor:
-            lintner_eps[idx] = floor
+        lintner_eps[idx] = max(lintner_eps[idx], floor)
 
     logger.debug("Lintner EPS (floored): %s", lintner_eps.head().to_dict())
 
@@ -4105,7 +4538,11 @@ def generate_synthetic_financials(
             logger.info(
                 "SIX quarterly synthetic: income=%d, balance=%d, cashflow=%d "
                 "(div_freq=%s, sector=%s)",
-                n_qi, n_qb, n_qc, div_freq, sector or "default",
+                n_qi,
+                n_qb,
+                n_qc,
+                div_freq,
+                sector or "default",
             )
             return _q_result
 
@@ -4144,29 +4581,46 @@ def generate_synthetic_financials(
         conditional_shares = 0
         nominal = profile.get("nominal_value", 0.10)
         cond_cap = profile.get("conditional_capital", 0) or 0
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             conditional_shares = float(cond_cap) / max(float(nominal), 0.01)
-        except (TypeError, ValueError):
-            pass
-        eps_diluted = net_income / (shares + conditional_shares) if conditional_shares > 0 else eps_basic * 0.99
+        eps_diluted = (
+            net_income / (shares + conditional_shares)
+            if conditional_shares > 0
+            else eps_basic * 0.99
+        )
 
         income_fields = [
-            "revenue", "cost_of_revenue", "gross_profit", "operating_income",
-            "net_income", "ebit", "taxes", "interest_expense",
-            "sga_expenses", "rd_expenses",
+            "revenue",
+            "cost_of_revenue",
+            "gross_profit",
+            "operating_income",
+            "net_income",
+            "ebit",
+            "taxes",
+            "interest_expense",
+            "sga_expenses",
+            "rd_expenses",
         ]
-        for name in income_fields:
-            income_records.append({
-                "canonical_name": name, "value": decomp.get(name, 0),
-                "report_date": report_date, "filing_date": filing_date,
+        income_records.extend(
+            {
+                "canonical_name": name,
+                "value": decomp.get(name, 0),
+                "report_date": report_date,
+                "filing_date": filing_date,
                 "source": "six_lintner",
-            })
-        for name, value in [("eps_basic", eps_basic), ("eps_diluted", eps_diluted)]:
-            income_records.append({
-                "canonical_name": name, "value": value,
-                "report_date": report_date, "filing_date": filing_date,
+            }
+            for name in income_fields
+        )
+        income_records.extend(
+            {
+                "canonical_name": name,
+                "value": value,
+                "report_date": report_date,
+                "filing_date": filing_date,
                 "source": "six_lintner",
-            })
+            }
+            for name, value in [("eps_basic", eps_basic), ("eps_diluted", eps_diluted)]
+        )
 
         # === BALANCE SHEET (all 13 fields) ===
         payout = total_dividends / max(net_income, 1) if net_income > 0 else 0.7
@@ -4175,49 +4629,85 @@ def generate_synthetic_financials(
         total_equity = max(share_capital + cumulative_retained, decomp.get("total_equity", 0))
 
         balance_fields = [
-            "total_assets", "total_liabilities", "current_assets",
-            "current_liabilities", "cash_and_equivalents", "long_term_debt",
-            "short_term_debt", "goodwill", "intangible_assets",
-            "receivables", "inventory", "payables",
+            "total_assets",
+            "total_liabilities",
+            "current_assets",
+            "current_liabilities",
+            "cash_and_equivalents",
+            "long_term_debt",
+            "short_term_debt",
+            "goodwill",
+            "intangible_assets",
+            "receivables",
+            "inventory",
+            "payables",
         ]
-        for name in balance_fields:
-            balance_records.append({
-                "canonical_name": name, "value": decomp.get(name, 0),
-                "report_date": report_date, "filing_date": filing_date,
+        balance_records.extend(
+            {
+                "canonical_name": name,
+                "value": decomp.get(name, 0),
+                "report_date": report_date,
+                "filing_date": filing_date,
                 "source": "six_lintner",
-            })
-        balance_records.append({
-            "canonical_name": "total_equity", "value": total_equity,
-            "report_date": report_date, "filing_date": filing_date,
-            "source": "six_lintner",
-        })
-        balance_records.append({
-            "canonical_name": "retained_earnings", "value": cumulative_retained,
-            "report_date": report_date, "filing_date": filing_date,
-            "source": "six_lintner",
-        })
+            }
+            for name in balance_fields
+        )
+        balance_records.append(
+            {
+                "canonical_name": "total_equity",
+                "value": total_equity,
+                "report_date": report_date,
+                "filing_date": filing_date,
+                "source": "six_lintner",
+            }
+        )
+        balance_records.append(
+            {
+                "canonical_name": "retained_earnings",
+                "value": cumulative_retained,
+                "report_date": report_date,
+                "filing_date": filing_date,
+                "source": "six_lintner",
+            }
+        )
 
         # === CASH FLOW (all 5 fields) ===
         financing_cf = -(total_dividends + total_buyback_value)
-        for name in ["operating_cash_flow", "investing_cf", "capex", "free_cash_flow"]:
-            cashflow_records.append({
-                "canonical_name": name, "value": decomp.get(name, 0),
-                "report_date": report_date, "filing_date": filing_date,
+        cashflow_records.extend(
+            {
+                "canonical_name": name,
+                "value": decomp.get(name, 0),
+                "report_date": report_date,
+                "filing_date": filing_date,
                 "source": "six_lintner",
-            })
-        cashflow_records.append({
-            "canonical_name": "dividends_paid", "value": -total_dividends,
-            "report_date": report_date, "filing_date": filing_date,
-            "source": "six_lintner",
-        })
-        cashflow_records.append({
-            "canonical_name": "financing_cf", "value": financing_cf,
-            "report_date": report_date, "filing_date": filing_date,
-            "source": "six_lintner",
-        })
+            }
+            for name in ["operating_cash_flow", "investing_cf", "capex", "free_cash_flow"]
+        )
+        cashflow_records.append(
+            {
+                "canonical_name": "dividends_paid",
+                "value": -total_dividends,
+                "report_date": report_date,
+                "filing_date": filing_date,
+                "source": "six_lintner",
+            }
+        )
+        cashflow_records.append(
+            {
+                "canonical_name": "financing_cf",
+                "value": financing_cf,
+                "report_date": report_date,
+                "filing_date": filing_date,
+                "source": "six_lintner",
+            }
+        )
 
     # Build DataFrames
-    for key, records in [("income", income_records), ("balance", balance_records), ("cashflow", cashflow_records)]:
+    for key, records in [
+        ("income", income_records),
+        ("balance", balance_records),
+        ("cashflow", cashflow_records),
+    ]:
         if records:
             df = pd.DataFrame(records)
             df["report_date"] = pd.to_datetime(df["report_date"])
@@ -4234,8 +4724,11 @@ def generate_synthetic_financials(
     logger.info(
         "SIX synthetic financials: income=%d, balance=%d, cashflow=%d rows "
         "(sector=%s, payout=%.0f%%)",
-        n_income, n_balance, n_cashflow,
-        sector or "default", payout * 100,
+        n_income,
+        n_balance,
+        n_cashflow,
+        sector or "default",
+        payout * 100,
     )
 
     return result

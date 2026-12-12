@@ -38,12 +38,10 @@ from __future__ import annotations
 import logging
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
-
-from operator1.constants import CACHE_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -70,9 +68,11 @@ def _bic_pelt_penalty(n_obs: int, n_features: int = 2) -> float:
     length and dimensionality.  Replaces the fixed default when called.
     """
     import math
+
     if n_obs < 30:
         return DEFAULT_PELT_PENALTY
     return 2.0 * n_features * math.log(n_obs)
+
 
 # Minimum observations required for HMM / GMM fitting.
 _MIN_OBS_HMM: int = 60
@@ -183,10 +183,7 @@ class RegimeDetector:
         X_clean = X[valid_mask]
 
         if len(X_clean) < _MIN_OBS_HMM:
-            msg = (
-                f"Insufficient observations for HMM ({len(X_clean)} < "
-                f"{_MIN_OBS_HMM}) -- skipping"
-            )
+            msg = f"Insufficient observations for HMM ({len(X_clean)} < {_MIN_OBS_HMM}) -- skipping"
             logger.warning(msg)
             self._result.hmm_error = msg
             return None, None
@@ -234,7 +231,9 @@ class RegimeDetector:
                 self._result.hmm_fitted = True
 
                 monitor = getattr(model, "monitor_", None)
-                converged = getattr(monitor, "converged", "unknown") if monitor is not None else "unknown"
+                converged = (
+                    getattr(monitor, "converged", "unknown") if monitor is not None else "unknown"
+                )
                 logger.info(
                     "HMM fit: %d regimes, %d observations, cov=%s, converged=%s",
                     self.n_regimes,
@@ -290,10 +289,7 @@ class RegimeDetector:
         X = returns[~np.isnan(returns)].reshape(-1, 1)
 
         if len(X) < _MIN_OBS_GMM:
-            msg = (
-                f"Insufficient observations for GMM ({len(X)} < "
-                f"{_MIN_OBS_GMM}) -- skipping"
-            )
+            msg = f"Insufficient observations for GMM ({len(X)} < {_MIN_OBS_GMM}) -- skipping"
             logger.warning(msg)
             self._result.gmm_error = msg
             return None
@@ -505,9 +501,9 @@ class RegimeDetector:
             pred_mean = mu_params[: t + 1]
 
             # Gaussian log-likelihood.
-            pred_prob = np.exp(
-                -0.5 * ((x - pred_mean) ** 2) / pred_var
-            ) / np.sqrt(2 * np.pi * pred_var)
+            pred_prob = np.exp(-0.5 * ((x - pred_mean) ** 2) / pred_var) / np.sqrt(
+                2 * np.pi * pred_var
+            )
 
             # Growth probabilities (existing run continues).
             growth = R[: t + 1] * pred_prob * (1 - hazard)
@@ -518,7 +514,7 @@ class RegimeDetector:
             # Build new run-length distribution.
             new_R = np.zeros(n + 1)
             new_R[0] = cp_prob
-            new_R[1: t + 2] = growth[: t + 1]
+            new_R[1 : t + 2] = growth[: t + 1]
 
             # Normalise.
             evidence = new_R[: t + 2].sum()
@@ -535,12 +531,12 @@ class RegimeDetector:
             new_beta = beta_params.copy()
 
             # Shift existing stats (run-length grows by 1).
-            new_mu[1: t + 2] = (
-                kappa_params[: t + 1] * mu_params[: t + 1] + x
-            ) / (kappa_params[: t + 1] + 1)
-            new_kappa[1: t + 2] = kappa_params[: t + 1] + 1
-            new_alpha[1: t + 2] = alpha_params[: t + 1] + 0.5
-            new_beta[1: t + 2] = beta_params[: t + 1] + (
+            new_mu[1 : t + 2] = (kappa_params[: t + 1] * mu_params[: t + 1] + x) / (
+                kappa_params[: t + 1] + 1
+            )
+            new_kappa[1 : t + 2] = kappa_params[: t + 1] + 1
+            new_alpha[1 : t + 2] = alpha_params[: t + 1] + 0.5
+            new_beta[1 : t + 2] = beta_params[: t + 1] + (
                 kappa_params[: t + 1]
                 * (x - mu_params[: t + 1]) ** 2
                 / (2 * (kappa_params[: t + 1] + 1))
@@ -686,9 +682,7 @@ def detect_regimes_and_breaks(
         return cache, detector
 
     returns = cache[returns_col].values
-    volatility = (
-        cache[vol_col].values if vol_col in cache.columns else np.full(len(cache), np.nan)
-    )
+    volatility = cache[vol_col].values if vol_col in cache.columns else np.full(len(cache), np.nan)
     close = cache[close_col].values if close_col in cache.columns else returns
 
     # Non-NaN mask for returns (used to align results back to cache).
@@ -786,7 +780,9 @@ def detect_regimes_and_breaks(
         returns_clean = returns[valid_both]
 
         label_map = _order_regimes_by_mean_return(
-            hmm_regimes, returns_clean, n_regimes,
+            hmm_regimes,
+            returns_clean,
+            n_regimes,
             has_volatility_info=True,
         )
         cache["regime_label"] = cache["regime_hmm"].map(label_map)
@@ -795,7 +791,9 @@ def detect_regimes_and_breaks(
     elif gmm_regimes is not None:
         returns_clean = returns[valid_ret]
         label_map = _order_regimes_by_mean_return(
-            gmm_regimes, returns_clean, n_regimes,
+            gmm_regimes,
+            returns_clean,
+            n_regimes,
             has_volatility_info=False,
         )
         cache["regime_label"] = cache["regime_gmm"].map(label_map)
@@ -817,22 +815,39 @@ def detect_regimes_and_breaks(
             _degen = _rl_counts.idxmin()
             logger.warning(
                 "HMM degenerate: state '%s' has %.1f%% -- applying PELT fallback",
-                _degen, _rl_counts.min() * 100,
+                _degen,
+                _rl_counts.min() * 100,
             )
             if "structural_break" in cache.columns:
                 _bp_idx = cache.index[cache["structural_break"] == 1].tolist()
                 if _bp_idx:
                     _bp_positions = [cache.index.get_loc(bp) for bp in _bp_idx]
-                    _segments = [0] + _bp_positions + [len(cache)]
+                    _segments = [0, *_bp_positions, len(cache)]
                     _ret_col = "return_1d" if "return_1d" in cache.columns else None
                     _vol_col = "volatility_21d" if "volatility_21d" in cache.columns else None
-                    _overall_vol_median = float(cache[_vol_col].median()) if _vol_col and cache[_vol_col].notna().any() else 0.015
+                    _overall_vol_median = (
+                        float(cache[_vol_col].median())
+                        if _vol_col and cache[_vol_col].notna().any()
+                        else 0.015
+                    )
                     _new_labels = pd.Series(index=cache.index, dtype="object")
                     for _si in range(len(_segments) - 1):
                         _s, _e = _segments[_si], _segments[_si + 1]
                         _seg = cache.iloc[_s:_e]
-                        _mr = float(_seg[_ret_col].mean()) if _ret_col and _ret_col in _seg.columns and _seg[_ret_col].notna().any() else 0
-                        _mv = float(_seg[_vol_col].mean()) if _vol_col and _vol_col in _seg.columns and _seg[_vol_col].notna().any() else _overall_vol_median
+                        _mr = (
+                            float(_seg[_ret_col].mean())
+                            if _ret_col
+                            and _ret_col in _seg.columns
+                            and _seg[_ret_col].notna().any()
+                            else 0
+                        )
+                        _mv = (
+                            float(_seg[_vol_col].mean())
+                            if _vol_col
+                            and _vol_col in _seg.columns
+                            and _seg[_vol_col].notna().any()
+                            else _overall_vol_median
+                        )
                         if _mr > 0.0005:
                             _lbl = "bull"
                         elif _mr < -0.0005:
@@ -845,7 +860,8 @@ def detect_regimes_and_breaks(
                     cache["regime_label"] = _new_labels
                     logger.info(
                         "PELT fallback: %d segments from %d breakpoints, distribution: %s",
-                        len(_segments) - 1, len(_bp_positions),
+                        len(_segments) - 1,
+                        len(_bp_positions),
                         cache["regime_label"].value_counts().to_dict(),
                     )
 
@@ -862,7 +878,9 @@ def detect_regimes_and_breaks(
             # Try GMM labels as secondary source
             _gmm_clean = returns[valid_ret]
             _gmm_label_map = _order_regimes_by_mean_return(
-                gmm_regimes, _gmm_clean, n_regimes,
+                gmm_regimes,
+                _gmm_clean,
+                n_regimes,
                 has_volatility_info=False,
             )
             _gmm_labels = cache["regime_gmm"].map(_gmm_label_map)
@@ -971,7 +989,9 @@ def compute_online_change_scores(
         scores = np.array([detector.update(float(x)) for x in returns])
         logger.info(
             "ChangeFinder: %d scores computed, max=%.3f, mean=%.3f",
-            len(scores), float(np.max(scores)), float(np.mean(scores)),
+            len(scores),
+            float(np.max(scores)),
+            float(np.mean(scores)),
         )
         return scores
     except Exception as exc:
@@ -1021,8 +1041,8 @@ def compute_distribution_drift(
         idx = series.index
 
         for i in range(reference_window, len(values) - window + 1):
-            ref = values[i - reference_window:i]
-            recent = values[i:i + window]
+            ref = values[i - reference_window : i]
+            recent = values[i : i + window]
             if len(ref) > 10 and len(recent) > 10:
                 drift_scores.loc[idx[i + window - 1]] = wasserstein_distance(ref, recent)
 
@@ -1142,7 +1162,8 @@ def run_early_regime_detection(
                 cache["distribution_shift_flag"] = (_drift > _threshold).astype(int)
                 logger.info(
                     "Wasserstein drift: mean=%.3f, max=%.3f, %d shift days flagged",
-                    _drift.mean(), _drift.max(),
+                    _drift.mean(),
+                    _drift.max(),
                     cache["distribution_shift_flag"].sum(),
                 )
         except Exception as _exc:

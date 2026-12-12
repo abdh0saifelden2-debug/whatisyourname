@@ -20,12 +20,13 @@ Important: SEC requires a User-Agent header with contact info.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
@@ -170,6 +171,7 @@ class USEdgarClient:
             return
         try:
             import edgar
+
             edgar.set_identity(self._user_agent)
             self._edgar_initialized = True
             logger.info("edgartools initialized with identity: %s", self._user_agent)
@@ -183,11 +185,12 @@ class USEdgarClient:
         if self._sec_api_client is None:
             try:
                 from sec_edgar_api import EdgarClient
+
                 self._sec_api_client = EdgarClient(user_agent=self._user_agent)
                 logger.info("sec-edgar-api client initialized")
             except ImportError:
                 logger.error("Neither edgartools nor sec-edgar-api is installed")
-                raise USEdgarError("init", "No SEC EDGAR library available")
+                raise USEdgarError("init", "No SEC EDGAR library available") from None
         return self._sec_api_client
 
     def _get_edgar_company(self, identifier: str):
@@ -208,6 +211,7 @@ class USEdgarClient:
         if not self._edgar_initialized:
             raise USEdgarError("Company", "edgartools not available (init failed)")
         import edgar
+
         try:
             company = edgar.Company(identifier)
         except Exception as exc:
@@ -270,6 +274,7 @@ class USEdgarClient:
             try:
                 self._init_edgartools()
                 import edgar
+
                 tickers_data = edgar.get_company_tickers()
                 if hasattr(tickers_data, "to_dict"):
                     # It's a DataFrame
@@ -299,10 +304,11 @@ class USEdgarClient:
             except Exception as exc:
                 logger.warning("edgartools list_companies failed: %s; trying sec-edgar-api", exc)
                 try:
-                    client = self._get_sec_api_client()
+                    self._get_sec_api_client()
                     # sec-edgar-api doesn't have a direct list; use the
                     # same SEC bulk file our old client used
                     import requests
+
                     resp = requests.get(
                         "https://www.sec.gov/files/company_tickers.json",
                         headers={"User-Agent": self._user_agent},
@@ -329,7 +335,8 @@ class USEdgarClient:
 
         q = query.lower()
         return [
-            c for c in self._company_list_cache
+            c
+            for c in self._company_list_cache
             if q in c["name"].lower() or q in c["ticker"].lower()
         ]
 
@@ -343,6 +350,7 @@ class USEdgarClient:
         # Fast path: direct SEC tickers search (no edgartools dependency)
         try:
             import requests
+
             resp = requests.get(
                 "https://www.sec.gov/files/company_tickers.json",
                 headers={"User-Agent": self._user_agent},
@@ -358,13 +366,15 @@ class USEdgarClient:
                     title = str(entry.get("title", ""))
                     cik = str(entry.get("cik_str", ""))
                     if query in title.lower() or query in ticker.lower():
-                        results.append({
-                            "ticker": ticker,
-                            "name": title,
-                            "cik": cik,
-                            "exchange": "",
-                            "market_id": self.market_id,
-                        })
+                        results.append(
+                            {
+                                "ticker": ticker,
+                                "name": title,
+                                "cik": cik,
+                                "exchange": "",
+                                "market_id": self.market_id,
+                            }
+                        )
             if results:
                 return results[:50]  # Cap at 50 results
         except Exception as exc:
@@ -410,7 +420,9 @@ class USEdgarClient:
                 "shares_outstanding": company.shares_outstanding,
             }
         except Exception as exc:
-            logger.warning("edgartools profile failed for %s: %s; trying sec-edgar-api", identifier, exc)
+            logger.warning(
+                "edgartools profile failed for %s: %s; trying sec-edgar-api", identifier, exc
+            )
             try:
                 client = self._get_sec_api_client()
                 cik = self._resolve_cik_fallback(identifier)
@@ -441,6 +453,7 @@ class USEdgarClient:
 
         # Translate to canonical profile format
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
 
         # Cache to disk
@@ -504,14 +517,16 @@ class USEdgarClient:
 
         if resp.status_code == 200:
             data = resp.json()
-            raw_profile.update({
-                "name": data.get("name", company_name),
-                "sector": data.get("sicDescription", ""),
-                "industry": data.get("sicDescription", ""),
-                "exchange": (data.get("exchanges") or [""])[0],
-                "fiscal_year_end": data.get("fiscalYearEnd", ""),
-                "sic": data.get("sic", ""),
-            })
+            raw_profile.update(
+                {
+                    "name": data.get("name", company_name),
+                    "sector": data.get("sicDescription", ""),
+                    "industry": data.get("sicDescription", ""),
+                    "exchange": (data.get("exchanges") or [""])[0],
+                    "fiscal_year_end": data.get("fiscalYearEnd", ""),
+                    "sic": data.get("sic", ""),
+                }
+            )
 
         logger.info("Direct requests profile for %s: %s", identifier, raw_profile.get("name"))
         return raw_profile
@@ -580,8 +595,11 @@ class USEdgarClient:
         ``has_descriptions``, ``n_segments``.
         """
         empty: dict[str, Any] = {
-            "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False, "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
+            "n_segments": 0,
         }
 
         # --- Path 1: companyfacts XBRL dimensional segment data ---
@@ -591,7 +609,8 @@ class USEdgarClient:
                 segments["source"] = "sec_edgar_xbrl_dimensions"
                 logger.info(
                     "US segment data for %s: %d segments from XBRL companyfacts",
-                    identifier, segments["n_segments"],
+                    identifier,
+                    segments["n_segments"],
                 )
                 return segments
         except Exception as exc:
@@ -604,7 +623,8 @@ class USEdgarClient:
                 segments["source"] = "sec_edgar_10k_text"
                 logger.info(
                     "US segment data for %s: %d segments from 10-K text",
-                    identifier, segments["n_segments"],
+                    identifier,
+                    segments["n_segments"],
                 )
                 return segments
         except Exception as exc:
@@ -655,23 +675,10 @@ class USEdgarClient:
         ]
 
         # Segment axis dimension keys
-        segment_axes = [
-            "us-gaap:StatementBusinessSegmentsAxis",
-            "srt:ConsolidationItemsAxis",
-            "us-gaap:StatementOperatingActivitiesSegmentAxis",
-        ]
 
         # Product axis dimension keys
-        product_axes = [
-            "srt:ProductOrServiceAxis",
-            "us-gaap:ProductOrServiceAxis",
-        ]
 
         # Geographic axis dimension keys (Gap 2)
-        geographic_axes = [
-            "srt:StatementGeographicalAxis",
-            "us-gaap:StatementGeographicalAxis",
-        ]
 
         segments: dict[str, float] = {}
         geo_segments: dict[str, float] = {}
@@ -690,7 +697,7 @@ class USEdgarClient:
                 # Check for dimensional qualifiers
                 # SEC companyfacts v2 may embed dimensions in the fact itself
                 # Look for segment member in the 'segment' or 'dimensions' field
-                frame = entry.get("frame", "")
+                entry.get("frame", "")
                 val = entry.get("val")
                 if val is None:
                     continue
@@ -726,6 +733,7 @@ class USEdgarClient:
                     # Group by fiscal year, look for entries with same fy/fp
                     # but different fact values (indicates segment breakdown)
                     from collections import defaultdict
+
                     by_period: dict[str, list[dict]] = defaultdict(list)
                     for entry in usd_entries:
                         form = entry.get("form", "")
@@ -749,7 +757,10 @@ class USEdgarClient:
                             # inline XBRL of the actual filing.
                             logger.debug(
                                 "SEC %s has %d entries for %s in %s (likely segments)",
-                                identifier, len(entries), concept_name, period_key,
+                                identifier,
+                                len(entries),
+                                concept_name,
+                                period_key,
                             )
                             break
 
@@ -782,7 +793,6 @@ class USEdgarClient:
         Tries 10-K first (US domestic filers), then 20-F (foreign filers
         like Toyota, Sony, Honda that have US ADR listings).
         """
-        import requests
 
         try:
             self._init_edgartools()
@@ -796,25 +806,25 @@ class USEdgarClient:
                 filings = company.get_filings(form=form_type)
                 if filings is not None and len(filings) > 0:
                     latest_10k = list(filings)[:1][0]
-                    logger.debug("Found %s filing for %s: %s", form_type, identifier, latest_10k.filing_date)
+                    logger.debug(
+                        "Found %s filing for %s: %s", form_type, identifier, latest_10k.filing_date
+                    )
                     break
             if latest_10k is None:
                 return {}
 
             # Extract text from the filing
             text = ""
-            try:
+            with contextlib.suppress(Exception):
                 text = latest_10k.text()[:50000] if hasattr(latest_10k, "text") else ""
-            except Exception:
-                pass
 
             if not text:
                 return {}
 
             # Use text-based segment extraction patterns
             from operator1.clients.fuzzy_pdf_parser import (
-                _extract_segments_from_text,
                 _extract_geo_segments_from_text,
+                _extract_segments_from_text,
                 _parse_segment_descriptions,
                 _parse_segment_paragraphs,
             )
@@ -902,7 +912,10 @@ class USEdgarClient:
             _time.sleep(1)  # Rate limit between SIC queries
             sic_2 = sic_4[:2]
             broad_peers = self._query_peers_by_sic(
-                sic_2, target_ticker, cik_to_ticker, exclude=set(peers),
+                sic_2,
+                target_ticker,
+                cik_to_ticker,
+                exclude=set(peers),
             )
             remaining = 10 - len(peers)
             peers.extend(broad_peers[:remaining])
@@ -925,36 +938,46 @@ class USEdgarClient:
             static = _STATIC_PEERS.get(target_ticker, [])
             if static:
                 _new = [p for p in static if p != target_ticker and p not in peers]
-                peers.extend(_new[:max(0, 5 - len(peers))])
+                peers.extend(_new[: max(0, 5 - len(peers))])
                 logger.info(
                     "Static peer map fallback for %s: %d peers added",
-                    target_ticker, len(_new),
+                    target_ticker,
+                    len(_new),
                 )
 
         # Fallback 4: yfinance sector peers
         if len(peers) < 3:
             try:
                 import yfinance as yf
+
                 _info = yf.Ticker(target_ticker).info or {}
                 _sector_key = _info.get("sectorKey", "")
                 if _sector_key:
                     _sector_obj = yf.Sector(_sector_key)
-                    if hasattr(_sector_obj, "top_companies") and _sector_obj.top_companies is not None:
+                    if (
+                        hasattr(_sector_obj, "top_companies")
+                        and _sector_obj.top_companies is not None
+                    ):
                         _yf_peers = [
-                            str(t) for t in _sector_obj.top_companies.index
+                            str(t)
+                            for t in _sector_obj.top_companies.index
                             if str(t).upper() != target_ticker and str(t) not in peers
                         ][:10]
-                        peers.extend(_yf_peers[:max(0, 5 - len(peers))])
+                        peers.extend(_yf_peers[: max(0, 5 - len(peers))])
                         logger.info(
                             "yfinance sector fallback for %s: %d peers from sector=%s",
-                            target_ticker, len(_yf_peers), _sector_key,
+                            target_ticker,
+                            len(_yf_peers),
+                            _sector_key,
                         )
             except Exception as exc:
                 logger.debug("yfinance peer fallback failed: %s", exc)
 
         logger.info(
             "SEC EDGAR peers for %s (SIC %s): %d returned",
-            target_ticker, sic_4, len(peers),
+            target_ticker,
+            sic_4,
+            len(peers),
         )
         return peers[:10]
 
@@ -982,6 +1005,7 @@ class USEdgarClient:
         # Method 1: EFTS full-text search API (rate-limited, 1s delay)
         try:
             import requests
+
             _time.sleep(1)  # Respect SEC rate limits
             resp = requests.get(
                 "https://efts.sec.gov/LATEST/search-index",
@@ -1001,7 +1025,12 @@ class USEdgarClient:
                     source = hit.get("_source", {})
                     cik = str(source.get("entity_id", "")).lstrip("0")
                     ticker = cik_to_ticker.get(cik, "")
-                    if ticker and ticker != target_ticker and ticker not in peers and ticker not in exclude:
+                    if (
+                        ticker
+                        and ticker != target_ticker
+                        and ticker not in peers
+                        and ticker not in exclude
+                    ):
                         peers.append(ticker)
                     if len(peers) >= 10:
                         return peers
@@ -1043,6 +1072,7 @@ class USEdgarClient:
         #     COMPANY CONFORMED NAME: BERKSHIRE HATHAWAY INC
         try:
             import re
+
             import requests as _requests
 
             self._init_edgartools()
@@ -1078,7 +1108,9 @@ class USEdgarClient:
                                             # Read only first 4KB for the SEC-HEADER
                                             header_chunk = next(resp.iter_content(4096), b"")
                                             resp.close()
-                                            header_text = header_chunk.decode("utf-8", errors="replace")
+                                            header_text = header_chunk.decode(
+                                                "utf-8", errors="replace"
+                                            )
 
                                             # Extract FILED BY company name
                                             filer_match = re.search(
@@ -1115,7 +1147,8 @@ class USEdgarClient:
                                     # SC 13G Item 11: Percent of Class
                                     pct_match = re.search(
                                         r"(?:percent\s+of\s+class|percent\s+of\s+shares)[:\s]*(\d{1,3}(?:\.\d+)?)\s*%",
-                                        text, re.IGNORECASE,
+                                        text,
+                                        re.IGNORECASE,
                                     )
                                     if not pct_match:
                                         pct_match = re.search(
@@ -1129,15 +1162,17 @@ class USEdgarClient:
                                 except Exception:
                                     pass
 
-                                holders.append({
-                                    "name": filer_name,
-                                    "shares": 0,
-                                    "value": 0.0,
-                                    "percentage": round(pct, 2),
-                                    "holder_type": "institutional",
-                                    "date_reported": filing_date,
-                                    "source": f"sec_edgar_{form_type.lower().replace(' ', '_').replace('/', '')}",
-                                })
+                                holders.append(
+                                    {
+                                        "name": filer_name,
+                                        "shares": 0,
+                                        "value": 0.0,
+                                        "percentage": round(pct, 2),
+                                        "holder_type": "institutional",
+                                        "date_reported": filing_date,
+                                        "source": f"sec_edgar_{form_type.lower().replace(' ', '_').replace('/', '')}",
+                                    }
+                                )
                             except Exception:
                                 continue
                     except Exception:
@@ -1145,7 +1180,8 @@ class USEdgarClient:
                 if holders:
                     logger.info(
                         "US holders for %s: %d from SEC EDGAR SC 13D/13G",
-                        identifier, len(holders),
+                        identifier,
+                        len(holders),
                     )
         except Exception as exc:
             logger.debug("SEC EDGAR SC 13D/13G search failed for %s: %s", identifier, exc)
@@ -1160,10 +1196,10 @@ class USEdgarClient:
                     if proxy_filings is not None and len(proxy_filings) > 0:
                         latest_proxy = proxy_filings[0]
                         proxy_text = ""
-                        try:
-                            proxy_text = latest_proxy.text()[:20000] if hasattr(latest_proxy, "text") else ""
-                        except Exception:
-                            pass
+                        with contextlib.suppress(Exception):
+                            proxy_text = (
+                                latest_proxy.text()[:20000] if hasattr(latest_proxy, "text") else ""
+                            )
                         if proxy_text:
                             proxy_holders = self._extract_holders_from_proxy_text(proxy_text)
                             filing_date = str(getattr(latest_proxy, "filing_date", ""))
@@ -1173,25 +1209,25 @@ class USEdgarClient:
                             # Only add holders not already found via SC 13D/13G
                             existing_names = {h["name"].lower() for h in holders}
                             new_holders = [
-                                h for h in proxy_holders
-                                if h["name"].lower() not in existing_names
+                                h for h in proxy_holders if h["name"].lower() not in existing_names
                             ]
                             holders.extend(new_holders)
                             if new_holders:
                                 logger.info(
                                     "US holders for %s: +%d from DEF 14A proxy",
-                                    identifier, len(new_holders),
+                                    identifier,
+                                    len(new_holders),
                                 )
             except Exception as exc:
                 logger.debug("DEF 14A holder extraction failed for %s: %s", identifier, exc)
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -1202,7 +1238,9 @@ class USEdgarClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -1217,6 +1255,7 @@ class USEdgarClient:
         tabular data using regex patterns common in SEC proxy statements.
         """
         import re
+
         holders: list[dict[str, Any]] = []
 
         # Find the beneficial ownership section
@@ -1232,7 +1271,7 @@ class USEdgarClient:
             if match:
                 start = match.start()
                 # Extract ~3000 chars after the marker
-                ownership_section = text[start:start + 3000]
+                ownership_section = text[start : start + 3000]
                 break
 
         if not ownership_section:
@@ -1261,17 +1300,17 @@ class USEdgarClient:
                     shares = 0
                     shares_match = re.search(r"([\d,]+)\s+(?:shares|common)", line, re.IGNORECASE)
                     if shares_match:
-                        try:
+                        with contextlib.suppress(ValueError):
                             shares = int(shares_match.group(1).replace(",", ""))
-                        except ValueError:
-                            pass
-                    holders.append({
-                        "name": name,
-                        "shares": shares,
-                        "value": 0.0,
-                        "percentage": round(pct, 2),
-                        "holder_type": "institutional" if pct >= 5 else "insider",
-                    })
+                    holders.append(
+                        {
+                            "name": name,
+                            "shares": shares,
+                            "value": 0.0,
+                            "percentage": round(pct, 2),
+                            "holder_type": "institutional" if pct >= 5 else "insider",
+                        }
+                    )
 
         return holders
 
@@ -1317,35 +1356,41 @@ class USEdgarClient:
                         elif re.search(r"\b(?:grant|award|exercise)\b", text, re.IGNORECASE):
                             txn_type = "Grant/Award"
                         # Try to extract shares
-                        shares_match = re.search(r"(\d[\d,]+)\s*(?:shares|common)", text, re.IGNORECASE)
+                        shares_match = re.search(
+                            r"(\d[\d,]+)\s*(?:shares|common)", text, re.IGNORECASE
+                        )
                         if shares_match:
                             shares = int(shares_match.group(1).replace(",", ""))
                         # Try to extract position/title
                         pos_match = re.search(
                             r"(?:title|position|officer)\s*[:=]\s*([^\n]+)",
-                            text, re.IGNORECASE,
+                            text,
+                            re.IGNORECASE,
                         )
                         if pos_match:
                             position = pos_match.group(1).strip()[:50]
                     except Exception:
                         pass
 
-                    transactions.append({
-                        "insider_name": insider_name,
-                        "position": position,
-                        "date": filing_date,
-                        "transaction": txn_type,
-                        "shares": shares,
-                        "value": value,
-                        "source": "sec_edgar_form4",
-                    })
+                    transactions.append(
+                        {
+                            "insider_name": insider_name,
+                            "position": position,
+                            "date": filing_date,
+                            "transaction": txn_type,
+                            "shares": shares,
+                            "value": value,
+                            "source": "sec_edgar_form4",
+                        }
+                    )
                 except Exception:
                     continue
 
             if transactions:
                 logger.info(
                     "US insider transactions for %s: %d from SEC EDGAR Form 4",
-                    identifier, len(transactions),
+                    identifier,
+                    len(transactions),
                 )
         except Exception as exc:
             logger.debug("SEC EDGAR Form 4 parsing failed for %s: %s", identifier, exc)
@@ -1379,12 +1424,16 @@ class USEdgarClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(inst_holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(inst_holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("US holder history failed for %s: %s", identifier, exc)
 
@@ -1394,9 +1443,16 @@ class USEdgarClient:
 
     # Metadata columns returned by edgartools as_dataframe=True (v5.15+).
     # These are NOT period data and must be excluded when iterating columns.
-    _EDGARTOOLS_META_COLS = frozenset({
-        "label", "depth", "is_abstract", "is_total", "section", "confidence",
-    })
+    _EDGARTOOLS_META_COLS = frozenset(
+        {
+            "label",
+            "depth",
+            "is_abstract",
+            "is_total",
+            "section",
+            "confidence",
+        }
+    )
 
     @staticmethod
     def _parse_edgartools_period(col_name: str, fiscal_year_end: str = "") -> str | None:
@@ -1408,6 +1464,7 @@ class USEdgarClient:
         Returns an ISO date string (YYYY-MM-DD) or None if unparseable.
         """
         import re
+
         col = str(col_name).strip()
 
         # Already a date string?
@@ -1473,21 +1530,29 @@ class USEdgarClient:
             try:
                 if statement_type == "income":
                     result = company.income_statement(
-                        periods=periods, annual=annual, as_dataframe=True,
+                        periods=periods,
+                        annual=annual,
+                        as_dataframe=True,
                     )
                 elif statement_type == "balance":
                     result = company.balance_sheet(
-                        periods=periods, annual=annual, as_dataframe=True,
+                        periods=periods,
+                        annual=annual,
+                        as_dataframe=True,
                     )
                 elif statement_type == "cashflow":
                     # edgartools v5.15+ renamed cash_flow() to cashflow_statement()
                     if hasattr(company, "cashflow_statement"):
                         result = company.cashflow_statement(
-                            periods=periods, annual=annual, as_dataframe=True,
+                            periods=periods,
+                            annual=annual,
+                            as_dataframe=True,
                         )
                     else:
                         result = company.cash_flow(
-                            periods=periods, annual=annual, as_dataframe=True,
+                            periods=periods,
+                            annual=annual,
+                            as_dataframe=True,
                         )
                 else:
                     continue
@@ -1508,7 +1573,8 @@ class USEdgarClient:
 
                 # Identify period columns (exclude metadata columns)
                 period_cols = [
-                    c for c in df.columns
+                    c
+                    for c in df.columns
                     if str(c).lower() not in self._EDGARTOOLS_META_COLS
                     and self._parse_edgartools_period(str(c), fiscal_year_end) is not None
                 ]
@@ -1516,7 +1582,9 @@ class USEdgarClient:
                 if not period_cols:
                     logger.debug(
                         "No period columns found in %s (annual=%s). Columns: %s",
-                        statement_type, annual, list(df.columns),
+                        statement_type,
+                        annual,
+                        list(df.columns),
                     )
                     continue
 
@@ -1533,16 +1601,19 @@ class USEdgarClient:
                         # from the DataFrame's 'label' column, fall back to
                         # the raw XBRL concept name (DataFrame index).
                         concept_label = label_lookup.get(
-                            str(xbrl_concept), str(xbrl_concept),
+                            str(xbrl_concept),
+                            str(xbrl_concept),
                         )
                         # Try mapping via human-readable label first,
                         # then via raw XBRL concept name.
                         canonical = self._map_edgartools_concept(
-                            concept_label, statement_type,
+                            concept_label,
+                            statement_type,
                         )
                         if not canonical:
                             canonical = self._map_xbrl_concept(
-                                str(xbrl_concept), statement_type,
+                                str(xbrl_concept),
+                                statement_type,
                             )
                         if not canonical:
                             # Log unmapped concepts once per label to help
@@ -1554,23 +1625,30 @@ class USEdgarClient:
                                 self._unmapped_concepts.add(_key)
                                 logger.debug(
                                     "Unmapped edgartools concept: %s (xbrl=%s, type=%s)",
-                                    concept_label, xbrl_concept, statement_type,
+                                    concept_label,
+                                    xbrl_concept,
+                                    statement_type,
                                 )
                         if canonical:
                             # Look up filing date from our map
                             filing_dt = filing_date_map.get(period_end, period_end)
-                            rows.append({
-                                "concept": canonical,
-                                "value": float(value) if value is not None else None,
-                                "filing_date": filing_dt,
-                                "report_date": period_end,
-                                "period_type": "annual" if annual else "quarterly",
-                                "form": "10-K" if annual else "10-Q",
-                            })
+                            rows.append(
+                                {
+                                    "concept": canonical,
+                                    "value": float(value) if value is not None else None,
+                                    "filing_date": filing_dt,
+                                    "report_date": period_end,
+                                    "period_type": "annual" if annual else "quarterly",
+                                    "form": "10-K" if annual else "10-Q",
+                                }
+                            )
             except Exception as exc:
                 logger.debug(
                     "edgartools %s (%s, annual=%s) failed: %s",
-                    statement_type, identifier, annual, exc,
+                    statement_type,
+                    identifier,
+                    annual,
+                    exc,
                 )
 
         if not rows:
@@ -1588,6 +1666,7 @@ class USEdgarClient:
 
         # Translate through canonical_translator
         from operator1.clients.canonical_translator import translate_financials
+
         return translate_financials(df, self.market_id, statement_type)
 
     def _llm_resolve_unmapped_concepts(
@@ -1622,6 +1701,7 @@ class USEdgarClient:
 
         # Canonical field names the LLM can choose from
         from operator1.types import STATEMENT_FIELDS
+
         canonical_list = ", ".join(STATEMENT_FIELDS)
 
         prompt = (
@@ -1631,19 +1711,19 @@ class USEdgarClient:
             + f"\n\nMap each label to one of these canonical field names "
             f"(or SKIP if it does not match any):\n{canonical_list}\n\n"
             f"Return ONLY a JSON object mapping label -> canonical name. "
-            f"Example: {{\"Net Sales\": \"revenue\", \"Unknown Item\": \"SKIP\"}}"
+            f'Example: {{"Net Sales": "revenue", "Unknown Item": "SKIP"}}'
         )
 
         try:
             response = llm_client.generate(prompt)
             if response:
                 import json as _json
+
                 # Extract JSON from response (may have markdown wrapping)
                 _cleaned = response.strip()
                 if "```" in _cleaned:
                     _cleaned = _cleaned.split("```")[1]
-                    if _cleaned.startswith("json"):
-                        _cleaned = _cleaned[4:]
+                    _cleaned = _cleaned.removeprefix("json")
                     _cleaned = _cleaned.strip()
                 mappings = _json.loads(_cleaned)
                 result = {}
@@ -1653,7 +1733,9 @@ class USEdgarClient:
                 if result:
                     logger.info(
                         "LLM resolved %d/%d unmapped %s concepts: %s",
-                        len(result), len(unmapped_labels), statement_type,
+                        len(result),
+                        len(unmapped_labels),
+                        statement_type,
                         list(result.values()),
                     )
                 return result
@@ -1683,7 +1765,9 @@ class USEdgarClient:
         return filing_map
 
     def _map_edgartools_concept(
-        self, label: str, statement_type: str,
+        self,
+        label: str,
+        statement_type: str,
     ) -> str | None:
         """Map an edgartools concept label to canonical field name.
 
@@ -1953,23 +2037,33 @@ class USEdgarClient:
 
             for unit_key in ("USD", "USD/shares", "shares"):
                 entries = units.get(unit_key, [])
-                for entry in entries:
+                # The companyfacts JSON flattens EVERY context into one array:
+                # consolidated totals and dimensional (segment / product /
+                # geography) facts sit side by side with no dimension metadata.
+                # Dimensional facts are the ones WITHOUT a `frame` field, so
+                # preferring frame-bearing entries keeps segment revenue from
+                # being mistaken for the consolidated total.
+                consolidated = [e for e in entries if e.get("frame")]
+                candidates = consolidated or entries
+                for entry in candidates:
                     form = entry.get("form", "")
                     if form not in ("10-K", "10-Q", "20-F"):
                         continue
 
-                    rows.append({
-                        "concept": canonical_name,
-                        "value": entry.get("val"),
-                        "filing_date": entry.get("filed", ""),
-                        "report_date": entry.get("end", ""),
-                        "period_start": entry.get("start", ""),
-                        "form": form,
-                        "fiscal_year": entry.get("fy"),
-                        "fiscal_period": entry.get("fp", ""),
-                        "unit": unit_key,
-                        "period_type": "annual" if form == "10-K" else "quarterly",
-                    })
+                    rows.append(
+                        {
+                            "concept": canonical_name,
+                            "value": entry.get("val"),
+                            "filing_date": entry.get("filed", ""),
+                            "report_date": entry.get("end", ""),
+                            "period_start": entry.get("start", ""),
+                            "form": form,
+                            "fiscal_year": entry.get("fy"),
+                            "fiscal_period": entry.get("fp", ""),
+                            "unit": unit_key,
+                            "period_type": "annual" if form == "10-K" else "quarterly",
+                        }
+                    )
 
         # Also check the DEI namespace for balance sheet fields like
         # EntityCommonStockSharesOutstanding (reported on 10-K/10-Q cover
@@ -1990,18 +2084,20 @@ class USEdgarClient:
                         form = entry.get("form", "")
                         if form not in ("10-K", "10-Q", "20-F"):
                             continue
-                        rows.append({
-                            "concept": canonical_name,
-                            "value": entry.get("val"),
-                            "filing_date": entry.get("filed", ""),
-                            "report_date": entry.get("end", ""),
-                            "period_start": entry.get("start", ""),
-                            "form": form,
-                            "fiscal_year": entry.get("fy"),
-                            "fiscal_period": entry.get("fp", ""),
-                            "unit": unit_key,
-                            "period_type": "annual" if form == "10-K" else "quarterly",
-                        })
+                        rows.append(
+                            {
+                                "concept": canonical_name,
+                                "value": entry.get("val"),
+                                "filing_date": entry.get("filed", ""),
+                                "report_date": entry.get("end", ""),
+                                "period_start": entry.get("start", ""),
+                                "form": form,
+                                "fiscal_year": entry.get("fy"),
+                                "fiscal_period": entry.get("fp", ""),
+                                "unit": unit_key,
+                                "period_type": "annual" if form == "10-K" else "quarterly",
+                            }
+                        )
 
         if not rows:
             return pd.DataFrame()
@@ -2021,6 +2117,7 @@ class USEdgarClient:
 
         # Translate to canonical format
         from operator1.clients.canonical_translator import translate_financials
+
         return translate_financials(df, self.market_id, statement_type)
 
     def _resolve_cik_fallback(self, identifier: str) -> str:

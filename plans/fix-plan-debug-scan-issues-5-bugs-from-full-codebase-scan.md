@@ -15,8 +15,13 @@
 2. Update the call site at line 1335 to pass `mc_result`:
 ```python
 hf.position = _compute_position_signal(
-    hf, cache, signal_ic_result, survival_controller,
-    forecast_result, filing_calendar_result, mc_result,
+    hf,
+    cache,
+    signal_ic_result,
+    survival_controller,
+    forecast_result,
+    filing_calendar_result,
+    mc_result,
 )
 ```
 

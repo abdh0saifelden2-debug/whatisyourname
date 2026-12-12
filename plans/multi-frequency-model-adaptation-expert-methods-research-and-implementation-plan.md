@@ -32,17 +32,17 @@ Instead of passing `freq` as a string parameter to every function, create a **Fr
 ```python
 @dataclass
 class FrequencyContext:
-    freq: str                    # "D", "W", "M", "Q", "S", "A"
-    periods_per_year: int        # 252, 52, 12, 4, 2, 1
-    vol_annualization: float     # sqrt(periods_per_year)
-    rolling_month: int           # 21, 4, 1, 0.33, ...
-    rolling_quarter: int         # 63, 13, 3, 1, ...
-    rolling_year: int            # 252, 52, 12, 4, 2, 1
-    min_obs_for_garch: int       # 100, 30, 12, 4, 2, 1
-    min_obs_for_hmm: int         # 50, 20, 8, 4, 2, 1
-    min_obs_for_lstm: int        # 100, 30, 12, skip, skip, skip
-    should_skip: set[str]        # model names to skip at this freq
-    distribution_family: str     # "student_t", "student_t", "normal", ...
+    freq: str  # "D", "W", "M", "Q", "S", "A"
+    periods_per_year: int  # 252, 52, 12, 4, 2, 1
+    vol_annualization: float  # sqrt(periods_per_year)
+    rolling_month: int  # 21, 4, 1, 0.33, ...
+    rolling_quarter: int  # 63, 13, 3, 1, ...
+    rolling_year: int  # 252, 52, 12, 4, 2, 1
+    min_obs_for_garch: int  # 100, 30, 12, 4, 2, 1
+    min_obs_for_hmm: int  # 50, 20, 8, 4, 2, 1
+    min_obs_for_lstm: int  # 100, 30, 12, skip, skip, skip
+    should_skip: set[str]  # model names to skip at this freq
+    distribution_family: str  # "student_t", "student_t", "normal", ...
 ```
 
 Every model calls `get_freq_context()` and uses it for all frequency-dependent decisions. No more scattered `252` literals.
@@ -69,7 +69,7 @@ Where H is the Hurst exponent (H=0.5 for random walk, H>0.5 for trending, H<0.5 
 
 ```python
 H = cache.get("hurst_exponent", 0.5)  # from derived_variables stage 19
-vol_scaled = vol_daily * (periods_per_year ** H)
+vol_scaled = vol_daily * (periods_per_year**H)
 ```
 
 ### GARCH Temporal Aggregation (Drost & Nijman 1993)
@@ -130,22 +130,22 @@ Instead of running ALL models at ALL frequencies, define a routing table:
 ```python
 MODEL_FREQ_COMPATIBILITY = {
     # Model             D     W     M     Q     A
-    "garch":          [True, True, True, False, False],
-    "hmm_4regime":    [True, True, True, False, False],
-    "kalman":         [True, True, True, True,  True ],
-    "lstm":           [True, True, False,False, False],
-    "tree_ensemble":  [True, True, True, True,  False],
-    "var":            [True, True, False,False, False],
-    "ar1":            [True, True, True, True,  True ],
-    "ets":            [True, True, True, True,  True ],
-    "baseline":       [True, True, True, True,  True ],
-    "copula":         [True, True, True, False, False],
-    "dtw":            [True, True, False,False, False],
-    "pattern":        [True, False,False,False, False],
-    "particle_filter":[True, True, True, True,  False],
-    "transformer":    [True, True, False,False, False],
-    "monte_carlo":    [True, True, True, True,  True ],  # but params change
-    "conformal":      [True, True, True, True,  True ],
+    "garch": [True, True, True, False, False],
+    "hmm_4regime": [True, True, True, False, False],
+    "kalman": [True, True, True, True, True],
+    "lstm": [True, True, False, False, False],
+    "tree_ensemble": [True, True, True, True, False],
+    "var": [True, True, False, False, False],
+    "ar1": [True, True, True, True, True],
+    "ets": [True, True, True, True, True],
+    "baseline": [True, True, True, True, True],
+    "copula": [True, True, True, False, False],
+    "dtw": [True, True, False, False, False],
+    "pattern": [True, False, False, False, False],
+    "particle_filter": [True, True, True, True, False],
+    "transformer": [True, True, False, False, False],
+    "monte_carlo": [True, True, True, True, True],  # but params change
+    "conformal": [True, True, True, True, True],
 }
 ```
 

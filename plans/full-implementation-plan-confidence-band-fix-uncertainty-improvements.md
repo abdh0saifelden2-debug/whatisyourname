@@ -129,7 +129,9 @@ if _disagree_width > 0:
 **Alternative (simpler):** Use `forecast_result.metrics` to get per-model RMSE spread as a proxy for disagreement:
 
 ```python
-_model_rmses = [m.rmse for m in forecast_result.metrics if m.variable == var_name and m.fitted and m.rmse > 0]
+_model_rmses = [
+    m.rmse for m in forecast_result.metrics if m.variable == var_name and m.fitted and m.rmse > 0
+]
 if len(_model_rmses) >= 2:
     _rmse_spread = max(_model_rmses) - min(_model_rmses)
     _disagree_width = _rmse_spread * math.sqrt(max(horizon_days, 1))

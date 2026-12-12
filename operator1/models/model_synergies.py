@@ -18,7 +18,6 @@ from the main pipeline at the appropriate point.
 from __future__ import annotations
 
 import logging
-import math
 from typing import Any
 
 import numpy as np
@@ -64,12 +63,8 @@ def fuse_kalman_particle_estimates(
         # Equal blend if no regime info
         return 0.5 * kalman_estimate + 0.5 * particle_estimate
 
-    kalman_weight = sum(
-        regime_probabilities.get(r, 0) for r in kalman_regimes
-    )
-    particle_weight = sum(
-        regime_probabilities.get(r, 0) for r in particle_regimes
-    )
+    kalman_weight = sum(regime_probabilities.get(r, 0) for r in kalman_regimes)
+    particle_weight = sum(regime_probabilities.get(r, 0) for r in particle_regimes)
 
     total = kalman_weight + particle_weight
     if total <= 0:
@@ -118,7 +113,7 @@ def inject_cycle_phase_features(
     n = len(cache)
     t = np.arange(n, dtype=float)
 
-    for i, cycle in enumerate(dominant_cycles[:3]):  # top 3 cycles
+    for _i, cycle in enumerate(dominant_cycles[:3]):  # top 3 cycles
         if isinstance(cycle, dict):
             period = cycle.get("period_days", cycle.get("period"))
         else:
@@ -170,10 +165,18 @@ def compute_pattern_drift_adjustment(
         patterns = getattr(pattern_result, attr, None)
         if patterns and isinstance(patterns, list):
             for p in patterns[-lookback_days:]:
-                p_str = str(p).lower() if not isinstance(p, dict) else str(p.get("pattern", "")).lower()
-                if any(kw in p_str for kw in ("bullish", "hammer", "morning", "engulfing_up", "piercing")):
+                p_str = (
+                    str(p).lower() if not isinstance(p, dict) else str(p.get("pattern", "")).lower()
+                )
+                if any(
+                    kw in p_str
+                    for kw in ("bullish", "hammer", "morning", "engulfing_up", "piercing")
+                ):
                     recent_bullish += 1
-                elif any(kw in p_str for kw in ("bearish", "shooting", "evening", "engulfing_down", "dark_cloud")):
+                elif any(
+                    kw in p_str
+                    for kw in ("bearish", "shooting", "evening", "engulfing_down", "dark_cloud")
+                ):
                     recent_bearish += 1
 
     if recent_bullish == 0 and recent_bearish == 0:
@@ -181,7 +184,6 @@ def compute_pattern_drift_adjustment(
 
     # Net signal: positive = bullish, negative = bearish
     net = recent_bullish - recent_bearish
-    total = recent_bullish + recent_bearish
 
     # Convert to multiplier: max +/-20% drift adjustment
     adjustment = 1.0 + 0.04 * net  # each net signal = 4% drift
@@ -221,13 +223,15 @@ def build_unified_causal_network(
     if granger_result is not None and getattr(granger_result, "fitted", False):
         for pair in getattr(granger_result, "significant_pairs", []):
             if isinstance(pair, dict):
-                all_pairs.append({
-                    "source": pair["source"],
-                    "target": pair["target"],
-                    "method": "granger",
-                    "strength": pair.get("f_statistic", pair.get("correlation", 0)),
-                    "p_value": pair.get("p_value", 0),
-                })
+                all_pairs.append(
+                    {
+                        "source": pair["source"],
+                        "target": pair["target"],
+                        "method": "granger",
+                        "strength": pair.get("f_statistic", pair.get("correlation", 0)),
+                        "p_value": pair.get("p_value", 0),
+                    }
+                )
                 causal_variables.add(pair["source"])
                 causal_variables.add(pair["target"])
 
@@ -248,16 +252,15 @@ def build_unified_causal_network(
                 tgt = pair.get("target", pair.get("to", ""))
                 if src and tgt:
                     # Check if this pair was already found by Granger
-                    existing = any(
-                        p["source"] == src and p["target"] == tgt
-                        for p in all_pairs
+                    existing = any(p["source"] == src and p["target"] == tgt for p in all_pairs)
+                    all_pairs.append(
+                        {
+                            "source": src,
+                            "target": tgt,
+                            "method": "transfer_entropy" if not existing else "both",
+                            "strength": pair.get("te_value", pair.get("strength", 0)),
+                        }
                     )
-                    all_pairs.append({
-                        "source": src,
-                        "target": tgt,
-                        "method": "transfer_entropy" if not existing else "both",
-                        "strength": pair.get("te_value", pair.get("strength", 0)),
-                    })
                     causal_variables.add(src)
                     causal_variables.add(tgt)
                     all_variables.add(src)
@@ -282,8 +285,13 @@ def build_unified_causal_network(
     logger.info(
         "Unified causal network: %d pairs (%d Granger, %d TE, %d both), "
         "%d retained, %d pruned, density=%.3f",
-        len(all_pairs), result["n_granger_pairs"], result["n_te_pairs"],
-        result["n_both"], len(causal_variables), len(pruned), density,
+        len(all_pairs),
+        result["n_granger_pairs"],
+        result["n_te_pairs"],
+        result["n_both"],
+        len(causal_variables),
+        len(pruned),
+        density,
     )
 
     return result
@@ -304,7 +312,9 @@ def prune_by_unified_network(
     if n_removed > 0:
         logger.info(
             "Unified causal pruning: kept %d of %d (%d removed)",
-            len(pruned), len(variables), n_removed,
+            len(pruned),
+            len(variables),
+            n_removed,
         )
 
     return pruned
@@ -379,6 +389,7 @@ def generate_copula_correlated_samples(
 
         # Transform to uniform [0, 1] via CDF
         from scipy.stats import norm
+
         correlated_uniform = norm.cdf(correlated_normal)
         return correlated_uniform
 
@@ -442,13 +453,14 @@ def compute_dtw_training_boost(
         if start_idx is not None and end_idx is not None:
             start_idx = max(0, int(start_idx))
             end_idx = min(n - 1, int(end_idx))
-            boosts[start_idx:end_idx + 1] = boost_factor
+            boosts[start_idx : end_idx + 1] = boost_factor
 
     boosted_days = int((boosts > 1.0).sum())
     if boosted_days > 0:
         logger.info(
             "DTW analog boost: %d days get %.1fx training weight",
-            boosted_days, boost_factor,
+            boosted_days,
+            boost_factor,
         )
 
     return boosts
@@ -491,7 +503,7 @@ def compute_peer_adjusted_thresholds(
     # Collect peer values for each threshold metric
     for metric, static_threshold in thresholds.items():
         peer_values = []
-        for isin, peer_cache in linked_caches.items():
+        for peer_cache in linked_caches.values():
             if metric in peer_cache.columns:
                 latest = peer_cache[metric].dropna()
                 if not latest.empty:
@@ -514,7 +526,10 @@ def compute_peer_adjusted_thresholds(
             if adjusted != static_threshold:
                 logger.info(
                     "Peer-adjusted threshold: %s = %.2f (was %.2f, peer P25=%.2f)",
-                    metric, adjusted, static_threshold, p25,
+                    metric,
+                    adjusted,
+                    static_threshold,
+                    p25,
                 )
                 thresholds[metric] = adjusted
         else:
@@ -524,7 +539,10 @@ def compute_peer_adjusted_thresholds(
             if adjusted != static_threshold:
                 logger.info(
                     "Peer-adjusted threshold: %s = %.2f (was %.2f, peer P75=%.2f)",
-                    metric, adjusted, static_threshold, p75,
+                    metric,
+                    adjusted,
+                    static_threshold,
+                    p75,
                 )
                 thresholds[metric] = adjusted
 
@@ -580,7 +598,8 @@ def run_mini_ga_for_burnout(
     if result.fitted:
         logger.info(
             "Mini-GA burn-out: evolved weights in %d generations (fitness=%.6f)",
-            result.n_generations, result.best_fitness,
+            result.n_generations,
+            result.best_fitness,
         )
         return result.best_weights
 
@@ -708,7 +727,7 @@ def compute_plane_aware_weights(
                 if model in weights:
                     # Blend: 30% of the adjustment delta
                     delta = adj - 1.0
-                    weights[model] *= (1.0 + 0.3 * delta)
+                    weights[model] *= 1.0 + 0.3 * delta
 
     # Normalize so the mean weight stays at 1.0
     if weights:
@@ -761,7 +780,7 @@ def apply_pre_forecasting_synergies(
 
     # Synergy B: Inject cycle phase features
     cache = inject_cycle_phase_features(cache, cycle_result)
-    cycle_cols = [c for c in cache.columns if c.startswith("cycle_phase_") or c.startswith("cycle_cos_")]
+    cycle_cols = [c for c in cache.columns if c.startswith(("cycle_phase_", "cycle_cos_"))]
     if cycle_cols:
         metadata["cycle_features_added"] = cycle_cols
 
@@ -778,7 +797,9 @@ def apply_pre_forecasting_synergies(
 
     # Synergy G: Peer-relative survival thresholds
     adjusted_thresholds = compute_peer_adjusted_thresholds(
-        cache, peer_result, linked_caches,
+        cache,
+        peer_result,
+        linked_caches,
     )
     metadata["adjusted_survival_thresholds"] = adjusted_thresholds
 

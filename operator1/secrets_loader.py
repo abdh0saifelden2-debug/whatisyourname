@@ -11,8 +11,8 @@ each API provider and populate their ``.env`` file before running.
 
 from __future__ import annotations
 
-import os
 import logging
+import os
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -21,53 +21,95 @@ logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _kaggle_env_files() -> list[Path]:
+    """Every ``kaggle.env`` mounted under /kaggle/input, sorted for stability.
+
+    Recovered work. On Kaggle the dashboard ships its keys inside the private
+    dataset rather than relying on the secrets sidecar, which the API cannot
+    attach to a specific kernel version. Without this lookup a remote run found
+    no keys at all; the live run's "Loaded keys from dataset" line depended on
+    exactly this.
+    """
+    root = Path("/kaggle/input")
+    if not root.is_dir():
+        return []
+    try:
+        return sorted(p for p in root.rglob("kaggle.env") if p.is_file())
+    except OSError:
+        return []
+
+
+def _merge_env_file(env_path: Path) -> None:
+    """Load KEY=VALUE pairs from *env_path*, without overriding existing vars."""
+    try:
+        from dotenv import load_dotenv  # type: ignore[import-untyped]
+
+        load_dotenv(env_path)
+        logger.info("Loaded environment from %s", env_path)
+        return
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning("Failed to load %s: %s", env_path, exc)
+        return
+
+    # Manual fallback. Kept reachable: the previous shape nested this inside the
+    # ImportError branch, so the no-dotenv path led nowhere obvious.
+    try:
+        with open(env_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and value:
+                    os.environ.setdefault(key, value)
+        logger.info("Loaded %s manually (python-dotenv not installed)", env_path)
+    except Exception as exc:
+        logger.warning("Failed to parse %s manually: %s", env_path, exc)
+
+
 def _load_dotenv() -> None:
-    """Load variables from .env file if python-dotenv is available."""
+    """Load keys from ``kaggle.env`` mounts, then the local ``.env``.
+
+    Kaggle first: a remote run must find its keys wherever the dashboard shipped
+    them. A local run is unaffected because ``/kaggle/input`` does not exist on a
+    laptop.
+    """
+    for candidate in _kaggle_env_files():
+        _merge_env_file(candidate)
+
     env_path = _PROJECT_ROOT / ".env"
     if not env_path.exists():
         return
-    try:
-        from dotenv import load_dotenv  # type: ignore[import-untyped]
-        load_dotenv(env_path)
-        logger.info("Loaded environment from %s", env_path)
-    except ImportError:
-        # Manual fallback: parse simple KEY=VALUE lines
-        try:
-            with open(env_path, "r", encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line or line.startswith("#") or "=" not in line:
-                        continue
-                    key, _, value = line.partition("=")
-                    key = key.strip()
-                    value = value.strip().strip('"').strip("'")
-                    if key and value:
-                        os.environ.setdefault(key, value)
-            logger.info("Loaded .env file manually (python-dotenv not installed)")
-        except Exception as exc:
-            logger.warning("Failed to parse .env file: %s", exc)
+    _merge_env_file(env_path)
 
 
 # All keys known to the pipeline.
 # Each key maps to a human-readable description for error messages.
 _ALL_KEYS: dict[str, str] = {
     # LLM provider (at least one required for report generation)
-    "GEMINI_API_KEY":          "LLM report generation (Google Gemini) -- https://aistudio.google.com/app/apikey",
-    "ANTHROPIC_API_KEY":       "LLM report generation (Anthropic Claude) -- https://console.anthropic.com/",
-    "OPENROUTER_API_KEY":      "LLM report generation (OpenRouter, 200+ models) -- https://openrouter.ai/",
+    "GEMINI_API_KEY": "LLM report generation (Google Gemini) -- https://aistudio.google.com/app/apikey",
+    "ANTHROPIC_API_KEY": "LLM report generation (Anthropic Claude) -- https://console.anthropic.com/",
+    "OPENROUTER_API_KEY": "LLM report generation (OpenRouter, 200+ models) -- https://openrouter.ai/",
+    # Kaggle API (for dataset mirrors like BR CVM)
+    "KAGGLE_USERNAME": "Kaggle username (for dataset downloads) -- https://www.kaggle.com/settings",
+    "KAGGLE_KEY": "Kaggle API key (for dataset downloads) -- https://www.kaggle.com/settings",
     # US market
-    "EDGAR_IDENTITY":          "US SEC EDGAR email identity (required by SEC regulation) -- any valid email",
+    "EDGAR_IDENTITY": "US SEC EDGAR email identity (required by SEC regulation) -- any valid email",
     # UK market
     "COMPANIES_HOUSE_API_KEY": "UK Companies House -- https://developer.company-information.service.gov.uk/",
     # Japan market
-    "JQUANTS_API_KEY":         "Japan J-Quants (free email registration) -- https://jpx-jquants.com/login",
+    "JQUANTS_API_KEY": "Japan J-Quants (free email registration) -- https://jpx-jquants.com/login",
     # South Korea market
-    "DART_API_KEY":            "South Korea DART -- https://opendart.fss.or.kr/",
+    "DART_API_KEY": "South Korea DART -- https://opendart.fss.or.kr/",
     # Macro data
-    "FRED_API_KEY":            "US FRED macro data -- https://fred.stlouisfed.org/docs/api/api_key.html",
-    "BANXICO_TOKEN":           "Mexico Banxico macro data -- https://www.banxico.org.mx/SieAPIRest/",
+    "FRED_API_KEY": "US FRED macro data -- https://fred.stlouisfed.org/docs/api/api_key.html",
+    "BANXICO_TOKEN": "Mexico Banxico macro data -- https://www.banxico.org.mx/SieAPIRest/",
     # Identifier resolution
-    "openfigi_key":            "OpenFIGI identifier resolution -- https://www.openfigi.com/api",
+    "openfigi_key": "OpenFIGI identifier resolution -- https://www.openfigi.com/api",
 }
 
 # Backward compat alias
@@ -76,27 +118,27 @@ _REQUIRED_KEYS = _ALL_KEYS
 # Which keys are needed per market region.
 # LLM keys use "any_llm" sentinel -- at least one LLM provider is required.
 _MARKET_KEYS: dict[str, list[str]] = {
-    "us_sec_edgar":       ["EDGAR_IDENTITY", "any_llm"],
+    "us_sec_edgar": ["EDGAR_IDENTITY", "any_llm"],
     "uk_companies_house": ["COMPANIES_HOUSE_API_KEY", "any_llm"],
-    "eu_esef":            ["any_llm"],
-    "fr_esef":            ["any_llm"],
-    "de_esef":            ["any_llm"],
-    "jp_jquants":         ["JQUANTS_API_KEY", "any_llm"],
-    "kr_dart":            ["DART_API_KEY", "any_llm"],
-    "tw_mops":            ["any_llm"],
-    "br_cvm":             ["any_llm"],
-    "cl_cmf":             ["any_llm"],
-    "cn_sse":             ["any_llm"],
-    "in_bse":             ["any_llm"],
-    "ca_sedar":           ["any_llm"],
-    "hk_hkex":            ["any_llm"],
-    "sg_sgx":             ["any_llm"],
-    "au_asx":             ["any_llm"],
-    "za_jse":             ["any_llm"],
-    "ae_dfm":             ["any_llm"],
-    "sa_tadawul":         ["any_llm"],
-    "mx_bmv":             ["BANXICO_TOKEN", "any_llm"],
-    "ch_six":             ["any_llm"],
+    "eu_esef": ["any_llm"],
+    "fr_esef": ["any_llm"],
+    "de_esef": ["any_llm"],
+    "jp_jquants": ["JQUANTS_API_KEY", "any_llm"],
+    "kr_dart": ["DART_API_KEY", "any_llm"],
+    "tw_mops": ["any_llm"],
+    "br_cvm": ["any_llm"],
+    "cl_cmf": ["any_llm"],
+    "cn_sse": ["any_llm"],
+    "in_bse": ["any_llm"],
+    "ca_sedar": ["any_llm"],
+    "hk_hkex": ["any_llm"],
+    "sg_sgx": ["any_llm"],
+    "au_asx": ["any_llm"],
+    "za_jse": ["any_llm"],
+    "ae_dfm": ["any_llm"],
+    "sa_tadawul": ["any_llm"],
+    "mx_bmv": ["BANXICO_TOKEN", "any_llm"],
+    "ch_six": ["any_llm"],
 }
 
 # LLM provider key names (at least one must be present)
@@ -107,6 +149,7 @@ def _load_from_kaggle() -> dict[str, str]:
     """Attempt to read secrets via Kaggle UserSecretsClient."""
     try:
         from kaggle_secrets import UserSecretsClient  # type: ignore[import-untyped]
+
         client = UserSecretsClient()
         secrets: dict[str, str] = {}
         for key in _ALL_KEYS:
@@ -156,7 +199,13 @@ def load_secrets() -> dict[str, str]:
         secrets = _load_from_env()
 
     # Also collect numbered key variants (e.g. GEMINI_API_KEY_1, _2, _3)
-    for provider_key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+    for provider_key in (
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY",
+        "KAGGLE_USERNAME",
+        "KAGGLE_KEY",
+    ):
         extra_keys = []
         for i in range(1, 10):
             numbered = os.environ.get(f"{provider_key}_{i}", "").strip()
@@ -224,11 +273,7 @@ def validate_secrets(secrets: dict[str, str], market_id: str = "") -> None:
                 missing.append(f"  - {key}: {desc}")
     else:
         # Legacy: require everything
-        missing = [
-            f"  - {key}: {desc}"
-            for key, desc in _ALL_KEYS.items()
-            if not secrets.get(key)
-        ]
+        missing = [f"  - {key}: {desc}" for key, desc in _ALL_KEYS.items() if not secrets.get(key)]
 
     if missing:
         market_hint = f" for market '{market_id}'" if market_id else ""

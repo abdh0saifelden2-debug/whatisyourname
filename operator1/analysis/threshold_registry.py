@@ -15,9 +15,9 @@ Validated on construction (dynaconf). Layered priority (Hydra + dynaconf).
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from dataclasses import dataclass, fields as dc_fields
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -108,7 +108,8 @@ class ThresholdRegistry:
         self._sector = sector
         logger.debug(
             "ThresholdRegistry initialized: sector=%s, thresholds=%s",
-            sector, self._thresholds,
+            sector,
+            self._thresholds,
         )
 
     @property
@@ -164,10 +165,8 @@ class ThresholdRegistry:
             st = base_config.get("survival_thresholds", {})
             for yml_key, field_name in _YML_KEY_MAP.items():
                 if yml_key in st and not isinstance(st[yml_key], dict):
-                    try:
+                    with contextlib.suppress(TypeError, ValueError):
                         merged[field_name] = float(st[yml_key])
-                    except (TypeError, ValueError):
-                        pass
 
         # Layer 3: sector overrides from scoring_weights.yml
         if sector and base_config:
@@ -186,17 +185,18 @@ class ThresholdRegistry:
                 for yml_key, value in sector_cfg.items():
                     field_name = _YML_KEY_MAP.get(yml_key)
                     if field_name:
-                        try:
+                        with contextlib.suppress(TypeError, ValueError):
                             merged[field_name] = float(value)
-                        except (TypeError, ValueError):
-                            pass
 
         # Layer 4: adaptive calibration (runtime)
         if adaptive is not None and getattr(adaptive, "adapted", False):
             # ThresholdSet from adaptive_thresholds.py
             if hasattr(adaptive, "current_ratio_lt") and adaptive.current_ratio_lt is not None:
                 merged["current_ratio_lt"] = float(adaptive.current_ratio_lt)
-            if hasattr(adaptive, "debt_to_equity_abs_gt") and adaptive.debt_to_equity_abs_gt is not None:
+            if (
+                hasattr(adaptive, "debt_to_equity_abs_gt")
+                and adaptive.debt_to_equity_abs_gt is not None
+            ):
                 merged["debt_to_equity_abs_gt"] = float(adaptive.debt_to_equity_abs_gt)
             if hasattr(adaptive, "fcf_yield_lt") and adaptive.fcf_yield_lt is not None:
                 merged["fcf_yield_lt"] = float(adaptive.fcf_yield_lt)
@@ -207,10 +207,8 @@ class ThresholdRegistry:
         if company_adj:
             for key, value in company_adj.items():
                 if key in merged:
-                    try:
+                    with contextlib.suppress(TypeError, ValueError):
                         merged[key] = float(value)
-                    except (TypeError, ValueError):
-                        pass
 
         return merged
 
@@ -222,7 +220,10 @@ class ThresholdRegistry:
             if val is not None and not (lo <= val <= hi):
                 logger.warning(
                     "Threshold %s=%.4f outside bounds [%.2f, %.2f], clamping",
-                    field_name, val, lo, hi,
+                    field_name,
+                    val,
+                    lo,
+                    hi,
                 )
                 raw[field_name] = max(lo, min(hi, val))
 
@@ -269,6 +270,7 @@ def get_registry() -> ThresholdRegistry:
     if _registry is None:
         try:
             from operator1.scoring_weights import get_scoring_weights
+
             _registry = ThresholdRegistry(base_config=get_scoring_weights())
         except Exception:
             _registry = ThresholdRegistry()

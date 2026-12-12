@@ -1,8 +1,29 @@
-# Analysis Models Map (2026-05-09)
+# Analysis Models Map
 
-Comprehensive reference for all 78+ analytical modules in Operator 1. Each module documented with purpose, mathematical basis, inputs, outputs, pipeline wiring, profile/report integration, dependencies, and current status.
+Comprehensive reference for the analytical modules in Operator 1. Each module documented with purpose, mathematical basis, inputs, outputs, pipeline wiring, profile/report integration, dependencies, and current status.
 
-Total: ~118,000 lines of Python code across 6 layers + orchestration.
+**Measured size (2026-12-03):** 161,571 lines of Python across `operator1/`, the root
+scripts and `tests/`. Per-file line counts below were regenerated from disk on this
+date, so any count that disagrees with the file on disk means the file changed after
+this revision — re-measure rather than trusting the number.
+
+| Area | Files | Lines |
+|---|---|---|
+| `operator1/clients/` | 57 | 38,797 |
+| `operator1/models/` | 32 | 28,087 |
+| `operator1/features/` | 23 | 14,344 |
+| `operator1/analysis/` | 17 | 9,310 |
+| `operator1/report/` | 6 | 8,660 |
+| `operator1/monitoring/` | 10 | 6,600 |
+| `operator1/hedge_fund/` | 10 | 6,454 |
+| `operator1/estimation/` | 8 | 4,090 |
+| `operator1/steps/` | 7 | 3,169 |
+| `operator1/stages/` | 9 | 3,003 |
+| `operator1/quality/` | 3 | 726 |
+| **`operator1/` subtotal** | **182** | **123,240** |
+| Root scripts (`main.py`, `dashboard.py`, `backtest_runner.py`, `run*.py`) | 9 | 12,566 |
+| `tests/` | 99 | 24,439 |
+| **Grand total** | **290** | **161,571** |
 
 **Changes since 2026-05-02:**
 - **Frequency-first pipeline (Stage 2):** Multi-frequency pipeline moved BEFORE temporal models. Each frequency (A/Q/S/M/W/D) runs its own full pipeline. Fusion forward-fills correct Q/A ratios into daily cache. Fixes distorted PE/EV/fcf_yield from flow-variable interpolation.
@@ -26,7 +47,7 @@ Total: ~118,000 lines of Python code across 6 layers + orchestration.
 
 ### 1.1 Derived Variables
 
-**File:** `operator1/features/derived_variables.py` (~1,468 lines)
+**File:** `operator1/features/derived_variables.py` (~1,787 lines)
 **Pipeline step:** Step 5
 **Profile key:** `current_state` (latest values of all derived columns)
 
@@ -57,7 +78,7 @@ All division operations use `safe_ratio()` which returns NaN for zero/tiny denom
 
 ### 1.2 Conflict Risk Assessment
 
-**File:** `operator1/features/conflict_risk.py` (1,111 lines)
+**File:** `operator1/features/conflict_risk.py` (1,164 lines)
 **Pipeline step:** Step 4a.3
 **Profile key:** `conflict_risk`
 
@@ -113,7 +134,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.4 Linked Aggregates
 
-**File:** `operator1/features/linked_aggregates.py` (359 lines)
+**File:** `operator1/features/linked_aggregates.py` (413 lines)
 **Pipeline step:** Step 5g
 **Profile key:** `linked_entities`
 
@@ -179,7 +200,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.7 News Sentiment
 
-**File:** `operator1/features/news_sentiment.py` (563 lines)
+**File:** `operator1/features/news_sentiment.py` (669 lines)
 **Pipeline step:** Step 5i
 **Profile key:** `sentiment`
 
@@ -267,7 +288,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.11 SIX Derived Proxies (Switzerland Only)
 
-**File:** `operator1/features/six_derived_proxies.py` (3,848 lines)
+**File:** `operator1/features/six_derived_proxies.py` (4,246 lines)
 **Pipeline step:** Step 4a.5 (only for `ch_six` market)
 **Profile key:** `extended_models` (if ch_six)
 
@@ -314,7 +335,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.13 Product Metrics (NEW -- 2026-04-11)
 
-**File:** `operator1/features/product_metrics.py` (289 lines)
+**File:** `operator1/features/product_metrics.py` (579 lines)
 **Pipeline step:** Step 5i.6
 **Profile key:** `product_segments`
 
@@ -360,7 +381,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.15 Institutional Flow (previously unlisted)
 
-**File:** `operator1/features/institutional_flow.py` (372 lines)
+**File:** `operator1/features/institutional_flow.py` (371 lines)
 **Pipeline step:** Step 5.inst
 **Profile key:** `institutional_ownership_analysis.flow`
 
@@ -375,7 +396,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.16 Options Signals (NEW -- 2026-04-18)
 
-**File:** `operator1/features/options_signals.py` (~530 lines)
+**File:** `operator1/features/options_signals.py` (~539 lines)
 **Pipeline step:** Step 4a.7
 **Profile key:** `options_signals`
 
@@ -391,7 +412,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.17 Cross-Asset Signals (NEW -- 2026-04-18)
 
-**File:** `operator1/features/cross_asset_signals.py` (~420 lines)
+**File:** `operator1/features/cross_asset_signals.py` (~427 lines)
 **Pipeline step:** Step 4a.8
 **Profile key:** `cross_asset_signals`
 
@@ -406,7 +427,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.18 Event Calendar (NEW -- 2026-04-18)
 
-**File:** `operator1/features/event_calendar.py` (~340 lines)
+**File:** `operator1/features/event_calendar.py` (~338 lines)
 **Pipeline step:** Step 4c.1
 **Profile key:** `event_calendar_signals`
 
@@ -423,7 +444,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.19 Behavioral Signals (NEW -- 2026-05-01)
 
-**File:** `operator1/features/behavioral_signals.py` (121 lines)
+**File:** `operator1/features/behavioral_signals.py` (129 lines)
 **Pipeline step:** Step 5i.7
 
 **Purpose:** 5 behavioral finance signals that capture investor psychology biases exploitable for prediction.
@@ -439,7 +460,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.20 Complexity Signals (NEW -- 2026-05-01)
 
-**File:** `operator1/features/complexity_signals.py` (254 lines)
+**File:** `operator1/features/complexity_signals.py` (256 lines)
 **Pipeline step:** Step 5i.8
 
 **Purpose:** 4 information-theoretic complexity measures. High complexity = low predictability = wider conformal bands.
@@ -455,7 +476,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 1.21 Feature Normalization (NEW -- 2026-05-01)
 
-**File:** `operator1/features/feature_normalization.py` (130 lines)
+**File:** `operator1/features/feature_normalization.py` (135 lines)
 **Pipeline step:** Step 5i.9 (MUST run LAST before temporal models)
 
 **Purpose:** Produces normalized versions of key features for ML model consumption and regime-conditional z-scores for USS controller.
@@ -477,7 +498,7 @@ conflict_intensity = 0.40 * event_score + 0.20 * fatality_score + 0.25 * flag_sc
 
 ### 2.1 Survival Mode Detection
 
-**File:** `operator1/analysis/survival_mode.py` (~822 lines)
+**File:** `operator1/analysis/survival_mode.py` (~1,002 lines)
 **Pipeline step:** Step 5
 **Profile key:** `survival`
 
@@ -525,7 +546,7 @@ Covariates: current_ratio, debt_to_equity_abs, fcf_yield, drawdown_252d. Learns 
 
 ### 2.2 Hierarchy Weights
 
-**File:** `operator1/analysis/hierarchy_weights.py` (322 lines)
+**File:** `operator1/analysis/hierarchy_weights.py` (405 lines)
 **Pipeline step:** Step 5
 **Profile key:** `survival.hierarchy_weights`
 
@@ -551,7 +572,7 @@ Covariates: current_ratio, debt_to_equity_abs, fcf_yield, drawdown_252d. Learns 
 
 ### 2.3 Survival Timeline
 
-**File:** `operator1/analysis/survival_timeline.py` (664 lines)
+**File:** `operator1/analysis/survival_timeline.py` (791 lines)
 **Pipeline step:** Step 5.5
 **Profile key:** `enriched_survival_timeline`
 
@@ -646,7 +667,7 @@ Covariates: current_ratio, debt_to_equity_abs, fcf_yield, drawdown_252d. Learns 
 
 ### 2.7 Vanity (Capital Allocation Quality)
 
-**File:** `operator1/analysis/vanity.py` (636 lines)
+**File:** `operator1/analysis/vanity.py` (649 lines)
 **Pipeline step:** Step 5d
 **Profile key:** `vanity`
 
@@ -697,7 +718,7 @@ Covariates: current_ratio, debt_to_equity_abs, fcf_yield, drawdown_252d. Learns 
 
 ### 2.8b Adaptive Model Parameters (Tier 2 Calibration)
 
-**File:** `operator1/analysis/adaptive_model_params.py` (1,185 lines)
+**File:** `operator1/analysis/adaptive_model_params.py` (1,215 lines)
 **Pipeline step:** Step 5k
 **Profile key:** Consumed by survival_probability, monte_carlo, forward_pass, graph_risk
 
@@ -761,7 +782,7 @@ Also includes Hurst exponent (trend/mean-reversion classification), bootstrap sp
 
 ### 2.9 Survival Regime Controller (USS)
 
-**File:** `operator1/analysis/survival_regime_controller.py` (653 lines)
+**File:** `operator1/analysis/survival_regime_controller.py` (798 lines)
 **Pipeline step:** Step 5-USS
 **Profile key:** `unified_survival_system`
 
@@ -788,7 +809,7 @@ Also includes Hurst exponent (trend/mean-reversion classification), bootstrap sp
 
 ### 2.10 Scenario Engine (USS)
 
-**File:** `operator1/analysis/scenario_engine.py` (387 lines)
+**File:** `operator1/analysis/scenario_engine.py` (532 lines)
 **Pipeline step:** Step 6-USS
 **Profile key:** `scenario_analysis`
 
@@ -815,7 +836,7 @@ Each scenario produces: cash runway (days), survival probability at 90d and 252d
 
 ### 3.1 Regime Detector
 
-**File:** `operator1/models/regime_detector.py` (1,058 lines)
+**File:** `operator1/models/regime_detector.py` (1,158 lines)
 **Pipeline step:** Step 5.5 / Step 6
 **Profile key:** `regimes`
 
@@ -885,7 +906,7 @@ Each scenario produces: cash runway (days), survival probability at 90d and 252d
 
 ### 3.4 Transfer Entropy
 
-**File:** `operator1/models/causality.py` (417 lines)
+**File:** `operator1/models/causality.py` (424 lines)
 **Pipeline step:** Step 6d
 **Profile key:** `extended_models.transfer_entropy`
 
@@ -904,7 +925,7 @@ Where H is conditional entropy estimated via k-nearest-neighbor density estimati
 
 ### 3.5 Model Synergies
 
-**File:** `operator1/models/model_synergies.py` (797 lines)
+**File:** `operator1/models/model_synergies.py` (789 lines)
 **Pipeline step:** Step 6g (pre-forecast)
 **Profile key:** `synergies_applied`
 
@@ -927,7 +948,7 @@ Where H is conditional entropy estimated via k-nearest-neighbor density estimati
 
 ### 3.5b Feature Selector (NEW -- 2026-04-19)
 
-**File:** `operator1/models/feature_selector.py` (~500 lines)
+**File:** `operator1/models/feature_selector.py` (~432 lines)
 **Pipeline step:** Step 6c (sub-stage 3.8, after Granger)
 **Profile key:** `feature_selection`
 
@@ -948,7 +969,7 @@ Where H is conditional entropy estimated via k-nearest-neighbor density estimati
 
 ### 3.6 Forecasting
 
-**File:** `operator1/models/forecasting.py` (~4,588 lines)
+**File:** `operator1/models/forecasting.py` (~5,674 lines)
 **Pipeline step:** Step 6h
 **Profile key:** `model_metrics`, `predictions`
 
@@ -1002,7 +1023,7 @@ For t in [warmup_end ... cache_end]:
 
 ### 3.8 Walk-Forward Evaluation
 
-**File:** `operator1/models/walk_forward.py` (700 lines)
+**File:** `operator1/models/walk_forward.py` (703 lines)
 **Pipeline step:** Step 6k
 **Profile key:** Used by prediction_aggregator
 
@@ -1047,7 +1068,7 @@ For t in [warmup_end ... cache_end]:
 
 ### 3.10 Monte Carlo Simulation
 
-**File:** `operator1/models/monte_carlo.py` (1,304 lines)
+**File:** `operator1/models/monte_carlo.py` (1,998 lines)
 **Pipeline step:** Step 6l
 **Profile key:** `monte_carlo`, `extended_models.multivariate_monte_carlo`
 
@@ -1094,7 +1115,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.12 Conformal Prediction
 
-**File:** `operator1/models/conformal.py` (829 lines)
+**File:** `operator1/models/conformal.py` (1,077 lines)
 **Pipeline step:** Step 6p
 **Profile key:** `conformal_intervals`
 
@@ -1119,7 +1140,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.13 Copula Analysis
 
-**File:** `operator1/models/copula.py` (417 lines)
+**File:** `operator1/models/copula.py` (511 lines)
 **Pipeline step:** Step 6m
 **Profile key:** `extended_models.copula`
 
@@ -1146,7 +1167,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.14 Transformer Forecaster
 
-**File:** `operator1/models/transformer_forecaster.py` (451 lines)
+**File:** `operator1/models/transformer_forecaster.py` (454 lines)
 **Pipeline step:** Step 6n
 **Profile key:** `extended_models.transformer`
 
@@ -1237,7 +1258,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.18 SHAP Explainability
 
-**File:** `operator1/models/explainability.py` (509 lines)
+**File:** `operator1/models/explainability.py` (610 lines)
 **Pipeline step:** Step 6s
 **Profile key:** `extended_models.shap_explanations`
 
@@ -1257,7 +1278,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.19 Sobol Sensitivity
 
-**File:** `operator1/models/sensitivity.py` (330 lines)
+**File:** `operator1/models/sensitivity.py` (460 lines)
 **Pipeline step:** Step 6t
 **Profile key:** `extended_models.sobol_sensitivity`
 
@@ -1276,7 +1297,7 @@ Gains (Kp, Ki, Kd) are derived from error ACF half-life via Dahlin tuning (adapt
 
 ### 3.20 Financial Health Scoring
 
-**File:** `operator1/models/financial_health.py` (1,081 lines)
+**File:** `operator1/models/financial_health.py` (1,510 lines)
 **Pipeline step:** Step 5d
 **Profile key:** `financial_health`
 
@@ -1308,7 +1329,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.21 Graph Risk
 
-**File:** `operator1/models/graph_risk.py` (654 lines)
+**File:** `operator1/models/graph_risk.py` (670 lines)
 **Pipeline step:** Step 5e
 **Profile key:** `graph_risk`
 
@@ -1372,7 +1393,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.24 DTW Historical Analogs
 
-**File:** `operator1/models/dtw_analogs.py` (453 lines)
+**File:** `operator1/models/dtw_analogs.py` (460 lines)
 **Pipeline step:** Step 6q
 **Profile key:** `extended_models.dtw_analogs`
 
@@ -1398,7 +1419,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.25 Prediction Aggregator
 
-**File:** `operator1/models/prediction_aggregator.py` (2,253 lines)
+**File:** `operator1/models/prediction_aggregator.py` (3,663 lines)
 **Pipeline step:** Step 6r
 **Profile key:** `predictions`
 
@@ -1425,7 +1446,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.26 Genetic Optimizer
 
-**File:** `operator1/models/genetic_optimizer.py` (504 lines)
+**File:** `operator1/models/genetic_optimizer.py` (527 lines)
 **Pipeline step:** Step 6u
 **Profile key:** `extended_models.genetic_optimizer`
 
@@ -1452,7 +1473,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.27 OHLC Predictor
 
-**File:** `operator1/models/ohlc_predictor.py` (379 lines)
+**File:** `operator1/models/ohlc_predictor.py` (496 lines)
 **Pipeline step:** Step 6v
 **Profile key:** `ohlc_predictions`
 
@@ -1493,7 +1514,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.28b Recursive Day-by-Day Predictions (NEW -- 2026-04-24)
 
-**File:** `operator1/models/recursive_aggregator.py` (~350 lines)
+**File:** `operator1/models/recursive_aggregator.py` (~796 lines)
 **Pipeline step:** Sub-stage 6.11
 **Profile key:** `extended_models.recursive_predictions`
 
@@ -1540,7 +1561,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 3.30 Model Diagnostics
 
-**File:** `operator1/monitoring/model_diagnostics.py` (875 lines)
+**File:** `operator1/monitoring/model_diagnostics.py` (935 lines)
 **Pipeline step:** Step 6.6 (after all temporal models)
 **Profile key:** `model_diagnostics`
 
@@ -1575,7 +1596,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 4.1 FCF Quality Scoring
 
-**File:** `operator1/hedge_fund/fcf_quality.py` (~200 lines)
+**File:** `operator1/hedge_fund/fcf_quality.py` (~196 lines)
 **Pipeline step:** Step 6-HF-a
 **Profile key:** `hedge_fund.fcf_quality`
 
@@ -1592,7 +1613,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 4.2 Accruals Forensics
 
-**File:** `operator1/hedge_fund/accruals_forensics.py` (~350 lines)
+**File:** `operator1/hedge_fund/accruals_forensics.py` (~513 lines)
 **Pipeline step:** Step 6-HF-b
 **Profile key:** `hedge_fund.accruals_forensic`
 
@@ -1612,7 +1633,7 @@ DSRI, GMI, AQI, SGI, DEPI, SGAI, LVGI, TATA. M > -2.22 = likely manipulator.
 
 ### 4.3 Earnings Smoothing Detector
 
-**File:** `operator1/hedge_fund/earnings_smoothing.py` (~300 lines)
+**File:** `operator1/hedge_fund/earnings_smoothing.py` (~307 lines)
 **Pipeline step:** Step 6-HF-c
 **Profile key:** `hedge_fund.smoothing`
 
@@ -1882,7 +1903,7 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 5.1 Frequency Resampler
 
-**File:** `operator1/features/frequency_resampler.py` (688 lines)
+**File:** `operator1/features/frequency_resampler.py` (716 lines)
 **Pipeline step:** Step 6.7 (pre-processing)
 **Profile key:** Consumed by multi_frequency_runner
 
@@ -1912,7 +1933,7 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 5.2 Multi-Frequency Runner
 
-**File:** `operator1/steps/multi_frequency_runner.py` (606 lines)
+**File:** `operator1/steps/multi_frequency_runner.py` (663 lines)
 **Pipeline step:** Step 6.7
 **Profile key:** `multi_frequency` (via fusion)
 
@@ -1941,7 +1962,7 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 5.3 Frequency Fusion
 
-**File:** `operator1/models/frequency_fusion.py` (426 lines)
+**File:** `operator1/models/frequency_fusion.py` (1,358 lines)
 **Pipeline step:** Step 6.7 (post-processing)
 **Profile key:** `multi_frequency`
 
@@ -1982,37 +2003,37 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 6.1 Pipeline State
 
-**File:** `operator1/pipeline_state.py` (401 lines)
+**File:** `operator1/pipeline_state.py` (567 lines)
 **Purpose:** Mutable state bag replacing hundreds of local variables in `main.py`. Serializes to disk between sub-stages: DataFrames as Parquet, model results as pickle.
 
 ### 6.2 Stage Runner
 
-**File:** `operator1/stages/runner.py` (279 lines)
+**File:** `operator1/stages/runner.py` (436 lines)
 **Purpose:** Dispatches sub-stages in dependency order with checkpoint save/resume. Supports stage specs: `"3"` (all stage 3), `"4.1"` (just forecasting), `"3-6"` (range), `"all"`.
 
 ### 6.3 Stage 3 -- Temporal Analysis
 
-**File:** `operator1/stages/stage3_temporal.py` (247 lines)
+**File:** `operator1/stages/stage3_temporal.py` (359 lines)
 **Sub-stages:** 3.1 (regime detection), 3.2 (dual regimes), 3.3 (Granger), 3.4 (transfer entropy), 3.5 (cycle decomposition), 3.6 (pattern detection), 3.7 (pre-forecast synergies)
 
 ### 6.4 Stage 4 -- Forecasting
 
-**File:** `operator1/stages/stage4_forecasting.py` (54 lines)
+**File:** `operator1/stages/stage4_forecasting.py` (55 lines)
 **Sub-stages:** 4.1 (forecasting -- Kalman, GARCH, VAR, LSTM, Tree, ETS, baseline)
 
 ### 6.5 Stage 5 -- Forward Modeling
 
-**File:** `operator1/stages/stage5_forward.py` (274 lines)
+**File:** `operator1/stages/stage5_forward.py` (317 lines)
 **Sub-stages:** 5.1 (forward pass), 5.2 (burn-out), 5.3 (walk-forward + MCS + FixedShare), 5.4 (Monte Carlo), 5.5 (copula), 5.6 (regime shift prediction)
 
 ### 6.6 Stage 6 -- Ensemble & Aggregation
 
-**File:** `operator1/stages/stage6_ensemble.py` (414 lines)
+**File:** `operator1/stages/stage6_ensemble.py` (554 lines)
 **Sub-stages:** 6.1 (transformer), 6.2 (particle filter), 6.3 (conformal), 6.4 (DTW), 6.5 (prediction aggregation), 6.6 (SHAP), 6.7 (Sobol), 6.8 (TV Granger), 6.9 (MV Monte Carlo), 6.10 (genetic optimizer), 6.11 (OHLC predictor + predicted patterns)
 
 ### 6.7 Stage 7 -- Integration
 
-**File:** `operator1/stages/stage7_integration.py` (371 lines)
+**File:** `operator1/stages/stage7_integration.py` (653 lines)
 **Sub-stages:** 7.1 (USS + scenario engine), 7.2 (retroactive calibration), 7.3 (model diagnostics), 7.4 (multi-frequency pipeline + fusion), 7.5 (hedge fund analysis)
 
 ---
@@ -2021,7 +2042,7 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 4.19 Advanced HF Methods
 
-**File:** `operator1/hedge_fund/advanced_methods.py` (911 lines)
+**File:** `operator1/hedge_fund/advanced_methods.py` (1,403 lines)
 **Pipeline step:** Step 6-HF (called from engine.py)
 **Profile key:** `hedge_fund.advanced_methods`
 
@@ -2045,7 +2066,7 @@ Where alpha comes from `forecast_result.return_5d` (primary) or scorecard grade 
 
 ### 4.20 Cross-Pipeline Insight Fusion
 
-**File:** `operator1/hedge_fund/fusion.py` (652 lines)
+**File:** `operator1/hedge_fund/fusion.py` (818 lines)
 **Pipeline step:** Step 6-HF (post-scorecard)
 **Profile key:** `hedge_fund.fusion`
 

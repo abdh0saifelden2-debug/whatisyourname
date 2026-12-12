@@ -126,7 +126,7 @@ class PITClient(Protocol):
         """
         ...
 
-    def get_holder_history(self, identifier: str, years: int = 2) -> "pd.DataFrame":
+    def get_holder_history(self, identifier: str, years: int = 2) -> pd.DataFrame:
         """Return quarterly institutional ownership metrics over time.
 
         Used for injecting ownership trends into the daily cache so

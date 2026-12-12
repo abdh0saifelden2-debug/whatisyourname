@@ -18,7 +18,6 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -39,35 +38,45 @@ def _make_mc_cache(days: int = 250, *, seed: int = 42) -> pd.DataFrame:
     idx = _make_daily_index(days)
     mid = days // 2
 
-    returns = np.concatenate([
-        np.random.randn(mid) * 0.005 + 0.001,   # bull regime
-        np.random.randn(days - mid) * 0.03 - 0.002,  # bear regime
-    ])
+    returns = np.concatenate(
+        [
+            np.random.randn(mid) * 0.005 + 0.001,  # bull regime
+            np.random.randn(days - mid) * 0.03 - 0.002,  # bear regime
+        ]
+    )
 
     close = 100 + np.cumsum(returns * 100)
-    vol = np.concatenate([
-        np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
-        np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
-    ])
+    vol = np.concatenate(
+        [
+            np.full(mid, 0.08) + np.random.randn(mid) * 0.01,
+            np.full(days - mid, 0.25) + np.random.randn(days - mid) * 0.02,
+        ]
+    )
 
-    regime_labels = np.concatenate([
-        np.full(mid, "bull"),
-        np.full(days - mid, "bear"),
-    ])
+    regime_labels = np.concatenate(
+        [
+            np.full(mid, "bull"),
+            np.full(days - mid, "bear"),
+        ]
+    )
 
-    df = pd.DataFrame({
-        "close": close,
-        "return_1d": returns,
-        "volatility_21d": vol,
-        "regime_label": regime_labels,
-        "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
-        "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
-        "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
-        "drawdown_252d": np.minimum(
-            np.cumsum(np.random.randn(days) * 0.005),
-            0.0,
-        ) - 0.10,
-    }, index=idx)
+    df = pd.DataFrame(
+        {
+            "close": close,
+            "return_1d": returns,
+            "volatility_21d": vol,
+            "regime_label": regime_labels,
+            "current_ratio": 1.5 + np.cumsum(np.random.randn(days) * 0.005),
+            "debt_to_equity_abs": 1.0 + np.cumsum(np.random.randn(days) * 0.003),
+            "fcf_yield": 0.05 + np.cumsum(np.random.randn(days) * 0.001),
+            "drawdown_252d": np.minimum(
+                np.cumsum(np.random.randn(days) * 0.005),
+                0.0,
+            )
+            - 0.10,
+        },
+        index=idx,
+    )
 
     return df
 
@@ -77,14 +86,17 @@ def _make_stressed_cache(days: int = 100, *, seed: int = 42) -> pd.DataFrame:
     np.random.seed(seed)
     idx = _make_daily_index(days)
 
-    df = pd.DataFrame({
-        "return_1d": np.random.randn(days) * 0.02,
-        "regime_label": np.full(days, "bear"),
-        "current_ratio": np.full(days, 1.05),  # close to 1.0 trigger
-        "debt_to_equity_abs": np.full(days, 2.8),  # close to 3.0 trigger
-        "fcf_yield": np.full(days, 0.01),  # close to 0.0 trigger
-        "drawdown_252d": np.full(days, -0.35),  # close to -0.40 trigger
-    }, index=idx)
+    df = pd.DataFrame(
+        {
+            "return_1d": np.random.randn(days) * 0.02,
+            "regime_label": np.full(days, "bear"),
+            "current_ratio": np.full(days, 1.05),  # close to 1.0 trigger
+            "debt_to_equity_abs": np.full(days, 2.8),  # close to 3.0 trigger
+            "fcf_yield": np.full(days, 0.01),  # close to 0.0 trigger
+            "drawdown_252d": np.full(days, -0.35),  # close to -0.40 trigger
+        },
+        index=idx,
+    )
 
     return df
 
@@ -101,11 +113,12 @@ class TestEstimateRegimeDistributions(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_regime_distributions
 
         np.random.seed(42)
-        n = 200
-        returns = np.concatenate([
-            np.random.randn(100) * 0.005 + 0.001,  # bull
-            np.random.randn(100) * 0.03 - 0.002,    # bear
-        ])
+        returns = np.concatenate(
+            [
+                np.random.randn(100) * 0.005 + 0.001,  # bull
+                np.random.randn(100) * 0.03 - 0.002,  # bear
+            ]
+        )
         labels = np.array(["bull"] * 100 + ["bear"] * 100)
 
         dists = estimate_regime_distributions(returns, labels)
@@ -131,7 +144,9 @@ class TestEstimateRegimeDistributions(unittest.TestCase):
         labels = np.array(["a"] * 50)
 
         dists = estimate_regime_distributions(
-            returns, labels, unique_regimes=["a", "b"],
+            returns,
+            labels,
+            unique_regimes=["a", "b"],
         )
 
         self.assertIn("a", dists)
@@ -219,7 +234,7 @@ class TestEstimateTransitionMatrix(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_transition_matrix
 
         labels = np.array(["a", "a", np.nan, "b", "b"], dtype=object)
-        matrix, order = estimate_transition_matrix(labels)
+        matrix, _order = estimate_transition_matrix(labels)
 
         row_sums = matrix.sum(axis=1)
         np.testing.assert_allclose(row_sums, 1.0, atol=1e-10)
@@ -228,7 +243,7 @@ class TestEstimateTransitionMatrix(unittest.TestCase):
         from operator1.models.monte_carlo import estimate_transition_matrix
 
         labels = np.array(["only"] * 50)
-        matrix, order = estimate_transition_matrix(labels)
+        matrix, _order = estimate_transition_matrix(labels)
 
         self.assertEqual(matrix.shape, (1, 1))
         self.assertAlmostEqual(matrix[0, 0], 1.0)
@@ -360,8 +375,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
 
     def test_output_shape(self):
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -369,7 +384,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         paths, lw = simulate_return_paths(
-            n_paths=50, n_steps=10,
+            n_paths=50,
+            n_steps=10,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -382,8 +398,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_no_tilt_zero_weights(self):
         """Without importance tilt, log weights should be 0."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -391,7 +407,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         _, lw = simulate_return_paths(
-            n_paths=100, n_steps=5,
+            n_paths=100,
+            n_steps=5,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -404,8 +421,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_tilt_produces_nonzero_weights(self):
         """With importance tilt, log weights should be non-zero."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -413,7 +430,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[1.0]])
 
         _, lw = simulate_return_paths(
-            n_paths=100, n_steps=10,
+            n_paths=100,
+            n_steps=10,
             current_regime_idx=0,
             transition_matrix=tm,
             regime_distributions=dist,
@@ -427,8 +445,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_reproducibility(self):
         """Same seed should produce same paths."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         dist = [RegimeDistribution(mean=0.0, std=0.01, n_obs=100)]
@@ -436,12 +454,22 @@ class TestSimulateReturnPaths(unittest.TestCase):
 
         rng1 = np.random.default_rng(123)
         paths1, _ = simulate_return_paths(
-            50, 10, 0, tm, dist, rng1,
+            50,
+            10,
+            0,
+            tm,
+            dist,
+            rng1,
         )
 
         rng2 = np.random.default_rng(123)
         paths2, _ = simulate_return_paths(
-            50, 10, 0, tm, dist, rng2,
+            50,
+            10,
+            0,
+            tm,
+            dist,
+            rng2,
         )
 
         np.testing.assert_array_equal(paths1, paths2)
@@ -449,8 +477,8 @@ class TestSimulateReturnPaths(unittest.TestCase):
     def test_multi_regime_transitions(self):
         """Paths should use different distributions per regime."""
         from operator1.models.monte_carlo import (
-            simulate_return_paths,
             RegimeDistribution,
+            simulate_return_paths,
         )
 
         rng = np.random.default_rng(42)
@@ -463,7 +491,12 @@ class TestSimulateReturnPaths(unittest.TestCase):
         tm = np.array([[0.5, 0.5], [0.5, 0.5]])
 
         paths, _ = simulate_return_paths(
-            1000, 20, 0, tm, dists, rng,
+            1000,
+            20,
+            0,
+            tm,
+            dists,
+            rng,
         )
 
         # With equal transitions, average return should be ~0.
@@ -559,8 +592,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_returns_correct_shapes(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -589,8 +622,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_survival_flags_binary(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -614,8 +647,8 @@ class TestRunSimulation(unittest.TestCase):
 
     def test_weights_normalized(self):
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -640,8 +673,8 @@ class TestRunSimulation(unittest.TestCase):
         """With very safe initial values and low vol, most paths should
         survive."""
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -671,8 +704,8 @@ class TestRunSimulation(unittest.TestCase):
     def test_importance_sampling_activates(self):
         """With importance fraction > 0, importance sampling should be used."""
         from operator1.models.monte_carlo import (
-            run_simulation,
             RegimeDistribution,
+            run_simulation,
         )
 
         rng = np.random.default_rng(42)
@@ -680,7 +713,7 @@ class TestRunSimulation(unittest.TestCase):
         tm = np.array([[1.0]])
         initial = {"current_ratio": 1.5}
 
-        survival, weights, ess = run_simulation(
+        _survival, _weights, ess = run_simulation(
             n_paths=200,
             horizon_steps=10,
             current_regime_idx=0,
@@ -754,7 +787,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
         survival_small = np.array([1.0] * 7 + [0.0] * 3)
         weights_small = np.ones(10) / 10
         stats_small = bootstrap_survival_probability(
-            survival_small, weights_small, 1000, rng,
+            survival_small,
+            weights_small,
+            1000,
+            rng,
         )
         width_small = stats_small["p95"] - stats_small["p5"]
 
@@ -763,7 +799,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
         survival_large = np.array([1.0] * 700 + [0.0] * 300)
         weights_large = np.ones(1000) / 1000
         stats_large = bootstrap_survival_probability(
-            survival_large, weights_large, 1000, rng,
+            survival_large,
+            weights_large,
+            1000,
+            rng,
         )
         width_large = stats_large["p95"] - stats_large["p5"]
 
@@ -775,7 +814,10 @@ class TestBootstrapSurvivalProbability(unittest.TestCase):
 
         rng = np.random.default_rng(42)
         stats = bootstrap_survival_probability(
-            np.array([]), np.array([]), 100, rng,
+            np.array([]),
+            np.array([]),
+            100,
+            rng,
         )
         self.assertTrue(np.isnan(stats["mean"]))
 
@@ -861,9 +903,12 @@ class TestDetectCurrentRegime(unittest.TestCase):
         from operator1.models.monte_carlo import detect_current_regime
 
         idx = pd.bdate_range("2024-01-02", periods=10)
-        cache = pd.DataFrame({
-            "regime_label": [np.nan] * 10,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "regime_label": [np.nan] * 10,
+            },
+            index=idx,
+        )
 
         regime = detect_current_regime(cache)
         self.assertEqual(regime, "unknown")
@@ -897,7 +942,7 @@ class TestRunMonteCarlo(unittest.TestCase):
     """Test the top-level Monte Carlo pipeline."""
 
     def test_returns_result(self):
-        from operator1.models.monte_carlo import run_monte_carlo, MonteCarloResult
+        from operator1.models.monte_carlo import MonteCarloResult, run_monte_carlo
 
         cache = _make_mc_cache(200)
         result = run_monte_carlo(cache, n_paths=100, n_bootstrap=50)
@@ -908,8 +953,8 @@ class TestRunMonteCarlo(unittest.TestCase):
 
     def test_survival_probabilities_per_horizon(self):
         from operator1.models.monte_carlo import (
-            run_monte_carlo,
             DEFAULT_HORIZONS,
+            run_monte_carlo,
         )
 
         # Use 500 rows (>= 400 threshold) so DEFAULT_HORIZONS keys are used
@@ -925,8 +970,8 @@ class TestRunMonteCarlo(unittest.TestCase):
 
     def test_survival_stats_per_horizon(self):
         from operator1.models.monte_carlo import (
-            run_monte_carlo,
             DEFAULT_HORIZONS,
+            run_monte_carlo,
         )
 
         # Use 500 rows (>= 400 threshold) so DEFAULT_HORIZONS keys are used
@@ -1039,7 +1084,10 @@ class TestRunMonteCarlo(unittest.TestCase):
         custom = {"3d": 3, "10d": 10}
 
         result = run_monte_carlo(
-            cache, n_paths=50, horizons=custom, n_bootstrap=50,
+            cache,
+            n_paths=50,
+            horizons=custom,
+            n_bootstrap=50,
         )
 
         self.assertIn("3d", result.survival_probability)
@@ -1063,13 +1111,16 @@ class TestRunMonteCarlo(unittest.TestCase):
 
         idx = pd.bdate_range("2024-01-02", periods=100)
         np.random.seed(42)
-        cache = pd.DataFrame({
-            "return_1d": np.random.randn(100) * 0.01,
-            "current_ratio": np.full(100, 1.5),
-            "debt_to_equity_abs": np.full(100, 1.0),
-            "fcf_yield": np.full(100, 0.05),
-            "drawdown_252d": np.full(100, -0.10),
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "return_1d": np.random.randn(100) * 0.01,
+                "current_ratio": np.full(100, 1.5),
+                "debt_to_equity_abs": np.full(100, 1.0),
+                "fcf_yield": np.full(100, 0.05),
+                "drawdown_252d": np.full(100, -0.10),
+            },
+            index=idx,
+        )
 
         result = run_monte_carlo(cache, n_paths=100, n_bootstrap=50)
 
@@ -1115,13 +1166,13 @@ class TestRegimeAndMonteCarloIntegration(unittest.TestCase):
 
     def test_pipeline_sequence(self):
         """Run regime detection followed by Monte Carlo on the same cache."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(200)
 
         # Step 1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
         self.assertIn("regime_label", cache.columns)
 
         # Step 2: Monte Carlo.
@@ -1132,8 +1183,8 @@ class TestRegimeAndMonteCarloIntegration(unittest.TestCase):
 
     def test_regime_columns_survive_monte_carlo(self):
         """Monte Carlo should not remove regime columns."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(150)
         cache, _ = detect_regimes_and_breaks(cache, n_regimes=2)
@@ -1150,14 +1201,14 @@ class TestFullPhase6Integration(unittest.TestCase):
 
     def test_regime_then_forecast_then_monte_carlo(self):
         """Full T6.1 -> T6.2 -> T6.3 pipeline."""
-        from operator1.models.regime_detector import detect_regimes_and_breaks
         from operator1.models.forecasting import run_forecasting
         from operator1.models.monte_carlo import run_monte_carlo
+        from operator1.models.regime_detector import detect_regimes_and_breaks
 
         cache = _make_mc_cache(200)
 
         # T6.1: Regime detection.
-        cache, detector = detect_regimes_and_breaks(cache, n_regimes=2)
+        cache, _detector = detect_regimes_and_breaks(cache, n_regimes=2)
 
         # T6.2: Forecasting.
         cache, forecast_result = run_forecasting(
@@ -1186,15 +1237,18 @@ class TestConstants(unittest.TestCase):
 
     def test_default_n_paths(self):
         from operator1.models.monte_carlo import DEFAULT_N_PATHS
+
         self.assertEqual(DEFAULT_N_PATHS, 10_000)
 
     def test_default_horizons(self):
         from operator1.models.monte_carlo import DEFAULT_HORIZONS
+
         self.assertIn("1d", DEFAULT_HORIZONS)
         self.assertIn("252d", DEFAULT_HORIZONS)
 
     def test_default_survival_thresholds(self):
         from operator1.models.monte_carlo import DEFAULT_SURVIVAL_THRESHOLDS
+
         self.assertIn("current_ratio", DEFAULT_SURVIVAL_THRESHOLDS)
         self.assertIn("debt_to_equity_abs", DEFAULT_SURVIVAL_THRESHOLDS)
         self.assertIn("fcf_yield", DEFAULT_SURVIVAL_THRESHOLDS)

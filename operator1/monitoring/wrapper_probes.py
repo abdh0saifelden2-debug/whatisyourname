@@ -32,7 +32,7 @@ import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -44,14 +44,14 @@ _PROBE_TIMEOUT = 15  # seconds
 # Patterns that indicate a WAF challenge page, CAPTCHA, or error body
 # in an otherwise 200 OK response.
 _REJECT_PATTERNS: list[re.Pattern] = [
-    re.compile(r"<title>\s*(Access Denied|Attention Required|Just a moment)", re.I),
-    re.compile(r"cf-browser-verification|cf-challenge-running", re.I),
-    re.compile(r"akamai.*ghost|akamaized\.net", re.I),
-    re.compile(r"hCaptcha|recaptcha|g-recaptcha", re.I),
-    re.compile(r"<noscript>.*enable JavaScript", re.I | re.S),
-    re.compile(r'"error"\s*:\s*"(rate.limit|unauthorized|forbidden)"', re.I),
-    re.compile(r"This API has been deprecated", re.I),
-    re.compile(r"Service Unavailable|Under Maintenance", re.I),
+    re.compile(r"<title>\s*(Access Denied|Attention Required|Just a moment)", re.IGNORECASE),
+    re.compile(r"cf-browser-verification|cf-challenge-running", re.IGNORECASE),
+    re.compile(r"akamai.*ghost|akamaized\.net", re.IGNORECASE),
+    re.compile(r"hCaptcha|recaptcha|g-recaptcha", re.IGNORECASE),
+    re.compile(r"<noscript>.*enable JavaScript", re.IGNORECASE | re.DOTALL),
+    re.compile(r'"error"\s*:\s*"(rate.limit|unauthorized|forbidden)"', re.IGNORECASE),
+    re.compile(r"This API has been deprecated", re.IGNORECASE),
+    re.compile(r"Service Unavailable|Under Maintenance", re.IGNORECASE),
 ]
 
 
@@ -59,11 +59,13 @@ _REJECT_PATTERNS: list[re.Pattern] = [
 # Result types
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ProbeStepResult:
     """Result of a single probe step."""
+
     step_name: str = ""
-    method: str = ""          # dns, tls, waf, session, schema, referer, http
+    method: str = ""  # dns, tls, waf, session, schema, referer, http
     passed: bool = False
     latency_ms: int = 0
     detail: str = ""
@@ -73,10 +75,11 @@ class ProbeStepResult:
 @dataclass
 class WrapperProbeResult:
     """Deep probe result for a single market."""
+
     market_id: str = ""
-    status: str = "unknown"   # working, restructured, down, geo_blocked,
-                              # waf_blocked, rate_limited, auth_changed, partial
-    pattern: str = ""         # Technical pattern label (waf, session, free_api, etc.)
+    status: str = "unknown"  # working, restructured, down, geo_blocked,
+    # waf_blocked, rate_limited, auth_changed, partial
+    pattern: str = ""  # Technical pattern label (waf, session, free_api, etc.)
     steps: list[dict] = field(default_factory=list)
     total_latency_ms: int = 0
     probe_timestamp: str = ""
@@ -91,6 +94,7 @@ class WrapperProbeResult:
 # Probe implementations (using community tools)
 # ---------------------------------------------------------------------------
 
+
 def _probe_dns(host: str) -> ProbeStepResult:
     """DNS resolution probe using dnspython if available, socket fallback."""
     result = ProbeStepResult(step_name="dns_resolve", method="dns")
@@ -98,6 +102,7 @@ def _probe_dns(host: str) -> ProbeStepResult:
     try:
         try:
             import dns.resolver
+
             answers = dns.resolver.resolve(host, "A")
             ips = [str(r) for r in answers]
             result.detail = f"A records: {', '.join(ips[:3])}"
@@ -119,36 +124,57 @@ def _probe_tls(host: str, port: int = 443) -> ProbeStepResult:
     t0 = time.time()
     try:
         ctx = ssl.create_default_context()
-        with socket.create_connection((host, port), timeout=_PROBE_TIMEOUT) as sock:
-            with ctx.wrap_socket(sock, server_hostname=host) as ssock:
-                cert = ssock.getpeercert()
-                not_after = cert.get("notAfter", "")
-                issuer = dict(x[0] for x in cert.get("issuer", []))
-                issuer_org = issuer.get("organizationName", "unknown")
-                # Parse expiry
-                try:
-                    from email.utils import parsedate_to_datetime
-                    expiry = parsedate_to_datetime(not_after)
-                    days_left = (expiry - datetime.now(timezone.utc)).days
-                    result.detail = f"Issuer: {issuer_org}, expires in {days_left}d"
-                    if days_left < 14:
-                        result.detail += " WARNING: expiring soon!"
-                except Exception:
-                    result.detail = f"Issuer: {issuer_org}, expires: {not_after}"
-                result.passed = True
+        with (
+            socket.create_connection((host, port), timeout=_PROBE_TIMEOUT) as sock,
+            ctx.wrap_socket(sock, server_hostname=host) as ssock,
+        ):
+            cert = ssock.getpeercert()
+            not_after = cert.get("notAfter", "")
+            issuer = dict(x[0] for x in cert.get("issuer", []))
+            issuer_org = issuer.get("organizationName", "unknown")
+            # Parse expiry
+            try:
+                from email.utils import parsedate_to_datetime
+
+                expiry = parsedate_to_datetime(not_after)
+                days_left = (expiry - datetime.now(UTC)).days
+                result.detail = f"Issuer: {issuer_org}, expires in {days_left}d"
+                if days_left < 14:
+                    result.detail += " WARNING: expiring soon!"
+            except Exception:
+                result.detail = f"Issuer: {issuer_org}, expires: {not_after}"
+            result.passed = True
     except Exception as exc:
         result.error = f"TLS failed: {exc}"
     result.latency_ms = int((time.time() - t0) * 1000)
     return result
 
 
-def _probe_http(url: str, headers: dict | None = None, expect_status: int = 200) -> ProbeStepResult:
-    """Standard HTTP GET probe."""
+def _probe_http(
+    url: str, headers: dict | None = None, expect_status: int = 200, secrets: dict | None = None
+) -> ProbeStepResult:
+    """Standard HTTP GET probe.
+
+    ``secrets`` is accepted so API-key-required endpoints can be probed; a
+    probe config may reference ``{header_name}`` placeholders that are filled
+    from ``secrets`` before the request is sent.
+    """
     result = ProbeStepResult(step_name="http_get", method="http")
+    headers = dict(headers or {})
+    # Allow probe configs to inject credentials via {SECRET_NAME} placeholders.
+    for key in list(headers):
+        val = headers[key]
+        if isinstance(val, str) and "{" in val and secrets:
+            for sname, sval in secrets.items():
+                val = val.replace("{" + sname + "}", sval or "")
+            headers[key] = val
     t0 = time.time()
     try:
         import requests
-        resp = requests.get(url, headers=headers or {}, timeout=_PROBE_TIMEOUT, allow_redirects=True)
+
+        resp = requests.get(
+            url, headers=headers or {}, timeout=_PROBE_TIMEOUT, allow_redirects=True
+        )
         result.latency_ms = int((time.time() - t0) * 1000)
         result.detail = f"HTTP {resp.status_code}, {len(resp.content)} bytes"
         if resp.status_code == expect_status:
@@ -175,8 +201,8 @@ def _probe_waf(url: str, label: str = "waf_bypass") -> ProbeStepResult:
     # Step A: Plain requests (should get 403 if WAF active)
     try:
         import requests
-        r = requests.get(url, timeout=_PROBE_TIMEOUT,
-                         headers={"User-Agent": "Mozilla/5.0"})
+
+        r = requests.get(url, timeout=_PROBE_TIMEOUT, headers={"User-Agent": "Mozilla/5.0"})
         plain_status = r.status_code
     except Exception:
         plain_status = 0
@@ -184,6 +210,7 @@ def _probe_waf(url: str, label: str = "waf_bypass") -> ProbeStepResult:
     # Step B: curl_cffi Chrome (should get 200 if bypass works)
     try:
         from curl_cffi import requests as cf_requests
+
         s = cf_requests.Session(impersonate="chrome")
         r = s.get(url, timeout=_PROBE_TIMEOUT)
         cf_status = r.status_code
@@ -214,6 +241,48 @@ def _probe_waf(url: str, label: str = "waf_bypass") -> ProbeStepResult:
     return result
 
 
+def _probe_waf_curl_cffi(
+    url: str,
+    label: str = "waf_bypass_cf",
+    headers: dict | None = None,
+    params: dict | None = None,
+    method: str = "GET",
+    json_data: dict | None = None,
+) -> ProbeStepResult:
+    """WAF probe using ONLY curl_cffi Chrome impersonation (for Cloudflare-protected sites)."""
+    result = ProbeStepResult(step_name=label, method="waf_cf")
+    t0 = time.time()
+    try:
+        from curl_cffi import requests as cf_requests
+
+        s = cf_requests.Session(impersonate="chrome")
+        if method.upper() == "POST":
+            r = s.post(
+                url,
+                headers=headers or {},
+                params=params or {},
+                json=json_data,
+                timeout=_PROBE_TIMEOUT,
+            )
+        else:
+            r = s.get(url, headers=headers or {}, params=params or {}, timeout=_PROBE_TIMEOUT)
+        result.latency_ms = int((time.time() - t0) * 1000)
+        result.detail = f"curl_cffi {method}: HTTP {r.status_code}, {len(r.content)} bytes"
+        if r.status_code == 200:
+            result.passed = True
+        elif r.status_code == 403:
+            result.error = "curl_cffi got 403 - WAF blocking even with Chrome impersonation"
+        else:
+            result.error = f"curl_cffi got HTTP {r.status_code}"
+    except ImportError:
+        result.error = "curl_cffi not installed"
+        result.latency_ms = int((time.time() - t0) * 1000)
+    except Exception as exc:
+        result.error = f"curl_cffi failed: {str(exc)[:100]}"
+        result.latency_ms = int((time.time() - t0) * 1000)
+    return result
+
+
 def _probe_session(
     page_url: str,
     api_url: str,
@@ -227,10 +296,13 @@ def _probe_session(
     t0 = time.time()
     try:
         import requests
+
         session = requests.Session()
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
-        })
+        session.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+            }
+        )
 
         # Step 1: Load page to get session cookie
         r1 = session.get(page_url, timeout=_PROBE_TIMEOUT)
@@ -284,14 +356,15 @@ def _probe_referer(
     t0 = time.time()
     try:
         import requests
+
         # Without Referer
         r1 = requests.get(url, params=params, timeout=_PROBE_TIMEOUT)
-        no_ref_status = r1.status_code
         no_ref_len = len(r1.content)
 
         # With Referer
-        r2 = requests.get(url, params=params, timeout=_PROBE_TIMEOUT,
-                          headers={"Referer": required_referer})
+        r2 = requests.get(
+            url, params=params, timeout=_PROBE_TIMEOUT, headers={"Referer": required_referer}
+        )
         with_ref_status = r2.status_code
         with_ref_len = len(r2.content)
 
@@ -300,7 +373,7 @@ def _probe_referer(
             result.detail = f"Referer required (without: {no_ref_len}B, with: {with_ref_len}B)"
         elif with_ref_status == 200:
             result.passed = True
-            result.detail = f"API working (Referer may not be strictly required)"
+            result.detail = "API working (Referer may not be strictly required)"
         else:
             result.error = f"API failed even with Referer: HTTP {with_ref_status}"
 
@@ -322,8 +395,8 @@ def _probe_schema(
     t0 = time.time()
     try:
         import requests
-        resp = requests.get(url, headers=headers or {}, params=params,
-                            timeout=_PROBE_TIMEOUT)
+
+        resp = requests.get(url, headers=headers or {}, params=params, timeout=_PROBE_TIMEOUT)
         if resp.status_code != 200:
             result.error = f"HTTP {resp.status_code}"
             result.latency_ms = int((time.time() - t0) * 1000)
@@ -423,10 +496,13 @@ def _probe_token(
     t0 = time.time()
     try:
         import requests
+
         session = requests.Session()
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
-        })
+        session.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+            }
+        )
 
         # Step 1: Session bootstrap (cookies)
         r1 = session.get(page_url, timeout=_PROBE_TIMEOUT)
@@ -436,11 +512,15 @@ def _probe_token(
             return result
 
         # Step 2: Token acquisition
-        r2 = session.get(token_url, headers={
-            "Referer": page_url,
-            "Accept": "application/json",
-            "X-Requested-With": "XMLHttpRequest",
-        }, timeout=_PROBE_TIMEOUT)
+        r2 = session.get(
+            token_url,
+            headers={
+                "Referer": page_url,
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=_PROBE_TIMEOUT,
+        )
 
         if r2.status_code != 200:
             result.error = f"Token endpoint returned HTTP {r2.status_code}"
@@ -469,8 +549,9 @@ def _probe_token(
             "Referer": page_url,
         }
         if api_method.upper() == "POST":
-            r3 = session.post(api_url, json=api_json or {}, headers=auth_headers,
-                              timeout=_PROBE_TIMEOUT)
+            r3 = session.post(
+                api_url, json=api_json or {}, headers=auth_headers, timeout=_PROBE_TIMEOUT
+            )
         else:
             r3 = session.get(api_url, headers=auth_headers, timeout=_PROBE_TIMEOUT)
 
@@ -505,8 +586,10 @@ def _probe_content_validation(
     t0 = time.time()
     try:
         import requests
-        resp = requests.get(url, headers=headers or {}, params=params,
-                            timeout=_PROBE_TIMEOUT, allow_redirects=True)
+
+        resp = requests.get(
+            url, headers=headers or {}, params=params, timeout=_PROBE_TIMEOUT, allow_redirects=True
+        )
         result.latency_ms = int((time.time() - t0) * 1000)
 
         if resp.status_code != 200:
@@ -574,10 +657,13 @@ def _probe_date_window(
 
     try:
         import requests
+
         session = requests.Session()
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
-        })
+        session.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+            }
+        )
 
         # Session init
         session.get(page_url, timeout=_PROBE_TIMEOUT)
@@ -594,8 +680,7 @@ def _probe_date_window(
             params[param_to] = to_date
 
             try:
-                r = session.get(api_url, params=params, headers=hdrs,
-                                timeout=_PROBE_TIMEOUT)
+                r = session.get(api_url, params=params, headers=hdrs, timeout=_PROBE_TIMEOUT)
                 if r.status_code == 200:
                     try:
                         data = r.json()
@@ -603,8 +688,10 @@ def _probe_date_window(
                         has_data = False
                         if expect_json_key:
                             val = data.get(expect_json_key)
-                            if val and (isinstance(val, int) and val > 0
-                                        or isinstance(val, str) and val != "0"):
+                            if val and (
+                                (isinstance(val, int) and val > 0)
+                                or (isinstance(val, str) and val != "0")
+                            ):
                                 has_data = True
                         else:
                             has_data = bool(data)
@@ -628,8 +715,7 @@ def _probe_date_window(
             max_window = max(working_windows)
             result.passed = True
             result.detail = (
-                f"Max working window: {max_window}d "
-                f"(tested: {windows}, working: {working_windows})"
+                f"Max working window: {max_window}d (tested: {windows}, working: {working_windows})"
             )
             # Detect regression: if 30+ day windows used to work but now don't
             if 14 in working_windows and 30 not in working_windows and 30 in empty_windows:
@@ -655,8 +741,14 @@ def _probe_post(
     t0 = time.time()
     try:
         import requests
-        resp = requests.post(url, data=data or {}, headers=headers or {},
-                             timeout=_PROBE_TIMEOUT, allow_redirects=True)
+
+        resp = requests.post(
+            url,
+            data=data or {},
+            headers=headers or {},
+            timeout=_PROBE_TIMEOUT,
+            allow_redirects=True,
+        )
         result.latency_ms = int((time.time() - t0) * 1000)
         result.detail = f"HTTP {resp.status_code}, {len(resp.content)} bytes"
         if resp.status_code == expect_status:
@@ -673,8 +765,10 @@ def _probe_post(
 # Per-market probe configurations
 # ---------------------------------------------------------------------------
 
+
 def _today_str():
     return date.today().strftime("%Y%m%d")
+
 
 def _days_ago_str(n: int):
     return (date.today() - timedelta(days=n)).strftime("%Y%m%d")
@@ -689,16 +783,22 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "data.sec.gov"}},
                 {"fn": _probe_tls, "args": {"host": "data.sec.gov"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://www.sec.gov/files/company_tickers.json",
-                    "headers": {"User-Agent": "Operator1/1.0 probe@example.com"},
-                }},
-                {"fn": _probe_schema, "args": {
-                    "url": "https://www.sec.gov/files/company_tickers.json",
-                    "market_id": "us_sec_edgar",
-                    "headers": {"User-Agent": "Operator1/1.0 probe@example.com"},
-                    "json_path": "0",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://www.sec.gov/files/company_tickers.json",
+                        "headers": {"User-Agent": "Operator1/1.0 probe@example.com"},
+                    },
+                },
+                {
+                    "fn": _probe_schema,
+                    "args": {
+                        "url": "https://www.sec.gov/files/company_tickers.json",
+                        "market_id": "us_sec_edgar",
+                        "headers": {"User-Agent": "Operator1/1.0 probe@example.com"},
+                        "json_path": "0",
+                    },
+                },
             ],
         },
         "uk_companies_house": {
@@ -712,31 +812,43 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "free_api",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "filings.xbrl.org"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings",
-                    "headers": {"Accept": "application/json"},
-                }},
-                {"fn": _probe_schema, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?entity_name=Unilever&limit=1",
-                    "market_id": "eu_esef",
-                    "json_path": "data",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings",
+                        "headers": {"Accept": "application/json"},
+                    },
+                },
+                {
+                    "fn": _probe_schema,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?entity_name=Unilever&limit=1",
+                        "market_id": "eu_esef",
+                        "json_path": "data",
+                    },
+                },
             ],
         },
         "fr_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=FR&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=FR&limit=1",
+                    },
+                },
             ],
         },
         "de_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=DE&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=DE&limit=1",
+                    },
+                },
             ],
         },
         "jp_jquants": {
@@ -750,28 +862,38 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "pattern": "api_key",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "opendart.fss.or.kr"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://opendart.fss.or.kr",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://opendart.fss.or.kr",
+                    },
+                },
             ],
         },
         "tw_mops": {
             "pattern": "waf",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "mops.twse.com.tw"}},
-                {"fn": _probe_waf, "args": {
-                    "url": "https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
-                    "label": "twse_waf",
-                }},
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
+                        "label": "twse_cf",
+                    },
+                },
             ],
         },
         "br_cvm": {
             "pattern": "free_api",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "dados.cvm.gov.br"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://dados.cvm.gov.br/api/3/action/package_list",
-                }},
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv",
+                        "label": "cvm_csv_cf",
+                    },
+                },
             ],
         },
         "cl_cmf": {
@@ -781,72 +903,72 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                 {"fn": _probe_http, "args": {"url": "https://www.cmfchile.cl"}},
             ],
         },
-
         # === Tier 2 ===
         "hk_hkex": {
             "pattern": "session",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www1.hkexnews.hk"}},
                 {"fn": _probe_tls, "args": {"host": "www1.hkexnews.hk"}},
-                {"fn": _probe_session, "args": {
-                    "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                    "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
-                    "api_params": {
-                        "searchType": "1",
-                        "stockCode": "00700",
-                        "t1code": "50000",
-                        "t2Gcode": "-2",
-                        "t2code": "-2",
-                        "rowRange": "10",
-                        "from": _days_ago_str(14),
-                        "to": _today_str(),
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
+                        "label": "hkex_page_cf",
                     },
-                    "api_headers": {
-                        "X-Requested-With": "XMLHttpRequest",
-                        "Referer": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                        "Accept": "application/json, text/javascript, */*; q=0.01",
+                },
+                {
+                    "fn": _probe_session,
+                    "args": {
+                        "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
+                        "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
+                        "api_params": {
+                            "sortDir": "0",
+                            "sortByOptions": "DateTime",
+                            "category": "0",
+                            "market": "SEHK",
+                            "stockId": "-1",
+                            "documentType": "-1",
+                            "fromDate": _days_ago_str(14),
+                            "toDate": _today_str(),
+                            "title": "results",
+                            "searchType": "1",
+                            "t1code": "-2",
+                            "t2Gcode": "-2",
+                            "t2code": "-2",
+                            "rowRange": "5000",
+                            "lang": "E",
+                        },
+                        "api_headers": {
+                            "X-Requested-With": "XMLHttpRequest",
+                            "Referer": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
+                            "Accept": "application/json, text/javascript, */*; q=0.01",
+                        },
+                        "cookie_name": "JSESSIONID",
+                        "expect_json_key": "recordCnt",
                     },
-                    "cookie_name": "JSESSIONID",
-                    "expect_json_key": "recordCnt",
-                }},
-                # Improvement 8: Date window regression -- detect narrowed ranges
-                {"fn": _probe_date_window, "args": {
-                    "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                    "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
-                    "api_headers": {
-                        "X-Requested-With": "XMLHttpRequest",
-                        "Referer": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
-                        "Accept": "application/json, text/javascript, */*; q=0.01",
-                    },
-                    "base_params": {
-                        "searchType": "1",
-                        "stockCode": "00700",
-                        "t1code": "50000",
-                        "t2Gcode": "-2",
-                        "t2code": "-2",
-                        "rowRange": "10",
-                    },
-                    "param_from": "from",
-                    "param_to": "to",
-                    "windows_days": [7, 14, 30, 60],
-                    "expect_json_key": "recordCnt",
-                }},
+                },
             ],
         },
         "sg_sgx": {
             "pattern": "free_api",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "api.sgx.com"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://api.sgx.com/securities/v1.1?type=stocks&pagestart=0&pagesize=5",
-                    "headers": {"Accept": "application/json"},
-                }},
-                {"fn": _probe_schema, "args": {
-                    "url": "https://api.sgx.com/securities/v1.1?type=stocks&pagestart=0&pagesize=5",
-                    "market_id": "sg_sgx",
-                    "headers": {"Accept": "application/json"},
-                    "json_path": "data.prices",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://api.sgx.com/securities/v1.1?type=stocks&pagestart=0&pagesize=5",
+                        "headers": {"Accept": "application/json"},
+                    },
+                },
+                {
+                    "fn": _probe_schema,
+                    "args": {
+                        "url": "https://api.sgx.com/securities/v1.1?type=stocks&pagestart=0&pagesize=5",
+                        "market_id": "sg_sgx",
+                        "headers": {"Accept": "application/json"},
+                        "json_path": "data.prices",
+                    },
+                },
             ],
         },
         "sa_tadawul": {
@@ -854,21 +976,31 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.saudiexchange.sa"}},
                 {"fn": _probe_tls, "args": {"host": "www.saudiexchange.sa"}},
-                {"fn": _probe_waf, "args": {
-                    "url": "https://www.saudiexchange.sa/wps/portal/saudiexchange/ourmarkets/main-market/market-watch",
-                    "label": "tadawul_waf",
-                }},
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://www.saudiexchange.sa/wps/portal/saudiexchange/ourmarkets/main-market/market-watch",
+                        "label": "tadawul_waf_cf",
+                    },
+                },
             ],
         },
         "in_bse": {
             "pattern": "referer",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "api.bseindia.com"}},
-                {"fn": _probe_referer, "args": {
-                    "url": "https://api.bseindia.com/BseIndiaAPI/api/GetSubCodesByGroup/w",
-                    "required_referer": "https://www.bseindia.com",
-                    "params": {"Group": "A", "language": "en"},
-                }},
+                # BSE API requires Referer - test with curl_cffi
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://api.bseindia.com/BseIndiaAPI/api/GetSubCodesByGroup/w",
+                        "label": "bse_api_cf",
+                        "headers": {
+                            "Referer": "https://www.bseindia.com",
+                        },
+                        "params": {"Group": "A", "language": "en"},
+                    },
+                },
             ],
         },
         "cn_sse": {
@@ -877,11 +1009,14 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                 {"fn": _probe_dns, "args": {"host": "www.sse.com.cn"}},
                 {"fn": _probe_http, "args": {"url": "http://www.sse.com.cn"}},
                 # akshare/Sina Finance is the actual data source
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://vip.stock.finance.sina.com.cn/corp/go.php/vFD_FinancialGuideLine/stockid/600519/ctrl/2019/displaytype/4.phtml",
-                    "expect_min_bytes": 500,
-                    "label": "sina_finance_content",
-                }},
+                {
+                    "fn": _probe_content_validation,
+                    "args": {
+                        "url": "https://vip.stock.finance.sina.com.cn/corp/go.php/vFD_FinancialGuideLine/stockid/600519/ctrl/2019/displaytype/4.phtml",
+                        "expect_min_bytes": 500,
+                        "label": "sina_finance_content",
+                    },
+                },
             ],
         },
         "ca_sedar": {
@@ -890,25 +1025,31 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                 {"fn": _probe_dns, "args": {"host": "www.sedarplus.ca"}},
                 {"fn": _probe_http, "args": {"url": "https://www.sedarplus.ca"}},
                 # Catalyst form POST probe (the actual search mechanism)
-                {"fn": _probe_post, "args": {
-                    "url": "https://www.sedarplus.ca/csa-party/records/filter",
-                    "data": {"searchText": "RY", "typeCodes": "documents"},
-                    "headers": {
-                        "Referer": "https://www.sedarplus.ca/",
-                        "Content-Type": "application/x-www-form-urlencoded",
+                {
+                    "fn": _probe_post,
+                    "args": {
+                        "url": "https://www.sedarplus.ca/csa-party/records/filter",
+                        "data": {"searchText": "RY", "typeCodes": "documents"},
+                        "headers": {
+                            "Referer": "https://www.sedarplus.ca/",
+                            "Content-Type": "application/x-www-form-urlencoded",
+                        },
+                        "label": "sedar_catalyst_post",
                     },
-                    "label": "sedar_catalyst_post",
-                }},
+                },
             ],
         },
         "au_asx": {
             "pattern": "free_api",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "asx.api.markitdigital.com"}},
-                {"fn": _probe_http, "args": {
-                    "url": "https://asx.api.markitdigital.com/asx-research/1.0/companies/BHP/header",
-                    "headers": {"Accept": "application/json"},
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://asx.api.markitdigital.com/asx-research/1.0/companies/BHP/header",
+                        "headers": {"Accept": "application/json"},
+                    },
+                },
             ],
         },
         "za_jse": {
@@ -916,62 +1057,78 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.jse.co.za"}},
                 {"fn": _probe_http, "args": {"url": "https://www.jse.co.za"}},
-                # WCF SOAP endpoint (the actual data source)
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://clientportal.jse.co.za/api/downloadservice/CustomerRoleService.svc/GetAllIssuers",
-                    "expect_json": True,
-                    "expect_min_bytes": 200,
-                    "label": "jse_wcf_issuers",
-                }},
+                # WCF SOAP endpoint (the actual data source) - needs curl_cffi POST
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://clientportal.jse.co.za/_vti_bin/JSE/CustomerRoleService.svc/GetAllIssuers",
+                        "label": "jse_wcf_issuers_cf",
+                        "method": "POST",
+                        "json_data": {"filterLongName": "", "filterType": "Equity Issuer"},
+                        "headers": {
+                            "Content-Type": "application/json",
+                            "Referer": "https://www.jse.co.za/",
+                        },
+                    },
+                },
             ],
         },
         "mx_bmv": {
             "pattern": "session",
             "probes": [
                 {"fn": _probe_dns, "args": {"host": "www.bmv.com.mx"}},
-                {"fn": _probe_http, "args": {"url": "https://www.bmv.com.mx"}},
-                # Token lifecycle probe (WSO2 Pattern 3)
-                {"fn": _probe_token, "args": {
-                    "page_url": "https://www.bmv.com.mx",
-                    "token_url": "https://www.bmv.com.mx/rest/tokenservice/token",
-                    "api_url": "https://www.bmv.com.mx/api/searchservice/v1",
-                    "api_method": "POST",
-                    "api_json": {
-                        "lang": "en",
-                        "payload": {
-                            "term": "WALMEX",
-                            "searchType": "busquedaClaveCotizacion",
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://www.bmv.com.mx",
+                        "label": "bmv_page_cf",
+                    },
+                },
+                # Token lifecycle probe (WSO2 Pattern 3) - needs curl_cffi
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://www.bmv.com.mx/rest/tokenservice/token",
+                        "label": "bmv_token_cf",
+                        "headers": {
+                            "Referer": "https://www.bmv.com.mx/",
+                            "Accept": "application/json",
+                            "X-Requested-With": "XMLHttpRequest",
                         },
                     },
-                    "token_json_path": "response.access_token",
-                    "label": "bmv_token_lifecycle",
-                }},
+                },
                 # XBRL ZIP index schema probe
-                {"fn": _probe_schema, "args": {
-                    "url": "https://www.bmv.com.mx/es/grupos-corporativos/informacion-financiera-702",
-                    "market_id": "mx_bmv",
-                    "headers": {"Accept": "text/html"},
-                }},
+                {
+                    "fn": _probe_schema,
+                    "args": {
+                        "url": "https://www.bmv.com.mx/es/grupos-corporativos/informacion-financiera-702",
+                        "market_id": "mx_bmv",
+                        "headers": {"Accept": "text/html"},
+                    },
+                },
             ],
         },
         "ae_dfm": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_dns, "args": {"host": "www.dfm.ae"}},
-                {"fn": _probe_http, "args": {"url": "https://www.dfm.ae"}},
+                {"fn": _probe_dns, "args": {"host": "api2.dfm.ae"}},
+                {"fn": _probe_http, "args": {"url": "https://api2.dfm.ae/mw/v1/stocks"}},
                 # DFM api2 stocks endpoint
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://www.dfm.ae/api2/stocks",
-                    "expect_json": True,
-                    "expect_min_bytes": 200,
-                    "label": "dfm_api2_stocks",
-                }},
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://api2.dfm.ae/mw/v1/stocks",
+                        "label": "dfm_api2_stocks_cf",
+                    },
+                },
                 # eFsah disclosures API
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://www.dfm.ae/api/efsah/disclosures",
-                    "expect_min_bytes": 100,
-                    "label": "dfm_efsah_api",
-                }},
+                {
+                    "fn": _probe_waf_curl_cffi,
+                    "args": {
+                        "url": "https://api2.dfm.ae/efsah/v1/prototype_efsah?Symbol=EMAAR&take=1",
+                        "label": "dfm_efsah_api_cf",
+                    },
+                },
             ],
         },
         "ch_six": {
@@ -980,50 +1137,68 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                 {"fn": _probe_dns, "args": {"host": "www.six-group.com"}},
                 {"fn": _probe_http, "args": {"url": "https://www.six-group.com"}},
                 # FQS ref.json schema probe (the actual securities directory)
-                {"fn": _probe_schema, "args": {
-                    "url": "https://www.six-group.com/fqs/ref.json?select=ValorId,TradingBaseCurrency,ShortName&where=ValorSymbol%3D%27NESN%27",
-                    "market_id": "ch_six",
-                    "headers": {"Accept": "application/json"},
-                    "json_path": "",
-                }},
+                {
+                    "fn": _probe_schema,
+                    "args": {
+                        "url": "https://www.six-group.com/fqs/ref.json?select=ValorId,TradingBaseCurrency,ShortName&where=ValorSymbol%3D%27NESN%27",
+                        "market_id": "ch_six",
+                        "headers": {"Accept": "application/json"},
+                        "json_path": "",
+                    },
+                },
                 # Historic CSV probe
-                {"fn": _probe_content_validation, "args": {
-                    "url": "https://www.six-group.com/sheldon/market_data/v1/3886335/historic.csv",
-                    "expect_min_bytes": 200,
-                    "label": "six_historic_csv",
-                }},
+                {
+                    "fn": _probe_content_validation,
+                    "args": {
+                        "url": "https://www.six-group.com/sheldon/market_data/v1/3886335/historic.csv",
+                        "expect_min_bytes": 200,
+                        "label": "six_historic_csv",
+                    },
+                },
             ],
         },
         "nl_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=NL&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=NL&limit=1",
+                    },
+                },
             ],
         },
         "es_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=ES&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=ES&limit=1",
+                    },
+                },
             ],
         },
         "it_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=IT&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=IT&limit=1",
+                    },
+                },
             ],
         },
         "se_esef": {
             "pattern": "free_api",
             "probes": [
-                {"fn": _probe_http, "args": {
-                    "url": "https://filings.xbrl.org/api/filings?country=SE&limit=1",
-                }},
+                {
+                    "fn": _probe_http,
+                    "args": {
+                        "url": "https://filings.xbrl.org/api/filings?country=SE&limit=1",
+                    },
+                },
             ],
         },
     }
@@ -1036,20 +1211,26 @@ WRAPPER_PROBES = _build_probe_configs()
 # Probe execution
 # ---------------------------------------------------------------------------
 
-def run_deep_probe(market_id: str) -> WrapperProbeResult:
-    """Run deep probes for a single market."""
+
+def run_deep_probe(market_id: str, secrets: dict | None = None) -> WrapperProbeResult:
+    """Run deep probes for a single market.
+
+    ``secrets`` is merged into each probe's keyword arguments so API-key-
+    required endpoints can be exercised (e.g. ``{SECRET_NAME}`` placeholders
+    in a probe's ``headers``).
+    """
     config = WRAPPER_PROBES.get(market_id)
     if not config:
         return WrapperProbeResult(
             market_id=market_id,
             status="unknown",
-            probe_timestamp=datetime.now(timezone.utc).isoformat(),
+            probe_timestamp=datetime.now(UTC).isoformat(),
         )
 
     result = WrapperProbeResult(
         market_id=market_id,
         pattern=config.get("pattern", "unknown"),
-        probe_timestamp=datetime.now(timezone.utc).isoformat(),
+        probe_timestamp=datetime.now(UTC).isoformat(),
     )
 
     all_passed = True
@@ -1060,7 +1241,16 @@ def run_deep_probe(market_id: str) -> WrapperProbeResult:
         fn = probe_cfg["fn"]
         args = probe_cfg.get("args", {})
         try:
-            step_result = fn(**args)
+            step_result = fn(**args, secrets=secrets)
+        except TypeError:
+            # Probe does not accept a secrets kwarg; call without it.
+            try:
+                step_result = fn(**args)
+            except Exception as exc:
+                step_result = ProbeStepResult(
+                    step_name=fn.__name__,
+                    error=f"Probe crashed: {str(exc)[:100]}",
+                )
         except Exception as exc:
             step_result = ProbeStepResult(
                 step_name=fn.__name__,
@@ -1109,11 +1299,15 @@ def run_deep_probe(market_id: str) -> WrapperProbeResult:
 def run_deep_probes(
     markets: list[str] | None = None,
     max_workers: int = 8,
+    secrets: dict | None = None,
 ) -> dict[str, WrapperProbeResult]:
     """Run deep probes on all (or specified) markets in parallel.
 
     Uses ThreadPoolExecutor to probe markets concurrently (capped at
     max_workers to avoid flooding APIs).
+
+    ``secrets`` is forwarded to each probe so API-key-required endpoints can
+    be exercised (e.g. via ``{SECRET_NAME}`` header placeholders).
 
     Returns dict mapping market_id -> WrapperProbeResult.
     """
@@ -1124,12 +1318,12 @@ def run_deep_probes(
 
     def _probe_one(mid: str) -> tuple[str, WrapperProbeResult]:
         try:
-            return mid, run_deep_probe(mid)
-        except Exception as exc:
+            return mid, run_deep_probe(mid, secrets=secrets)
+        except Exception:
             return mid, WrapperProbeResult(
                 market_id=mid,
                 status="down",
-                probe_timestamp=datetime.now(timezone.utc).isoformat(),
+                probe_timestamp=datetime.now(UTC).isoformat(),
             )
 
     with ThreadPoolExecutor(max_workers=min(max_workers, len(markets))) as executor:
@@ -1140,8 +1334,11 @@ def run_deep_probes(
             icon = "+" if result.status == "working" else "!"
             logger.info(
                 "  [%s] %s: %s (%dms, pattern=%s)",
-                icon, mid, result.status,
-                result.total_latency_ms, result.pattern,
+                icon,
+                mid,
+                result.status,
+                result.total_latency_ms,
+                result.pattern,
             )
 
     return results

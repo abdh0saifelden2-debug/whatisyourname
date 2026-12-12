@@ -38,6 +38,7 @@ documentation: https://dgunning.github.io/edgartools/
 ```python
 # COPIED VERBATIM FROM README
 from edgar import *
+
 set_identity("your.name@example.com")
 ```
 
@@ -46,18 +47,18 @@ set_identity("your.name@example.com")
 **Source**: https://github.com/dgunning/edgartools/blob/main/docs/complete-guide.md
 ```python
 # COPIED VERBATIM
-apple = Company("AAPL")        # By ticker
-microsoft = Company("MSFT")    # Another ticker
-berkshire = Company(1067983)    # By CIK number
+apple = Company("AAPL")  # By ticker
+microsoft = Company("MSFT")  # Another ticker
+berkshire = Company(1067983)  # By CIK number
 ```
 
 **Company attributes** (verbatim from docs/complete-guide.md):
 ```python
 company = Company("AAPL")
-company.name                # 'APPLE INC'
-company.cik                 # 320193
-company.sic_code            # '3571'
-company.sic_description     # 'Electronic Computers'
+company.name  # 'APPLE INC'
+company.cik  # 320193
+company.sic_code  # '3571'
+company.sic_description  # 'Electronic Computers'
 company.shares_outstanding  # 15115785000.0
 ```
 
@@ -76,10 +77,10 @@ if financials:
     balance_sheet = financials.balance_sheet
     income_statement = financials.income
     cash_flow = financials.cash_flow
-    
+
     # Access specific metrics
-    revenue = income_statement.loc['Revenue'].iloc[0]
-    total_assets = balance_sheet.loc['Total Assets'].iloc[0]
+    revenue = income_statement.loc["Revenue"].iloc[0]
+    total_assets = balance_sheet.loc["Total Assets"].iloc[0]
 ```
 
 **Source**: https://github.com/dgunning/edgartools/blob/main/docs/complete-guide.md (Financial Analysis section)
@@ -180,6 +181,7 @@ requires_python: >=3.8
 ```python
 # COPIED VERBATIM
 from sec_edgar_api import EdgarClient
+
 edgar = EdgarClient(user_agent="<Sample Company Name> <Admin Contact>@<Sample Company Domain>")
 ```
 
@@ -305,10 +307,11 @@ All canonical fields covered in both modes:
 ```python
 # VERBATIM from yfinance source -- fetch United States OHLCV
 import yfinance as yf
+
 df = yf.download(
-    "AAPL",     # United States ticker with "(none)" suffix
+    "AAPL",  # United States ticker with "(none)" suffix
     period="5y",
-    auto_adjust=False,      # raw/unadjusted OHLCV (PIT-safe)
+    auto_adjust=False,  # raw/unadjusted OHLCV (PIT-safe)
     progress=False,
 )
 # Returns: DataFrame(Open, High, Low, Close, Adj Close, Volume)
@@ -326,10 +329,11 @@ df = yf.download(
 ```python
 # VERBATIM from wbgapi source -- fetch United States macro indicators
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
-    economy="USA",    # United States World Bank code
-    mrv=10,                 # most recent 10 years
+    economy="USA",  # United States World Bank code
+    mrv=10,  # most recent 10 years
     numericTimeKeys=True,
 )
 # Returns: DataFrame with GDP growth, inflation, unemployment

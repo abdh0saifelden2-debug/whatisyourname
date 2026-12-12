@@ -61,6 +61,7 @@ class FeatureSelectionResult:
 # Layer 1: Boruta (shadow feature comparison)
 # ---------------------------------------------------------------------------
 
+
 def select_features_boruta(
     cache: pd.DataFrame,
     target_col: str,
@@ -83,7 +84,7 @@ def select_features_boruta(
         return valid, [], []
 
     # Prepare data
-    df = cache[valid + [target_col]].dropna()
+    df = cache[[*valid, target_col]].dropna()
     if len(df) < 30:
         return valid, [], []
 
@@ -135,7 +136,11 @@ def select_features_boruta(
 
     logger.info(
         "Boruta: %d confirmed, %d tentative, %d rejected (from %d candidates, %d trials)",
-        len(confirmed), len(tentative), len(rejected), n_features, n_trials,
+        len(confirmed),
+        len(tentative),
+        len(rejected),
+        n_features,
+        n_trials,
     )
     return confirmed, tentative, rejected
 
@@ -143,6 +148,7 @@ def select_features_boruta(
 # ---------------------------------------------------------------------------
 # Layer 2: Regime-Conditional PIMP (Permutation Importance with P-values)
 # ---------------------------------------------------------------------------
+
 
 def select_features_regime_importance(
     cache: pd.DataFrame,
@@ -164,10 +170,12 @@ def select_features_regime_importance(
 
     try:
         from xgboost import XGBRegressor
+
         model_cls = XGBRegressor
         model_kwargs = {"n_estimators": 50, "max_depth": 4, "verbosity": 0, "n_jobs": -1}
     except ImportError:
         from sklearn.ensemble import GradientBoostingRegressor
+
         model_cls = GradientBoostingRegressor
         model_kwargs = {"n_estimators": 50, "max_depth": 4}
 
@@ -179,7 +187,7 @@ def select_features_regime_importance(
 
     all_selected = set()
     regime_importances: dict[str, dict[str, float]] = {}
-    global_p_values: dict[str, float] = {f: 1.0 for f in valid}
+    global_p_values: dict[str, float] = dict.fromkeys(valid, 1.0)
 
     for regime in regimes:
         if regime == "all":
@@ -189,7 +197,7 @@ def select_features_regime_importance(
                 continue
             mask = cache.index[regime_labels == regime]
 
-        segment = cache.loc[mask, valid + [target_col]].dropna()
+        segment = cache.loc[mask, [*valid, target_col]].dropna()
         if len(segment) < min_regime_samples:
             continue
 
@@ -225,7 +233,9 @@ def select_features_regime_importance(
     selected = sorted(all_selected)
     logger.info(
         "PIMP: %d features selected across %d regimes (%d permutations each)",
-        len(selected), len(regimes), n_permutations,
+        len(selected),
+        len(regimes),
+        n_permutations,
     )
     return selected, regime_importances, global_p_values
 
@@ -233,6 +243,7 @@ def select_features_regime_importance(
 # ---------------------------------------------------------------------------
 # Layer 3: mRMR (Minimum Redundancy Maximum Relevance)
 # ---------------------------------------------------------------------------
+
 
 def select_features_mrmr(
     cache: pd.DataFrame,
@@ -251,7 +262,7 @@ def select_features_mrmr(
     if len(valid) < 2 or target_col not in cache.columns:
         return valid[:K], {}
 
-    df = cache[valid + [target_col]].dropna()
+    df = cache[[*valid, target_col]].dropna()
     if len(df) < 30:
         return valid[:K], {}
 
@@ -261,7 +272,6 @@ def select_features_mrmr(
 
     # Compute relevance: MI(feature, target) for each feature
     relevance = mutual_info_regression(X, y, random_state=42)
-    rel_dict = {valid[i]: float(relevance[i]) for i in range(len(valid))}
 
     # Greedy forward selection
     selected: list[str] = []
@@ -304,14 +314,19 @@ def select_features_mrmr(
         scores[feat] = float(best_score)
         remaining.pop(best_pos)
 
-    logger.info("mRMR: selected %d of %d features (top: %s)", len(selected), len(valid),
-                selected[0] if selected else "none")
+    logger.info(
+        "mRMR: selected %d of %d features (top: %s)",
+        len(selected),
+        len(valid),
+        selected[0] if selected else "none",
+    )
     return selected, scores
 
 
 # ---------------------------------------------------------------------------
 # Orchestrator
 # ---------------------------------------------------------------------------
+
 
 def run_feature_selection(
     cache: pd.DataFrame,
@@ -343,6 +358,7 @@ def run_feature_selection(
     # Load config
     try:
         from operator1.scoring_weights import get_weight
+
         n_trials = int(get_weight("feature_selection.boruta_n_trials", 50))
         alpha = float(get_weight("feature_selection.boruta_alpha", 0.05))
         rf_depth = int(get_weight("feature_selection.boruta_rf_max_depth", 7))
@@ -357,8 +373,11 @@ def run_feature_selection(
     # --- Layer 1: Boruta ---
     try:
         confirmed, tentative, rejected = select_features_boruta(
-            cache, target_col, candidates,
-            n_trials=n_trials, alpha=alpha,
+            cache,
+            target_col,
+            candidates,
+            n_trials=n_trials,
+            alpha=alpha,
             rf_max_depth=rf_depth,
         )
         result.boruta_confirmed = confirmed
@@ -379,7 +398,9 @@ def run_feature_selection(
     # --- Layer 2: Regime-Conditional PIMP ---
     try:
         pimp_selected, regime_imp, p_values = select_features_regime_importance(
-            cache, target_col, layer1_survivors,
+            cache,
+            target_col,
+            layer1_survivors,
             regime_labels=regime_labels,
             n_permutations=pimp_n,
             significance=pimp_sig,
@@ -402,7 +423,10 @@ def run_feature_selection(
     # --- Layer 3: mRMR ---
     try:
         mrmr_selected, mrmr_scores = select_features_mrmr(
-            cache, target_col, layer2_survivors, K=mrmr_k,
+            cache,
+            target_col,
+            layer2_survivors,
+            K=mrmr_k,
         )
         result.mrmr_selected = mrmr_selected
         result.mrmr_scores = mrmr_scores
@@ -425,8 +449,11 @@ def run_feature_selection(
 
     logger.info(
         "Feature selection: %d -> %d features (Boruta: %d confirmed, PIMP: %d, mRMR: %d)",
-        result.n_input, result.n_output,
-        len(result.boruta_confirmed), len(layer2_survivors), len(result.mrmr_selected),
+        result.n_input,
+        result.n_output,
+        len(result.boruta_confirmed),
+        len(layer2_survivors),
+        len(result.mrmr_selected),
     )
 
     return final, result

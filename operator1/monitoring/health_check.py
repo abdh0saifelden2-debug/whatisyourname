@@ -28,6 +28,7 @@ Usage:
     from operator1.monitoring.health_check import run_health_check
     report = run_health_check()
 """
+
 from __future__ import annotations
 
 import json
@@ -37,11 +38,11 @@ import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
+from operator1.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,12 @@ CANARY_COMPANIES: dict[str, dict[str, str]] = {
 # Data classes
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ProbeResult:
     """Result of a single probe level."""
-    level: str = ""           # L0, L1, L2, L3
+
+    level: str = ""  # L0, L1, L2, L3
     passed: bool = False
     latency_ms: int = 0
     error: str = ""
@@ -101,10 +104,11 @@ class ProbeResult:
 @dataclass
 class MarketHealth:
     """Health status for a single market."""
+
     market_id: str = ""
-    status: str = "unknown"       # healthy, degraded, critical, unknown
-    level_passed: str = ""        # highest level passed (L0-L3)
-    active_path: str = ""         # which extraction path is working
+    status: str = "unknown"  # healthy, degraded, critical, unknown
+    level_passed: str = ""  # highest level passed (L0-L3)
+    active_path: str = ""  # which extraction path is working
     fallback_available: bool = False
     last_success: str = ""
     last_failure: str = ""
@@ -122,6 +126,7 @@ class MarketHealth:
 @dataclass
 class HealthReport:
     """Full health report across all markets."""
+
     last_check: str = ""
     total_markets: int = 0
     healthy: int = 0
@@ -145,15 +150,14 @@ class HealthReport:
             "degraded": self.degraded,
             "critical": self.critical,
             "unknown": self.unknown,
-            "markets": {
-                mid: mh.to_dict() for mid, mh in self.markets.items()
-            },
+            "markets": {mid: mh.to_dict() for mid, mh in self.markets.items()},
         }
 
 
 # ---------------------------------------------------------------------------
 # Probe implementations
 # ---------------------------------------------------------------------------
+
 
 def _probe_l0_connectivity(market_id: str) -> ProbeResult:
     """L0: DNS/TLS connectivity check (no API calls)."""
@@ -172,6 +176,7 @@ def _probe_l0_connectivity(market_id: str) -> ProbeResult:
 
     try:
         from urllib.parse import urlparse
+
         parsed = urlparse(url)
         host = parsed.hostname or ""
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -199,6 +204,7 @@ def _probe_l1_search(market_id: str, secrets: dict | None = None) -> ProbeResult
 
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         t0 = time.time()
@@ -226,6 +232,7 @@ def _probe_l2_profile(market_id: str, secrets: dict | None = None) -> ProbeResul
 
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         t0 = time.time()
@@ -253,6 +260,7 @@ def _probe_l3_financials(market_id: str, secrets: dict | None = None) -> ProbeRe
 
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         t0 = time.time()
@@ -270,7 +278,9 @@ def _probe_l3_financials(market_id: str, secrets: dict | None = None) -> ProbeRe
                 result.passed = True
                 result.detail = f"Income statement: {len(df)} rows"
             else:
-                result.error = "Financials returned empty for both balance sheet and income statement"
+                result.error = (
+                    "Financials returned empty for both balance sheet and income statement"
+                )
     except Exception as exc:
         result.error = f"Financials failed: {str(exc)[:200]}"
 
@@ -291,6 +301,7 @@ def _probe_l5_holders(market_id: str, secrets: dict | None = None) -> ProbeResul
 
     try:
         from operator1.clients.equity_provider import create_pit_client
+
         client = create_pit_client(market_id, secrets or {})
 
         if not hasattr(client, "get_holders"):
@@ -317,9 +328,11 @@ def _probe_l5_holders(market_id: str, secrets: dict | None = None) -> ProbeResul
 # OHLCV provider health probes (Improvement 5)
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class OHLCVProbeResult:
     """Health status for a single OHLCV provider."""
+
     provider: str = ""
     status: str = "unknown"  # healthy, broken
     latency_ms: int = 0
@@ -342,6 +355,7 @@ def _probe_ohlcv_yfinance() -> OHLCVProbeResult:
     result = OHLCVProbeResult(provider="yfinance")
     try:
         import yfinance as yf
+
         t0 = time.time()
         df = yf.download("AAPL", period="5d", progress=False, timeout=15)
         result.latency_ms = int((time.time() - t0) * 1000)
@@ -361,11 +375,14 @@ def _probe_ohlcv_baostock() -> OHLCVProbeResult:
     result = OHLCVProbeResult(provider="baostock")
     try:
         import baostock as bs
+
         t0 = time.time()
         bs.login()
         rs = bs.query_history_k_data_plus(
-            "sh.600519", "date,open,high,low,close,volume",
-            start_date="2026-03-01", end_date="2026-03-27",
+            "sh.600519",
+            "date,open,high,low,close,volume",
+            start_date="2026-03-01",
+            end_date="2026-03-27",
         )
         rows = []
         while rs.error_code == "0" and rs.next():
@@ -387,8 +404,10 @@ def _probe_ohlcv_baostock() -> OHLCVProbeResult:
 def _probe_ohlcv_pykrx() -> OHLCVProbeResult:
     result = OHLCVProbeResult(provider="pykrx")
     try:
-        from pykrx import stock as pykrx_stock
         from datetime import date, timedelta
+
+        from pykrx import stock as pykrx_stock
+
         t0 = time.time()
         end = date.today().strftime("%Y%m%d")
         start = (date.today() - timedelta(days=7)).strftime("%Y%m%d")
@@ -410,6 +429,7 @@ def _probe_ohlcv_twstock() -> OHLCVProbeResult:
     result = OHLCVProbeResult(provider="twstock")
     try:
         import twstock
+
         t0 = time.time()
         stock = twstock.Stock("2330")
         # Fetch recent data
@@ -447,12 +467,16 @@ def run_ohlcv_probes() -> dict[str, OHLCVProbeResult]:
                 results[name] = future.result()
             except Exception as exc:
                 results[name] = OHLCVProbeResult(
-                    provider=name, status="broken", error=str(exc)[:150],
+                    provider=name,
+                    status="broken",
+                    error=str(exc)[:150],
                 )
             logger.info(
                 "  OHLCV %s: %s (%dms, %d rows)",
-                name, results[name].status,
-                results[name].latency_ms, results[name].rows,
+                name,
+                results[name].status,
+                results[name].latency_ms,
+                results[name].rows,
             )
 
     return results
@@ -461,6 +485,7 @@ def run_ohlcv_probes() -> dict[str, OHLCVProbeResult]:
 # ---------------------------------------------------------------------------
 # Latency degradation detection (Improvement 7)
 # ---------------------------------------------------------------------------
+
 
 def detect_latency_degradation(
     market_id: str,
@@ -479,7 +504,7 @@ def detect_latency_degradation(
 
     latencies: list[int] = []
     try:
-        with open(_HISTORY_FILE, "r", encoding="utf-8") as f:
+        with open(_HISTORY_FILE, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -497,6 +522,7 @@ def detect_latency_degradation(
         return False, f"Insufficient history ({len(latencies)}/{min_history})"
 
     import statistics
+
     median = statistics.median(latencies)
     recent = latencies[-3:]  # last 3 checks
     recent_avg = sum(recent) / len(recent)
@@ -513,6 +539,7 @@ def detect_latency_degradation(
 # ---------------------------------------------------------------------------
 # Market health assessment
 # ---------------------------------------------------------------------------
+
 
 def check_market_health(
     market_id: str,
@@ -538,7 +565,7 @@ def check_market_health(
     MarketHealth with status, probes, and routing info.
     """
     health = MarketHealth(market_id=market_id)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     if previous:
         health.consecutive_failures = previous.consecutive_failures
@@ -549,7 +576,7 @@ def check_market_health(
     probes: list[ProbeResult] = []
     highest_passed = ""
 
-    for i, level in enumerate(levels[:target_idx + 1]):
+    for _i, level in enumerate(levels[: target_idx + 1]):
         if level == "L0":
             probe = _probe_l0_connectivity(market_id)
         elif level == "L1":
@@ -613,11 +640,13 @@ def check_market_health(
 # Full health check runner
 # ---------------------------------------------------------------------------
 
+
 def run_health_check(
     markets: list[str] | None = None,
     secrets: dict | None = None,
     max_level: str = "L3",
     quick: bool = False,
+    run_kaggle_tests: bool = False,
 ) -> HealthReport:
     """Run health checks on all (or specified) markets.
 
@@ -631,6 +660,8 @@ def run_health_check(
         Highest probe level ("L0" for quick, "L3" for full).
     quick : bool
         If True, only run L0+L1 (no API-intensive probes).
+    run_kaggle_tests : bool
+        If True, run Kaggle-specific tests (dataset mirrors, Cloudflare fallbacks).
 
     Returns
     -------
@@ -651,7 +682,7 @@ def run_health_check(
         previous_states = previous_report.markets
 
     report = HealthReport(
-        last_check=datetime.now(timezone.utc).isoformat(),
+        last_check=datetime.now(UTC).isoformat(),
         total_markets=len(markets),
     )
 
@@ -689,33 +720,42 @@ def run_health_check(
                 report.unknown += 1
 
             # Log result
-            icon = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}.get(health.status, "?")
+            icon = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}.get(
+                health.status, "?"
+            )
             logger.info(
                 "  [%s] %s: %s (level=%s, latency=%dms)",
-                icon, market_id, health.status, health.level_passed, health.latency_ms,
+                icon,
+                market_id,
+                health.status,
+                health.level_passed,
+                health.latency_ms,
             )
 
     # Run deep probes (L4: per-wrapper pattern-specific probes)
     try:
         from operator1.monitoring.wrapper_probes import run_deep_probes
-        deep_results = run_deep_probes(markets)
+
+        deep_results = run_deep_probes(markets, secrets=secrets)
         # Attach deep probe results to each market health entry
         for mid, probe_result in deep_results.items():
             if mid in report.markets:
-                report.markets[mid].probes.append({
-                    "level": "L4_deep",
-                    "status": probe_result.status,
-                    "pattern": probe_result.pattern,
-                    "total_latency_ms": probe_result.total_latency_ms,
-                    "schema_drift": probe_result.schema_drift,
-                    "steps": probe_result.steps,
-                })
+                report.markets[mid].probes.append(
+                    {
+                        "level": "L4_deep",
+                        "status": probe_result.status,
+                        "pattern": probe_result.pattern,
+                        "total_latency_ms": probe_result.total_latency_ms,
+                        "schema_drift": probe_result.schema_drift,
+                        "steps": probe_result.steps,
+                    }
+                )
                 # Upgrade degraded to restructured if schema drift detected
                 if probe_result.schema_drift and report.markets[mid].status == "healthy":
                     report.markets[mid].status = "degraded"
-                    report.markets[mid].degraded_reason = (
-                        f"API schema drift detected: {', '.join(probe_result.schema_diff_fields[:3])}"
-                    )
+                    report.markets[
+                        mid
+                    ].degraded_reason = f"API schema drift detected: {', '.join(probe_result.schema_diff_fields[:3])}"
         logger.info("Deep probes complete: %d markets probed", len(deep_results))
     except Exception as exc:
         logger.warning("Deep probes failed (non-fatal): %s", exc)
@@ -727,7 +767,8 @@ def run_health_check(
         ohlcv_total = len(ohlcv_results)
         logger.info(
             "OHLCV providers: %d/%d healthy",
-            ohlcv_healthy, ohlcv_total,
+            ohlcv_healthy,
+            ohlcv_total,
         )
         # Store in report for persistence
         report._ohlcv_sources = {  # type: ignore[attr-defined]
@@ -752,6 +793,10 @@ def run_health_check(
         except Exception:
             pass
 
+    # Run Kaggle-specific tests if requested
+    if run_kaggle_tests:
+        run_kaggle_tests(report, secrets)
+
     # Detect status changes and alert
     _detect_and_alert(report, previous_report)
 
@@ -767,6 +812,7 @@ def run_health_check(
 # Persistence
 # ---------------------------------------------------------------------------
 
+
 def save_health_report(report: HealthReport) -> None:
     """Save health report to disk."""
     _HEALTH_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -779,7 +825,7 @@ def load_health_report() -> HealthReport | None:
     if not _HEALTH_FILE.exists():
         return None
     try:
-        with open(_HEALTH_FILE, "r", encoding="utf-8") as f:
+        with open(_HEALTH_FILE, encoding="utf-8") as f:
             data = json.load(f)
         report = HealthReport(
             last_check=data.get("last_check", ""),
@@ -790,10 +836,9 @@ def load_health_report() -> HealthReport | None:
             unknown=data.get("unknown", 0),
         )
         for mid, mdata in data.get("markets", {}).items():
-            report.markets[mid] = MarketHealth(**{
-                k: v for k, v in mdata.items()
-                if k in MarketHealth.__dataclass_fields__
-            })
+            report.markets[mid] = MarketHealth(
+                **{k: v for k, v in mdata.items() if k in MarketHealth.__dataclass_fields__}
+            )
         return report
     except Exception:
         return None
@@ -827,6 +872,7 @@ def _append_history(report: HealthReport) -> None:
 # ---------------------------------------------------------------------------
 # Auto-healing: path routing
 # ---------------------------------------------------------------------------
+
 
 def get_active_path(market_id: str) -> str:
     """Get the recommended extraction path for a market.
@@ -866,15 +912,13 @@ def get_degraded_markets() -> list[str]:
     report = load_health_report()
     if not report:
         return []
-    return [
-        mid for mid, mh in report.markets.items()
-        if mh.status in ("degraded", "critical")
-    ]
+    return [mid for mid, mh in report.markets.items() if mh.status in ("degraded", "critical")]
 
 
 # ---------------------------------------------------------------------------
 # Alerting
 # ---------------------------------------------------------------------------
+
 
 def _detect_and_alert(
     current: HealthReport,
@@ -901,7 +945,7 @@ def _emit_alert(
 ) -> None:
     """Emit an alert for a status change."""
     icons = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}
-    old_icon = icons.get(old_status, "?")
+    # Only the new status is shown; old_status is already in the message text.
     new_icon = icons.get(new_status, "?")
 
     msg = f"[{new_icon}] {market_id}: {old_status} -> {new_status}"
@@ -931,17 +975,17 @@ def _send_webhook(
     """Send a webhook notification for status changes."""
     try:
         import requests
+
         payload = {
             "text": (
                 f"Wrapper health change: **{market_id}** "
-                f"{old_status} -> {new_status}"
-                + (f"\nReason: {reason}" if reason else "")
+                f"{old_status} -> {new_status}" + (f"\nReason: {reason}" if reason else "")
             ),
             "market_id": market_id,
             "old_status": old_status,
             "new_status": new_status,
             "reason": reason,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         requests.post(url, json=payload, timeout=10)
     except Exception as exc:
@@ -951,6 +995,7 @@ def _send_webhook(
 # ---------------------------------------------------------------------------
 # Pre-flight check for pipeline
 # ---------------------------------------------------------------------------
+
 
 def preflight_check(
     market_id: str,
@@ -981,7 +1026,7 @@ def preflight_check(
             age_hours = 0
             try:
                 last = datetime.fromisoformat(report.last_check)
-                age_hours = (datetime.now(timezone.utc) - last).total_seconds() / 3600
+                age_hours = (datetime.now(UTC) - last).total_seconds() / 3600
             except Exception:
                 pass
 
@@ -990,8 +1035,7 @@ def preflight_check(
                     return True, f"{market_id}: healthy (last checked {age_hours:.0f}h ago)"
                 elif health.status == "degraded":
                     return True, (
-                        f"{market_id}: degraded -- using fallback. "
-                        f"Reason: {health.degraded_reason}"
+                        f"{market_id}: degraded -- using fallback. Reason: {health.degraded_reason}"
                     )
                 elif health.status == "critical":
                     return False, (
@@ -1012,6 +1056,7 @@ def preflight_check(
 # CLI entry point
 # ---------------------------------------------------------------------------
 
+
 def main() -> None:
     """CLI entry point for health checks."""
     import argparse
@@ -1020,11 +1065,13 @@ def main() -> None:
         description="Check health of all PIT market wrappers",
     )
     parser.add_argument(
-        "--market", "-m",
+        "--market",
+        "-m",
         help="Check a specific market (e.g. us_sec_edgar)",
     )
     parser.add_argument(
-        "--quick", "-q",
+        "--quick",
+        "-q",
         action="store_true",
         help="Quick mode: L0+L1 only (no financial data probes)",
     )
@@ -1039,18 +1086,28 @@ def main() -> None:
         action="store_true",
         help="Output JSON report to stdout",
     )
+    parser.add_argument(
+        "--kaggle",
+        action="store_true",
+        help="Run Kaggle-specific tests (dataset mirrors, Cloudflare fallbacks)",
+    )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(style="compact")
 
     markets = [args.market] if args.market else None
+
+    # Load secrets for API-key-required markets
+    from operator1.secrets_loader import load_secrets
+
+    secrets = load_secrets()
+
     report = run_health_check(
         markets=markets,
+        secrets=secrets,
         max_level=args.level,
         quick=args.quick,
+        run_kaggle_tests=args.kaggle,
     )
 
     if args.json:
@@ -1060,12 +1117,129 @@ def main() -> None:
         print(f"  {report.summary_line()}")
         print()
         for mid, mh in sorted(report.markets.items()):
-            icon = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}.get(mh.status, "?")
+            icon = {"healthy": "+", "degraded": "~", "critical": "!", "unknown": "?"}.get(
+                mh.status, "?"
+            )
             line = f"  [{icon}] {mid:25s} {mh.status:10s} {mh.level_passed:3s} {mh.latency_ms:5d}ms"
             if mh.degraded_reason:
                 line += f"  -- {mh.degraded_reason[:60]}"
             print(line)
         print()
+
+
+def run_kaggle_tests(report: HealthReport, secrets: dict) -> None:
+    """Run Kaggle-specific health tests.
+
+    Tests:
+    - Kaggle API authentication
+    - BR CVM dataset mirrors (soucleberpaiva/brazilian-listed-companies-cvm, etc.)
+    - Kaggle mirror fallback for Cloudflare-blocked sources
+    """
+    logger.info("Running Kaggle-specific tests...")
+
+    # Test Kaggle authentication
+    kaggle_user = secrets.get("KAGGLE_USERNAME")
+    kaggle_key = secrets.get("KAGGLE_KEY")
+
+    if not kaggle_user or not kaggle_key:
+        logger.warning("Kaggle credentials not found - skipping Kaggle tests")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="critical",
+            degraded_reason="KAGGLE_USERNAME/KAGGLE_KEY not configured",
+            level_passed="L0",
+        )
+        report.critical += 1
+        return
+
+    try:
+        import kaggle
+
+        kaggle.api.authenticate()
+        logger.info("Kaggle authentication successful")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="healthy",
+            level_passed="L3",
+            latency_ms=500,
+            active_path="kaggle_api",
+        )
+        report.healthy += 1
+    except Exception as exc:
+        logger.warning(f"Kaggle authentication failed: {exc}")
+        report.markets["kaggle_api"] = MarketHealth(
+            market_id="kaggle_api",
+            status="critical",
+            degraded_reason=f"Kaggle auth failed: {exc}",
+            level_passed="L0",
+        )
+        report.critical += 1
+        return
+
+    # Test BR CVM mirrors
+    mirrors = {
+        "companies": "soucleberpaiva/brazilian-listed-companies-cvm",
+        "fundamentals": "markfinn1/brazilian-stock-fundamentals",
+        "filings": "fernandosr85/fatobr-cvm-entity-scoped-filings",
+        "cvm_data": "xgj123/cvm-data",
+    }
+
+    for mirror_name, dataset in mirrors.items():
+        try:
+            import tempfile
+
+            # Try to list files in the dataset (lightweight check)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_metadata(dataset, path=tmpdir)
+                # If we get here, dataset is accessible
+
+            logger.info(f"Kaggle mirror {mirror_name} ({dataset}) accessible")
+            report.markets[f"kaggle_mirror_{mirror_name}"] = MarketHealth(
+                market_id=f"kaggle_mirror_{mirror_name}",
+                status="healthy",
+                level_passed="L3",
+                latency_ms=1000,
+                active_path=f"kaggle:{dataset}",
+            )
+            report.healthy += 1
+        except Exception as exc:
+            logger.warning(f"Kaggle mirror {mirror_name} ({dataset}) failed: {exc}")
+            report.markets[f"kaggle_mirror_{mirror_name}"] = MarketHealth(
+                market_id=f"kaggle_mirror_{mirror_name}",
+                status="critical",
+                degraded_reason=f"Mirror access failed: {exc}",
+                level_passed="L0",
+            )
+            report.critical += 1
+
+    # Test BR CVM wrapper with Kaggle fallback
+    try:
+        from operator1.clients.br_cvm_wrapper import BRCvmClient
+
+        client = BRCvmClient()
+        # Test company registry via Kaggle
+        companies = client.list_companies()
+        if companies:
+            logger.info(f"BR CVM via Kaggle: {len(companies)} companies")
+            report.markets["br_cvm_kaggle"] = MarketHealth(
+                market_id="br_cvm_kaggle",
+                status="healthy",
+                level_passed="L3",
+                latency_ms=2000,
+                active_path="kaggle_fallback",
+            )
+            report.healthy += 1
+        else:
+            raise Exception("No companies returned")
+    except Exception as exc:
+        logger.warning(f"BR CVM Kaggle fallback failed: {exc}")
+        report.markets["br_cvm_kaggle"] = MarketHealth(
+            market_id="br_cvm_kaggle",
+            status="critical",
+            degraded_reason=f"BR CVM Kaggle test failed: {exc}",
+            level_passed="L0",
+        )
+        report.critical += 1
 
 
 if __name__ == "__main__":

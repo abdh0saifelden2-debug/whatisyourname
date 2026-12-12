@@ -19,6 +19,7 @@ class TestL2SurvivalOnSynthetic:
 
     def test_survival_flag_returns_series(self, synthetic_cache):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         flag = compute_company_survival_flag(synthetic_cache)
         assert isinstance(flag, pd.Series)
         assert len(flag) == len(synthetic_cache)
@@ -26,6 +27,7 @@ class TestL2SurvivalOnSynthetic:
 
     def test_survival_probability_in_range(self, synthetic_cache):
         from operator1.analysis.survival_mode import compute_survival_probability
+
         prob = compute_survival_probability(synthetic_cache)
         assert isinstance(prob, pd.Series)
         valid = prob.dropna()
@@ -34,8 +36,9 @@ class TestL2SurvivalOnSynthetic:
             assert valid.max() <= 1.0, f"Survival prob max={valid.max()}"
 
     def test_hierarchy_weights_sum_approximately_100(self, synthetic_cache):
-        from operator1.analysis.survival_mode import compute_company_survival_flag
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+        from operator1.analysis.survival_mode import compute_company_survival_flag
+
         synthetic_cache["company_survival_mode_flag"] = compute_company_survival_flag(
             synthetic_cache
         )
@@ -58,6 +61,7 @@ class TestL2FinancialHealthOnSynthetic:
 
     def test_financial_health_produces_composite(self, synthetic_cache):
         from operator1.models.financial_health import compute_financial_health
+
         cache, result = compute_financial_health(synthetic_cache.copy())
         assert "fh_composite_score" in cache.columns
         assert not np.isnan(result.latest_composite), "FH composite is NaN"
@@ -67,6 +71,7 @@ class TestL2FinancialHealthOnSynthetic:
 
     def test_financial_health_label_not_empty(self, synthetic_cache):
         from operator1.models.financial_health import compute_financial_health
+
         _, result = compute_financial_health(synthetic_cache.copy())
         assert result.latest_label != "", "FH label is empty"
         assert result.latest_label != "Unknown", "FH label is Unknown"
@@ -77,6 +82,7 @@ class TestL2AnalysisOnGolden:
 
     def test_apple_not_in_survival_most_days(self, aapl_cache):
         from operator1.analysis.survival_mode import compute_company_survival_flag
+
         flag = compute_company_survival_flag(aapl_cache.copy(), sector="Technology")
         flag_rate = flag.sum() / len(flag)
         max_rate = AAPL_EXPECTED.get("l2_survival_flag_rate_max", 0.15)
@@ -87,18 +93,16 @@ class TestL2AnalysisOnGolden:
 
     def test_apple_survival_probability_high(self, aapl_cache):
         from operator1.analysis.survival_mode import compute_survival_probability
+
         prob = compute_survival_probability(aapl_cache.copy())
         latest = float(prob.dropna().iloc[-1])
         min_prob = AAPL_EXPECTED.get("l2_survival_prob_min", 0.60)
-        assert latest > min_prob, (
-            f"Apple survival prob={latest:.3f} (expected >{min_prob})"
-        )
+        assert latest > min_prob, f"Apple survival prob={latest:.3f} (expected >{min_prob})"
 
     def test_apple_fh_composite_above_minimum(self, aapl_cache):
         from operator1.models.financial_health import compute_financial_health
-        _, result = compute_financial_health(
-            aapl_cache.copy(), sector="Technology"
-        )
+
+        _, result = compute_financial_health(aapl_cache.copy(), sector="Technology")
         fh_min = AAPL_EXPECTED.get("l2_fh_composite_min", 15)
         fh_max = AAPL_EXPECTED.get("l2_fh_composite_max", 95)
         assert result.latest_composite > fh_min, (
@@ -112,9 +116,8 @@ class TestL2AnalysisOnGolden:
 
     def test_apple_fh_label_not_critical(self, aapl_cache):
         from operator1.models.financial_health import compute_financial_health
-        _, result = compute_financial_health(
-            aapl_cache.copy(), sector="Technology"
-        )
+
+        _, result = compute_financial_health(aapl_cache.copy(), sector="Technology")
         bad_labels = AAPL_EXPECTED.get("l2_fh_labels_bad", ["Critical"])
         assert result.latest_label not in bad_labels, (
             f"Apple FH label='{result.latest_label}' (should not be in {bad_labels})"

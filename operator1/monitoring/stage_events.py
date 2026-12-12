@@ -44,16 +44,18 @@ result instead of breaking the dashboard.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
 import threading
 import time
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 try:  # pragma: no cover - Windows fallback
     import fcntl
@@ -104,13 +106,17 @@ def _now() -> str:
 def enabled() -> bool:
     """False when ``OP1_TELEMETRY=0``; lets tests import entry points safely."""
     return os.environ.get("OP1_TELEMETRY", "1").strip().lower() not in {
-        "0", "false", "no", "off",
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
 # ---------------------------------------------------------------------------
 # Locking / atomic IO
 # ---------------------------------------------------------------------------
+
 
 @contextmanager
 def _locked() -> Iterator[None]:
@@ -131,10 +137,8 @@ def _locked() -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             yield
         finally:
-            try:
+            with suppress(OSError):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
 
 
 def _read_current_unlocked() -> dict[str, Any]:
@@ -175,6 +179,7 @@ def _write_current_unlocked(
 # Public writer API
 # ---------------------------------------------------------------------------
 
+
 def emit(event: str, **fields: Any) -> None:
     """Record one telemetry event and refresh ``current.json``.
 
@@ -199,11 +204,25 @@ def emit(event: str, **fields: Any) -> None:
             with open(_events_path(), "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
+            # Read the live state once: the `kaggle_log_line` branch below needs
+            # the current `log_path` to append to.  `current` was previously
+            # undefined here (it only existed as a local inside
+            # `_write_current_unlocked`), so every kaggle_log_line raised
+            # NameError inside the swallowing `except` and remote Kaggle log
+            # lines were silently dropped.
+            current = _read_current_unlocked()
             patch: dict[str, Any] = {"last_event": event, "last_message": fields.get("message", "")}
             reset: tuple[str, ...] = ()
 
             if event == "run_start":
-                reset = ("index", "total", "elapsed", "last_error", "finished_at", "stage_started_at")
+                reset = (
+                    "index",
+                    "total",
+                    "elapsed",
+                    "last_error",
+                    "finished_at",
+                    "stage_started_at",
+                )
                 patch.update(
                     status="running",
                     started_at=fields.get("started_at", stamp),
@@ -241,14 +260,32 @@ def emit(event: str, **fields: Any) -> None:
                     patch["elapsed"] = fields["elapsed"]
             elif event == "substage_failed":
                 patch["last_error"] = fields.get("message", "")
+            elif event == "kaggle_log_line":
+                # Append log line to the log file for dashboard streaming
+                if fields.get("message"):
+                    log_path = current.get("log_path", "")
+                    if log_path:
+                        try:
+                            with open(log_path, "a", encoding="utf-8") as lf:
+                                lf.write(fields["message"] + chr(10))
+                        except Exception:
+                            pass
             elif event == "run_done":
-                patch.update(status="done", finished_at=stamp,
-                             stage_label="complete", stage_started_at=None,
-                             last_error=None)
+                patch.update(
+                    status="done",
+                    finished_at=stamp,
+                    stage_label="complete",
+                    stage_started_at=None,
+                    last_error=None,
+                )
             elif event == "run_failed":
-                patch.update(status="failed", finished_at=stamp,
-                             stage_label="failed", stage_started_at=None,
-                             last_error=fields.get("message", ""))
+                patch.update(
+                    status="failed",
+                    finished_at=stamp,
+                    stage_label="failed",
+                    stage_started_at=None,
+                    last_error=fields.get("message", ""),
+                )
 
             for key in ("pid", "run_id", "company", "market", "log_path"):
                 if fields.get(key) is not None:
@@ -279,6 +316,7 @@ def _rotate_events_if_needed() -> None:
 # ---------------------------------------------------------------------------
 # Public reader API
 # ---------------------------------------------------------------------------
+
 
 def read_current() -> dict[str, Any]:
     """Return the live run state, or ``{}`` when nothing has run yet."""
@@ -363,9 +401,7 @@ def is_pid_alive(pid: Any) -> bool:
         return False
 
     try:
-        stat = Path(f"/proc/{pid_int}/stat").read_text(
-            encoding="utf-8", errors="ignore"
-        )
+        stat = Path(f"/proc/{pid_int}/stat").read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return True
     try:
@@ -471,7 +507,6 @@ def heartbeat() -> None:
         return
 
 
-
 # ---------------------------------------------------------------------------
 # Logging bridge
 # ---------------------------------------------------------------------------
@@ -497,7 +532,7 @@ class ProgressHandler(logging.Handler):
     control flow.
     """
 
-    def emit(self, record: logging.LogRecord) -> None:  # noqa: D102 - logging API
+    def emit(self, record: logging.LogRecord) -> None:
         try:
             message = record.getMessage()
         except Exception:  # pragma: no cover
@@ -568,10 +603,8 @@ _heartbeat_guard = threading.Lock()
 def _heartbeat_loop() -> None:
     while True:
         time.sleep(_HEARTBEAT_INTERVAL_S)
-        try:
+        with contextlib.suppress(Exception):  # pragma: no cover
             heartbeat()
-        except Exception:  # pragma: no cover
-            pass
 
 
 def start_heartbeat() -> None:

@@ -20,9 +20,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 import pandas as pd
-from scipy import stats
 
 from operator1.config_loader import get_global_config
 
@@ -161,7 +159,9 @@ def classify_signal_speed(signal_name: str) -> str:
         return "slow"
     if any(k in name_lower for k in ("sue", "pead", "surprise", "momentum", "sentiment", "inst_")):
         return "medium"
-    if any(k in name_lower for k in ("return", "vol", "drawdown", "adx", "obv", "macd", "bb_", "beta")):
+    if any(
+        k in name_lower for k in ("return", "vol", "drawdown", "adx", "obv", "macd", "bb_", "beta")
+    ):
         return "fast"
     return "medium"  # conservative default
 
@@ -213,7 +213,7 @@ def compute_signal_ic(
         close = cache["close"].dropna()
         if len(close) >= min_observations:
             for h in horizons:
-                fr = close.pct_change(h).shift(-h)  # forward-looking
+                fr = close.pct_change(h, fill_method=None).shift(-h)  # forward-looking
                 forward_returns[h] = fr
     elif "return_1d" in cache.columns:
         # Construct from cumulative returns
@@ -227,8 +227,10 @@ def compute_signal_ic(
 
     # Identify signal columns (numeric, non-trivial)
     signal_cols = [
-        c for c in cache.select_dtypes(include=["number"]).columns
-        if (cache[c].notna().sum() >= min_observations
+        c
+        for c in cache.select_dtypes(include=["number"]).columns
+        if (
+            cache[c].notna().sum() >= min_observations
             and cache[c].nunique() > 3
             and not c.startswith("is_missing_")
             and not c.startswith("invalid_math_")
@@ -237,7 +239,8 @@ def compute_signal_ic(
             and not c.endswith("_estimated")
             and not c.endswith("_source")
             and not c.endswith("_confidence")
-            and c not in ("is_partial_period",))
+            and c not in ("is_partial_period",)
+        )
     ]
 
     if not signal_cols:
@@ -271,7 +274,8 @@ def compute_signal_ic(
             ranked_sig = signal[both_valid].rank()
             ranked_fr = fr[both_valid].rank()
             rolling_ic = ranked_sig.rolling(
-                rolling_window, min_periods=min_observations // 2,
+                rolling_window,
+                min_periods=min_observations // 2,
             ).corr(ranked_fr)
             rolling_ic = rolling_ic.dropna()
 
@@ -285,7 +289,11 @@ def compute_signal_ic(
                 icir_matrix[col][h_label] = icir
 
     # Determine primary horizon label
-    primary_h = int(primary_target.replace("return_", "").replace("d", "")) if "return_" in primary_target else 5
+    primary_h = (
+        int(primary_target.replace("return_", "").replace("d", ""))
+        if "return_" in primary_target
+        else 5
+    )
     primary_h_label = f"{primary_h}d"
 
     # Classify signals as strong or weak based on primary target ICIR
@@ -307,7 +315,9 @@ def compute_signal_ic(
             weak_signals.append(col)
 
     # Sort strong signals by |IC| descending
-    strong_signals.sort(key=lambda s: abs(ic_matrix.get(s, {}).get(primary_h_label, 0.0)), reverse=True)
+    strong_signals.sort(
+        key=lambda s: abs(ic_matrix.get(s, {}).get(primary_h_label, 0.0)), reverse=True
+    )
 
     result.available = True
     result.n_signals = len(signal_cols)
@@ -323,8 +333,12 @@ def compute_signal_ic(
 
     logger.info(
         "Signal IC: %d signals, %d strong (|ICIR|>=%.1f), best=%s (IC=%.4f at %s)",
-        len(signal_cols), len(strong_signals), icir_threshold,
-        best_signal, best_ic, primary_h_label,
+        len(signal_cols),
+        len(strong_signals),
+        icir_threshold,
+        best_signal,
+        best_ic,
+        primary_h_label,
     )
 
     return result
@@ -354,21 +368,22 @@ def get_ic_weighted_signals(
 
     # Always keep these regardless of IC
     always_keep = {
-        "survival_probability", "company_survival_mode_flag",
-        "fh_composite_score", "stability_score_21d",
+        "survival_probability",
+        "company_survival_mode_flag",
+        "fh_composite_score",
+        "stability_score_21d",
         "online_change_score",
     }
 
-    filtered = [
-        v for v in extra_vars
-        if v in strong_set or v in always_keep
-    ]
+    filtered = [v for v in extra_vars if v in strong_set or v in always_keep]
 
     n_pruned = len(extra_vars) - len(filtered)
     if n_pruned > 0:
         logger.info(
             "IC filter: %d -> %d variables (%d pruned for low IC)",
-            len(extra_vars), len(filtered), n_pruned,
+            len(extra_vars),
+            len(filtered),
+            n_pruned,
         )
 
     return filtered

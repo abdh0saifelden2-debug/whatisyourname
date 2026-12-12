@@ -27,15 +27,15 @@ These two issues share a single root cause and fixing them will dramatically imp
 4. **New utility: `operator1/sector_mapper.py`** (~30 lines)
    ```python
    _SIC_TO_SECTOR = {
-       range(3500, 3700): "technology",      # Computer hardware
-       range(3670, 3700): "technology",      # Electronic components  
-       range(7370, 7380): "technology",      # Computer services/software
+       range(3500, 3700): "technology",  # Computer hardware
+       range(3670, 3700): "technology",  # Electronic components
+       range(7370, 7380): "technology",  # Computer services/software
        range(4810, 4900): "communication_services",
        range(6000, 6800): "financial_services",
        range(2000, 4000): "industrials",
        # etc.
    }
-   
+
    _KEYWORD_TO_SECTOR = {
        "computer": "technology",
        "electronic": "technology",
@@ -48,7 +48,8 @@ These two issues share a single root cause and fixing them will dramatically imp
        "oil": "energy",
        "gas": "energy",
    }
-   
+
+
    def normalize_sector(raw_sector: str, sic_code: str = "") -> str:
        """Map SIC/raw sector labels to standardized GICS-like sector names."""
    ```
@@ -70,6 +71,7 @@ These two issues share a single root cause and fixing them will dramatically imp
 # Build USS controller (parity with main.py Step 5-USS)
 try:
     from operator1.analysis.survival_regime_controller import SurvivalRegimeController
+
     state.survival_controller = SurvivalRegimeController.from_cache(cache)
     if state.survival_controller and not state.survival_controller.early_warning.empty:
         cache["early_warning_score"] = state.survival_controller.early_warning
@@ -93,7 +95,7 @@ Also add scenario engine call in Stage 7.1 (already handled by staged runner if 
 ```python
 if state.forward_pass_result is not None:
     _fp = state.forward_pass_result
-    if hasattr(_fp, 'pid_summary') and _fp.pid_summary:
+    if hasattr(_fp, "pid_summary") and _fp.pid_summary:
         profile["pid_controller"] = {
             "available": True,
             **_fp.pid_summary,
@@ -106,12 +108,12 @@ if state.forward_pass_result is not None:
 
 **Fix:** In `backtest_runner.py` `run_stage3()` or in `profile_builder.py`, convert the list to a dict:
 ```python
-if hasattr(state.forecast_result, 'metrics') and isinstance(state.forecast_result.metrics, list):
+if hasattr(state.forecast_result, "metrics") and isinstance(state.forecast_result.metrics, list):
     _best_per_var = {}
     for mm in state.forecast_result.metrics:
-        var = getattr(mm, 'variable', '')
+        var = getattr(mm, "variable", "")
         if var and var not in _best_per_var:
-            _best_per_var[var] = getattr(mm, 'model_name', 'unknown')
+            _best_per_var[var] = getattr(mm, "model_name", "unknown")
     profile["model_metrics"]["best_model_per_variable"] = _best_per_var
 ```
 
@@ -159,8 +161,7 @@ if not relationships or sum(len(v) for v in relationships.values()) == 0:
         peers = pit_client.get_peers(identifier)
         if peers:
             relationships["competitors"] = [
-                {"ticker": p, "name": p, "relationship_group": "competitors"}
-                for p in peers[:5]
+                {"ticker": p, "name": p, "relationship_group": "competitors"} for p in peers[:5]
             ]
     except Exception:
         pass
@@ -180,6 +181,7 @@ if not relationships or sum(len(v) for v in relationships.values()) == 0:
 ```python
 if state.ohlc_result is not None and state.ohlc_result.fitted:
     from operator1.models.ohlc_predictor import format_ohlc_for_profile
+
     ohlc_profile = format_ohlc_for_profile(state.ohlc_result)
     # Remove Technical Alpha masking -- predictions are for backtesting
     for candle_key in ["next_day", "next_week", "next_month", "next_year"]:

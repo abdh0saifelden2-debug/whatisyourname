@@ -5,15 +5,13 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
-import pytest
-
 
 class TestMacroBanxico:
     """Tests for operator1.clients.macro_banxico."""
 
     def test_import(self):
         from operator1.clients.macro_banxico import fetch_macro_banxico
+
         assert callable(fetch_macro_banxico)
 
     def test_returns_empty_without_token(self):
@@ -25,6 +23,7 @@ class TestMacroBanxico:
 
     def test_series_ids_defined(self):
         from operator1.clients.macro_banxico import _BANXICO_SERIES
+
         assert "interest_rate" in _BANXICO_SERIES
         assert "inflation_rate_yoy" in _BANXICO_SERIES
         assert "exchange_rate" in _BANXICO_SERIES

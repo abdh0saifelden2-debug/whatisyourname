@@ -38,8 +38,8 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 DEFAULT_PARTICIPATION_RATE: float = 0.25  # 25% of daily volume
-CROWDING_THRESHOLD: float = 0.6           # above this -> crowded trade flag
-LIQUIDATION_DAYS_CAP: float = 252.0       # cap at 1 year
+CROWDING_THRESHOLD: float = 0.6  # above this -> crowded trade flag
+LIQUIDATION_DAYS_CAP: float = 252.0  # cap at 1 year
 
 
 # ---------------------------------------------------------------------------
@@ -112,18 +112,39 @@ def _normalize_holder_name(name: str) -> str:
     """
     n = name.strip().lower()
     for suffix in (
-        " llc", " lp", " l.p.", " inc", " inc.", " corp", " corp.",
-        " co.", " ltd", " ltd.", " plc", " group", " management",
-        " advisors", " advisory", " partners", " capital",
-        " investment", " investments", " asset", " assets",
-        " fund", " funds", " trust", " holdings",
-        ", inc.", ", llc", ", lp",
+        " llc",
+        " lp",
+        " l.p.",
+        " inc",
+        " inc.",
+        " corp",
+        " corp.",
+        " co.",
+        " ltd",
+        " ltd.",
+        " plc",
+        " group",
+        " management",
+        " advisors",
+        " advisory",
+        " partners",
+        " capital",
+        " investment",
+        " investments",
+        " asset",
+        " assets",
+        " fund",
+        " funds",
+        " trust",
+        " holdings",
+        ", inc.",
+        ", llc",
+        ", lp",
     ):
         if n.endswith(suffix):
             n = n[: -len(suffix)].strip()
     # Remove "the" prefix
-    if n.startswith("the "):
-        n = n[4:]
+    n = n.removeprefix("the ")
     return n.strip()
 
 
@@ -158,10 +179,7 @@ def _match_holders(
                 continue
 
             # Exact match first
-            if t_name == c_name:
-                score = 1.0
-            else:
-                score = SequenceMatcher(None, t_name, c_name).ratio()
+            score = 1.0 if t_name == c_name else SequenceMatcher(None, t_name, c_name).ratio()
 
             if score > best_score:
                 best_score = score
@@ -170,12 +188,14 @@ def _match_holders(
 
         if best_score >= threshold and best_idx >= 0:
             c_pct = float(best_ch.get("percentage", 0))
-            matches.append((
-                th.get("name", ""),
-                best_ch.get("name", ""),
-                t_pct,
-                c_pct,
-            ))
+            matches.append(
+                (
+                    th.get("name", ""),
+                    best_ch.get("name", ""),
+                    t_pct,
+                    c_pct,
+                )
+            )
             used_comp.add(best_idx)
 
     return matches
@@ -216,7 +236,7 @@ def _compute_mhhi_delta(
         return 0.0, {}, [], 0
 
     # Denominator: sum of s_ki^2 for target
-    denom = sum(v ** 2 for v in target_map.values())
+    denom = sum(v**2 for v in target_map.values())
     if denom < 1e-12:
         return 0.0, {}, [], 0
 
@@ -236,7 +256,7 @@ def _compute_mhhi_delta(
 
         # MHHI numerator: sum of s_ki * s_kj for shared institutions
         numerator = 0.0
-        for t_name, c_name, t_pct, c_pct in matched:
+        for t_name, _c_name, t_pct, c_pct in matched:
             numerator += t_pct * c_pct
             all_shared.add(t_name)
 
@@ -244,10 +264,7 @@ def _compute_mhhi_delta(
         pairwise[comp_id] = min(1.0, mhhi_pair)
 
     # Overall MHHI delta = average across competitor pairs
-    if pairwise:
-        overall = sum(pairwise.values()) / len(pairwise)
-    else:
-        overall = 0.0
+    overall = sum(pairwise.values()) / len(pairwise) if pairwise else 0.0
 
     shared_list = sorted(all_shared)
 
@@ -452,9 +469,7 @@ def compute_ownership_contagion(
     """
     result = OwnershipContagionResult(
         n_target_holders=len(target_holders),
-        n_competitors_with_holders=sum(
-            1 for v in competitor_holders.values() if v
-        ),
+        n_competitors_with_holders=sum(1 for v in competitor_holders.values() if v),
     )
 
     if not target_holders:
@@ -465,7 +480,8 @@ def compute_ownership_contagion(
     try:
         # 1. MHHI Delta
         mhhi, pairwise, shared, n_shared = _compute_mhhi_delta(
-            target_holders, competitor_holders,
+            target_holders,
+            competitor_holders,
         )
         result.mhhi_delta = mhhi
         result.mhhi_pairwise = pairwise
@@ -474,7 +490,8 @@ def compute_ownership_contagion(
 
         # 2. Bipartite network centrality
         centrality, density, most_connected, influence = _compute_bipartite_centrality(
-            target_holders, competitor_holders,
+            target_holders,
+            competitor_holders,
         )
         result.target_bipartite_centrality = centrality
         result.ownership_network_density = density
@@ -497,21 +514,20 @@ def compute_ownership_contagion(
             if pct_col is not None and pct_col.notna().any():
                 inst_ownership_pct = float(pct_col.dropna().iloc[-1])
             elif target_holders:
-                inst_ownership_pct = sum(
-                    float(h.get("percentage", 0)) for h in target_holders
-                )
+                inst_ownership_pct = sum(float(h.get("percentage", 0)) for h in target_holders)
 
         if inst_top5_concentration is None:
             hhi_col = cache.get("inst_top5_concentration")
             if hhi_col is not None and hhi_col.notna().any():
                 inst_top5_concentration = float(hhi_col.dropna().iloc[-1])
             elif target_holders:
-                top5 = sorted(target_holders, key=lambda h: float(h.get("percentage", 0)), reverse=True)[:5]
+                top5 = sorted(
+                    target_holders, key=lambda h: float(h.get("percentage", 0)), reverse=True
+                )[:5]
                 total_pct = sum(float(h.get("percentage", 0)) for h in top5)
                 if total_pct > 0:
                     inst_top5_concentration = sum(
-                        (float(h.get("percentage", 0)) / total_pct) ** 2
-                        for h in top5
+                        (float(h.get("percentage", 0)) / total_pct) ** 2 for h in top5
                     )
 
         # Top-5 total shares
@@ -535,7 +551,8 @@ def compute_ownership_contagion(
 
         # 4. Liquidation pressure
         liq_days, liq_risk, top5_total = _compute_liquidation_pressure(
-            target_holders, avg_vol,
+            target_holders,
+            avg_vol,
         )
         result.liquidation_days = liq_days
         result.liquidation_risk = liq_risk
@@ -545,8 +562,14 @@ def compute_ownership_contagion(
             "Ownership contagion: MHHI=%.3f, shared=%d institutions, "
             "crowding=%.3f (flag=%s), liquidation=%.0f days (risk=%.3f), "
             "bipartite_centrality=%.3f, network_density=%.3f",
-            mhhi, n_shared, score, flag, liq_days, liq_risk,
-            centrality, density,
+            mhhi,
+            n_shared,
+            score,
+            flag,
+            liq_days,
+            liq_risk,
+            centrality,
+            density,
         )
 
     except Exception as exc:

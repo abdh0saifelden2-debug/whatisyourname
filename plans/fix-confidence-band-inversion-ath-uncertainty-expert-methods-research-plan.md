@@ -201,7 +201,11 @@ if "anchoring_52w_high" in cache.columns:
     ath = float(cache["anchoring_52w_high"].dropna().iloc[-1])
     if ath > 0.90:
         # Near ATH: scale by vol-of-vol ratio
-        vov = float(cache.get("vol_of_vol_21d", pd.Series(0)).dropna().iloc[-1]) if "vol_of_vol_21d" in cache.columns else 0
+        vov = (
+            float(cache.get("vol_of_vol_21d", pd.Series(0)).dropna().iloc[-1])
+            if "vol_of_vol_21d" in cache.columns
+            else 0
+        )
         vol = float(cache.get("volatility_21d", pd.Series(0.02)).dropna().iloc[-1])
         vov_ratio = vov / vol if vol > 1e-8 else 1.0
         ath_scale = 1.0 + (ath - 0.90) * max(1.0, vov_ratio)

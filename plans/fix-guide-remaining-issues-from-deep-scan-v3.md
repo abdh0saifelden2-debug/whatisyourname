@@ -17,9 +17,7 @@ if cal is not None and hasattr(cal, "scores"):
     state["_conformal_residuals"] = list(cal.scores)
 # To
 if cal is not None and hasattr(cal, "_scores"):
-    state["_conformal_residuals"] = [
-        s for bucket in cal._scores.values() for s in bucket
-    ]
+    state["_conformal_residuals"] = [s for bucket in cal._scores.values() for s in bucket]
 ```
 
 Note: `cal._scores` is a dict of `{bucket_key: [float]}`, so we flatten all buckets into a single list. The downstream conformal rebuilder in stage 6.3 feeds these back via `calibrator.update(residual)` which routes to the global bucket.
@@ -43,7 +41,7 @@ Move SHAP computation inside `run_forward_pass()` where models are still in memo
 # Inside forward pass, after all predictions:
 shap_summary = {}
 for var, wrapper in model_wrappers.items():
-    if hasattr(wrapper, 'model') and hasattr(wrapper.model, 'feature_importances_'):
+    if hasattr(wrapper, "model") and hasattr(wrapper.model, "feature_importances_"):
         shap_summary[var] = dict(zip(feature_names, wrapper.model.feature_importances_))
 result.shap_inline = shap_summary  # picklable dict
 ```
@@ -57,10 +55,10 @@ def __getstate__(self):
     # Convert model_states to coefficient-only representation
     coefs = {}
     for var, wrapper in self.model_states.items():
-        if hasattr(wrapper, 'model') and hasattr(wrapper.model, 'feature_importances_'):
-            coefs[var] = {'importances': list(wrapper.model.feature_importances_)}
-    state['model_states'] = {}
-    state['_model_coefficients'] = coefs
+        if hasattr(wrapper, "model") and hasattr(wrapper.model, "feature_importances_"):
+            coefs[var] = {"importances": list(wrapper.model.feature_importances_)}
+    state["model_states"] = {}
+    state["_model_coefficients"] = coefs
     return state
 ```
 
@@ -81,7 +79,7 @@ def __getstate__(self):
 if not model_states:
     # Use forecast_result point predictions with confidence decay
     for day in range(1, n_days + 1):
-        decay = 0.95 ** day  # 5% confidence decay per step
+        decay = 0.95**day  # 5% confidence decay per step
         ...
 ```
 

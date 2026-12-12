@@ -20,10 +20,12 @@ In `get_regime_distributions()` (line 4620), filter to only include observations
 self._regime_weighted_returns[regime].append(actual)
 
 # AFTER:
-self._regime_weighted_returns[regime].append({
-    'variable': self._current_variable,
-    'actual': actual,
-})
+self._regime_weighted_returns[regime].append(
+    {
+        "variable": self._current_variable,
+        "actual": actual,
+    }
+)
 ```
 
 ```python
@@ -33,11 +35,12 @@ def get_regime_distributions(self) -> dict:
     for regime, returns in self._regime_weighted_returns.items():
         arr = np.array(returns)
 
+
 # AFTER:
-def get_regime_distributions(self, variable: str = 'return_1d') -> dict:
+def get_regime_distributions(self, variable: str = "return_1d") -> dict:
     for regime, entries in self._regime_weighted_returns.items():
         # Filter to target variable only
-        arr = np.array([e['actual'] for e in entries if e['variable'] == variable])
+        arr = np.array([e["actual"] for e in entries if e["variable"] == variable])
 ```
 
 Also add a safety bound in MC at the override point (line 1357-1364):
@@ -45,11 +48,13 @@ Also add a safety bound in MC at the override point (line 1357-1364):
 ```python
 # monte_carlo.py line 1357
 # Add scale validation before override
-if abs(params['mean']) > 1.0 or abs(params['std']) > 1.0:
+if abs(params["mean"]) > 1.0 or abs(params["std"]) > 1.0:
     logger.warning(
-        'MC: rejecting burn-out override for regime %s '
-        '(mean=%.2f, std=%.2f -- values suggest non-return variable leak)',
-        regime, params['mean'], params['std'],
+        "MC: rejecting burn-out override for regime %s "
+        "(mean=%.2f, std=%.2f -- values suggest non-return variable leak)",
+        regime,
+        params["mean"],
+        params["std"],
     )
     continue
 ```
@@ -126,8 +131,8 @@ survival_thresholds:
 def compute_company_survival_flag(
     df: pd.DataFrame,
     thresholds: dict | None = None,
-    freq: str = 'D',
-    sector: str = '',  # NEW
+    freq: str = "D",
+    sector: str = "",  # NEW
 ) -> pd.Series:
     t = thresholds or _COMPANY_THRESHOLDS
 
@@ -135,13 +140,12 @@ def compute_company_survival_flag(
     if sector:
         try:
             from operator1.scoring_weights import get_weight
-            sector_key = sector.lower().replace(' ', '_')
-            sector_overrides = get_weight(
-                f'survival_thresholds.sector_overrides.{sector_key}', {}
-            )
+
+            sector_key = sector.lower().replace(" ", "_")
+            sector_overrides = get_weight(f"survival_thresholds.sector_overrides.{sector_key}", {})
             if sector_overrides:
                 for k, v in sector_overrides.items():
-                    t_key = f'{k}_lt' if k in ('current_ratio', 'fcf_yield') else f'{k}_gt'
+                    t_key = f"{k}_lt" if k in ("current_ratio", "fcf_yield") else f"{k}_gt"
                     t[t_key] = float(v)
         except Exception:
             pass
@@ -151,9 +155,10 @@ Wire the sector parameter from the caller:
 
 ```python
 # backtest_runner.py (and main.py) where compute_company_survival_flag is called:
-cache['company_survival_mode_flag'] = compute_company_survival_flag(
-    cache, freq='Q',
-    sector=state.target_profile.get('sector', ''),  # NEW
+cache["company_survival_mode_flag"] = compute_company_survival_flag(
+    cache,
+    freq="Q",
+    sector=state.target_profile.get("sector", ""),  # NEW
 )
 ```
 
@@ -184,37 +189,38 @@ if len(peers) < 3 and not self._yf_peer_attempted:
     self._yf_peer_attempted = True
     try:
         import yfinance as yf
+
         ticker_obj = yf.Ticker(target_ticker)
         info = ticker_obj.info or {}
-        sector = info.get('sector', '')
-        industry = info.get('industry', '')
+        sector = info.get("sector", "")
+        industry = info.get("industry", "")
         # Use yfinance recommended symbols as peer candidates
-        recs = getattr(ticker_obj, 'recommendations', None)
+        recs = getattr(ticker_obj, "recommendations", None)
         # Also try screener for same sector
-        if hasattr(yf, 'Sector') and sector:
+        if hasattr(yf, "Sector") and sector:
             sector_obj = yf.Sector(sector)
             top_companies = sector_obj.top_companies
             if top_companies is not None:
                 yf_peers = [
-                    str(idx) for idx in top_companies.index
-                    if str(idx).upper() != target_ticker
+                    str(idx) for idx in top_companies.index if str(idx).upper() != target_ticker
                 ][:10]
-                peers.extend(yf_peers[:max(0, 5 - len(peers))])
+                peers.extend(yf_peers[: max(0, 5 - len(peers))])
                 logger.info(
-                    'yfinance sector fallback: %d peers from sector=%s',
-                    len(yf_peers), sector,
+                    "yfinance sector fallback: %d peers from sector=%s",
+                    len(yf_peers),
+                    sector,
                 )
     except Exception as exc:
-        logger.debug('yfinance peer fallback failed: %s', exc)
+        logger.debug("yfinance peer fallback failed: %s", exc)
 ```
 
 Also add a static tech-peer mapping as an ultimate fallback:
 
 ```python
 _STATIC_PEER_MAP = {
-    'AAPL': ['MSFT', 'GOOG', 'AMZN', 'META', 'NVDA'],
-    'MSFT': ['AAPL', 'GOOG', 'AMZN', 'META', 'ORCL'],
-    'GOOG': ['AAPL', 'MSFT', 'META', 'AMZN', 'NFLX'],
+    "AAPL": ["MSFT", "GOOG", "AMZN", "META", "NVDA"],
+    "MSFT": ["AAPL", "GOOG", "AMZN", "META", "ORCL"],
+    "GOOG": ["AAPL", "MSFT", "META", "AMZN", "NFLX"],
     # Add more as needed
 }
 ```

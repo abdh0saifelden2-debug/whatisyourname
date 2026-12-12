@@ -6,7 +6,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroBCCh:
@@ -14,10 +13,12 @@ class TestMacroBCCh:
 
     def test_import(self):
         from operator1.clients.macro_bcch import fetch_macro_bcch
+
         assert callable(fetch_macro_bcch)
 
     def test_fred_cl_series_defined(self):
         from operator1.clients.macro_bcch import _FRED_CL_SERIES
+
         assert "inflation_rate_yoy" in _FRED_CL_SERIES
         assert "unemployment_rate" in _FRED_CL_SERIES
 

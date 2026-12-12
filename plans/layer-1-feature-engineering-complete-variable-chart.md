@@ -10,7 +10,7 @@ Every variable produced by the 21 Layer 1 modules (14 from analysis-models-map +
 
 ## 1.1 Derived Variables
 
-**File:** `operator1/features/derived_variables.py` (~1,468 lines)
+**File:** `operator1/features/derived_variables.py` (~1,787 lines)
 **Pipeline step:** Step 5
 **Entry point:** `compute_derived_variables(df)` -- runs 22 computation stages sequentially
 
@@ -226,7 +226,7 @@ Every variable produced by the 21 Layer 1 modules (14 from analysis-models-map +
 
 ## 1.2 Conflict Risk Assessment
 
-**File:** `operator1/features/conflict_risk.py` (1,111 lines)
+**File:** `operator1/features/conflict_risk.py` (1,164 lines)
 **Pipeline step:** Step 4a.3
 
 | # | Variable | Source / Formula | Type | Consumers |
@@ -276,7 +276,7 @@ Every variable produced by the 21 Layer 1 modules (14 from analysis-models-map +
 
 ## 1.4 Linked Aggregates
 
-**File:** `operator1/features/linked_aggregates.py` (359 lines)
+**File:** `operator1/features/linked_aggregates.py` (413 lines)
 **Pipeline step:** Step 5g
 
 For each group G in {competitors, suppliers, customers, financial_institutions, sector_peers}:
@@ -328,7 +328,7 @@ For each group G in {competitors, suppliers, customers, financial_institutions, 
 
 ## 1.7 News Sentiment
 
-**File:** `operator1/features/news_sentiment.py` (563 lines)
+**File:** `operator1/features/news_sentiment.py` (669 lines)
 **Pipeline step:** Step 5i
 
 | # | Variable | Formula | Type | Consumers |
@@ -397,7 +397,7 @@ Variables ranked: close, return_1d, volatility_21d, revenue, net_income, total_d
 
 ## 1.11 SIX Derived Proxies (Switzerland Only)
 
-**File:** `operator1/features/six_derived_proxies.py` (3,848 lines)
+**File:** `operator1/features/six_derived_proxies.py` (4,246 lines)
 **Pipeline step:** Step 4a.5 (only for `ch_six`)
 
 22 canonical fields seeded + 4 diagnostic variables = **26 columns**
@@ -422,7 +422,7 @@ Variables ranked: close, return_1d, volatility_21d, revenue, net_income, total_d
 
 ## 1.13 Product Metrics + Operational Efficiency
 
-**File:** `operator1/features/product_metrics.py` (~361 lines)
+**File:** `operator1/features/product_metrics.py` (~579 lines)
 **Pipeline step:** Step 5i.6 (segments) + Step 5i.6b (operational efficiency)
 **Entry points:** `compute_product_metrics(cache, segment_data)`, `compute_operational_efficiency(cache)`
 
@@ -462,7 +462,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.15 Institutional Flow (PREVIOUSLY UNLISTED)
 
-**File:** `operator1/features/institutional_flow.py` (372 lines)
+**File:** `operator1/features/institutional_flow.py` (371 lines)
 **Pipeline step:** Step 5.inst
 **Entry point:** `compute_institutional_flow(cache, insider_transactions)`
 
@@ -484,7 +484,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.16 Cross-Asset Signals (PREVIOUSLY UNLISTED)
 
-**File:** `operator1/features/cross_asset_signals.py` (~420 lines)
+**File:** `operator1/features/cross_asset_signals.py` (~427 lines)
 **Pipeline step:** Step 4a.8
 **Entry point:** `compute_cross_asset_signals(cache, sector)`
 
@@ -503,7 +503,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.17 Options Signals (PREVIOUSLY UNLISTED)
 
-**File:** `operator1/features/options_signals.py` (~530 lines)
+**File:** `operator1/features/options_signals.py` (~539 lines)
 **Pipeline step:** Step 4a.7
 **Entry point:** `compute_options_signals(cache, ticker, market_id)`
 
@@ -522,7 +522,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.18 Event Calendar (PREVIOUSLY UNLISTED)
 
-**File:** `operator1/features/event_calendar.py` (~340 lines)
+**File:** `operator1/features/event_calendar.py` (~338 lines)
 **Pipeline step:** Step 4c.1
 **Entry point:** `compute_event_calendar_features(cache, ticker, filing_calendar_result, reference_date)`
 
@@ -540,7 +540,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.19 Behavioral Signals -- NEW PR #1
 
-**File:** `operator1/features/behavioral_signals.py` (121 lines)
+**File:** `operator1/features/behavioral_signals.py` (129 lines)
 **Pipeline step:** Step 5i.7 (after product_catalysts, before complexity_signals)
 **Entry point:** `compute_behavioral_signals(cache)`
 
@@ -560,7 +560,7 @@ No cache variables (transparent PDF fallback). **0 columns**
 
 ## 1.20 Complexity Signals -- NEW PR #1
 
-**File:** `operator1/features/complexity_signals.py` (254 lines)
+**File:** `operator1/features/complexity_signals.py` (256 lines)
 **Pipeline step:** Step 5i.8 (after behavioral_signals, before feature_normalization)
 **Entry point:** `compute_complexity_signals(cache, window=63, price_window=126)`
 
@@ -579,7 +579,7 @@ Inlined entropy implementations from `raphaelvallat/antropy` (367 stars) and `bl
 
 ## 1.21 Feature Normalization -- NEW PR #1
 
-**File:** `operator1/features/feature_normalization.py` (130 lines)
+**File:** `operator1/features/feature_normalization.py` (135 lines)
 **Pipeline step:** Step 5i.9 (MUST run LAST in feature pipeline, before temporal models)
 **Entry point:** `compute_feature_normalization(cache)`
 **Critical dependency:** Requires `survival_regime` column from `hierarchy_weights.py` (Step 5) for regime-conditional z-scores.

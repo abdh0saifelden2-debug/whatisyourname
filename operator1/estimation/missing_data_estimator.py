@@ -23,10 +23,11 @@ from __future__ import annotations
 import logging
 import warnings
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from operator1.estimation.fill_safe import ffill_bfill_frame, ffill_bfill_within
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ _MIN_OBSERVED_FOR_MODEL = 10
 _MIN_TRAIN_WINDOW = 20
 _MICE_MAX_ITER = 25
 _MICE_N_NEAREST = 10
-_GP_MAX_TRAIN = 500      # Limit GP training set to avoid O(n^3) blowup
+_GP_MAX_TRAIN = 500  # Limit GP training set to avoid O(n^3) blowup
 _SOFTIMPUTE_MAX_ITER = 50
 _SOFTIMPUTE_TOL = 1e-5
 _SOFTIMPUTE_MAX_RANK = 20
@@ -47,6 +48,7 @@ _SOFTIMPUTE_MAX_RANK = 20
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class MAREstimationResult:
@@ -86,13 +88,14 @@ def _run_mice(
     # Forward-fill feature columns to reduce sparsity
     for col in feature_cols:
         if col in X.columns:
-            X[col] = X[col].ffill().bfill()
+            X[col] = ffill_bfill_within(X[col])
 
     X_imputed = None
 
     # Try miceforest first (faster, non-linear)
     try:
         import miceforest as mf
+
         kernel = mf.ImputationKernel(X, save_all_iterations=False, random_state=42)
         kernel.mice(iterations=min(_MICE_MAX_ITER, 3))
         X_imputed = kernel.complete_data().values
@@ -176,7 +179,7 @@ def _run_gp(
         return results
 
     # Prepare feature matrix (forward-filled)
-    X_full = df[feature_cols].ffill().bfill()
+    X_full = ffill_bfill_frame(df[feature_cols])
     # Limit features to avoid GP slowdown
     usable_cols = [c for c in feature_cols if X_full[c].notna().mean() > 0.8]
     usable_cols = usable_cols[:10]  # GP is O(n^3), keep features lean
@@ -278,6 +281,7 @@ def _soft_threshold_svd(
             return M
 
         from scipy.sparse.linalg import svds
+
         U, sigma, Vt = svds(M.astype(float), k=rank)
 
         # Sort by descending singular value
@@ -318,7 +322,7 @@ def _run_matrix_completion(
     # Forward-fill features
     for col in feature_cols:
         if col in X.columns:
-            X[col] = X[col].ffill().bfill()
+            X[col] = ffill_bfill_within(X[col])
 
     # Standardize columns
     means = X.mean()
@@ -335,6 +339,7 @@ def _run_matrix_completion(
     # Choose lambda as fraction of largest singular value
     try:
         from scipy.sparse.linalg import svds
+
         _, s0, _ = svds(X_filled, k=1)
         lam = float(s0[0]) * 0.1
     except Exception:
@@ -437,11 +442,11 @@ def _ensemble_estimates(
 
         # Weighted average: weight by confidence
         est_stack = pd.DataFrame(
-            {n: e for n, e in zip(method_names, estimates)},
+            dict(zip(method_names, estimates, strict=False)),
             index=df.index,
         )
         wt_stack = pd.DataFrame(
-            {n: w for n, w in zip(method_names, weights)},
+            dict(zip(method_names, weights, strict=False)),
             index=df.index,
         )
 
@@ -498,10 +503,7 @@ def estimate_missing_data(
     result = MAREstimationResult()
 
     # Filter to variables with missing data
-    vars_with_missing = [
-        v for v in variables
-        if v in df.columns and df[v].isna().any()
-    ]
+    vars_with_missing = [v for v in variables if v in df.columns and df[v].isna().any()]
     if not vars_with_missing:
         logger.info("No MAR missing values to estimate")
         return result
@@ -518,7 +520,8 @@ def estimate_missing_data(
 
     logger.info(
         "Running MAR estimator for %d variables using %d features",
-        len(vars_with_missing), len(feature_cols),
+        len(vars_with_missing),
+        len(feature_cols),
     )
 
     # Run all three methods
@@ -528,20 +531,22 @@ def estimate_missing_data(
 
     # Ensemble
     est, conf, methods = _ensemble_estimates(
-        mice_results, gp_results, mc_results,
-        vars_with_missing, df,
+        mice_results,
+        gp_results,
+        mc_results,
+        vars_with_missing,
+        df,
     )
 
     result.estimated_values = est
     result.confidence_scores = conf
     result.methods_used = methods
-    result.n_estimated = sum(
-        int(v.notna().sum()) for v in est.values()
-    )
+    result.n_estimated = sum(int(v.notna().sum()) for v in est.values())
 
     logger.info(
         "MAR estimation complete: %d values estimated across %d variables",
-        result.n_estimated, len(vars_with_missing),
+        result.n_estimated,
+        len(vars_with_missing),
     )
 
     return result
@@ -557,4 +562,5 @@ def _select_feature_columns(
     package ``__init__`` to avoid code duplication with hidden_data_estimator.
     """
     from operator1.estimation import select_feature_columns
+
     return select_feature_columns(df, target_vars)

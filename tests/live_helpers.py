@@ -7,11 +7,9 @@ These tests hit REAL APIs -- they are skipped when network is unavailable.
 from __future__ import annotations
 
 import logging
-import os
 import socket
 import tempfile
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -22,6 +20,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Network check
 # ---------------------------------------------------------------------------
+
 
 def is_network_available(host: str = "8.8.8.8", port: int = 53, timeout: float = 3) -> bool:
     """Quick check if we have internet connectivity."""
@@ -50,6 +49,7 @@ OHLCV_START = WINDOW_END - timedelta(days=14)
 # Temporary cache directory (cleaned up after tests)
 # ---------------------------------------------------------------------------
 
+
 def make_temp_cache() -> str:
     """Create a temporary directory for test cache files."""
     d = tempfile.mkdtemp(prefix="op1_live_test_")
@@ -60,10 +60,12 @@ def make_temp_cache() -> str:
 # OHLCV helpers
 # ---------------------------------------------------------------------------
 
+
 def fetch_ohlcv_safe(ticker: str, market_id: str, years: int = 1) -> pd.DataFrame:
     """Fetch OHLCV with graceful fallback."""
     try:
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         df = fetch_ohlcv(ticker, market_id, years=years)
         if df is not None and len(df) > 0:
             return df
@@ -73,6 +75,7 @@ def fetch_ohlcv_safe(ticker: str, market_id: str, years: int = 1) -> pd.DataFram
     # yfinance fallback
     try:
         from operator1.clients.ohlcv_yfinance import fetch_ohlcv_yfinance
+
         return fetch_ohlcv_yfinance(ticker, years=years)
     except Exception as exc:
         logger.warning("yfinance fallback also failed for %s: %s", ticker, exc)
@@ -83,10 +86,12 @@ def fetch_ohlcv_safe(ticker: str, market_id: str, years: int = 1) -> pd.DataFram
 # Macro helpers
 # ---------------------------------------------------------------------------
 
+
 def fetch_macro_safe(country_iso2: str, market_id: str = "") -> dict[str, pd.Series]:
     """Fetch macro data with wbgapi fallback."""
     try:
         from operator1.clients.macro_provider import fetch_macro
+
         result = fetch_macro(country_iso2, market_id=market_id, years=2)
         if result:
             return result
@@ -96,6 +101,7 @@ def fetch_macro_safe(country_iso2: str, market_id: str = "") -> dict[str, pd.Ser
     # wbgapi fallback
     try:
         from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
         return fetch_macro_wbgapi(country_iso2, years=2)
     except Exception as exc:
         logger.warning("wbgapi fallback also failed for %s: %s", country_iso2, exc)
@@ -126,17 +132,18 @@ def build_real_cache(
     Falls back to build_minimal_cache() if any step fails.
     """
     try:
-        from operator1.steps.data_extraction import extract_all_data, EntityData, ExtractionResult
-        from operator1.steps.cache_builder import (
-            build_all_caches, build_entity_daily_cache, build_date_index,
+        from operator1.features.derived_variables import compute_derived_variables
+        from operator1.steps.cache_handler import (
+            build_all_caches,
             enrich_cache_with_indicators,
         )
+        from operator1.steps.data_extraction import extract_all_data
         from operator1.steps.verify_identifiers import VerifiedTarget
-        from operator1.features.derived_variables import compute_derived_variables
 
         # Step 1: Verify target via PIT client (gets profile + correct fields)
         try:
             from operator1.steps.verify_identifiers import verify_identifiers
+
             target = verify_identifiers(
                 target_isin=ticker,
                 fmp_symbol=ticker,
@@ -178,6 +185,7 @@ def build_real_cache(
         if macro:
             try:
                 from operator1.features.macro_alignment import align_macro_to_daily
+
                 macro_aligned = align_macro_to_daily(daily, macro)
                 daily = enrich_cache_with_indicators(daily, macro_aligned=macro_aligned)
             except Exception as exc:
@@ -194,14 +202,18 @@ def build_real_cache(
 
         logger.info(
             "Real cache built: %d rows, %d columns for %s/%s",
-            len(daily), len(daily.columns), ticker, market_id,
+            len(daily),
+            len(daily.columns),
+            ticker,
+            market_id,
         )
         return daily
 
     except Exception as exc:
         logger.warning(
             "Real cache build failed for %s: %s -- using minimal fallback",
-            ticker, exc,
+            ticker,
+            exc,
         )
         # Fallback to simple OHLCV-only cache
         ohlcv = fetch_ohlcv_safe(ticker, market_id, years=1)
@@ -221,13 +233,16 @@ def build_minimal_cache(
     """
     if ohlcv is None or len(ohlcv) == 0:
         idx = pd.bdate_range(end=WINDOW_END, periods=5, name="date")
-        return pd.DataFrame({
-            "close": [100.0] * 5,
-            "open": [100.0] * 5,
-            "high": [101.0] * 5,
-            "low": [99.0] * 5,
-            "volume": [1000000] * 5,
-        }, index=idx)
+        return pd.DataFrame(
+            {
+                "close": [100.0] * 5,
+                "open": [100.0] * 5,
+                "high": [101.0] * 5,
+                "low": [99.0] * 5,
+                "volume": [1000000] * 5,
+            },
+            index=idx,
+        )
 
     df = ohlcv.copy()
     if "date" in df.columns:
@@ -254,7 +269,9 @@ def build_minimal_cache(
 
     if "close" in df.columns and len(df) > 1:
         df["return_1d"] = df["close"].pct_change()
-        df["volatility_21d"] = df["return_1d"].rolling(min_periods=1, window=min(len(df), 5)).std() * np.sqrt(252)
+        df["volatility_21d"] = df["return_1d"].rolling(
+            min_periods=1, window=min(len(df), 5)
+        ).std() * np.sqrt(252)
     else:
         df["return_1d"] = 0.0
         df["volatility_21d"] = 0.02
@@ -282,10 +299,12 @@ def build_minimal_cache(
 # Pipeline stage runners
 # ---------------------------------------------------------------------------
 
+
 def run_regime_detection(cache: pd.DataFrame) -> pd.DataFrame:
     """Run regime detection on the cache, returning updated cache."""
     try:
         from operator1.models.regime_detector import detect_regimes_and_breaks
+
         detect_regimes_and_breaks(cache)
     except Exception as exc:
         logger.warning("Regime detection failed (non-fatal): %s", exc)
@@ -312,7 +331,8 @@ def run_forecasting_safe(cache: pd.DataFrame):
         # Filter to meaningful financial variables (not helper columns).
         skip_prefixes = ("is_missing_", "regime_", "structural_")
         variables = [
-            c for c in numeric_cols
+            c
+            for c in numeric_cols
             if not any(c.startswith(p) for p in skip_prefixes)
             and c not in ("volume",)  # volume is huge and noisy
         ]
@@ -323,7 +343,9 @@ def run_forecasting_safe(cache: pd.DataFrame):
 
         # run_forecasting returns (updated_cache, ForecastResult)
         updated_cache, result = run_forecasting(
-            cache, variables, enable_burnout=False,
+            cache,
+            variables,
+            enable_burnout=False,
         )
         return updated_cache, result
     except Exception as exc:
@@ -335,6 +357,7 @@ def run_monte_carlo_safe(cache: pd.DataFrame):
     """Run Monte Carlo with graceful fallback."""
     try:
         from operator1.models.monte_carlo import run_monte_carlo
+
         return run_monte_carlo(cache, n_paths=100)
     except Exception as exc:
         logger.warning("Monte Carlo failed: %s", exc)
@@ -344,6 +367,7 @@ def run_monte_carlo_safe(cache: pd.DataFrame):
 def run_aggregation_safe(cache, forecast_result, mc_result, cache_dir: str = ""):
     """Run prediction aggregation."""
     from operator1.models.prediction_aggregator import run_prediction_aggregation
+
     return run_prediction_aggregation(
         cache,
         forecast_result,

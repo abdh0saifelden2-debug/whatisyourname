@@ -142,21 +142,26 @@ def run_2_seq_annual(state: PipelineState) -> None:
     """2.S.A: Run Annual frequency pipeline (sequential mode)."""
     _run_freq_sequential(state, "A", prior_context_freq=None)
 
+
 def run_2_seq_quarterly(state: PipelineState) -> None:
     """2.S.Q: Run Quarterly frequency pipeline (sequential mode)."""
     _run_freq_sequential(state, "Q", prior_context_freq="A")
+
 
 def run_2_seq_semiannual(state: PipelineState) -> None:
     """2.S.S: Run Semi-annual frequency pipeline (sequential mode)."""
     _run_freq_sequential(state, "S", prior_context_freq="Q")
 
+
 def run_2_seq_monthly(state: PipelineState) -> None:
     """2.S.M: Run Monthly frequency pipeline (sequential mode)."""
     _run_freq_sequential(state, "M", prior_context_freq="Q")
 
+
 def run_2_seq_weekly(state: PipelineState) -> None:
     """2.S.W: Run Weekly frequency pipeline (sequential mode)."""
     _run_freq_sequential(state, "W", prior_context_freq="Q")
+
 
 def run_2_seq_daily(state: PipelineState) -> None:
     """2.S.D: Run Daily frequency pipeline (sequential mode)."""
@@ -192,9 +197,10 @@ Replace the static `STAGE_2_FREQ_SUBSTAGES` with a function:
 def build_freq_substages() -> list[tuple[str, callable]]:
     """Build frequency pipeline sub-stages based on config mode."""
     from operator1.config_loader import get_global_config
+
     cfg = get_global_config().get("frequency_pipeline", {})
     mode = cfg.get("mode", "parallel")
-    
+
     if mode == "sequential":
         return [
             ("2.0", run_2_0_resample_prep),
@@ -213,6 +219,7 @@ def build_freq_substages() -> list[tuple[str, callable]]:
             ("2.W2", run_2_wave2_interpolated),
             ("2.F", run_2_F_fusion),
         ]
+
 
 # Keep backward compat: STAGE_2_FREQ_SUBSTAGES is evaluated at import
 # time, so use the function in the runner instead
@@ -264,12 +271,12 @@ Add sequential sub-stage IDs to the ALL_STAGES list so the staged compiler knows
 
 ```python
 # Add after existing 2.W1/2.W2 entries:
-("2.S.A", "Freq Pipeline: Annual (sequential)"),
-("2.S.Q", "Freq Pipeline: Quarterly (sequential)"),
-("2.S.S", "Freq Pipeline: Semi-annual (sequential)"),
-("2.S.M", "Freq Pipeline: Monthly (sequential)"),
-("2.S.W", "Freq Pipeline: Weekly (sequential)"),
-("2.S.D", "Freq Pipeline: Daily (sequential)"),
+(("2.S.A", "Freq Pipeline: Annual (sequential)"),)
+(("2.S.Q", "Freq Pipeline: Quarterly (sequential)"),)
+(("2.S.S", "Freq Pipeline: Semi-annual (sequential)"),)
+(("2.S.M", "Freq Pipeline: Monthly (sequential)"),)
+(("2.S.W", "Freq Pipeline: Weekly (sequential)"),)
+(("2.S.D", "Freq Pipeline: Daily (sequential)"),)
 ```
 
 ---

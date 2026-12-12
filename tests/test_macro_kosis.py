@@ -6,7 +6,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroKosis:
@@ -14,10 +13,12 @@ class TestMacroKosis:
 
     def test_import(self):
         from operator1.clients.macro_kosis import fetch_macro_kosis
+
         assert callable(fetch_macro_kosis)
 
     def test_fred_kr_series_defined(self):
         from operator1.clients.macro_kosis import _FRED_KR_SERIES
+
         assert "gdp_growth" in _FRED_KR_SERIES
         assert "inflation_rate_yoy" in _FRED_KR_SERIES
         assert "unemployment_rate" in _FRED_KR_SERIES

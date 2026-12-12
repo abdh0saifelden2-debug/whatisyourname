@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class CopulaResult:
     """Result from copula dependency analysis."""
+
     # Correlation matrix of the copula (uniform marginals)
     copula_correlation: dict[str, dict[str, float]] = field(default_factory=dict)
     # Tail dependence coefficients: {(var_i, var_j): lower_tail_dep}
@@ -93,6 +94,7 @@ def _fit_gaussian_copula(uniform_data: np.ndarray) -> np.ndarray:
     if len(normal_data) >= 2 * normal_data.shape[1]:
         try:
             from sklearn.covariance import MinCovDet
+
             mcd = MinCovDet(random_state=42).fit(normal_data)
             # Convert covariance to correlation
             cov = mcd.covariance_
@@ -124,6 +126,7 @@ def _fit_student_t_copula(
     """
     try:
         from copulae import StudentCopula
+
         d = uniform_data.shape[1]
         cop = StudentCopula(dim=d)
         cop.fit(uniform_data)
@@ -150,6 +153,7 @@ def _fit_clayton_copula(
     """
     try:
         from copulae import ClaytonCopula
+
         d = uniform_data.shape[1]
         if d != 2:
             # Clayton copula in copulae only supports bivariate; for d>2
@@ -207,9 +211,16 @@ def _select_best_copula(
     normal_clean = normal_data[mask]
     try:
         from scipy.stats import multivariate_normal
-        gauss_ll = float(np.sum(multivariate_normal.logpdf(
-            normal_clean, mean=np.zeros(d), cov=gaussian_corr,
-        )))
+
+        gauss_ll = float(
+            np.sum(
+                multivariate_normal.logpdf(
+                    normal_clean,
+                    mean=np.zeros(d),
+                    cov=gaussian_corr,
+                )
+            )
+        )
     except Exception:
         gauss_ll = float("-inf")
 
@@ -234,12 +245,16 @@ def _select_best_copula(
 
     if best == "student_t" and np.isfinite(t_aic):
         logger.info(
-            "Best copula: Student-t (df=%.1f), AIC=%s", t_df, aic_scores,
+            "Best copula: Student-t (df=%.1f), AIC=%s",
+            t_df,
+            aic_scores,
         )
         return "student_t", t_corr, aic_scores
     elif best == "clayton" and np.isfinite(c_aic):
         logger.info(
-            "Best copula: Clayton (theta=%.3f), AIC=%s", c_theta, aic_scores,
+            "Best copula: Clayton (theta=%.3f), AIC=%s",
+            c_theta,
+            aic_scores,
         )
         return "clayton", gaussian_corr, aic_scores
     else:
@@ -257,7 +272,7 @@ def _estimate_tail_dependence(
     Tail dependence measures the probability that both variables are
     in their extreme lower tail simultaneously.
     """
-    n, d = data.shape
+    _n, d = data.shape
     tail_dep: dict[str, float] = {}
 
     for i in range(d):
@@ -273,10 +288,7 @@ def _estimate_tail_dependence(
             both_below = np.sum((xi <= qi) & (xj <= qj))
             i_below = np.sum(xi <= qi)
 
-            if i_below > 0:
-                dep = both_below / i_below
-            else:
-                dep = 0.0
+            dep = both_below / i_below if i_below > 0 else 0.0
 
             key = f"{variable_names[i]}|{variable_names[j]}"
             tail_dep[key] = round(float(dep), 4)
@@ -348,12 +360,18 @@ def _fit_empirical_copula(
     joint_crisis = _estimate_joint_crisis_prob(data, variable_names)
 
     # Infer best copula type from tau distribution
-    mean_tau = np.mean([
-        tau_matrix[vi][vj]
-        for i, vi in enumerate(variable_names)
-        for j, vj in enumerate(variable_names)
-        if i < j
-    ]) if d > 1 else 0.0
+    mean_tau = (
+        np.mean(
+            [
+                tau_matrix[vi][vj]
+                for i, vi in enumerate(variable_names)
+                for j, vj in enumerate(variable_names)
+                if i < j
+            ]
+        )
+        if d > 1
+        else 0.0
+    )
 
     # If mean tau is negative (lower tail clustering), Clayton is implied
     if mean_tau > 0:
@@ -365,7 +383,10 @@ def _fit_empirical_copula(
 
     logger.info(
         "Empirical copula: %d variables, %d observations, mean_tau=%.3f, type=%s",
-        d, n, mean_tau, best_type,
+        d,
+        n,
+        mean_tau,
+        best_type,
     )
 
     return CopulaResult(
@@ -412,9 +433,14 @@ def _run_copula_impl(
     if variables is None:
         # Pick representative variables across tiers
         candidates = [
-            "cash_ratio", "debt_to_equity_abs", "volatility_21d",
-            "gross_margin", "pe_ratio_calc", "return_1d",
-            "free_cash_flow_ttm_asof", "drawdown_252d",
+            "cash_ratio",
+            "debt_to_equity_abs",
+            "volatility_21d",
+            "gross_margin",
+            "pe_ratio_calc",
+            "return_1d",
+            "free_cash_flow_ttm_asof",
+            "drawdown_252d",
         ]
         variables = [v for v in candidates if v in cache.columns]
 
@@ -428,11 +454,15 @@ def _run_copula_impl(
     # all variables have meaningful values.  Between events, financial
     # variables are stale repeats that create false zero-correlation.
     try:
-        from operator1.models._frequency_classifier import classify_column_frequency, detect_filing_change_days
+        from operator1.models._frequency_classifier import (
+            classify_column_frequency,
+            detect_filing_change_days,
+        )
 
         has_quarterly = any(
             classify_column_frequency(cache[v]) in ("quarterly", "annual")
-            for v in variables if v in cache.columns
+            for v in variables
+            if v in cache.columns
         )
         if has_quarterly:
             event_mask = pd.Series(False, index=cache.index)
@@ -453,7 +483,9 @@ def _run_copula_impl(
         df = cache[variables].dropna()
 
     if len(df) < 10:
-        return CopulaResult(available=False, error="Insufficient data for copula fitting (<10 rows)")
+        return CopulaResult(
+            available=False, error="Insufficient data for copula fitting (<10 rows)"
+        )
 
     data = df.values
     var_names = list(variables)
@@ -492,7 +524,9 @@ def _run_copula_impl(
 
         logger.info(
             "Copula analysis: %d variables, best=%s, joint crisis prob = %.4f",
-            len(var_names), best_type, joint_crisis,
+            len(var_names),
+            best_type,
+            joint_crisis,
         )
 
         return CopulaResult(

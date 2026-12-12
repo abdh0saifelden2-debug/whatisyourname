@@ -15,10 +15,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_daily_index(days: int = 60) -> pd.DatetimeIndex:
     return pd.bdate_range(start="2024-01-02", periods=days, name="date")
@@ -103,11 +103,13 @@ def _make_feature_df(days: int = 60, missing_frac: float = 0.0) -> pd.DataFrame:
 # Unit tests: VAE module internals
 # ===========================================================================
 
+
 class TestVAETorchCheck(unittest.TestCase):
     """Verify torch availability check."""
 
     def test_check_torch_available(self):
         from operator1.estimation.vae_imputer import _check_torch_available
+
         # Should return True if torch is installed (it is in requirements)
         result = _check_torch_available()
         self.assertIsInstance(result, bool)
@@ -196,7 +198,7 @@ class TestNormalization(unittest.TestCase):
     """Test data normalization helpers."""
 
     def test_normalize_denormalize_roundtrip(self):
-        from operator1.estimation.vae_imputer import _normalize_data, _denormalize
+        from operator1.estimation.vae_imputer import _denormalize, _normalize_data
 
         X = np.array([[1.0, 100.0], [2.0, 200.0], [3.0, 300.0]])
         X_norm, means, stds = _normalize_data(X)
@@ -208,13 +210,14 @@ class TestNormalization(unittest.TestCase):
         from operator1.estimation.vae_imputer import _normalize_data
 
         X = np.array([[5.0, 5.0], [5.0, 5.0], [5.0, 5.0]])
-        X_norm, means, stds = _normalize_data(X)
+        X_norm, _means, _stds = _normalize_data(X)
         self.assertTrue(np.all(np.isfinite(X_norm)))
 
 
 # ===========================================================================
 # Integration tests: train_and_impute_vae
 # ===========================================================================
+
 
 class TestVAETrainAndImpute(unittest.TestCase):
     """Test the full VAE training and imputation pipeline."""
@@ -232,8 +235,13 @@ class TestVAETrainAndImpute(unittest.TestCase):
         df = _make_feature_df(days=60, missing_frac=0.3)
         target_vars = ["revenue", "gross_profit"]
         feature_cols = [
-            "close", "return_1d", "total_assets", "total_liabilities",
-            "total_equity", "market_cap", "volatility_21d",
+            "close",
+            "return_1d",
+            "total_assets",
+            "total_liabilities",
+            "total_equity",
+            "market_cap",
+            "volatility_21d",
         ]
 
         result = train_and_impute_vae(
@@ -298,7 +306,10 @@ class TestVAETrainAndImpute(unittest.TestCase):
         df = _make_feature_df(days=60, missing_frac=0.2)
         target_vars = ["revenue", "gross_profit", "ebit"]
         feature_cols = [
-            "close", "return_1d", "total_assets", "total_liabilities",
+            "close",
+            "return_1d",
+            "total_assets",
+            "total_liabilities",
             "total_equity",
         ]
 
@@ -319,6 +330,7 @@ class TestVAETrainAndImpute(unittest.TestCase):
 # Integration tests: run_estimation with imputer_method="vae"
 # ===========================================================================
 
+
 class TestEstimationWithVAE(unittest.TestCase):
     """Test the full estimation pipeline using the VAE backend."""
 
@@ -336,7 +348,9 @@ class TestEstimationWithVAE(unittest.TestCase):
         variables = ["revenue", "gross_profit", "total_assets"]
 
         result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="vae",
+            df,
+            variables=variables,
+            imputer_method="vae",
         )
 
         # Should have estimation output columns
@@ -359,8 +373,10 @@ class TestEstimationWithVAE(unittest.TestCase):
         df = _make_feature_df(days=40, missing_frac=0.2)
         variables = ["revenue"]
 
-        result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="bayesian_ridge",
+        result_df, _coverage = run_estimation(
+            df,
+            variables=variables,
+            imputer_method="bayesian_ridge",
         )
 
         self.assertIn("revenue_final", result_df.columns)
@@ -373,8 +389,10 @@ class TestEstimationWithVAE(unittest.TestCase):
         df = _make_feature_df(days=15, missing_frac=0.3)
         variables = ["revenue"]
 
-        result_df, coverage = run_estimation(
-            df, variables=variables, imputer_method="vae",
+        result_df, _coverage = run_estimation(
+            df,
+            variables=variables,
+            imputer_method="vae",
         )
 
         # Should still produce valid output via fallback
@@ -384,6 +402,7 @@ class TestEstimationWithVAE(unittest.TestCase):
 # ===========================================================================
 # Cache tests
 # ===========================================================================
+
 
 class TestVAEModelCache(unittest.TestCase):
     """Test VAE model caching and reloading."""
@@ -396,9 +415,9 @@ class TestVAEModelCache(unittest.TestCase):
 
     def test_load_cached_model_returns_none_when_no_cache(self):
         """Should return None when no cache directory exists."""
+        import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import load_cached_vae_model
 
-        import operator1.estimation.vae_imputer as vae_mod
         original_dir = vae_mod._VAE_CACHE_DIR
         vae_mod._VAE_CACHE_DIR = "/tmp/nonexistent_vae_cache_xyz"
         try:
@@ -410,9 +429,12 @@ class TestVAEModelCache(unittest.TestCase):
     def test_save_and_load_roundtrip(self):
         """A saved model should be loadable with matching columns."""
         import tempfile
+
         import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import (
-            _build_vae, _save_vae_model, load_cached_vae_model,
+            _build_vae,
+            _save_vae_model,
+            load_cached_vae_model,
         )
 
         original_dir = vae_mod._VAE_CACHE_DIR
@@ -428,7 +450,7 @@ class TestVAEModelCache(unittest.TestCase):
 
             loaded = load_cached_vae_model(expected_columns=columns)
             self.assertIsNotNone(loaded)
-            loaded_model, loaded_means, loaded_stds, loaded_cols = loaded
+            _loaded_model, loaded_means, loaded_stds, loaded_cols = loaded
             np.testing.assert_array_almost_equal(loaded_means, means)
             np.testing.assert_array_almost_equal(loaded_stds, stds)
             self.assertEqual(loaded_cols, columns)
@@ -438,9 +460,12 @@ class TestVAEModelCache(unittest.TestCase):
     def test_load_rejects_column_mismatch(self):
         """Cache should be rejected if columns don't match."""
         import tempfile
+
         import operator1.estimation.vae_imputer as vae_mod
         from operator1.estimation.vae_imputer import (
-            _build_vae, _save_vae_model, load_cached_vae_model,
+            _build_vae,
+            _save_vae_model,
+            load_cached_vae_model,
         )
 
         original_dir = vae_mod._VAE_CACHE_DIR

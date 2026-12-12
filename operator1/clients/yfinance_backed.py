@@ -15,7 +15,6 @@ exclusively by the OHLCV provider layer (ohlcv_provider.py).
 from __future__ import annotations
 
 import logging
-from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -54,9 +53,16 @@ def yf_get_profile(
     except ImportError:
         logger.debug("yfinance not installed; returning skeleton profile")
         return {
-            "name": "", "ticker": ticker, "isin": "", "country": country_code,
-            "sector": "", "industry": "", "exchange": exchange,
-            "currency": currency, "cik": ticker, "market_id": market_id,
+            "name": "",
+            "ticker": ticker,
+            "isin": "",
+            "country": country_code,
+            "sector": "",
+            "industry": "",
+            "exchange": exchange,
+            "currency": currency,
+            "cik": ticker,
+            "market_id": market_id,
         }
 
     yf_ticker = ticker if ticker.endswith(yf_suffix) else f"{ticker}{yf_suffix}"
@@ -78,13 +84,21 @@ def yf_get_profile(
             "website": info.get("website", ""),
         }
         from operator1.clients.canonical_translator import translate_profile
+
         return translate_profile(raw, market_id)
     except Exception as exc:
         logger.debug("yfinance profile failed for %s: %s", yf_ticker, exc)
         return {
-            "name": "", "ticker": ticker, "isin": "", "country": country_code,
-            "sector": "", "industry": "", "exchange": exchange,
-            "currency": currency, "cik": ticker, "market_id": market_id,
+            "name": "",
+            "ticker": ticker,
+            "isin": "",
+            "country": country_code,
+            "sector": "",
+            "industry": "",
+            "exchange": exchange,
+            "currency": currency,
+            "cik": ticker,
+            "market_id": market_id,
         }
 
 
@@ -142,13 +156,15 @@ def yf_get_financials(
         for report_date, row in df.iterrows():
             for concept, value in row.items():
                 if pd.notna(value):
-                    records.append({
-                        "canonical_name": str(concept),
-                        "value": float(value),
-                        "report_date": pd.Timestamp(report_date),
-                        "filing_date": pd.Timestamp(report_date),
-                        "source": "yfinance",
-                    })
+                    records.append(
+                        {
+                            "canonical_name": str(concept),
+                            "value": float(value),
+                            "report_date": pd.Timestamp(report_date),
+                            "filing_date": pd.Timestamp(report_date),
+                            "source": "yfinance",
+                        }
+                    )
 
         if not records:
             return pd.DataFrame()
@@ -158,6 +174,7 @@ def yf_get_financials(
         # Translate through canonical translator
         try:
             from operator1.clients.canonical_translator import translate_financials
+
             return translate_financials(long, market_id, statement_type)
         except Exception:
             return long
@@ -208,16 +225,18 @@ def yf_search(
         info = t.info or {}
         name = info.get("longName", info.get("shortName", ""))
         if name:
-            return [{
-                "ticker": query.upper().replace(yf_suffix, ""),
-                "name": name,
-                "cik": query.upper(),
-                "exchange": info.get("exchange", exchange),
-                "country": country_code,
-                "sector": info.get("sector", ""),
-                "industry": info.get("industry", ""),
-                "market_id": market_id,
-            }]
+            return [
+                {
+                    "ticker": query.upper().replace(yf_suffix, ""),
+                    "name": name,
+                    "cik": query.upper(),
+                    "exchange": info.get("exchange", exchange),
+                    "country": country_code,
+                    "sector": info.get("sector", ""),
+                    "industry": info.get("industry", ""),
+                    "market_id": market_id,
+                }
+            ]
     except Exception:
         pass
 

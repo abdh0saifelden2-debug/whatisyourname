@@ -31,10 +31,9 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
-import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +164,7 @@ class ConformalCalibrator:
 
         # Trim to window
         if len(scores) > self._max_window:
-            self._scores[variable] = scores[-self._max_window:]
+            self._scores[variable] = scores[-self._max_window :]
 
     # Backward-compatible alias used by older main.py callers
     update = add_residual
@@ -203,7 +202,7 @@ class ConformalCalibrator:
 
         # Cap window size
         if len(self._scores[variable]) > self._max_window:
-            self._scores[variable] = self._scores[variable][-self._max_window:]
+            self._scores[variable] = self._scores[variable][-self._max_window :]
 
     def update_adaptive(
         self,
@@ -415,15 +414,19 @@ def build_conformal_result(
     # widen intervals proportionally to cross-regime volatility ratio.
     # This captures "we might switch regimes" uncertainty.
     regime_widen_factor = 1.0
-    if (regime_transition_prob is not None
-            and regime_vol_ratio is not None
-            and regime_transition_prob > 0.3):
+    if (
+        regime_transition_prob is not None
+        and regime_vol_ratio is not None
+        and regime_transition_prob > 0.3
+    ):
         # Linear interpolation: at 30% -> 1.0x, at 70% -> full vol_ratio
         blend = min(1.0, (regime_transition_prob - 0.3) / 0.4)
         regime_widen_factor = 1.0 + blend * (min(regime_vol_ratio, 3.0) - 1.0)
         logger.debug(
             "Conformal regime widening: trans_prob=%.2f, vol_ratio=%.2f, factor=%.2f",
-            regime_transition_prob, regime_vol_ratio, regime_widen_factor,
+            regime_transition_prob,
+            regime_vol_ratio,
+            regime_widen_factor,
         )
 
     # Event calendar widening: predictions near FOMC meetings or earnings
@@ -433,7 +436,8 @@ def build_conformal_result(
         event_widen_factor = 1.0 + min(float(event_uncertainty_premium), 0.5)
         logger.debug(
             "Conformal event widening: premium=%.3f, factor=%.3f",
-            event_uncertainty_premium, event_widen_factor,
+            event_uncertainty_premium,
+            event_widen_factor,
         )
 
     # Geographic concentration widening: companies with high geo_hhi
@@ -443,7 +447,8 @@ def build_conformal_result(
         geo_widen_factor = 1.0 + (float(geo_concentration_hhi) - 0.5) * 0.3
         logger.debug(
             "Conformal geo widening: HHI=%.3f, factor=%.3f",
-            geo_concentration_hhi, geo_widen_factor,
+            geo_concentration_hhi,
+            geo_widen_factor,
         )
 
     # Combined widening factor
@@ -478,7 +483,7 @@ def build_conformal_result(
     # intervals can explode (e.g. -$60 to $559 for a $250 stock = 107%
     # width). Cap at MAX_CI_WIDTH_PCT of the point forecast.
     _MAX_CI_WIDTH_PCT = {1: 0.25, 5: 0.35, 21: 0.40, 63: 0.50, 252: 0.60}
-    for var, horizon_dict in result.intervals.items():
+    for horizon_dict in result.intervals.values():
         if not isinstance(horizon_dict, dict):
             continue
         for h_label, interval in horizon_dict.items():
@@ -498,13 +503,15 @@ def build_conformal_result(
                 _lo = interval.get("lower")
                 _hi = interval.get("upper")
             elif hasattr(interval, "point_forecast"):
-                _pf = getattr(interval, "point_forecast", None) or getattr(interval, "forecast", None)
+                _pf = getattr(interval, "point_forecast", None) or getattr(
+                    interval, "forecast", None
+                )
                 _lo = getattr(interval, "lower", None)
                 _hi = getattr(interval, "upper", None)
             if _pf is not None and _lo is not None and _hi is not None and abs(_pf) > 0:
                 _width = abs(_hi - _lo)
                 _max_width = abs(_pf) * _cap
-                if _width > _max_width and _max_width > 0:
+                if _width > _max_width > 0:
                     _center = _pf
                     _half = _max_width / 2.0
                     if isinstance(interval, dict):
@@ -517,9 +524,7 @@ def build_conformal_result(
                         if hasattr(interval, "upper"):
                             interval.upper = _center + _half
 
-    result.calibration_scores_count = sum(
-        len(s) for s in calibrator._scores.values()
-    )
+    result.calibration_scores_count = sum(len(s) for s in calibrator._scores.values())
 
     logger.info(
         "Conformal intervals computed: %d variables, %d horizons, "
@@ -585,8 +590,8 @@ class AdaptiveConformalCalibrator:
 
         # Keep only the rolling window
         if len(self._residuals) > self._window_size:
-            self._residuals = self._residuals[-self._window_size:]
-            self._recent_hits = self._recent_hits[-self._window_size:]
+            self._residuals = self._residuals[-self._window_size :]
+            self._recent_hits = self._recent_hits[-self._window_size :]
 
         # Adapt coverage based on recent empirical performance
         if len(self._recent_hits) >= 20:
@@ -594,12 +599,14 @@ class AdaptiveConformalCalibrator:
             if empirical_coverage < self._target_coverage - 0.05:
                 # Under-covering: widen intervals
                 self._effective_coverage = min(
-                    0.99, self._effective_coverage + self._adaptation_rate,
+                    0.99,
+                    self._effective_coverage + self._adaptation_rate,
                 )
             elif empirical_coverage > self._target_coverage + 0.05:
                 # Over-covering: tighten intervals
                 self._effective_coverage = max(
-                    0.5, self._effective_coverage - self._adaptation_rate * 0.5,
+                    0.5,
+                    self._effective_coverage - self._adaptation_rate * 0.5,
                 )
 
     def get_interval_width(self, horizon_days: int = 1) -> float:
@@ -681,7 +688,7 @@ class ConformalPIDCalibrator:
 
     # Hierarchical Mondrian fallback tree:
     # rare modes fall back to their parent group, then to global.
-    _MODE_HIERARCHY: dict[str, str] = {
+    _MODE_HIERARCHY: ClassVar[dict[str, str]] = {
         "both_unprotected": "crisis",
         "both_protected": "crisis",
         "country_exposed": "crisis",
@@ -704,6 +711,7 @@ class ConformalPIDCalibrator:
         if target_coverage is None:
             try:
                 from operator1.scoring_weights import get_weight
+
                 target_coverage = float(get_weight("conformal.target_coverage", 0.90))
             except Exception:
                 target_coverage = 0.90
@@ -779,7 +787,7 @@ class ConformalPIDCalibrator:
             self._scores[key] = []
         self._scores[key].append(score)
         if len(self._scores[key]) > self._max_window:
-            self._scores[key] = self._scores[key][-self._max_window:]
+            self._scores[key] = self._scores[key][-self._max_window :]
 
         # Also add to "crisis" parent bucket if applicable
         parent = self._MODE_HIERARCHY.get(mode)
@@ -789,7 +797,7 @@ class ConformalPIDCalibrator:
                 self._scores[pkey] = []
             self._scores[pkey].append(score)
             if len(self._scores[pkey]) > self._max_window:
-                self._scores[pkey] = self._scores[pkey][-self._max_window:]
+                self._scores[pkey] = self._scores[pkey][-self._max_window :]
 
         # Always add to global bucket
         gkey = self._bucket_key(variable, "_global")
@@ -797,7 +805,7 @@ class ConformalPIDCalibrator:
             self._scores[gkey] = []
         self._scores[gkey].append(score)
         if len(self._scores[gkey]) > self._max_window:
-            self._scores[gkey] = self._scores[gkey][-self._max_window:]
+            self._scores[gkey] = self._scores[gkey][-self._max_window :]
 
     def pid_update(self, variable: str, was_covered: bool) -> None:
         """PID update of the effective alpha based on coverage outcome.
@@ -825,11 +833,7 @@ class ConformalPIDCalibrator:
         derivative = err - self._prev_error[variable]
         self._prev_error[variable] = err
 
-        adjustment = (
-            self._kp * err
-            + self._ki * self._integral[variable]
-            + self._kd * derivative
-        )
+        adjustment = self._kp * err + self._ki * self._integral[variable] + self._kd * derivative
 
         self._alpha_t[variable] += adjustment
         # Clamp alpha to [0.01, 0.50]
@@ -970,7 +974,8 @@ class QuantileRegressionCalibrator:
         if len(residuals) < self._min_samples:
             logger.debug(
                 "QRF: insufficient residuals (%d < %d), skipping",
-                len(residuals), self._min_samples,
+                len(residuals),
+                self._min_samples,
             )
             return False
 
@@ -1017,7 +1022,10 @@ class QuantileRegressionCalibrator:
             self._fitted = True
             logger.info(
                 "QRF calibrator fitted: %d residuals, %d features, Q=[%.2f, %.2f]",
-                len(residuals), X.shape[1], self._lower_q, self._upper_q,
+                len(residuals),
+                X.shape[1],
+                self._lower_q,
+                self._upper_q,
             )
             return True
 
@@ -1049,10 +1057,7 @@ class QuantileRegressionCalibrator:
             spread = abs(point_forecast) * 0.10
             return point_forecast - spread, point_forecast + spread
 
-        if features is not None:
-            X = np.asarray(features).reshape(1, -1)
-        else:
-            X = np.zeros((1, 1))
+        X = np.asarray(features).reshape(1, -1) if features is not None else np.zeros((1, 1))
 
         try:
             lower_residual = float(self._model_lower.predict(X)[0])

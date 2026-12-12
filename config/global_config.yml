@@ -64,4 +64,22 @@ forecasting:
   - fcf_yield
 frequency_pipeline:
   mode: parallel
+
+# Confidence-interval width cap.
+#
+# The cap is a SAFETY NET against multiplicative blow-up (copula x IV x ATH x
+# distributional all multiply), not a definition of the interval. It must scale
+# with the variable's own dispersion.
+#
+# Historical bug: the cap was `abs(point) * 0.50`, a fixed fraction of the point
+# forecast. For ratio-type variables the cap bound every time, so every interval
+# became exactly `point +/- 0.5*|point|` and all widening information (survival,
+# BMA, IV) was destroyed. `cap_mode: dispersion` replaces it.
+#
+#   dispersion -- 6 sigma of the variable's own recent daily change (default)
+#   off        -- no cap at all (interval width is reported as computed)
+uncertainty_bands:
+  cap_mode: dispersion
+  cap_sigma_multiple: 6.0
+
 log_level: INFO

@@ -134,7 +134,7 @@ def _collect_peer_latest(
 ) -> list[float]:
     """Collect the latest non-NaN value of a metric from all peer caches."""
     values: list[float] = []
-    for _isin, peer_cache in linked_caches.items():
+    for peer_cache in linked_caches.values():
         if metric not in peer_cache.columns:
             continue
         series = peer_cache[metric].dropna()
@@ -247,7 +247,7 @@ def _detect_recent_deterioration(
         return False
 
     recent = series.iloc[-lookback_days:]
-    prior = series.iloc[-lookback_days * 2:-lookback_days]
+    prior = series.iloc[-lookback_days * 2 : -lookback_days]
 
     recent_mean = recent.mean()
     prior_mean = prior.mean()
@@ -447,10 +447,12 @@ def _hmm_crossover_threshold(
             return None
 
         # Compute per-regime statistics for this metric
-        aligned = pd.DataFrame({
-            "metric": series,
-            "regime": regime_labels,
-        }).dropna()
+        aligned = pd.DataFrame(
+            {
+                "metric": series,
+                "regime": regime_labels,
+            }
+        ).dropna()
 
         if len(aligned) < 10:
             return None
@@ -531,7 +533,7 @@ def _collect_vanity_peer_metric(
     col = col_map.get(metric_name, metric_name)
     values: list[float] = []
 
-    for _isin, peer_cache in linked_caches.items():
+    for peer_cache in linked_caches.values():
         if col not in peer_cache.columns:
             continue
         revenue_col = "revenue"
@@ -759,8 +761,7 @@ def compute_adaptive_thresholds(
         else:
             # Jenks failed (too few data); use expanding percentile
             percentile_breaks = [
-                float(np.nanpercentile(all_scores, p))
-                for p in [20, 35, 50, 65, 80]
+                float(np.nanpercentile(all_scores, p)) for p in [20, 35, 50, 65, 80]
             ]
             if all(not math.isnan(b) for b in percentile_breaks):
                 result.fh_label_breaks = [round(b, 2) for b in percentile_breaks]

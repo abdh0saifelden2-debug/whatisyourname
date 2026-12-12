@@ -81,25 +81,30 @@ def run_2_seq_annual(state: "PipelineState") -> None:
     logger.info("Stage 2.S.A: Annual pipeline (sequential)")
     _run_freq_sequential(state, "A", prior_context_freq=None)
 
+
 def run_2_seq_quarterly(state: "PipelineState") -> None:
     """2.S.Q: Run Quarterly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.Q: Quarterly pipeline (sequential)")
     _run_freq_sequential(state, "Q", prior_context_freq="A")
+
 
 def run_2_seq_semiannual(state: "PipelineState") -> None:
     """2.S.S: Run Semi-annual frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.S: Semi-annual pipeline (sequential)")
     _run_freq_sequential(state, "S", prior_context_freq="Q")
 
+
 def run_2_seq_monthly(state: "PipelineState") -> None:
     """2.S.M: Run Monthly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.M: Monthly pipeline (sequential)")
     _run_freq_sequential(state, "M", prior_context_freq="Q")
 
+
 def run_2_seq_weekly(state: "PipelineState") -> None:
     """2.S.W: Run Weekly frequency pipeline (sequential mode)."""
     logger.info("Stage 2.S.W: Weekly pipeline (sequential)")
     _run_freq_sequential(state, "W", prior_context_freq="Q")
+
 
 def run_2_seq_daily(state: "PipelineState") -> None:
     """2.S.D: Run Daily frequency pipeline (sequential mode)."""
@@ -127,6 +132,7 @@ def build_freq_substages() -> list[tuple[str, callable]]:
     """
     try:
         from operator1.config_loader import get_global_config
+
         cfg = get_global_config().get("frequency_pipeline", {})
     except Exception:
         cfg = {}
@@ -219,13 +225,13 @@ frequency_pipeline:
 **After line 49** (after the `2.F` entry), add:
 
 ```python
-    # Sequential mode alternatives (used when frequency_pipeline.mode = "sequential")
-    ("2.S.A", "Freq Pipeline: Annual (sequential mode)"),
-    ("2.S.Q", "Freq Pipeline: Quarterly (sequential mode)"),
-    ("2.S.S", "Freq Pipeline: Semi-annual (sequential mode)"),
-    ("2.S.M", "Freq Pipeline: Monthly (sequential mode)"),
-    ("2.S.W", "Freq Pipeline: Weekly (sequential mode)"),
-    ("2.S.D", "Freq Pipeline: Daily (sequential mode)"),
+# Sequential mode alternatives (used when frequency_pipeline.mode = "sequential")
+(("2.S.A", "Freq Pipeline: Annual (sequential mode)"),)
+(("2.S.Q", "Freq Pipeline: Quarterly (sequential mode)"),)
+(("2.S.S", "Freq Pipeline: Semi-annual (sequential mode)"),)
+(("2.S.M", "Freq Pipeline: Monthly (sequential mode)"),)
+(("2.S.W", "Freq Pipeline: Weekly (sequential mode)"),)
+(("2.S.D", "Freq Pipeline: Daily (sequential mode)"),)
 ```
 
 **Note:** Both parallel AND sequential IDs are listed. The backtest compiler passes each ID to the stage runner, which has only the active mode's sub-stages in its registry. Unknown IDs produce a warning and are skipped -- this is the intended behavior.

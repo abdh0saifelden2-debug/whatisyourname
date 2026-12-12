@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 
-import numpy as np
 import pandas as pd
 
 from operator1.constants import EPSILON
@@ -54,6 +53,7 @@ def compute_behavioral_signals(cache: pd.DataFrame) -> pd.DataFrame:
     # ------------------------------------------------------------------
     if close is not None and close.notna().sum() > 30:
         from operator1.freq_constants import get_periods_per_year
+
         _ppy = get_periods_per_year()
         high_252 = close.rolling(_ppy, min_periods=min(20, _ppy)).max()
         low_252 = close.rolling(_ppy, min_periods=min(20, _ppy)).min()
@@ -68,11 +68,10 @@ def compute_behavioral_signals(cache: pd.DataFrame) -> pd.DataFrame:
     # ------------------------------------------------------------------
     ret = result.get("return_1d")
     inst_flow = result.get("inst_flow_momentum")
-    if ret is not None and inst_flow is not None:
-        if ret.notna().sum() > 70 and inst_flow.notna().sum() > 10:
-            result["disposition_effect_proxy"] = ret.rolling(
-                63, min_periods=30
-            ).corr(inst_flow)
+    if (ret is not None and inst_flow is not None) and (
+        ret.notna().sum() > 70 and inst_flow.notna().sum() > 10
+    ):
+        result["disposition_effect_proxy"] = ret.rolling(63, min_periods=30).corr(inst_flow)
 
     # ------------------------------------------------------------------
     # 4. Attention spike (Barber & Odean 2008)

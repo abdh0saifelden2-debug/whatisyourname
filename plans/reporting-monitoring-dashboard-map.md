@@ -1,12 +1,21 @@
 # Reporting, Monitoring & Dashboard Map (2026-05-09)
 
+**Measured size (2026-12-03):** report generation **6 modules, 8,660 lines**;
+monitoring **10 modules, 6,600 lines**; dashboard **1 module, 3,315 lines**.
+Counts below were regenerated from disk on that date.
+
 **Changes since 2026-04-17:**
 - Report generator now renders Beyond Bands scenario decomposition, ensemble distress, CVaR composite, DuPont decomposition, Kelly sizing, cross-frequency momentum sections.
 - HF sub-stage 7.5 split into 7.5.1-7.5.4 for finer timeout control.
 - Per-sub-stage data snapshots added to Stage Runner for inspection.
 - Signal IC computation vectorized (270s -> 1s, 287x speedup).
-
-Complete map of all modules in the output/presentation layer: report generation (4 modules, ~6,850 lines), monitoring (3 modules, ~3,100 lines), and dashboard (1 module, ~1,850 lines). Covers inputs, outputs, wiring status, and current state.
+- **Prediction ledger restored (2026-12-03):** `monitoring/prediction_ledger.py` and
+  `monitoring/score_runs.py` were reconstructed after their source was lost, leaving
+  only orphaned `.pyc` files. The ledger is append-only and additive — nothing in the
+  pipeline reads it — and gives the project its first cross-run accuracy measurement
+  (MAE, empirical band coverage, directional hit-rate, stratified by horizon, model
+  and real-observation count). `score_runs` is run out-of-band:
+  `python -m operator1.monitoring.score_runs`.
 
 ---
 
@@ -452,5 +461,5 @@ The NiceGUI desktop dashboard provides a visual interface for running analyses, 
 |-------|---------|-------|-------------|
 | Report Generation | 4 | ~6,850 | Markdown (3 tiers), PDF (pandoc + fpdf2), charts (matplotlib + mplfinance), interactive HTML (plotly), tearsheet (quantstats) |
 | Monitoring | 6 | ~5,600 | Health JSON, history JSONL, 6 probe levels, 11 probe types, OHLCV probes, latency trending, model diagnostics, parallel execution, run control, file-based run telemetry |
-| Dashboard | 1 | ~3,100 | NiceGUI desktop app, 7 pages, ECharts, Proton.me Monokai theme, command palette, detached pipeline monitor |
+| Dashboard | 1 | 3,315 | NiceGUI desktop app, 7 pages, ECharts, Proton.me Monokai theme, command palette, detached pipeline monitor |
 | **Total** | **8** | **~11,800** | |

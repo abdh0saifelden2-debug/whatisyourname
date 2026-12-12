@@ -14,7 +14,6 @@ import inspect
 import json
 import logging
 import os
-import pkgutil
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any
@@ -43,11 +42,7 @@ def _discover_result_classes() -> list[tuple[str, type]]:
             except Exception:
                 continue
             for name, obj in inspect.getmembers(mod, inspect.isclass):
-                if (
-                    name.endswith("Result")
-                    and is_dataclass(obj)
-                    and obj.__module__ == mod.__name__
-                ):
+                if name.endswith("Result") and is_dataclass(obj) and obj.__module__ == mod.__name__:
                     result_classes.append((f"{mod_name}.{name}", obj))
     return result_classes
 
@@ -126,9 +121,8 @@ class TestResultSerialization:
                 except Exception as exc:
                     failures.append(f"{name}.{method_name}: {exc}")
         if tested > 0:
-            assert len(failures) == 0, (
-                f"{len(failures)} serialization failures:\n"
-                + "\n".join(failures[:10])
+            assert len(failures) == 0, f"{len(failures)} serialization failures:\n" + "\n".join(
+                failures[:10]
             )
 
     def test_serialization_method_coverage(self, result_classes):
@@ -136,16 +130,15 @@ class TestResultSerialization:
         with_methods = 0
         without_methods = []
         for name, cls in result_classes:
-            has_method = any(
-                hasattr(cls, m) for m in ("to_dict", "to_profile_dict")
-            )
+            has_method = any(hasattr(cls, m) for m in ("to_dict", "to_profile_dict"))
             if has_method:
                 with_methods += 1
             else:
                 without_methods.append(name)
         logger.info(
             "Result serialization coverage: %d/%d have to_dict/to_profile_dict",
-            with_methods, len(result_classes),
+            with_methods,
+            len(result_classes),
         )
         # At least 30% should have serialization methods
         coverage = with_methods / max(len(result_classes), 1)

@@ -49,23 +49,33 @@ These 4 consumption points properly differentiate by group:
 **main.py line 1851:**
 ```python
 # BEFORE:
-competitor_caches=linked_caches if linked_caches else None,
+competitor_caches = (linked_caches if linked_caches else None,)
 
 # AFTER:
-competitor_caches={eid: linked_caches[eid]
-                   for eid in _entity_groups.get("competitors", [])
-                   if eid in linked_caches} or None,
+competitor_caches = (
+    {
+        eid: linked_caches[eid]
+        for eid in _entity_groups.get("competitors", [])
+        if eid in linked_caches
+    }
+    or None,
+)
 ```
 
 **backtest_runner.py line 1008:**
 ```python
 # BEFORE:
-competitor_caches=state.linked_caches or None,
+competitor_caches = (state.linked_caches or None,)
 
 # AFTER:
-competitor_caches={eid: state.linked_caches[eid]
-                   for eid in _entity_groups.get("competitors", [])
-                   if eid in (state.linked_caches or {})} or None,
+competitor_caches = (
+    {
+        eid: state.linked_caches[eid]
+        for eid in _entity_groups.get("competitors", [])
+        if eid in (state.linked_caches or {})
+    }
+    or None,
+)
 ```
 
 ### Fix 2: Peer Ranking -- competitors only
@@ -76,15 +86,17 @@ competitor_caches={eid: state.linked_caches[eid]
 ```python
 # BEFORE:
 cache, _pr_result = compute_peer_ranking(
-    cache, linked_caches=linked_caches,
+    cache,
+    linked_caches=linked_caches,
 )
 
 # AFTER:
-_peer_caches = {eid: linked_caches[eid]
-                for eid in _entity_groups.get("competitors", [])
-                if eid in linked_caches}
+_peer_caches = {
+    eid: linked_caches[eid] for eid in _entity_groups.get("competitors", []) if eid in linked_caches
+}
 cache, _pr_result = compute_peer_ranking(
-    cache, linked_caches=_peer_caches if _peer_caches else linked_caches,
+    cache,
+    linked_caches=_peer_caches if _peer_caches else linked_caches,
 )
 ```
 
@@ -96,11 +108,14 @@ Note: Falls back to full linked_caches if no competitors found -- preserves exis
 cache, pr = compute_peer_ranking(cache, linked_caches=state.linked_caches)
 
 # AFTER:
-_peer_caches = {eid: state.linked_caches[eid]
-                for eid in _entity_groups.get("competitors", [])
-                if eid in state.linked_caches}
+_peer_caches = {
+    eid: state.linked_caches[eid]
+    for eid in _entity_groups.get("competitors", [])
+    if eid in state.linked_caches
+}
 cache, pr = compute_peer_ranking(
-    cache, linked_caches=_peer_caches if _peer_caches else state.linked_caches,
+    cache,
+    linked_caches=_peer_caches if _peer_caches else state.linked_caches,
 )
 ```
 
@@ -111,23 +126,33 @@ cache, pr = compute_peer_ranking(
 **main.py line 2348:**
 ```python
 # BEFORE:
-linked_caches=linked_caches if linked_caches else None,
+linked_caches = (linked_caches if linked_caches else None,)
 
 # AFTER:
-linked_caches={eid: linked_caches[eid]
-               for eid in _entity_groups.get("competitors", [])
-               if eid in linked_caches} or None,
+linked_caches = (
+    {
+        eid: linked_caches[eid]
+        for eid in _entity_groups.get("competitors", [])
+        if eid in linked_caches
+    }
+    or None,
+)
 ```
 
 **backtest_runner.py line 1107:**
 ```python
 # BEFORE:
-cache, linked_caches=state.linked_caches or None,
+cache, linked_caches = (state.linked_caches or None,)
 
 # AFTER:
-linked_caches={eid: state.linked_caches[eid]
-               for eid in _entity_groups.get("competitors", [])
-               if eid in (state.linked_caches or {})} or None,
+linked_caches = (
+    {
+        eid: state.linked_caches[eid]
+        for eid in _entity_groups.get("competitors", [])
+        if eid in (state.linked_caches or {})
+    }
+    or None,
+)
 ```
 
 ### Fix 4: DTW Analogs -- competitors only
@@ -137,20 +162,24 @@ linked_caches={eid: state.linked_caches[eid]
 **operator1/stages/stage6_ensemble.py line 242:**
 ```python
 # BEFORE:
-linked_caches=state.linked_caches if state.linked_caches else None,
+linked_caches = (state.linked_caches if state.linked_caches else None,)
 
 # AFTER:
 _competitor_ids = set()
 if state.relationships:
     for ent in state.relationships.get("competitors", []):
-        eid = ent.get("isin", "") or ent.get("ticker", "") if isinstance(ent, dict) else getattr(ent, "isin", "") or getattr(ent, "ticker", "")
+        eid = (
+            ent.get("isin", "") or ent.get("ticker", "")
+            if isinstance(ent, dict)
+            else getattr(ent, "isin", "") or getattr(ent, "ticker", "")
+        )
         if eid:
             _competitor_ids.add(eid)
-_dtw_caches = {eid: state.linked_caches[eid]
-               for eid in _competitor_ids
-               if eid in (state.linked_caches or {})} or None
+_dtw_caches = {
+    eid: state.linked_caches[eid] for eid in _competitor_ids if eid in (state.linked_caches or {})
+} or None
 ...
-linked_caches=_dtw_caches,
+linked_caches = (_dtw_caches,)
 ```
 
 Note: This one is in stage6_ensemble.py, not main.py/backtest_runner.py. The stage module doesn't have `_entity_groups` dict, so it must build competitor IDs from `state.relationships`.
@@ -180,12 +209,14 @@ def get_group_caches(self, group: str) -> dict[str, pd.DataFrame]:
 
 Then all call sites simplify to:
 ```python
-competitor_caches=state.get_group_caches("competitors") or None
+competitor_caches = state.get_group_caches("competitors") or None
 ```
 
 For main.py which uses local variables instead of PipelineState:
 ```python
-_competitor_caches = {eid: linked_caches[eid] for eid in _entity_groups.get("competitors", []) if eid in linked_caches}
+_competitor_caches = {
+    eid: linked_caches[eid] for eid in _entity_groups.get("competitors", []) if eid in linked_caches
+}
 ```
 
 ## Data Flow Diagram

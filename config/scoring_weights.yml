@@ -50,11 +50,37 @@ financial_health:
   beneish_threshold: -2.22
   pe_cap_method: consensus
   ev_cap_method: consensus
+news_sentiment:
+  # Article count at which a day's sentiment is fully evidenced.
+  # Below this the `sentiment_confidence` column scales down linearly;
+  # at and above it, confidence is 1.0. Five is the default: one article
+  # is weak evidence and the marginal value of the 6th over the 5th is
+  # small. Editable here so it can be tuned without a code change.
+  confidence_full_at: 5
+  # Keyword hits at which a policy-risk score saturates to 1.0. Default 3
+  # reproduces the value the previous expression produced implicitly
+  # (60 taxonomy keywords x 0.05). Pinned here so editing the taxonomy no
+  # longer rescales every score.
+  policy_risk_saturate_at: 3
 conflict_weights:
   event_score: 0.4
   fatality_score: 0.2
   flag_score: 0.25
   news_score: 0.15
+  # Aggregation exponent for the weighted power mean that combines the four
+  # components above: (sum w_i x_i^p)^(1/p). p = 1 is the arithmetic mean (the
+  # old behaviour); p < 1 is non-compensatory, so one severe dimension is not
+  # diluted by three quiet ones. p -> 0 approaches the geometric mean used by
+  # comparable indices. Below 1.0 by choice; the knee is tunable here.
+  power: 0.5
+  # Half-intensity point of the fatality curve x/(x+k): at k deaths the term
+  # is 0.5. Replaces the old log10 curve that saturated (reached 1.0) at
+  # 10,000 deaths, making 50k and 500k indistinguishable.
+  fatality_saturate_at: 500
+  # Strength of the GDELT average-tone modulation on the news term, a bounded
+  # multiplier in [1 - t, 1 + t]. Folded into `news_score` rather than added as
+  # a fifth weighted component, so the four weights above keep their meaning.
+  tone_influence: 0.35
 fuzzy_protection:
   strategic_sectors:
   - defense
@@ -265,14 +291,6 @@ uss_model_switching:
     tree_max_depth: 3
 
 # --- Gap 1: Options-derived signals ---
-options_signals:
-  put_call_ratio_weight: 0.20
-  risk_reversal_weight: 0.20
-  iv_skew_weight: 0.15
-  vix_term_structure_weight: 0.15
-  skew_index_weight: 0.15
-  variance_risk_premium_weight: 0.15
-
 # --- Gap 2: Geographic supply chain risk ---
 geographic_metrics:
   geo_hhi_threshold: 0.5
@@ -283,20 +301,7 @@ geographic_metrics:
   geo_concentration_weight: 0.3
 
 # --- Gap 3: Cross-asset sector rotation ---
-cross_asset_signals:
-  sector_rs_weight: 0.25
-  sector_dispersion_weight: 0.20
-  yield_curve_weight: 0.20
-  usd_momentum_weight: 0.15
-  cross_asset_stress_weight: 0.20
-
 # --- Gap 4: Event calendar ---
-event_calendar:
-  fomc_proximity_days: 5
-  earnings_proximity_days: 10
-  uncertainty_premium_max: 0.15
-  event_density_window_days: 30
-
 # --- Gap 5: DCF calibration (hedge fund engine) ---
 dcf_calibration:
   wacc_mean: 0.09
@@ -378,6 +383,13 @@ options_signals:
   near_term_dte_max: 60
   iv_window: 30
 
+  # Weights for the five options-derived signals.
+  put_call_ratio_weight: 0.20
+  risk_reversal_weight: 0.20
+  iv_skew_weight: 0.15
+  vix_term_structure_weight: 0.15
+  skew_index_weight: 0.15
+  variance_risk_premium_weight: 0.15
 # --- Cross-asset signals ---
 cross_asset_signals:
   momentum_window: 21
@@ -386,6 +398,11 @@ cross_asset_signals:
   stress_gold_weight: 0.25
   stress_usd_weight: 0.2
 
+  sector_rs_weight: 0.25
+  sector_dispersion_weight: 0.20
+  yield_curve_weight: 0.20
+  usd_momentum_weight: 0.15
+  cross_asset_stress_weight: 0.20
 # --- Event calendar ---
 event_calendar:
   uncertainty_decay_rate: 0.1
@@ -393,6 +410,10 @@ event_calendar:
   fomc_impact_days: 3
   earnings_impact_days: 5
 
+  fomc_proximity_days: 5
+  earnings_proximity_days: 10
+  uncertainty_premium_max: 0.15
+  event_density_window_days: 30
 # --- Jump-diffusion Monte Carlo ---
 jump_diffusion:
   min_lambda: 0.0                  # Floor for jump intensity (annualized)

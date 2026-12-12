@@ -57,6 +57,7 @@ _all_linked = _all_linked[:_MAX_LINKED_ENTITIES]
 
 # AFTER (per-group cap):
 from operator1.config_loader import get_global_config
+
 _fetch_caps = get_global_config().get("entity_fetch_caps", {})
 _default_cap = _fetch_caps.get("_default", 2)
 
@@ -80,18 +81,25 @@ for group_name, group_entities in relationships.items():
                     _ent_market_id = ent.market_id
                 elif isinstance(ent, dict):
                     _ent_market_id = ent.get("market_id", "")
-                _all_linked.append({
-                    "id": ent_id,
-                    "name": getattr(ent, "name", "") if hasattr(ent, "name") else ent.get("name", ""),
-                    "group": group_name,
-                    "market_id": _ent_market_id,
-                })
+                _all_linked.append(
+                    {
+                        "id": ent_id,
+                        "name": getattr(ent, "name", "")
+                        if hasattr(ent, "name")
+                        else ent.get("name", ""),
+                        "group": group_name,
+                        "market_id": _ent_market_id,
+                    }
+                )
                 group_ids.append(ent_id)
     _entity_groups[group_name] = group_ids
 
-logger.info("Entity fetch: %d entities across %d groups (caps: %s)",
-            len(_all_linked), len(_entity_groups),
-            {g: len(ids) for g, ids in _entity_groups.items() if ids})
+logger.info(
+    "Entity fetch: %d entities across %d groups (caps: %s)",
+    len(_all_linked),
+    len(_entity_groups),
+    {g: len(ids) for g, ids in _entity_groups.items() if ids},
+)
 ```
 
 ### Same change in backtest_runner.py

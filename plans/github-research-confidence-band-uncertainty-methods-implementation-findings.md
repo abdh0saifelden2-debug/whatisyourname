@@ -162,6 +162,7 @@ Actually, scipy doesn't have a direct Hodges-Lehmann function. But the implement
 import numpy as np
 from itertools import combinations
 
+
 def hodges_lehmann(forecasts):
     """Median of all pairwise means -- robust location estimator."""
     pairs = list(combinations(forecasts, 2))
@@ -229,3 +230,157 @@ Based on the research, here's the updated priority:
 The most impactful finding is that **MAPIE is already installed** (`mapie>=1.3.0` in requirements) but completely unused. It was designed specifically for the time-series conformal prediction problem we're solving with 829 lines of custom code. Its `MapieTimeSeriesRegressor` with EnbPI handles re-centering, anti-windup, and adaptive coverage automatically.
 
 The second most impactful finding is that the `uncertainty-toolbox` (1,991 stars) can validate our intervals post-construction. Had we been computing PICP (Prediction Interval Coverage Probability) during the forward pass, we would have caught the $0.45 half-width problem before it reached production.
+
+---
+
+# Follow-up research (2026-12-07): the exchangeability problem, and what blocks us
+
+Extended during the Kaggle/lint work, after the live pipeline was run end to end.
+Two findings change the priority order above.
+
+## F1. The theory premise: our data is NOT exchangeable, and MAPIE assumes it is
+
+MAPIE's guarantee is stated plainly in its own docs:
+
+> "The resulting guarantees require the conformalization observations and future
+> observations to be **exchangeable**." (mapie.readthedocs.io, Conformal
+> Prediction — Theory)
+
+Financial time series violate that: volatility clusters, regimes persist, and
+the ordering carries information. Our data is a single path, not an i.i.d.
+sample. So a naive `MapieTimeSeriesRegressor` swap would produce intervals whose
+**marginal coverage is still only nominal** — the guarantee would be claimed but
+not held.
+
+**This is why MAPIE's own time-series class exists.** `mapie.regression.
+time_series_regression` ships `TimeSeriesRegressor` (verified present in our
+installed 1.3.0). That is the class the earlier notes meant; the older name
+`MapieTimeSeriesRegressor` is gone. Any integration must use the time-series
+class, never `MapieRegressor`.
+
+## F2. EnbPI is the established answer to F1
+
+- Xu & Xie, *Conformal prediction for time series* — arXiv:2010.09107 (v15,
+  2023). ICML 2021 version: *Conformal prediction interval for dynamic
+  time-series*. Reference code: `hamrel-cxu/EnbPI`.
+- Key claim, quoted: EnbPI "**does not require data exchangeability**".
+- Method: wrap a bootstrap ensemble; accumulate residuals online; avoid
+  retraining by reusing the ensemble, so intervals can be produced sequentially.
+- Later work by the same group (Xu et al. 2023, *Sequential Predictive Conformal
+  Inference*) makes the residual re-estimation time-adaptive.
+
+**Why this matters for us:** we already maintain exactly the right object — the
+forward-pass residual stream fed into `conformal.py`. EnbPI is the published,
+correct way to turn that stream into intervals without pretending the series is
+exchangeable. Our hand-rolled PID calibrator approximates this, but the
+guarantee it can claim is weaker than EnbPI's.
+
+## F3. We cannot evaluate ANY of this yet: zero scored predictions
+
+`cache/prediction_metrics.json` (generated 2026-12-06) reports:
+
+```
+n_scored: 0
+overall: {coverage: nan, coverage_n: 0, mean_width: nan, ...}
+by_horizon: {}
+size_stratified_coverage: {}
+```
+
+The measurement machinery exists (`prediction_ledger`, `score_runs`, MAPIE's own
+RCS/mean-width/CWC metrics) and is correctly written to report `nan` rather than a
+misleading `0`. But it has never had data. A prediction is only scoreable days
+after it is made, and no completed run has been left long enough to accumulate
+outcomes.
+
+**Consequence for sequencing:** every interval-method question above — is
+coverage 0.90 or 0.45? does EnbPI beat our PID calibrator? did `abs_cap` really
+cost us? — is currently **unanswerable from evidence**. Choosing between methods
+now would be picking on theory alone, and the earlier `abs_cap` episode is a
+worked example of a plausible-looking interval that was provably wrong and
+invisible without scoring.
+
+So the highest-value next step is **not** a method swap. It is to accumulate
+scored outcomes, then let the measured PICP / mean width / CWC choose.
+
+## F4. Revised priority
+
+1. **Score first.** Leave a run long enough that `score_runs` fills the ledger,
+   then read real coverage per horizon. Without this the rest is speculation.
+2. **Then** compare our `ConformalPIDCalibrator` against EnbPI on that same
+   data, using MAPIE for the reference implementation rather than re-deriving it.
+3. Only then retire the custom calibrator, if the numbers say to.
+
+The earlier "MAPIE is installed and unused" observation stands, but the correct
+conclusion is narrower than it first appeared: MAPIE is the right *reference and
+validator* for our intervals, not automatically the right *replacement*, because
+the exchangeability caveat (F1) means it must be used through its time-series
+path and checked against EnbPI's non-exchangeable formulation.
+
+---
+
+# Qlib report architecture: what was copied, and what was deliberately not
+
+Researched from `microsoft/qlib` source (not summaries) to answer "does Qlib
+display better than our NiceGUI dashboard, and what can we take from it".
+
+## The comparison, settled
+
+They are different *kinds* of thing, so "better" does not apply:
+
+| | Qlib | Operator 1 |
+|---|---|---|
+| Stack | matplotlib/plotly PNGs + notebook | NiceGUI (Vue/Quasar) + Plotly + ECharts |
+| Interaction | static images | live widgets, hover, zoom |
+| Purpose | model **evaluation** for quant researchers | an **operating console** for one company |
+
+NiceGUI is the right choice for the console. But Qlib is clearly ahead on one
+axis, and it is the axis that matters here: it treats *evaluation* graphs as
+first-class. Its report set is `score_ic_graph`, `model_performance_graph`
+(quintile groups + long-short + long-average, IC histogram, monthly IC, IC Q-Q
+plot, autocorrelation), `cumulative_return_graph`, `risk_analysis_graph`,
+`rank_label_graph`.
+
+Our gap was concrete and measurable: `summarise()` already computed
+`rank_ic_by_date`, `quantile_spreads`, `coverage`, `mean_width`, `cwc` -- and
+**nothing plotted any of it**. Four metrics rendered as markdown tables only.
+
+## Copied (with attribution in the module docstring)
+
+| Qlib | Ours | Note |
+|---|---|---|
+| `GRAPH_FUNCTIONS` registry | `CHART_FUNCTIONS` in `monitoring/evaluation_charts.py` | same shape; unknown name raises and lists valid names. Consistent with our existing `MODEL_TESTS`. |
+| `guess_plotly_rangebreaks` | `rangebreaks()` | ported; removes weekend/holiday gaps from financial time axes |
+| `score_ic_graph` | `rank_ic_series()` | rank IC over time |
+| `_group_return` | `quantile_spread()` | per-bucket realised return, with the `monotonic` flag surfaced in the title |
+| `show_notebook=False → return figures` | every chart is pure, returns `Figure` or `None` | no I/O, no render, testable |
+| "metrics are calculated by **summation** ... avoids plots being skewed exponentially" | adopted as the accumulation rule for bucket returns | a decision worth stating rather than inheriting |
+
+Added beyond Qlib, because our failure mode differs: `coverage_vs_nominal`,
+`coverage_width_scatter` (the calibration plane), `size_stratified_coverage_chart`,
+`cwc_series`, `winkler_series`, `hit_rate_series`. Qlib does not need these -- it
+does not publish intervals -- but they are the charts that make an interval bug
+visible, which is the point.
+
+## NOT copied, with reasons
+
+- **`cumulative_return` / `risk_analysis`.** Portfolio math: many stocks,
+  positions, costs, benchmark. Operator 1 analyses one company. Borrowing these
+  without a portfolio would produce confident-looking numbers with no referent.
+  Same conclusion as the earlier research note: Qlib is adjacent, not overlapping.
+- **`_plot_qq`.** Uses `sm.qqplot` → matplotlib → manual trace extraction, with a
+  documented `mpl_to_plotly` workaround upstream. If adopted, use plotly's native
+  statistics instead of porting that workaround.
+- **`pred_turnover`.** Only meaningful with a rebalancing portfolio.
+
+## The two-witness arrangement
+
+`formal/Interval.lean` proves the interval **algebra** (bounds, scaling,
+monotonicity, and that the old `abs_cap` provably erased widening).
+`evaluation_charts` measures the interval **calibration**.
+
+Neither substitutes for the other: the proof says the construction is correct for
+every input, the charts say whether the inputs were right. `abs_cap` is the case
+that shows both are needed -- Lean proves it was wrong, the calibration plane
+makes it visible, and `test_collapsed_widths_stack_vertically` pins that the
+chart can actually see it (one x-value, coverage pinned at nominal, which is
+precisely why coverage alone could not have caught it).

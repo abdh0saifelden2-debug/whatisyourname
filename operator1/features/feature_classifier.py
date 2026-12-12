@@ -23,9 +23,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -34,9 +32,9 @@ logger = logging.getLogger(__name__)
 class FeatureClass(Enum):
     """Temporal resolution class for a cache feature."""
 
-    TICK = "tick"          # changes most trading days
+    TICK = "tick"  # changes most trading days
     PERIODIC = "periodic"  # changes at filing frequency (~63-252 day intervals)
-    STATIC = "static"      # changes rarely or never
+    STATIC = "static"  # changes rarely or never
 
 
 # ---------------------------------------------------------------------------
@@ -44,34 +42,80 @@ class FeatureClass(Enum):
 # ---------------------------------------------------------------------------
 
 TICK_PREFIXES = (
-    "return_", "log_return", "volatility_", "volatility_ewma",
-    "volume", "close_frac_diff", "macd", "rsi", "adx", "obv",
-    "bb_", "sma_", "benchmark_return", "online_change_score",
-    "sentiment_score", "sentiment_momentum", "sentiment_volatility",
-    "parkinson_vol", "yang_zhang_vol", "corwin_schultz",
-    "kyle_lambda", "volume_clock", "hurst_exponent",
-    "autocorr_lag", "momentum_12_1", "jump_ratio", "jump_spike",
-    "realized_vol", "continuous_vol", "jump_vol",
-    "skewness_63d", "kurtosis_63d", "tail_ratio", "max_daily_loss",
-    "vol_of_vol", "sample_entropy", "perm_entropy", "lz_complexity",
-    "approx_entropy", "anchoring_", "disposition_", "attention_spike",
+    "return_",
+    "log_return",
+    "volatility_",
+    "volatility_ewma",
+    "volume",
+    "close_frac_diff",
+    "macd",
+    "rsi",
+    "adx",
+    "obv",
+    "bb_",
+    "sma_",
+    "benchmark_return",
+    "online_change_score",
+    "sentiment_score",
+    "sentiment_momentum",
+    "sentiment_volatility",
+    "parkinson_vol",
+    "yang_zhang_vol",
+    "corwin_schultz",
+    "kyle_lambda",
+    "volume_clock",
+    "hurst_exponent",
+    "autocorr_lag",
+    "momentum_12_1",
+    "jump_ratio",
+    "jump_spike",
+    "realized_vol",
+    "continuous_vol",
+    "jump_vol",
+    "skewness_63d",
+    "kurtosis_63d",
+    "tail_ratio",
+    "max_daily_loss",
+    "vol_of_vol",
+    "sample_entropy",
+    "perm_entropy",
+    "lz_complexity",
+    "approx_entropy",
+    "anchoring_",
+    "disposition_",
+    "attention_spike",
     "lottery_characteristics",
 )
 
 STATIC_PREFIXES = (
-    "country_conflict", "company_conflict", "sanctions_flag",
-    "fragile_state", "conflict_type", "conflict_intensity",
-    "geo_hhi", "china_revenue", "macro_quadrant",
-    "fuzzy_protection", "fuzzy_sector", "fuzzy_economic",
-    "fuzzy_policy", "fuzzy_parent", "sector_strategicness",
-    "country_protected", "country_survival",
+    "country_conflict",
+    "company_conflict",
+    "sanctions_flag",
+    "fragile_state",
+    "conflict_type",
+    "conflict_intensity",
+    "geo_hhi",
+    "china_revenue",
+    "macro_quadrant",
+    "fuzzy_protection",
+    "fuzzy_sector",
+    "fuzzy_economic",
+    "fuzzy_policy",
+    "fuzzy_parent",
+    "sector_strategicness",
+    "country_protected",
+    "country_survival",
     "supply_chain_stress_flag",
 )
 
 # Suffixes that convert periodic features to tick-frequency signals
 TICK_SUFFIXES = (
-    "_zscore_63d", "_percentile_252d", "_change_21d", "_regime_zscore",
-    "_delta_5d", "_delta_21d",
+    "_zscore_63d",
+    "_percentile_252d",
+    "_change_21d",
+    "_regime_zscore",
+    "_delta_5d",
+    "_delta_21d",
 )
 
 
@@ -101,7 +145,7 @@ class FeatureClassifier:
             return FeatureClass.TICK
 
         # Companion flags are same class as their parent
-        if col_lower.startswith("is_missing_") or col_lower.startswith("invalid_math_"):
+        if col_lower.startswith(("is_missing_", "invalid_math_")):
             return FeatureClass.STATIC  # flags are binary, rarely change
 
         # Tier 3: Variance-based detection (for unknown features)
@@ -183,8 +227,7 @@ class FeatureClassifier:
         }
 
         logger.info(
-            "Feature classifier: %d tick, %d periodic_norm, %d static "
-            "(from %d total extra_vars)",
+            "Feature classifier: %d tick, %d periodic_norm, %d static (from %d total extra_vars)",
             len(tick),
             len(periodic_normalized),
             sum(1 for c in classifications.values() if c == FeatureClass.STATIC),

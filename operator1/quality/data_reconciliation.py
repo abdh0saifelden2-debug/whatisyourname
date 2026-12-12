@@ -21,7 +21,6 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -121,6 +120,7 @@ def normalize_field_names(df: pd.DataFrame) -> pd.DataFrame:
     if unmatched:
         try:
             from operator1.types import resolve_field_name
+
             for col in unmatched:
                 canonical = resolve_field_name(col)
                 if canonical and canonical not in df.columns and col not in rename_map:
@@ -180,9 +180,11 @@ def remove_duplicate_filings(df: pd.DataFrame) -> pd.DataFrame:
 
     before = len(df)
     sort_col = "filing_date" if "filing_date" in df.columns else "report_date"
-    df = df.sort_values(sort_col, ascending=False).drop_duplicates(
-        subset=["report_date"], keep="first"
-    ).sort_values("report_date")
+    df = (
+        df.sort_values(sort_col, ascending=False)
+        .drop_duplicates(subset=["report_date"], keep="first")
+        .sort_values("report_date")
+    )
 
     removed = before - len(df)
     if removed > 0:
@@ -213,7 +215,8 @@ def detect_stale_data(
     if is_stale:
         logger.warning(
             "Stale data detected: latest filing is %d days old (threshold: %d)",
-            days_old, stale_threshold_days,
+            days_old,
+            stale_threshold_days,
         )
 
     return {
@@ -268,11 +271,13 @@ def reconcile_financial_data(
         # 4. Check for stale data
         staleness = detect_stale_data(df_out)
         if staleness.get("stale"):
-            report["issues"].append({
-                "statement": label,
-                "issue": "stale_data",
-                "detail": staleness,
-            })
+            report["issues"].append(
+                {
+                    "statement": label,
+                    "issue": "stale_data",
+                    "detail": staleness,
+                }
+            )
 
         report["statements_reconciled"] += 1
 
@@ -288,6 +293,8 @@ def reconcile_financial_data(
     if n_issues > 0:
         logger.warning("Reconciliation found %d issues", n_issues)
     else:
-        logger.info("Reconciliation complete: %d statements, no issues", report["statements_reconciled"])
+        logger.info(
+            "Reconciliation complete: %d statements, no issues", report["statements_reconciled"]
+        )
 
     return income_df, balance_df, cashflow_df, report

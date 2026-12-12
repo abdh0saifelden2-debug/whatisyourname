@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
 import requests
 
@@ -205,9 +204,11 @@ def fetch_corporate_structure(
             if parent_data and isinstance(parent_data, dict):
                 parent = _parse_entity(parent_data, "direct_parent")
                 # Avoid duplicate with ultimate parent
-                if (parent and parent.lei != lei
-                        and (not result.ultimate_parent
-                             or parent.lei != result.ultimate_parent.lei)):
+                if (
+                    parent
+                    and parent.lei != lei
+                    and (not result.ultimate_parent or parent.lei != result.ultimate_parent.lei)
+                ):
                     result.direct_parent = parent
     except Exception as exc:
         logger.debug("GLEIF direct parent failed for %s: %s", lei, exc)
@@ -229,11 +230,7 @@ def fetch_corporate_structure(
     except Exception as exc:
         logger.debug("GLEIF children failed for %s: %s", lei, exc)
 
-    result.available = bool(
-        result.ultimate_parent
-        or result.direct_parent
-        or result.subsidiaries
-    )
+    result.available = bool(result.ultimate_parent or result.direct_parent or result.subsidiaries)
 
     if result.available:
         n_parents = sum(1 for x in [result.ultimate_parent, result.direct_parent] if x)

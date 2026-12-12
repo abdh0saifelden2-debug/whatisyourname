@@ -76,6 +76,7 @@ def _get_config_value(key: str, subkey: str | None, default: str) -> str:
     """Read a value from global_config.yml."""
     try:
         from operator1.config_loader import get_global_config
+
         cfg = get_global_config()
         if subkey:
             return str(cfg.get(key, {}).get(subkey, default))
@@ -88,6 +89,7 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
     """Write a value to global_config.yml and invalidate cache."""
     try:
         import yaml
+
         config_path = Path("config/global_config.yml")
         with open(config_path, "r") as f:
             cfg = yaml.safe_load(f) or {}
@@ -101,6 +103,7 @@ def _set_config_value(key: str, subkey: str | None, value: str) -> None:
             yaml.dump(cfg, f, default_flow_style=False, sort_keys=False)
         # Invalidate config cache so next pipeline run picks up new value
         from operator1.config_loader import _cache
+
         _cache.pop("global_config", None)
     except Exception as exc:
         logger.warning("Failed to save config: %s", exc)

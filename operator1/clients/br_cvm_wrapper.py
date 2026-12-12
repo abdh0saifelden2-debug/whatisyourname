@@ -29,10 +29,10 @@ ZIP structure per year:
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
-import os
 import time
 import zipfile
 from datetime import date
@@ -41,13 +41,19 @@ from typing import Any
 
 import pandas as pd
 
-from operator1.http_utils import cached_get, HTTPError
-
 logger = logging.getLogger(__name__)
 
 _CVM_BASE = "https://dados.cvm.gov.br/api/v1"
 _CVM_DATASET_BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA"
 _CACHE_DIR = Path("cache/br_cvm")
+
+# Kaggle dataset mirrors for CVM data (fallback when Cloudflare blocks)
+_KAGGLE_MIRRORS = {
+    "companies": "soucleberpaiva/brazilian-listed-companies-cvm",
+    "fundamentals": "markfinn1/brazilian-stock-fundamentals",
+    "filings": "fernandosr85/fatobr-cvm-entity-scoped-filings",
+    "cvm_data": "xgj123/cvm-data",
+}
 
 # ---------------------------------------------------------------------------
 # Statement type -> CSV filename pattern within the ZIP
@@ -115,37 +121,43 @@ class BRCvmClient:
 
     def list_companies(self, query: str = "") -> list[dict[str, Any]]:
         """Fetch company list from CVM CSV registry (replaces dead /api/v1/)."""
-        import io
         import csv
+        import io
 
-        try:
-            import requests
-            r = requests.get(
-                f"{_CVM_DATASET_BASE}/CAD/DADOS/cad_cia_aberta.csv",
-                timeout=30,
-                headers=self._headers,
-            )
-            r.raise_for_status()
-            reader = csv.DictReader(io.StringIO(r.text), delimiter=";")
-            items = [row for row in reader if row.get("SIT") == "ATIVO"]
-        except Exception as exc:
-            logger.warning("CVM CSV fetch failed: %s", exc)
+        # Try primary source first
+        content = self._try_download_primary(f"{_CVM_DATASET_BASE}/CAD/DADOS/cad_cia_aberta.csv")
+
+        # If primary fails, try Kaggle mirror
+        if content is None:
+            content = self._try_download_kaggle_mirror_companies()
+
+        if content is None:
+            logger.warning("All company registry sources failed")
             items = []
+        else:
+            try:
+                reader = csv.DictReader(io.StringIO(content.decode("latin-1")), delimiter=";")
+                items = [row for row in reader if row.get("SIT") == "ATIVO"]
+            except Exception as exc:
+                logger.warning("CVM CSV parse failed: %s", exc)
+                items = []
 
         companies = []
         for item in items:
             legal_name = item.get("DENOM_SOCIAL", "") or ""
             commercial_name = item.get("DENOM_COMERC", "") or ""
-            companies.append({
-                "ticker": item.get("CD_CVM", "") or item.get("CNPJ_CIA", ""),
-                "name": legal_name or commercial_name,
-                "name_commercial": commercial_name,
-                "cik": item.get("CD_CVM", ""),
-                "cnpj": item.get("CNPJ_CIA", ""),
-                "exchange": "B3",
-                "country": "BR",
-                "market_id": self.market_id,
-            })
+            companies.append(
+                {
+                    "ticker": item.get("CD_CVM", "") or item.get("CNPJ_CIA", ""),
+                    "name": legal_name or commercial_name,
+                    "name_commercial": commercial_name,
+                    "cik": item.get("CD_CVM", ""),
+                    "cnpj": item.get("CNPJ_CIA", ""),
+                    "exchange": "B3",
+                    "country": "BR",
+                    "market_id": self.market_id,
+                }
+            )
 
         logger.debug("CVM registry loaded: %d active companies", len(companies))
 
@@ -153,7 +165,8 @@ class BRCvmClient:
             q = query.lower()
             # Match against legal name, commercial name, CVM code, and CNPJ
             companies = [
-                c for c in companies
+                c
+                for c in companies
                 if q in c["name"].lower()
                 or q in c.get("name_commercial", "").lower()
                 or q in c["ticker"].lower()
@@ -161,6 +174,41 @@ class BRCvmClient:
             ]
             logger.debug("CVM search '%s': %d matches", query, len(companies))
         return companies
+
+    def _try_download_kaggle_mirror_companies(self) -> bytes | None:
+        """Try downloading company registry from Kaggle mirror."""
+        try:
+            import kaggle
+
+            kaggle.api.authenticate()
+        except Exception as exc:
+            logger.debug("Kaggle not available for companies: %s", exc)
+            return None
+
+        try:
+            import os
+            import tempfile
+
+            mirror_dataset = _KAGGLE_MIRRORS["companies"]
+            filename = "cad_cia_aberta.csv"
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_download_file(mirror_dataset, filename, path=tmpdir, force=True)
+                filepath = os.path.join(tmpdir, filename)
+                if os.path.exists(filepath):
+                    with open(filepath, "rb") as f:
+                        content = f.read()
+                    logger.info(
+                        "Downloaded company registry from Kaggle mirror: %s (%d bytes)",
+                        filename,
+                        len(content),
+                    )
+                    return content
+        except Exception as exc:
+            logger.warning("Kaggle mirror company registry download failed: %s", exc)
+            return None
+
+        return None
 
     def search_company(self, name: str) -> list[dict[str, Any]]:
         return self.list_companies(query=name)
@@ -177,13 +225,16 @@ class BRCvmClient:
         # trailing digit(s) and retry as a name search.
         if not matches and identifier.strip() and identifier[-1].isdigit():
             import re
+
             base = re.sub(r"\d+$", "", identifier).strip()
             if len(base) >= 3:
                 matches = self.list_companies(query=base)
                 if matches:
                     logger.info(
                         "Resolved B3 ticker '%s' -> CVM company '%s' (CD_CVM=%s)",
-                        identifier, matches[0].get("name"), matches[0].get("cik"),
+                        identifier,
+                        matches[0].get("name"),
+                        matches[0].get("cik"),
                     )
 
         if not matches:
@@ -210,25 +261,30 @@ class BRCvmClient:
         # FCA ZIP contains fca_cia_aberta_geral_YYYY.csv with rich profile data.
         fca = self._fetch_fca_profile(cd_cvm)
         if fca:
-            raw_profile.update({
-                "sector": fca.get("Setor_Atividade", ""),
-                "industry": fca.get("Descricao_Atividade", ""),
-                "sub_industry": "",
-                "website": fca.get("Pagina_Web", ""),
-                "founded": fca.get("Data_Constituicao", ""),
-                "ownership_type": fca.get("Especie_Controle_Acionario", ""),
-                "cvm_category": fca.get("Categoria_Registro_CVM", ""),
-                "fiscal_year_end_month": fca.get("Mes_Encerramento_Exercicio_Social", ""),
-                "fiscal_year_end_day": fca.get("Dia_Encerramento_Exercicio_Social", ""),
-                "status": fca.get("Situacao_Emissor", ""),
-                "country_origin": fca.get("Pais_Origem", "Brasil"),
-            })
+            raw_profile.update(
+                {
+                    "sector": fca.get("Setor_Atividade", ""),
+                    "industry": fca.get("Descricao_Atividade", ""),
+                    "sub_industry": "",
+                    "website": fca.get("Pagina_Web", ""),
+                    "founded": fca.get("Data_Constituicao", ""),
+                    "ownership_type": fca.get("Especie_Controle_Acionario", ""),
+                    "cvm_category": fca.get("Categoria_Registro_CVM", ""),
+                    "fiscal_year_end_month": fca.get("Mes_Encerramento_Exercicio_Social", ""),
+                    "fiscal_year_end_day": fca.get("Dia_Encerramento_Exercicio_Social", ""),
+                    "status": fca.get("Situacao_Emissor", ""),
+                    "country_origin": fca.get("Pais_Origem", "Brasil"),
+                }
+            )
             logger.info(
                 "CVM profile enriched for %s: sector=%s, ownership=%s",
-                cd_cvm, fca.get("Setor_Atividade", "?"), fca.get("Especie_Controle_Acionario", "?"),
+                cd_cvm,
+                fca.get("Setor_Atividade", "?"),
+                fca.get("Especie_Controle_Acionario", "?"),
             )
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -240,8 +296,6 @@ class BRCvmClient:
         website, founding date, and fiscal year -- richer than the basic
         registry CSV.
         """
-        import requests as req
-
         current_year = date.today().year
 
         # Try current year first, then previous (FCA may not be filed yet)
@@ -294,7 +348,9 @@ class BRCvmClient:
             if df is not None and not df.empty:
                 return df
         except Exception as exc:
-            logger.warning("CVM ZIP extraction failed for %s/%s: %s", identifier, statement_type, exc)
+            logger.warning(
+                "CVM ZIP extraction failed for %s/%s: %s", identifier, statement_type, exc
+            )
 
         return pd.DataFrame()
 
@@ -304,22 +360,149 @@ class BRCvmClient:
         Uses a module-level cache (like HKEX session reuse) so that
         multiple statement type calls for the same company share the
         same downloaded ZIP.
-        """
-        import requests
 
+        Uses curl_cffi Chrome impersonation to bypass Cloudflare WAF
+        (Pattern 4 from api-probing-patterns-cheatsheet).
+        Falls back to Kaggle dataset mirrors if Cloudflare blocks.
+        """
         now = time.time()
         if url in _zip_cache and (now - _zip_cache_time.get(url, 0)) < _ZIP_CACHE_TTL:
             return zipfile.ZipFile(io.BytesIO(_zip_cache[url]))
 
-        r = requests.get(url, timeout=60, headers=self._headers)
-        r.raise_for_status()
+        # Try primary source first (dados.cvm.gov.br)
+        content = self._try_download_primary(url)
 
-        _zip_cache[url] = r.content
+        # If primary fails, try Kaggle mirror
+        if content is None:
+            content = self._try_download_kaggle_mirror(url)
+
+        # If both fail, try yfinance (for financial statements only)
+        if content is None and "DOC/" in url:
+            content = self._try_yfinance_fallback(url)
+
+        if content is None:
+            raise BRCvmError("download_zip", f"All download sources failed for {url}")
+
+        _zip_cache[url] = content
         _zip_cache_time[url] = now
 
-        return zipfile.ZipFile(io.BytesIO(r.content))
+        return zipfile.ZipFile(io.BytesIO(content))
 
-    def _get_filing_dates(self, z: zipfile.ZipFile, doc_prefix: str, year: int, cd_cvm: str) -> dict[str, str]:
+    def _try_download_primary(self, url: str) -> bytes | None:
+        """Try downloading from dados.cvm.gov.br with curl_cffi."""
+        try:
+            from curl_cffi import requests as cf_requests
+
+            session = cf_requests.Session(impersonate="chrome")
+            session.headers.update(self._headers)
+            r = session.get(url, timeout=60)
+            r.raise_for_status()
+            logger.info("Downloaded from primary source: %s (%d bytes)", url, len(r.content))
+            return r.content
+        except ImportError:
+            logger.debug("curl_cffi not available, trying plain requests")
+            try:
+                import requests
+
+                r = requests.get(url, timeout=60, headers=self._headers)
+                r.raise_for_status()
+                logger.info(
+                    "Downloaded from primary source (plain requests): %s (%d bytes)",
+                    url,
+                    len(r.content),
+                )
+                return r.content
+            except Exception as exc:
+                logger.warning("Primary download failed (plain requests): %s", exc)
+                return None
+        except Exception as exc:
+            logger.warning("Primary download failed (curl_cffi): %s", exc)
+            return None
+
+    def _try_download_kaggle_mirror(self, url: str) -> bytes | None:
+        """Try downloading from Kaggle dataset mirrors."""
+        try:
+            # Check if kaggle credentials are available
+            import kaggle
+
+            kaggle.api.authenticate()
+        except Exception as exc:
+            logger.debug("Kaggle not available: %s", exc)
+            return None
+
+        # Map URL to Kaggle dataset
+        mirror_dataset = None
+        if "CAD/DADOS/cad_cia_aberta.csv" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["companies"]
+        elif "DOC/DFP/DADOS/dfp_cia_aberta_" in url or "DOC/ITR/DADOS/itr_cia_aberta_" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["filings"]
+        elif "DOC/FCA/DADOS/fca_cia_aberta_" in url:
+            mirror_dataset = _KAGGLE_MIRRORS["cvm_data"]
+        else:
+            # Try fundamentals mirror for any financial data
+            mirror_dataset = _KAGGLE_MIRRORS["fundamentals"]
+
+        if not mirror_dataset:
+            return None
+
+        try:
+            import os
+            import tempfile
+
+            # Extract filename from URL
+            filename = url.split("/")[-1]
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                kaggle.api.dataset_download_file(mirror_dataset, filename, path=tmpdir, force=True)
+                filepath = os.path.join(tmpdir, filename)
+                if os.path.exists(filepath):
+                    with open(filepath, "rb") as f:
+                        content = f.read()
+                    logger.info(
+                        "Downloaded from Kaggle mirror %s: %s (%d bytes)",
+                        mirror_dataset,
+                        filename,
+                        len(content),
+                    )
+                    return content
+                else:
+                    # Try without extension for ZIP files
+                    for ext in [".zip", ".csv"]:
+                        alt_path = os.path.join(tmpdir, filename.replace(".zip", ext))
+                        if os.path.exists(alt_path):
+                            with open(alt_path, "rb") as f:
+                                content = f.read()
+                            logger.info(
+                                "Downloaded from Kaggle mirror %s: %s (%d bytes)",
+                                mirror_dataset,
+                                filename,
+                                len(content),
+                            )
+                            return content
+        except Exception as exc:
+            logger.warning("Kaggle mirror download failed for %s: %s", url, exc)
+            return None
+
+        return None
+
+    def _try_yfinance_fallback(self, url: str) -> bytes | None:
+        """Generate a synthetic ZIP from yfinance data as last resort.
+
+        Note: This is NOT PIT-compliant as yfinance doesn't provide filing dates.
+        Only used when all other sources fail.
+        """
+        try:
+            # We can't easily generate a CVM-format ZIP from yfinance
+            # This would require reconstructing the CSV format
+            logger.warning("yfinance fallback not implemented for ZIP generation")
+            return None
+        except Exception as exc:
+            logger.debug("yfinance fallback not available: %s", exc)
+            return None
+
+    def _get_filing_dates(
+        self, z: zipfile.ZipFile, doc_prefix: str, year: int, cd_cvm: str
+    ) -> dict[str, str]:
         """Extract filing receipt dates (DT_RECEB) from the index CSV.
 
         Returns dict mapping DT_REFER -> DT_RECEB for the target company.
@@ -402,20 +585,32 @@ class BRCvmClient:
                 # Use DT_RECEB from filing index as true PIT filing date
                 filing_date = filing_dates.get(dt_refer, dt_refer)
 
-                rows.append({
-                    "canonical_name": canonical,
-                    "value": float(value),
-                    "filing_date": filing_date,
-                    "report_date": dt_fim or dt_refer,
-                    "period_type": "annual" if doc_prefix == "dfp" else "quarterly",
-                    "account_code": account_code,
-                    "account_desc": str(row.get("DS_CONTA", "")),
-                })
+                rows.append(
+                    {
+                        "canonical_name": canonical,
+                        "value": float(value),
+                        "filing_date": filing_date,
+                        "report_date": dt_fim or dt_refer,
+                        "period_type": "annual" if doc_prefix == "dfp" else "quarterly",
+                        "account_code": account_code,
+                        "account_desc": str(row.get("DS_CONTA", "")),
+                    }
+                )
 
             logger.debug(
                 "CVM %s/%s %s/%d: %d rows from %s",
-                cd_cvm, statement_type, doc_prefix, year,
-                len([r for r in rows if r.get("period_type") == ("annual" if doc_prefix == "dfp" else "quarterly")]),
+                cd_cvm,
+                statement_type,
+                doc_prefix,
+                year,
+                len(
+                    [
+                        r
+                        for r in rows
+                        if r.get("period_type")
+                        == ("annual" if doc_prefix == "dfp" else "quarterly")
+                    ]
+                ),
                 csv_name,
             )
 
@@ -463,7 +658,9 @@ class BRCvmClient:
 
         logger.info(
             "CVM ZIP for %s/%s: %d records from %d unique periods",
-            identifier, statement_type, len(df),
+            identifier,
+            statement_type,
+            len(df),
             df["report_date"].nunique() if "report_date" in df.columns else 0,
         )
         return df
@@ -486,6 +683,7 @@ class BRCvmClient:
         # digits and retry as a name search.
         if not matches and identifier.strip() and identifier[-1].isdigit():
             import re
+
             base = re.sub(r"\d+$", "", identifier).strip()
             if len(base) >= 3:
                 matches = self.list_companies(query=base)
@@ -493,12 +691,15 @@ class BRCvmClient:
         if matches:
             cd_cvm = matches[0].get("cik", "")
             if cd_cvm:
-                logger.info("Resolved '%s' -> CD_CVM=%s (%s)", identifier, cd_cvm, matches[0].get("name", ""))
+                logger.info(
+                    "Resolved '%s' -> CD_CVM=%s (%s)",
+                    identifier,
+                    cd_cvm,
+                    matches[0].get("name", ""),
+                )
                 return cd_cvm
 
         return ""
-
-
 
     # -- Segment / product data extraction -----------------------------------
 
@@ -525,8 +726,11 @@ class BRCvmClient:
         ``has_descriptions``, ``n_segments``.
         """
         empty: dict[str, Any] = {
-            "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False, "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
+            "n_segments": 0,
         }
 
         cd_cvm = self._resolve_cd_cvm(identifier)
@@ -547,6 +751,7 @@ class BRCvmClient:
         # Step 2: Extract segment data using fuzzy PDF parser
         try:
             from operator1.clients.fuzzy_pdf_parser import extract_product_data_from_pdf
+
             result = extract_product_data_from_pdf(
                 pdf_bytes,
                 market_id="br_cvm",
@@ -555,7 +760,9 @@ class BRCvmClient:
                 result["source"] = "cvm_dfp_pdf"
                 logger.info(
                     "BR segment data for %s: %d segments, revenue=%s",
-                    identifier, result["n_segments"], result.get("has_revenue"),
+                    identifier,
+                    result["n_segments"],
+                    result.get("has_revenue"),
                 )
                 return result
         except ImportError:
@@ -617,10 +824,7 @@ class BRCvmClient:
                     if content[:2] == b"PK":
                         # Extract the largest PDF from the ZIP
                         inner_z = zipfile.ZipFile(io.BytesIO(content))
-                        pdf_files = [
-                            n for n in inner_z.namelist()
-                            if n.lower().endswith(".pdf")
-                        ]
+                        pdf_files = [n for n in inner_z.namelist() if n.lower().endswith(".pdf")]
                         if pdf_files:
                             # Pick the largest PDF (likely the full annual report)
                             largest = max(pdf_files, key=lambda n: inner_z.getinfo(n).file_size)
@@ -628,19 +832,26 @@ class BRCvmClient:
                             if pdf_data[:4] == b"%PDF":
                                 logger.info(
                                     "BR DFP PDF for CD_CVM=%s: %d bytes from %s (%s)",
-                                    cd_cvm, len(pdf_data), link_doc[:60], largest,
+                                    cd_cvm,
+                                    len(pdf_data),
+                                    link_doc[:60],
+                                    largest,
                                 )
                                 return pdf_data
                     elif content[:4] == b"%PDF":
                         logger.info(
                             "BR DFP PDF for CD_CVM=%s: %d bytes from %s",
-                            cd_cvm, len(content), link_doc[:60],
+                            cd_cvm,
+                            len(content),
+                            link_doc[:60],
                         )
                         return content
 
                 except Exception as exc:
                     logger.debug(
-                        "CVM RAD download failed for CD_CVM=%s: %s", cd_cvm, exc,
+                        "CVM RAD download failed for CD_CVM=%s: %s",
+                        cd_cvm,
+                        exc,
                     )
 
             except Exception as exc:
@@ -651,7 +862,10 @@ class BRCvmClient:
     def _download_pdf_via_discoverer(self, identifier: str) -> bytes | None:
         """Fallback: try the filing discoverer framework for BR PDFs."""
         try:
-            from operator1.clients.filing_discoverer import try_filing_extraction
+            # Availability gate: proves the discoverer framework is importable
+            # before committing to this fallback path.
+            from operator1.clients.filing_discoverer import try_filing_extraction  # noqa: F401
+
             # The filing discoverer may have a BR path or generic fallback
             logger.debug(
                 "BR segment: trying filing discoverer fallback for %s",
@@ -691,8 +905,8 @@ class BRCvmClient:
                 logger.debug("BR holders: could not resolve CD_CVM for %s", identifier)
                 return holders
 
-            from datetime import date as _date
             import re as _re
+            from datetime import date as _date
 
             # Resolve CNPJ for this company (FRE uses CNPJ as key).
             # B3 tickers like PETR4 need digit stripping to match
@@ -730,8 +944,11 @@ class BRCvmClient:
                     with z.open(target_csv) as f:
                         try:
                             df = pd.read_csv(
-                                f, sep=";", encoding="latin-1",
-                                dtype=str, on_bad_lines="skip",
+                                f,
+                                sep=";",
+                                encoding="latin-1",
+                                dtype=str,
+                                on_bad_lines="skip",
                             )
                         except Exception:
                             continue
@@ -747,7 +964,9 @@ class BRCvmClient:
                         if first_word and len(first_word) >= 3:
                             company_rows = df[
                                 df["Nome_Companhia"].str.contains(
-                                    first_word, case=False, na=False,
+                                    first_word,
+                                    case=False,
+                                    na=False,
                                 )
                             ]
                     if company_rows.empty:
@@ -757,14 +976,19 @@ class BRCvmClient:
                     for _, row in company_rows.iterrows():
                         holder_name = str(row.get("Acionista", "")).strip()
                         if not holder_name or holder_name.lower() in (
-                            "outros", "acoes tesouraria", "ações tesouraria",
-                            "ações em tesouraria", "acoes em tesouraria",
+                            "outros",
+                            "acoes tesouraria",
+                            "ações tesouraria",
+                            "ações em tesouraria",
+                            "acoes em tesouraria",
                         ):
                             continue
 
                         pct = 0.0
-                        for col in ("Percentual_Total_Acoes_Circulacao",
-                                    "Percentual_Acao_Ordinaria_Circulacao"):
+                        for col in (
+                            "Percentual_Total_Acoes_Circulacao",
+                            "Percentual_Acao_Ordinaria_Circulacao",
+                        ):
                             val = row.get(col)
                             if pd.notna(val):
                                 try:
@@ -774,8 +998,10 @@ class BRCvmClient:
                                     pass
 
                         shares = 0
-                        for col in ("Quantidade_Total_Acoes_Circulacao",
-                                    "Quantidade_Acao_Ordinaria_Circulacao"):
+                        for col in (
+                            "Quantidade_Total_Acoes_Circulacao",
+                            "Quantidade_Acao_Ordinaria_Circulacao",
+                        ):
                             val = row.get(col)
                             if pd.notna(val):
                                 try:
@@ -789,21 +1015,27 @@ class BRCvmClient:
                         nationality = str(row.get("Nacionalidade", ""))
 
                         if holder_name and (pct > 0 or shares > 0):
-                            holders.append({
-                                "name": holder_name,
-                                "shares": shares,
-                                "value": 0.0,
-                                "percentage": round(pct, 2),
-                                "holder_type": "controlling" if is_controller else "institutional",
-                                "date_reported": date_str,
-                                "nationality": nationality,
-                                "source": f"cvm_fre_posicao_acionaria_{year}",
-                            })
+                            holders.append(
+                                {
+                                    "name": holder_name,
+                                    "shares": shares,
+                                    "value": 0.0,
+                                    "percentage": round(pct, 2),
+                                    "holder_type": "controlling"
+                                    if is_controller
+                                    else "institutional",
+                                    "date_reported": date_str,
+                                    "nationality": nationality,
+                                    "source": f"cvm_fre_posicao_acionaria_{year}",
+                                }
+                            )
 
                     if holders:
                         logger.info(
                             "BR holders for %s: %d from CVM FRE %d posicao_acionaria",
-                            identifier, len(holders), year,
+                            identifier,
+                            len(holders),
+                            year,
                         )
                         return holders
                 except Exception as exc:
@@ -812,13 +1044,13 @@ class BRCvmClient:
         except Exception as exc:
             logger.debug("CVM FRE holder extraction failed for %s: %s", identifier, exc)
 
-
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -829,7 +1061,9 @@ class BRCvmClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -852,12 +1086,16 @@ class BRCvmClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("BR holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -875,14 +1113,15 @@ class BRCvmClient:
                 return transactions
 
             import zipfile
-            from io import BytesIO
             from datetime import date as _date
+            from io import BytesIO
 
             current_year = _date.today().year
             for year in range(current_year - 1, current_year - 3, -1):
                 url = f"{_CVM_DATASET_BASE}/DOC/FRE/DADOS/fre_cia_aberta_valor_mobiliario_negociado_{year}.zip"
                 try:
                     import requests as _req
+
                     resp = _req.get(url, timeout=60, headers=self._headers)
                     if resp.status_code != 200:
                         continue
@@ -891,7 +1130,13 @@ class BRCvmClient:
                         if name.endswith(".csv"):
                             with z.open(name) as f:
                                 try:
-                                    df = pd.read_csv(f, sep=";", encoding="latin-1", dtype=str, on_bad_lines="skip")
+                                    df = pd.read_csv(
+                                        f,
+                                        sep=";",
+                                        encoding="latin-1",
+                                        dtype=str,
+                                        on_bad_lines="skip",
+                                    )
                                 except Exception:
                                     continue
                                 cvm_col = None
@@ -901,10 +1146,16 @@ class BRCvmClient:
                                         break
                                 if cvm_col is None:
                                     continue
-                                company_rows = df[df[cvm_col].astype(str).str.strip() == str(cd_cvm)]
+                                company_rows = df[
+                                    df[cvm_col].astype(str).str.strip() == str(cd_cvm)
+                                ]
                                 for _, row in company_rows.head(20).iterrows():
                                     insider_name = ""
-                                    for col in ("NM_ADMINISTRADOR", "Nm_Administrador", "nm_administrador"):
+                                    for col in (
+                                        "NM_ADMINISTRADOR",
+                                        "Nm_Administrador",
+                                        "nm_administrador",
+                                    ):
                                         if col in row.index and pd.notna(row[col]):
                                             insider_name = str(row[col]).strip()
                                             break
@@ -916,21 +1167,21 @@ class BRCvmClient:
                                     shares = 0
                                     for col in ("QT_NEGOCIADA", "Qt_Negociada"):
                                         if col in row.index and pd.notna(row[col]):
-                                            try:
+                                            with contextlib.suppress(ValueError, TypeError):
                                                 shares = int(float(str(row[col]).replace(",", "")))
-                                            except (ValueError, TypeError):
-                                                pass
                                             break
                                     if insider_name:
-                                        transactions.append({
-                                            "insider_name": insider_name,
-                                            "position": "",
-                                            "date": txn_date,
-                                            "transaction": "Trade",
-                                            "shares": shares,
-                                            "value": 0.0,
-                                            "source": f"cvm_fre_{year}",
-                                        })
+                                        transactions.append(
+                                            {
+                                                "insider_name": insider_name,
+                                                "position": "",
+                                                "date": txn_date,
+                                                "transaction": "Trade",
+                                                "shares": shares,
+                                                "value": 0.0,
+                                                "source": f"cvm_fre_{year}",
+                                            }
+                                        )
                                 if transactions:
                                     break
                     if transactions:
@@ -938,7 +1189,9 @@ class BRCvmClient:
                 except Exception as exc:
                     logger.debug("CVM FRE insider %d failed: %s", year, exc)
             if transactions:
-                logger.info("BR insider transactions for %s: %d from CVM FRE", identifier, len(transactions))
+                logger.info(
+                    "BR insider transactions for %s: %d from CVM FRE", identifier, len(transactions)
+                )
         except Exception as exc:
             logger.debug("CVM insider transaction extraction failed for BR %s: %s", identifier, exc)
         return transactions

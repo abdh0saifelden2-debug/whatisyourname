@@ -46,10 +46,12 @@ logger = logging.getLogger(__name__)
 # Default configuration (overridden by config/survival_hierarchy.yml)
 # ---------------------------------------------------------------------------
 
+
 def _load_vanity_weights() -> dict[str, float]:
     """Load vanity component weights from scoring_weights config."""
     try:
         from operator1.scoring_weights import get_weight
+
         configured = get_weight("vanity_weights", None)
         if configured and isinstance(configured, dict):
             return {k: float(v) for k, v in configured.items()}
@@ -81,6 +83,7 @@ _TREND_WINDOW_LONG: int = 63
 # Helper: normalize a raw score to 0-100
 # ---------------------------------------------------------------------------
 
+
 def _normalize_score(series: pd.Series, lower: float = 0.0, upper: float = 100.0) -> pd.Series:
     """Clip and normalize a score series to [0, 100]."""
     return series.clip(lower=lower, upper=upper)
@@ -89,6 +92,7 @@ def _normalize_score(series: pd.Series, lower: float = 0.0, upper: float = 100.0
 # ---------------------------------------------------------------------------
 # Component 1: R&D vs Growth Mismatch
 # ---------------------------------------------------------------------------
+
 
 def _rnd_growth_mismatch(df: pd.DataFrame) -> pd.Series:
     """Detect high R&D spend coupled with negative revenue growth.
@@ -135,6 +139,7 @@ def _rnd_growth_mismatch(df: pd.DataFrame) -> pd.Series:
 # Component 2: SGA Bloat v2 (peer-ranked)
 # ---------------------------------------------------------------------------
 
+
 def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
     """Compute SGA bloat using peer-relative comparison.
 
@@ -149,8 +154,7 @@ def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
     """
     sga = df.get("sga_expenses", pd.Series(np.nan, index=df.index))
     revenue = df.get("revenue", pd.Series(np.nan, index=df.index))
-    op_margin = df.get("operating_margin",
-                       pd.Series(np.nan, index=df.index))
+    op_margin = df.get("operating_margin", pd.Series(np.nan, index=df.index))
 
     # SGA ratio
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -160,8 +164,7 @@ def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
     # Industry median SGA ratio (may or may not be available)
     industry_sga = df.get(
         "industry_median_sga_ratio",
-        df.get("industry_peers_median_sga_ratio",
-               pd.Series(np.nan, index=df.index)),
+        df.get("industry_peers_median_sga_ratio", pd.Series(np.nan, index=df.index)),
     )
 
     # Base score: how much above the benchmark
@@ -189,6 +192,7 @@ def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
 # Component 3: Capital Misallocation
 # ---------------------------------------------------------------------------
 
+
 def _capital_misallocation(df: pd.DataFrame) -> pd.Series:
     """Detect capital misallocation from balance sheet signals.
 
@@ -199,16 +203,11 @@ def _capital_misallocation(df: pd.DataFrame) -> pd.Series:
 
     Returns 0-100 score; NaN where inputs missing.
     """
-    total_debt = df.get("total_debt",
-                        pd.Series(np.nan, index=df.index))
-    liq_score = df.get("fh_liquidity_score",
-                       pd.Series(np.nan, index=df.index))
-    solv_score = df.get("fh_solvency_score",
-                        pd.Series(np.nan, index=df.index))
-    dividends = df.get("dividends_paid",
-                       pd.Series(np.nan, index=df.index))
-    nd_ebitda = df.get("net_debt_to_ebitda",
-                       pd.Series(np.nan, index=df.index))
+    total_debt = df.get("total_debt", pd.Series(np.nan, index=df.index))
+    liq_score = df.get("fh_liquidity_score", pd.Series(np.nan, index=df.index))
+    solv_score = df.get("fh_solvency_score", pd.Series(np.nan, index=df.index))
+    dividends = df.get("dividends_paid", pd.Series(np.nan, index=df.index))
+    nd_ebitda = df.get("net_debt_to_ebitda", pd.Series(np.nan, index=df.index))
     revenue = df.get("revenue", pd.Series(np.nan, index=df.index))
 
     score = pd.Series(0.0, index=df.index)
@@ -236,7 +235,10 @@ def _capital_misallocation(df: pd.DataFrame) -> pd.Series:
     if nd_ebitda.notna().any():
         leverage_excess = (nd_ebitda - 4.0).clip(lower=0) * 10.0
         from operator1.freq_constants import get_periods_per_year
-        rev_growth = revenue.pct_change(get_periods_per_year(), fill_method=None).clip(-1, 1).fillna(0)
+
+        rev_growth = (
+            revenue.pct_change(get_periods_per_year(), fill_method=None).clip(-1, 1).fillna(0)
+        )
         # Penalize only if no revenue growth
         growth_offset = rev_growth.clip(lower=0) * 100.0
         signal3 = (leverage_excess - growth_offset).clip(lower=0)
@@ -251,6 +253,7 @@ def _capital_misallocation(df: pd.DataFrame) -> pd.Series:
 # Component 4: Competitive Decay
 # ---------------------------------------------------------------------------
 
+
 def _competitive_decay(df: pd.DataFrame) -> pd.Series:
     """Detect competitive decay from game theory and peer signals.
 
@@ -261,12 +264,9 @@ def _competitive_decay(df: pd.DataFrame) -> pd.Series:
 
     Returns 0-100 score; NaN where inputs missing.
     """
-    pressure = df.get("competitive_pressure_index",
-                      pd.Series(np.nan, index=df.index))
-    peer_rank = df.get("peer_composite_rank",
-                       pd.Series(np.nan, index=df.index))
-    op_margin = df.get("operating_margin",
-                       pd.Series(np.nan, index=df.index))
+    pressure = df.get("competitive_pressure_index", pd.Series(np.nan, index=df.index))
+    peer_rank = df.get("peer_composite_rank", pd.Series(np.nan, index=df.index))
+    op_margin = df.get("operating_margin", pd.Series(np.nan, index=df.index))
 
     score = pd.Series(0.0, index=df.index)
     has_data = pd.Series(False, index=df.index)
@@ -299,20 +299,32 @@ def _competitive_decay(df: pd.DataFrame) -> pd.Series:
 # Component 5: Sentiment-Reality Gap
 # ---------------------------------------------------------------------------
 
+
 def _sentiment_reality_gap(df: pd.DataFrame) -> pd.Series:
     """Detect gap between positive sentiment and declining fundamentals.
 
     Score logic:
-    - If news_sentiment_score > 0.3 (positive) AND fh_composite_score
+    - If ``sentiment_score`` > 0.3 (positive) AND ``fh_composite_score``
       is declining, the gap signals vanity.
     - Larger gap = higher score.
 
+    The canonical cache column is ``sentiment_score`` -- that is the name
+    ``features/news_sentiment.py`` writes. This function previously read
+    ``news_sentiment_score``, which **no module produces**, so the series was
+    always all-NaN, ``has_data`` was always False and this entire dimension was
+    dead code. Measured before the fix on a fixture with clearly positive
+    sentiment and clearly declining health: 0 non-null outputs; after reading the
+    correct name: 39 non-null with a maximum of 56.95.
+
+    ``news_sentiment_score`` is still accepted as a legacy alias, because an
+    external caller could plausibly supply it under that name.
+
     Returns 0-100 score; NaN where inputs missing.
     """
-    sentiment = df.get("news_sentiment_score",
-                       pd.Series(np.nan, index=df.index))
-    fh_composite = df.get("fh_composite_score",
-                          pd.Series(np.nan, index=df.index))
+    sentiment = df.get("sentiment_score")
+    if sentiment is None:
+        sentiment = df.get("news_sentiment_score", pd.Series(np.nan, index=df.index))
+    fh_composite = df.get("fh_composite_score", pd.Series(np.nan, index=df.index))
 
     has_data = sentiment.notna() & fh_composite.notna()
 
@@ -332,6 +344,7 @@ def _sentiment_reality_gap(df: pd.DataFrame) -> pd.Series:
 # ---------------------------------------------------------------------------
 # Legacy Component: Executive compensation excess (when data available)
 # ---------------------------------------------------------------------------
+
 
 def _exec_comp_excess(
     df: pd.DataFrame,
@@ -359,32 +372,47 @@ def _exec_comp_excess(
 # Legacy Component: Buyback waste (when data available)
 # ---------------------------------------------------------------------------
 
+
 def _buyback_waste(df: pd.DataFrame) -> pd.Series:
     """Compute buyback waste.
 
-    If the company is buying back stock (``share_buybacks > 0``) while
+    If the company is buying back stock (``stock_buybacks > 0``) while
     ``free_cash_flow_ttm_asof < 0``, the full buyback amount is waste.
+
+    The canonical cache field is ``stock_buybacks`` -- that is the name every
+    producer emits (``canonical_translator``, ``cache_builder``,
+    ``frequency_interpolator``, ``tw_mops_wrapper``, ``llm_filing_extractor``).
+    Reading only ``share_buybacks`` here silently produced a constant 0 for
+    every company, because no producer ever wrote that name.
+    ``share_buybacks`` is still accepted as a legacy alias.
 
     Returns NaN where inputs are missing.
     """
-    buybacks = df.get("share_buybacks", pd.Series(np.nan, index=df.index))
+    buybacks = df.get("stock_buybacks")
+    if buybacks is None:
+        buybacks = df.get("share_buybacks")
     fcf_ttm = df.get(
         "free_cash_flow_ttm_asof",
-        df.get("free_cash_flow", pd.Series(np.nan, index=df.index)),
+        df.get("free_cash_flow"),
     )
 
-    waste = buybacks.where(
-        buybacks.notna() & fcf_ttm.notna() & (buybacks > 0) & (fcf_ttm < 0),
-        other=0.0,
-    )
-    waste = waste.where(buybacks.notna() | fcf_ttm.notna(), other=np.nan)
+    # Three outcomes must stay distinguishable:
+    #   waste -> buybacks > 0 while FCF is negative
+    #   0     -> both inputs known and no waste occurred
+    #   NaN   -> an input is missing, so waste is *unknown*, not zero
+    # Collapsing the third case into 0 would report "no wasteful buybacks" for a
+    # company whose buyback data was simply never fetched.
+    if buybacks is None or fcf_ttm is None:
+        return pd.Series(np.nan, index=df.index)
 
-    return waste
+    waste_amount = buybacks.where((buybacks > 0) & (fcf_ttm < 0), other=0.0)
+    return waste_amount.where(buybacks.notna() & fcf_ttm.notna(), other=np.nan)
 
 
 # ---------------------------------------------------------------------------
 # Legacy Component: Marketing excess during survival
 # ---------------------------------------------------------------------------
+
 
 def _marketing_excess(
     df: pd.DataFrame,
@@ -409,7 +437,8 @@ def _marketing_excess(
 
     result = excess.where(survival == 1, other=0.0)
     result = result.where(
-        marketing.notna() & revenue.notna(), other=np.nan,
+        marketing.notna() & revenue.notna(),
+        other=np.nan,
     )
 
     return result
@@ -418,6 +447,7 @@ def _marketing_excess(
 # ---------------------------------------------------------------------------
 # Vanity label assignment
 # ---------------------------------------------------------------------------
+
 
 def _assign_label(score: float, labels: list[tuple[float, str]]) -> str:
     """Map a vanity score to a categorical label."""
@@ -432,6 +462,7 @@ def _assign_label(score: float, labels: list[tuple[float, str]]) -> str:
 # ---------------------------------------------------------------------------
 # Trend detection
 # ---------------------------------------------------------------------------
+
 
 def _compute_trend(
     series: pd.Series,
@@ -459,6 +490,7 @@ def _compute_trend(
 # ---------------------------------------------------------------------------
 # Public API: Legacy vanity_percentage (backward compatible)
 # ---------------------------------------------------------------------------
+
 
 def compute_vanity_percentage(
     df: pd.DataFrame,
@@ -492,12 +524,14 @@ def compute_vanity_percentage(
 
     # Compute legacy components
     result["vanity_exec_comp_excess"] = _exec_comp_excess(
-        result, exec_comp_threshold,
+        result,
+        exec_comp_threshold,
     )
     result["vanity_sga_bloat"] = _sga_bloat_v2(result)
     result["vanity_buyback_waste"] = _buyback_waste(result)
     result["vanity_marketing_excess"] = _marketing_excess(
-        result, marketing_threshold,
+        result,
+        marketing_threshold,
     )
 
     # Total vanity spend
@@ -520,7 +554,7 @@ def compute_vanity_percentage(
     denom_ok = revenue.notna() & (revenue.abs() > EPSILON)
 
     with np.errstate(divide="ignore", invalid="ignore"):
-        vp = (result["vanity_total_spend"] / revenue * 100)
+        vp = result["vanity_total_spend"] / revenue * 100
         vp = vp.replace([np.inf, -np.inf], np.nan)
 
     vp = vp.clip(lower=0, upper=100)
@@ -532,7 +566,8 @@ def compute_vanity_percentage(
     triggered = (vp.notna() & (vp > 0)).sum()
     logger.info(
         "Vanity percentage (legacy): %d / %d days with non-zero vanity (max=%.1f%%)",
-        triggered, len(vp),
+        triggered,
+        len(vp),
         vp.max() if vp.notna().any() else 0.0,
     )
 
@@ -542,6 +577,7 @@ def compute_vanity_percentage(
 # ---------------------------------------------------------------------------
 # Public API: Vanity Score v2 (new composite)
 # ---------------------------------------------------------------------------
+
 
 def compute_vanity_score(
     df: pd.DataFrame,
@@ -621,13 +657,20 @@ def compute_vanity_score(
     result["vanity_score"] = composite.where(any_v2, other=np.nan)
 
     # Rolling average
-    result["vanity_score_21d"] = result["vanity_score"].rolling(
-        window=short_window, min_periods=max(1, short_window // 2),
-    ).mean()
+    result["vanity_score_21d"] = (
+        result["vanity_score"]
+        .rolling(
+            window=short_window,
+            min_periods=max(1, short_window // 2),
+        )
+        .mean()
+    )
 
     # Trend detection
     result["vanity_trend"] = _compute_trend(
-        result["vanity_score"], short_window, long_window,
+        result["vanity_score"],
+        short_window,
+        long_window,
     )
 
     # Label assignment
@@ -642,7 +685,9 @@ def compute_vanity_score(
     mean_score = score_col.mean() if n_available > 0 else 0.0
     logger.info(
         "Vanity score v2: %d / %d days scored (mean=%.1f, label=%s)",
-        n_available, n_total, mean_score,
+        n_available,
+        n_total,
+        mean_score,
         result["vanity_label"].iloc[-1] if n_total > 0 else "N/A",
     )
 

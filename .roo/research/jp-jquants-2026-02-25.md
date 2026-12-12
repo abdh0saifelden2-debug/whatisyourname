@@ -377,8 +377,9 @@ df = cli.get_eq_bars_daily_range(
 ```python
 # VERBATIM from yfinance source -- fetch Japan OHLCV
 import yfinance as yf
+
 df = yf.download(
-    "7203.T",     # Japan ticker with ".T" suffix
+    "7203.T",  # Japan ticker with ".T" suffix
     period="5y",
     auto_adjust=False,
     progress=False,
@@ -395,6 +396,7 @@ df = yf.download(
 ```python
 # VERBATIM from wbgapi source -- fetch Japan macro indicators
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
     economy="JPN",

@@ -26,16 +26,15 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
+from dataclasses import asdict
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from operator1.constants import CACHE_DIR, DATE_START, DATE_END
+from operator1.constants import CACHE_DIR, DATE_END, DATE_START
 
 logger = logging.getLogger(__name__)
 
@@ -271,13 +270,15 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
             ends.append(flags.index[-1])
 
         episodes: list[dict[str, Any]] = []
-        for s, e in zip(starts, ends):
+        for s, e in zip(starts, ends, strict=False):
             length = int((cache.index.get_loc(e) - cache.index.get_loc(s)) + 1)
-            episodes.append({
-                "start": str(s.date()) if hasattr(s, "date") else str(s),
-                "end": str(e.date()) if hasattr(e, "date") else str(e),
-                "length_days": length,
-            })
+            episodes.append(
+                {
+                    "start": str(s.date()) if hasattr(s, "date") else str(s),
+                    "end": str(e.date()) if hasattr(e, "date") else str(e),
+                    "length_days": length,
+                }
+            )
 
         result[f"{label}_episodes"] = len(episodes)
         if episodes:
@@ -291,11 +292,13 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
             result[f"{label}_episode_details"] = []
 
     # Both in survival simultaneously
-    if "company_survival_mode_flag" in cache.columns and "country_survival_mode_flag" in cache.columns:
-        both = (
-            cache["company_survival_mode_flag"].fillna(0).astype(int)
-            & cache["country_survival_mode_flag"].fillna(0).astype(int)
-        )
+    if (
+        "company_survival_mode_flag" in cache.columns
+        and "country_survival_mode_flag" in cache.columns
+    ):
+        both = cache["company_survival_mode_flag"].fillna(0).astype(int) & cache[
+            "country_survival_mode_flag"
+        ].fillna(0).astype(int)
         result["both_survival_days"] = int(both.sum())
 
     return result
@@ -325,8 +328,7 @@ def _build_survival_section(cache: pd.DataFrame | None) -> dict[str, Any]:
         "survival_regime": _safe_str(latest.get("survival_regime")),
         "regime_distribution_pct": regime_dist,
         "hierarchy_weights": {
-            f"tier{i}": _safe_float(latest.get(f"hierarchy_tier{i}_weight"))
-            for i in range(1, 6)
+            f"tier{i}": _safe_float(latest.get(f"hierarchy_tier{i}_weight")) for i in range(1, 6)
         },
         # Layer 2 enhancements: gradient velocity, uncertainty bands, semi-Markov
         "survival_velocity_flag": int(latest.get("survival_velocity_flag", 0)),
@@ -334,7 +336,9 @@ def _build_survival_section(cache: pd.DataFrame | None) -> dict[str, Any]:
         "survival_probability_p10": _safe_float(latest.get("survival_probability_p10")),
         "survival_probability_p90": _safe_float(latest.get("survival_probability_p90")),
         "survival_uncertainty": _safe_float(latest.get("survival_uncertainty")),
-        "expected_remaining_days_in_mode": _safe_float(latest.get("expected_remaining_days_in_mode")),
+        "expected_remaining_days_in_mode": _safe_float(
+            latest.get("expected_remaining_days_in_mode")
+        ),
         "mode_exit_probability_21d": _safe_float(latest.get("mode_exit_probability_21d")),
     }
 
@@ -348,29 +352,33 @@ def _build_vanity_section(cache: pd.DataFrame | None) -> dict[str, Any]:
 
     # Legacy vanity_percentage
     if "vanity_percentage" in cache.columns:
-        section.update({
-            "available": True,
-            **_series_summary(cache["vanity_percentage"]),
-        })
+        section.update(
+            {
+                "available": True,
+                **_series_summary(cache["vanity_percentage"]),
+            }
+        )
 
     # V2 vanity score
     if "vanity_score" in cache.columns and cache["vanity_score"].notna().any():
         section["v2_available"] = True
         section["v2_score"] = _series_summary(cache["vanity_score"])
-        section["v2_score_21d"] = _series_summary(
-            cache["vanity_score_21d"],
-        ) if "vanity_score_21d" in cache.columns else {}
+        section["v2_score_21d"] = (
+            _series_summary(
+                cache["vanity_score_21d"],
+            )
+            if "vanity_score_21d" in cache.columns
+            else {}
+        )
 
         # Latest label and trend
         last_valid = cache["vanity_score"].last_valid_index()
         if last_valid is not None:
             section["v2_label"] = _safe_str(
-                cache.at[last_valid, "vanity_label"]
-                if "vanity_label" in cache.columns else None,
+                cache.at[last_valid, "vanity_label"] if "vanity_label" in cache.columns else None,
             )
             section["v2_trend"] = _safe_str(
-                cache.at[last_valid, "vanity_trend"]
-                if "vanity_trend" in cache.columns else None,
+                cache.at[last_valid, "vanity_trend"] if "vanity_trend" in cache.columns else None,
             )
 
         # Component breakdown (latest values)
@@ -443,9 +451,7 @@ def _build_regime_section(
         latest = cache["regime_label"].iloc[-1]
         section["current_regime"] = _safe_str(latest)
         vc = cache["regime_label"].value_counts(normalize=True)
-        section["regime_distribution_pct"] = {
-            str(k): round(float(v), 4) for k, v in vc.items()
-        }
+        section["regime_distribution_pct"] = {str(k): round(float(v), 4) for k, v in vc.items()}
     else:
         section["current_regime"] = None
         section["regime_distribution_pct"] = {}
@@ -455,7 +461,8 @@ def _build_regime_section(
         break_days = cache.index[cache["structural_break"] == 1].tolist()
         section["n_structural_breaks"] = len(break_days)
         section["structural_break_dates"] = [
-            str(d) for d in break_days[-10:]  # last 10
+            str(d)
+            for d in break_days[-10:]  # last 10
         ]
     else:
         section["n_structural_breaks"] = 0
@@ -567,13 +574,16 @@ def _build_predictions_section(
 
     # Ensemble weights
     section["ensemble_weights"] = prediction_result.get(
-        "ensemble_weights", {},
+        "ensemble_weights",
+        {},
     )
     section["n_models_available"] = prediction_result.get(
-        "n_models_available", 0,
+        "n_models_available",
+        0,
     )
     section["n_models_failed"] = prediction_result.get(
-        "n_models_failed", 0,
+        "n_models_failed",
+        0,
     )
 
     return section
@@ -599,12 +609,12 @@ def _build_monte_carlo_section(
         ),
         "n_paths": mc_result.get("n_paths", 0),
         "importance_sampling_used": mc_result.get(
-            "importance_sampling_used", False,
+            "importance_sampling_used",
+            False,
         ),
         "current_regime": _safe_str(mc_result.get("current_regime")),
         "survival_by_horizon": {
-            k: _safe_float(v)
-            for k, v in mc_result.get("survival_probability", {}).items()
+            k: _safe_float(v) for k, v in mc_result.get("survival_probability", {}).items()
         },
     }
 
@@ -645,12 +655,11 @@ def _build_model_metrics_section(
 
         if fitted and name:
             rmse_val = _safe_float(rmse)
-            if rmse_val is not None:
-                if name not in model_best_rmse or (
-                    model_best_rmse[name] is not None
-                    and rmse_val < model_best_rmse[name]
-                ):
-                    model_best_rmse[name] = rmse_val
+            if rmse_val is not None and (
+                name not in model_best_rmse
+                or (model_best_rmse[name] is not None and rmse_val < model_best_rmse[name])
+            ):
+                model_best_rmse[name] = rmse_val
 
     return {
         "available": True,
@@ -672,7 +681,7 @@ def _build_data_quality_section(
         return {"available": False}
 
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             report = json.load(fh)
         return {"available": True, **report}
     except (json.JSONDecodeError, OSError) as exc:
@@ -685,16 +694,14 @@ def _build_estimation_section(
 ) -> dict[str, Any]:
     """Load estimation coverage stats from disk if available."""
     if estimation_coverage_path is None:
-        estimation_coverage_path = (
-            Path(CACHE_DIR) / "estimation_coverage.json"
-        )
+        estimation_coverage_path = Path(CACHE_DIR) / "estimation_coverage.json"
 
     path = Path(estimation_coverage_path)
     if not path.exists():
         return {"available": False}
 
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             coverage = json.load(fh)
         return {"available": True, **coverage}
     except (json.JSONDecodeError, OSError) as exc:
@@ -733,7 +740,7 @@ def _build_historical_section(
     total_return = (last_price - first_price) / first_price if first_price != 0 else None
 
     # Daily returns
-    daily_returns = close.pct_change().dropna()
+    daily_returns = close.pct_change(fill_method=None).dropna()
     if daily_returns.empty:
         return {"available": False}
 
@@ -741,16 +748,20 @@ def _build_historical_section(
     trading_days = len(daily_returns)
     years = trading_days / 252.0
     annualised_return = _safe_float(
-        ((1 + total_return) ** (1.0 / years) - 1) if total_return is not None and years > 0 else None
+        ((1 + total_return) ** (1.0 / years) - 1)
+        if total_return is not None and years > 0
+        else None
     )
 
     # Annualised volatility
     daily_vol = float(daily_returns.std())
-    annualised_vol = _safe_float(daily_vol * (252 ** 0.5))
+    annualised_vol = _safe_float(daily_vol * (252**0.5))
 
     # Sharpe ratio (assuming risk-free rate ~0 for simplicity)
     sharpe = _safe_float(
-        (annualised_return / annualised_vol) if annualised_return is not None and annualised_vol and annualised_vol > 0 else None
+        (annualised_return / annualised_vol)
+        if annualised_return is not None and annualised_vol and annualised_vol > 0
+        else None
     )
 
     # Maximum drawdown
@@ -776,8 +787,12 @@ def _build_historical_section(
 
     section: dict[str, Any] = {
         "available": True,
-        "date_range_start": str(close.index[0].date()) if hasattr(close.index[0], "date") else str(close.index[0]),
-        "date_range_end": str(close.index[-1].date()) if hasattr(close.index[-1], "date") else str(close.index[-1]),
+        "date_range_start": str(close.index[0].date())
+        if hasattr(close.index[0], "date")
+        else str(close.index[0]),
+        "date_range_end": str(close.index[-1].date())
+        if hasattr(close.index[-1], "date")
+        else str(close.index[-1]),
         "n_trading_days": n_days,
         "return_total": _safe_float(total_return),
         "return_real": real_return,
@@ -786,13 +801,21 @@ def _build_historical_section(
         "sharpe_ratio": sharpe,
         "max_drawdown": max_dd,
         "up_days_percentage": _safe_float(up_days / total_counted) if total_counted > 0 else None,
-        "down_days_percentage": _safe_float(down_days / total_counted) if total_counted > 0 else None,
+        "down_days_percentage": _safe_float(down_days / total_counted)
+        if total_counted > 0
+        else None,
         "best_day_return": _safe_float(float(daily_returns.max())),
         "worst_day_return": _safe_float(float(daily_returns.min())),
         # Recovery time metrics (computed by derived_variables._compute_recovery_time)
-        "recovery_time_avg": _safe_float(cache.get("recovery_time_avg", pd.Series()).iloc[-1]) if "recovery_time_avg" in cache.columns else None,
-        "recovery_time_max": _safe_float(cache.get("recovery_time_max", pd.Series()).iloc[-1]) if "recovery_time_max" in cache.columns else None,
-        "n_recovery_episodes": int(cache["n_recovery_episodes"].iloc[-1]) if "n_recovery_episodes" in cache.columns and cache["n_recovery_episodes"].notna().any() else 0,
+        "recovery_time_avg": _safe_float(cache.get("recovery_time_avg", pd.Series()).iloc[-1])
+        if "recovery_time_avg" in cache.columns
+        else None,
+        "recovery_time_max": _safe_float(cache.get("recovery_time_max", pd.Series()).iloc[-1])
+        if "recovery_time_max" in cache.columns
+        else None,
+        "n_recovery_episodes": int(cache["n_recovery_episodes"].iloc[-1])
+        if "n_recovery_episodes" in cache.columns and cache["n_recovery_episodes"].notna().any()
+        else 0,
     }
 
     return section
@@ -812,6 +835,7 @@ def _build_ethical_filters_section(
         }
     try:
         from operator1.analysis.ethical_filters import compute_all_ethical_filters
+
         result = compute_all_ethical_filters(cache)
         result["available"] = True
         return result
@@ -847,14 +871,16 @@ def _build_failed_modules_section(
         ]:
             if not regime_result.get(key, False):
                 error = regime_result.get(f"{key.split('_')[0]}_error", "")
-                failed.append({
-                    "module": f"Regime detection ({method})",
-                    "error": error or "not fitted",
-                    "mitigation": (
-                        "Regime labels derived from available methods; "
-                        "fallback to single-regime if all fail."
-                    ),
-                })
+                failed.append(
+                    {
+                        "module": f"Regime detection ({method})",
+                        "error": error or "not fitted",
+                        "mitigation": (
+                            "Regime labels derived from available methods; "
+                            "fallback to single-regime if all fail."
+                        ),
+                    }
+                )
 
     # Check forecasting models
     if forecast_result:
@@ -883,34 +909,40 @@ def _build_failed_modules_section(
                         f"{'...' if len(zero_vars) > 5 else ''}"
                         f" ({len(zero_vars)} total)."
                     )
-                failed.append({
-                    "module": f"Forecasting ({name})",
-                    "error": (error or "model failed") + affected_note,
-                    "mitigation": (
-                        "Forecasts produced by next model in fallback "
-                        "chain; baseline (last-value/EMA) always succeeds."
-                    ),
-                })
+                failed.append(
+                    {
+                        "module": f"Forecasting ({name})",
+                        "error": (error or "model failed") + affected_note,
+                        "mitigation": (
+                            "Forecasts produced by next model in fallback "
+                            "chain; baseline (last-value/EMA) always succeeds."
+                        ),
+                    }
+                )
 
     # Check Monte Carlo
     if mc_result:
         mc_error = mc_result.get("error")
         if mc_error:
-            failed.append({
-                "module": "Monte Carlo simulation",
-                "error": mc_error,
-                "mitigation": "Survival probability set to NaN; uncertainty bands not adjusted.",
-            })
+            failed.append(
+                {
+                    "module": "Monte Carlo simulation",
+                    "error": mc_error,
+                    "mitigation": "Survival probability set to NaN; uncertainty bands not adjusted.",
+                }
+            )
 
     # Check prediction aggregation
     if prediction_result:
         pred_error = prediction_result.get("error")
         if pred_error:
-            failed.append({
-                "module": "Prediction aggregation",
-                "error": pred_error,
-                "mitigation": "Predictions unavailable; report limited to historical analysis.",
-            })
+            failed.append(
+                {
+                    "module": "Prediction aggregation",
+                    "error": pred_error,
+                    "mitigation": "Predictions unavailable; report limited to historical analysis.",
+                }
+            )
 
     return failed
 
@@ -936,8 +968,7 @@ def _build_financial_health_section(
             "mean_composite": _safe_float(fh_result.get("mean_composite")),
             "n_days_scored": fh_result.get("n_days_scored", 0),
             "tier_means": {
-                k: _safe_float(v)
-                for k, v in (fh_result.get("tier_means") or {}).items()
+                k: _safe_float(v) for k, v in (fh_result.get("tier_means") or {}).items()
             },
             "columns_added": fh_result.get("columns_added", []),
         }
@@ -945,8 +976,12 @@ def _build_financial_health_section(
     # Enrich with time-series summary from cache columns if available
     if cache is not None and not cache.empty:
         for col in (
-            "fh_liquidity_score", "fh_solvency_score", "fh_stability_score",
-            "fh_profitability_score", "fh_growth_score", "fh_composite_score",
+            "fh_liquidity_score",
+            "fh_solvency_score",
+            "fh_stability_score",
+            "fh_profitability_score",
+            "fh_growth_score",
+            "fh_composite_score",
         ):
             if col in cache.columns:
                 section.setdefault("series_summary", {})[col] = _series_summary(cache[col])
@@ -956,16 +991,18 @@ def _build_financial_health_section(
         # Composite label distribution
         if "fh_composite_label" in cache.columns:
             vc = cache["fh_composite_label"].value_counts(normalize=True)
-            section["label_distribution_pct"] = {
-                str(k): round(float(v), 4) for k, v in vc.items()
-            }
+            section["label_distribution_pct"] = {str(k): round(float(v), 4) for k, v in vc.items()}
 
         # Layer 2 enhancements: ensemble distress + CVaR composite
         latest = _latest_row(cache)
         if latest is not None:
             if "fh_ensemble_distress_prob" in cache.columns:
-                section["ensemble_distress_prob"] = _safe_float(latest.get("fh_ensemble_distress_prob"))
-                section["ensemble_distress_label"] = _safe_str(latest.get("fh_ensemble_distress_label"))
+                section["ensemble_distress_prob"] = _safe_float(
+                    latest.get("fh_ensemble_distress_prob")
+                )
+                section["ensemble_distress_label"] = _safe_str(
+                    latest.get("fh_ensemble_distress_label")
+                )
             if "fh_cvar_composite" in cache.columns:
                 section["cvar_composite"] = _safe_float(latest.get("fh_cvar_composite"))
 
@@ -995,7 +1032,9 @@ def _build_sentiment_section(
         }
 
     if cache is not None and "sentiment_score" in cache.columns:
-        section.setdefault("series_summary", {})["sentiment_score"] = _series_summary(cache["sentiment_score"])
+        section.setdefault("series_summary", {})["sentiment_score"] = _series_summary(
+            cache["sentiment_score"]
+        )
         if not section.get("available"):
             section["available"] = True
 
@@ -1022,8 +1061,7 @@ def _build_peer_ranking_section(
             "latest_composite_rank": _safe_float(peer_result.get("latest_composite_rank")),
             "latest_label": peer_result.get("latest_label", "Unknown"),
             "variable_ranks": {
-                k: _safe_float(v)
-                for k, v in (peer_result.get("variable_ranks") or {}).items()
+                k: _safe_float(v) for k, v in (peer_result.get("variable_ranks") or {}).items()
             },
         }
 
@@ -1062,9 +1100,7 @@ def _build_macro_quadrant_section(
 
     if cache is not None and "macro_quadrant" in cache.columns:
         vc = cache["macro_quadrant"].value_counts(normalize=True)
-        section["label_distribution_pct"] = {
-            str(k): round(float(v), 4) for k, v in vc.items()
-        }
+        section["label_distribution_pct"] = {str(k): round(float(v), 4) for k, v in vc.items()}
         if not section.get("available"):
             section["available"] = True
 
@@ -1106,7 +1142,9 @@ def _build_conflict_risk_profile_section(cache: pd.DataFrame | None) -> dict[str
         if "revenue_exposure_score" in cache.columns:
             result["revenue_exposure_score"] = float(latest.get("revenue_exposure_score", 0))
         if "competitive_advantage_score" in cache.columns:
-            result["competitive_advantage_score"] = float(latest.get("competitive_advantage_score", 0))
+            result["competitive_advantage_score"] = float(
+                latest.get("competitive_advantage_score", 0)
+            )
 
         return result
 
@@ -1200,7 +1238,7 @@ def build_company_profile(
     # Assemble profile
     profile: dict[str, Any] = {
         "meta": {
-            "generated_at": datetime.now(timezone.utc).isoformat() + "Z",
+            "generated_at": datetime.now(UTC).isoformat() + "Z",
             "pipeline_version": "1.0.0",
             "date_range": {
                 "start": DATE_START.isoformat(),
@@ -1221,7 +1259,9 @@ def build_company_profile(
         "filters": _build_ethical_filters_section(cache),
         "graph_risk": graph_risk_result if graph_risk_result else {"available": False},
         "game_theory": game_theory_result if game_theory_result else {"available": False},
-        "fuzzy_protection": fuzzy_protection_result if fuzzy_protection_result else {"available": False},
+        "fuzzy_protection": fuzzy_protection_result
+        if fuzzy_protection_result
+        else {"available": False},
         "pid_controller": pid_summary if pid_summary else {"available": False},
         "financial_health": _build_financial_health_section(cache, financial_health_result),
         "sentiment": _build_sentiment_section(cache, sentiment_result),
@@ -1243,9 +1283,14 @@ def build_company_profile(
     # ------------------------------------------------------------------
     try:
         from operator1.clients.canonical_translator import MARKET_ACCOUNTING_STANDARD
+
         market_id = ""
         if verified_target:
-            market_id = verified_target.get("market_id", "") if isinstance(verified_target, dict) else getattr(verified_target, "market_id", "")
+            market_id = (
+                verified_target.get("market_id", "")
+                if isinstance(verified_target, dict)
+                else getattr(verified_target, "market_id", "")
+            )
         accounting_standard = MARKET_ACCOUNTING_STANDARD.get(market_id, "Unknown")
         profile["meta"]["accounting_standard"] = accounting_standard
         if accounting_standard not in ("US-GAAP", "IFRS", "Unknown"):
@@ -1321,21 +1366,49 @@ def build_company_profile(
     # step is skipped, the report should show "unavailable" not KeyError.
     # ------------------------------------------------------------------
     _DEFAULT_SECTIONS = [
-        "behavioral_signals", "complexity_signals", "conflict_risk",
-        "copula", "corporate_structure", "cross_asset_signals",
-        "cycle_decomposition", "economic_plane", "enriched_survival_timeline",
-        "event_calendar_signals", "extended_models", "feature_selection",
-        "filing_calendar", "fuzzy_protection", "game_theory",
-        "granger_causality", "graph_risk", "hedge_fund",
-        "historical_analogs", "institutional_holders",
-        "institutional_ownership_analysis", "linked_conflict",
-        "macro_indicators", "market_buying_power", "model_diagnostics",
-        "multi_frequency", "ohlc_predictions", "options_signals",
-        "patterns", "pid_controller", "position_signal",
-        "predicted_regime_shifts", "prediction_log", "product_catalysts",
-        "product_segments", "scenario_analysis", "shap_explanations",
-        "signal_ic", "supply_chain_stress", "survival_episodes",
-        "synergies_applied", "technical_patterns", "transfer_entropy",
+        "behavioral_signals",
+        "complexity_signals",
+        "conflict_risk",
+        "copula",
+        "corporate_structure",
+        "cross_asset_signals",
+        "cycle_decomposition",
+        "economic_plane",
+        "enriched_survival_timeline",
+        "event_calendar_signals",
+        "extended_models",
+        "feature_selection",
+        "filing_calendar",
+        "fuzzy_protection",
+        "game_theory",
+        "granger_causality",
+        "graph_risk",
+        "hedge_fund",
+        "historical_analogs",
+        "institutional_holders",
+        "institutional_ownership_analysis",
+        "linked_conflict",
+        "macro_indicators",
+        "market_buying_power",
+        "model_diagnostics",
+        "multi_frequency",
+        "ohlc_predictions",
+        "options_signals",
+        "patterns",
+        "pid_controller",
+        "position_signal",
+        "predicted_regime_shifts",
+        "prediction_log",
+        "product_catalysts",
+        "product_segments",
+        "scenario_analysis",
+        "shap_explanations",
+        "signal_ic",
+        "supply_chain_stress",
+        "survival_episodes",
+        "synergies_applied",
+        "technical_patterns",
+        "transfer_entropy",
         "unified_survival_system",
     ]
     for _key in _DEFAULT_SECTIONS:

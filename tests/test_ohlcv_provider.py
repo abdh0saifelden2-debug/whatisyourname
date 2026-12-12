@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 
 class TestOHLCVProvider:
@@ -13,6 +12,7 @@ class TestOHLCVProvider:
 
     def test_import(self):
         from operator1.clients.ohlcv_provider import fetch_ohlcv
+
         assert callable(fetch_ohlcv)
 
     def test_us_market_goes_to_yfinance_directly(self):
@@ -47,6 +47,8 @@ class TestOHLCVProvider:
         from operator1.clients.ohlcv_provider import fetch_ohlcv
 
         with patch("operator1.clients.ohlcv_pykrx.fetch_ohlcv_pykrx", return_value=pd.DataFrame()):
-            with patch("operator1.clients.ohlcv_yfinance.fetch_ohlcv_yfinance", return_value=pd.DataFrame()):
+            with patch(
+                "operator1.clients.ohlcv_yfinance.fetch_ohlcv_yfinance", return_value=pd.DataFrame()
+            ):
                 result = fetch_ohlcv("005930", "kr_dart")
         assert result.empty

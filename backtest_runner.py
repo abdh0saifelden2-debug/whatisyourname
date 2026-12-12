@@ -32,43 +32,42 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
-import pickle
 import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
+
+from operator1.logging_setup import setup_logging
+
+# State container -- serialized between stages.
+# BacktestState is now PipelineState: the backtest_runner uses PipelineState for
+# all state management, with transient runtime objects (_secrets, _llm_client,
+# _pit_client) stored as simple attributes that are not serialized.
+# Imported here rather than after setup_logging(): this module has no
+# import-time side effects, so import order does not matter.
+from operator1.pipeline_state import PipelineState
+
+# The single point-in-time merge. Imported at module level (not inside each
+# call site) so every statement merge in this file demonstrably runs the same
+# rule, and a grep for the import finds all of them.
+from operator1.steps.cache_handler import merge_statements
 
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
-    datefmt="%H:%M:%S",
-)
+setup_logging()
 logger = logging.getLogger("backtest_runner")
 
-
-# ---------------------------------------------------------------------------
-# State container -- serialized between stages
-# ---------------------------------------------------------------------------
-
-from operator1.pipeline_state import PipelineState
-
-# BacktestState is now PipelineState. The backtest_runner uses PipelineState
-# for all state management, with transient runtime objects stored as simple
-# attributes (_secrets, _llm_client, _pit_client) that aren't serialized.
 BacktestState = PipelineState  # backward compat alias
 
 
 # ---------------------------------------------------------------------------
 # Stage 1: Data fetch + cache build + features
 # ---------------------------------------------------------------------------
+
 
 def run_stage1(state: PipelineState, substage: str = "all") -> None:
     """Fetch data, build cache, compute features, survival, linked entities.
@@ -95,6 +94,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     logger.info("=" * 60)
 
     from operator1.secrets_loader import load_secrets
+
     state._secrets = load_secrets()
 
     # Parse end date
@@ -103,7 +103,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     logger.info("Window: %s to %s (%.1f years)", start_dt, end_dt, state.years)
 
     # Get market info
-    from operator1.clients.pit_registry import get_market, get_macro_api_for_market
+    from operator1.clients.pit_registry import get_macro_api_for_market, get_market
+
     market_info = get_market(state.market_id)
     if market_info is None:
         raise ValueError(f"Unknown market: {state.market_id}")
@@ -111,6 +112,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
     # Create PIT client
     from operator1.clients.equity_provider import create_pit_client
+
     pit_client = create_pit_client(state.market_id, state._secrets)
     state._pit_client = pit_client
 
@@ -118,9 +120,19 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     # Fast-path: skip prior sub-stages by loading dependency checkpoint
     # ---------------------------------------------------------------
     from pathlib import Path as _Path
+
     _SUBSTAGE_ORDER = [
-        "1.1", "1.2", "1.3", "1.4a", "1.4b", "1.5",
-        "1.6a", "1.6b", "1.7", "1.8a", "1.8b",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4a",
+        "1.4b",
+        "1.5",
+        "1.6a",
+        "1.6b",
+        "1.7",
+        "1.8a",
+        "1.8b",
     ]
     _skip: set = set()
 
@@ -132,7 +144,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             if _dep_pkl.exists():
                 logger.info(
                     "Fast-path: loading checkpoint %r, skipping to %r",
-                    _dep, substage,
+                    _dep,
+                    substage,
                 )
                 state.load_checkpoint(_dep)
                 _skip = set(_SUBSTAGE_ORDER[:_idx])
@@ -176,7 +189,6 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                     _ids.append(_eid)
                         _entity_groups[_grp] = _ids
 
-
     # Search company
     if "1.1" not in _skip:
         results = pit_client.search_company(state.company)
@@ -203,15 +215,19 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         except Exception as exc:
             logger.warning("Profile fetch failed: %s", exc)
             state.target_profile = {
-                "name": company_name, "ticker": ticker,
-                "country": market_info.country_code, "market_id": state.market_id,
+                "name": company_name,
+                "ticker": ticker,
+                "country": market_info.country_code,
+                "market_id": state.market_id,
             }
 
         # Supplement enrichment
         try:
             from operator1.clients.supplement import enrich_profile
+
             state.target_profile = enrich_profile(
-                market_id=state.market_id, ticker=ticker,
+                market_id=state.market_id,
+                ticker=ticker,
                 existing_profile=state.target_profile,
             )
         except Exception as exc:
@@ -240,10 +256,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 lbl = futures[fut]
                 try:
                     r = fut.result()
-                    if lbl == "income": income_df = r
-                    elif lbl == "balance": balance_df = r
-                    elif lbl == "cashflow": cashflow_df = r
-                    elif lbl == "quotes": quotes_df = r
+                    if lbl == "income":
+                        income_df = r
+                    elif lbl == "balance":
+                        balance_df = r
+                    elif lbl == "cashflow":
+                        cashflow_df = r
+                    elif lbl == "quotes":
+                        quotes_df = r
                     logger.info("%s: %d rows", lbl.capitalize(), len(r))
                 except Exception as exc:
                     logger.warning("%s failed: %s", lbl, exc)
@@ -251,6 +271,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Data reconciliation
         try:
             from operator1.quality.data_reconciliation import reconcile_financial_data
+
             income_df, balance_df, cashflow_df, _ = reconcile_financial_data(
                 income_df, balance_df, cashflow_df
             )
@@ -260,21 +281,32 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Pivot to wide
         try:
             from operator1.clients.canonical_translator import pivot_to_canonical_wide
-            for label, stmt_df in [("income", income_df), ("balance", balance_df), ("cashflow", cashflow_df)]:
+
+            for label, stmt_df in [
+                ("income", income_df),
+                ("balance", balance_df),
+                ("cashflow", cashflow_df),
+            ]:
                 if stmt_df.empty:
                     continue
                 if "canonical_name" in stmt_df.columns and "value" in stmt_df.columns:
                     wide = pivot_to_canonical_wide(stmt_df, date_col="report_date")
                     if not wide.empty:
                         if "filing_date" in stmt_df.columns:
-                            fd = (stmt_df.dropna(subset=["filing_date", "report_date"])
-                                  .sort_values("filing_date")
-                                  .drop_duplicates(subset=["report_date"], keep="last")
-                                  [["report_date", "filing_date"]])
+                            fd = (
+                                stmt_df.dropna(subset=["filing_date", "report_date"])
+                                .sort_values("filing_date")
+                                .drop_duplicates(subset=["report_date"], keep="last")[
+                                    ["report_date", "filing_date"]
+                                ]
+                            )
                             wide = wide.merge(fd, on="report_date", how="left")
-                        if label == "income": income_df = wide
-                        elif label == "balance": balance_df = wide
-                        else: cashflow_df = wide
+                        if label == "income":
+                            income_df = wide
+                        elif label == "balance":
+                            balance_df = wide
+                        else:
+                            cashflow_df = wide
                         logger.info("Pivoted %s: %d x %d", label, len(wide), len(wide.columns))
         except Exception as exc:
             logger.warning("Pivot failed: %s", exc)
@@ -283,11 +315,16 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Mirrors main.py Step 3d -- prevents annual totals from being
         # distributed over quarterly windows (F5 bug).
         try:
-            from operator1.clients.frequency_separator import (
-                separate_by_period_type,
+            from operator1.steps.cache_handler import (
                 build_highest_frequency_statement,
+                separate_by_period_type,
             )
-            for label, stmt_ref in [("income", "income_df"), ("balance", "balance_df"), ("cashflow", "cashflow_df")]:
+
+            for label, stmt_ref in [
+                ("income", "income_df"),
+                ("balance", "balance_df"),
+                ("cashflow", "cashflow_df"),
+            ]:
                 stmt = locals()[stmt_ref]
                 if stmt.empty:
                     continue
@@ -295,7 +332,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 if len(freq_groups) > 1:
                     logger.info(
                         "Mixed-frequency %s: %s",
-                        label, {k: len(v) for k, v in freq_groups.items()},
+                        label,
+                        {k: len(v) for k, v in freq_groups.items()},
                     )
                     reconciled = build_highest_frequency_statement(freq_groups)
                     if not reconciled.empty:
@@ -316,9 +354,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Label source filing frequencies (A/Q/S) for frequency-first pipeline
         try:
-            from operator1.features.frequency_resampler import detect_all_filing_frequencies
+            from operator1.steps.cache_handler import detect_all_filing_frequencies
+
             state.source_frequencies = detect_all_filing_frequencies(
-                income_df=income_df, balance_df=balance_df, cashflow_df=cashflow_df,
+                income_df=income_df,
+                balance_df=balance_df,
+                cashflow_df=cashflow_df,
             )
             logger.info("Source frequencies: %s", state.source_frequencies)
         except Exception as exc:
@@ -336,6 +377,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if quotes_df.empty and ticker:
             try:
                 from operator1.clients.ohlcv_provider import fetch_ohlcv
+
                 quotes_df = fetch_ohlcv(ticker, market_id=state.market_id)
                 if not quotes_df.empty:
                     state.ohlcv_source_label = "yfinance"
@@ -389,6 +431,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Benchmark returns for beta_252d
         try:
             from operator1.clients.ohlcv_provider import fetch_benchmark_returns
+
             _bench = fetch_benchmark_returns(state.market_id, years=int(state.years))
             if not _bench.empty:
                 cache["benchmark_return_1d"] = _bench.reindex(cache.index, method="ffill")
@@ -399,12 +442,17 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Fix 10: Implied volatility (IV-RV spread)
         try:
             from operator1.clients.ohlcv_provider import fetch_implied_volatility
+
             _iv_series = fetch_implied_volatility(ticker)
             if not _iv_series.empty:
                 _iv_val = float(_iv_series.iloc[0])
                 cache["iv30"] = _iv_val
                 if "volatility_21d" in cache.columns:
-                    _rv = cache["volatility_21d"].iloc[-1] if cache["volatility_21d"].notna().any() else 0.0
+                    _rv = (
+                        cache["volatility_21d"].iloc[-1]
+                        if cache["volatility_21d"].notna().any()
+                        else 0.0
+                    )
                     cache["iv_rv_spread"] = _iv_val - float(_rv)
         except Exception:
             pass
@@ -412,6 +460,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Fix 10: Sector leading indicators
         try:
             from operator1.clients.ohlcv_provider import fetch_sector_leading_indicators
+
             _sector = state.target_profile.get("sector", "")
             _leader_df = fetch_sector_leading_indicators(_sector, years=int(state.years))
             if not _leader_df.empty:
@@ -426,69 +475,64 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Cross-asset sector rotation signals (Gap 3)
         try:
             from operator1.features.cross_asset_signals import compute_cross_asset_signals
+
             cache, _ca_result = compute_cross_asset_signals(
-                cache, sector=state.target_profile.get("sector", ""),
+                cache,
+                sector=state.target_profile.get("sector", ""),
             )
             if _ca_result and _ca_result.available:
                 state.cross_asset_result = _ca_result
-                logger.info("Cross-asset signals: rank=%s, disp=%s",
-                            _ca_result.sector_rank_12m or "N/A",
-                            f"{_ca_result.sector_dispersion:.5f}" if _ca_result.sector_dispersion else "N/A")
+                logger.info(
+                    "Cross-asset signals: rank=%s, disp=%s",
+                    _ca_result.sector_rank_12m or "N/A",
+                    f"{_ca_result.sector_dispersion:.5f}"
+                    if _ca_result.sector_dispersion
+                    else "N/A",
+                )
         except Exception:
             pass
         # Options-derived forward-looking signals (Gap 1)
         try:
             from operator1.features.options_signals import compute_options_signals
+
             cache, _opt_result = compute_options_signals(
-                cache, ticker=ticker, market_id=state.market_id,
+                cache,
+                ticker=ticker,
+                market_id=state.market_id,
             )
             if _opt_result and _opt_result.available:
                 state.options_signal_result = _opt_result
                 logger.info(
                     "Options signals: PCR=%.2f, RR25d=%s",
                     _opt_result.put_call_ratio or 0,
-                    f"{_opt_result.risk_reversal_25d:.4f}" if _opt_result.risk_reversal_25d is not None else "N/A",
+                    f"{_opt_result.risk_reversal_25d:.4f}"
+                    if _opt_result.risk_reversal_25d is not None
+                    else "N/A",
                 )
         except Exception:
             pass
 
-        # Merge statements
-        try:
-            from operator1.estimation.frequency_interpolator import interpolate_statement_to_daily
-            _use_interp = True
-        except ImportError:
-            _use_interp = False
-
-        _merged_cols = set(cache.columns)
-        for label, stmt_df in [("income", income_df), ("balance", balance_df), ("cashflow", cashflow_df)]:
-            if stmt_df.empty:
-                continue
-            try:
-                for dc in ("report_date", "filing_date"):
-                    if dc in stmt_df.columns:
-                        date_col = dc
-                        break
-                else:
-                    continue
-                stmt_df[date_col] = pd.to_datetime(stmt_df[date_col])
-                stmt_df = stmt_df.sort_values(date_col).drop_duplicates(subset=[date_col], keep="last")
-                ncols = [c for c in stmt_df.select_dtypes(include=["number"]).columns
-                         if c != date_col and "date" not in c.lower()]
-                if not ncols:
-                    continue
-                si = stmt_df.set_index(date_col)[ncols]
-                if _use_interp and len(si) >= 2:
-                    sa, _ = interpolate_statement_to_daily(si, daily_index=cache.index, market_id=state.market_id)
-                else:
-                    ci = cache.index.union(si.index).sort_values()
-                    sa = si.reindex(ci).ffill().reindex(cache.index)
-                new = [c for c in sa.columns if c not in _merged_cols]
-                if new:
-                    cache = cache.join(sa[new], how="left")
-                    _merged_cols.update(new)
-                logger.info("Merged %s: %d new cols", label, len(new))
-            except Exception as exc:
-                logger.warning("Merge %s failed: %s", label, exc)
+        # Merge statements through the single shared point-in-time merge.
+        # This block used to hold a third copy of the merge, and it preferred
+        # report_date over filing_date -- the look-ahead order. A backtest that
+        # reads a number before it was public measures nothing, so this path is
+        # strict PIT: no interpolation, and alignment on the filing date.
+        _bt_merge = merge_statements(
+            cache.index,
+            {
+                "income_statement": income_df,
+                "balance_sheet": balance_df,
+                "cashflow_statement": cashflow_df,
+            },
+            entity_id=str(getattr(state, "isin", "") or ""),
+            base=cache,
+        )
+        cache = _bt_merge.frame
+        logger.info(
+            "Statements merged (strict PIT): %d columns; pit_safe=%s",
+            len(_bt_merge.merged_columns),
+            _bt_merge.pit_safe,
+        )
 
         # --- CompanyFacts fallback for missing critical balance sheet fields ---
         # edgartools XBRL extraction sometimes returns incomplete data due to
@@ -556,11 +600,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             ],
         }
         _all_critical_fields = {**_critical_balance_fields, **_critical_income_fields}
-        _missing_critical = [f for f in _all_critical_fields if f not in cache.columns
-                             or (f in cache.columns and cache[f].isna().all())]
+        _missing_critical = [
+            f
+            for f in _all_critical_fields
+            if f not in cache.columns or (f in cache.columns and cache[f].isna().all())
+        ]
         if _missing_critical and state.market_id == "us_sec_edgar":
             try:
                 import requests as _req
+
                 _cik = state.target_profile.get("cik", "")
                 if not _cik:
                     _cik = pit_client._resolve_cik_fallback(identifier)
@@ -568,7 +616,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 _headers = {"User-Agent": pit_client._user_agent, "Accept": "application/json"}
                 _facts_resp = _req.get(
                     f"https://data.sec.gov/api/xbrl/companyfacts/CIK{_cik_padded}.json",
-                    headers=_headers, timeout=30,
+                    headers=_headers,
+                    timeout=30,
                 )
                 if _facts_resp.status_code == 200:
                     _usgaap = _facts_resp.json().get("facts", {}).get("us-gaap", {})
@@ -582,8 +631,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             # check DEI first, then us-gaap
                             _cdata = _dei.get(_concept, {}) or _usgaap.get(_concept, {})
                             # Field-specific unit keys
-                            _unit_key = "USD/shares" if _field in ("eps_diluted",) else (
-                                "shares" if _field == "shares_outstanding" else "USD"
+                            _unit_key = (
+                                "USD/shares"
+                                if _field in ("eps_diluted",)
+                                else ("shares" if _field == "shares_outstanding" else "USD")
                             )
                             _entries = _cdata.get("units", {}).get(_unit_key, [])
                             if not _entries and _unit_key == "USD/shares":
@@ -591,20 +642,32 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             if not _entries:
                                 continue
                             # Build a Series from filing data, aligned to report_date
-                            _rows = []
-                            for _e in _entries:
-                                if _e.get("form") in ("10-K", "10-Q") and _e.get("val") is not None and _e.get("end"):
-                                    _rows.append({"date": pd.Timestamp(_e["end"]), "value": float(_e["val"])})
+                            _rows = [
+                                {"date": pd.Timestamp(_e["end"]), "value": float(_e["val"])}
+                                for _e in _entries
+                                if _e.get("form") in ("10-K", "10-Q")
+                                and _e.get("val") is not None
+                                and _e.get("end")
+                            ]
                             if _rows:
-                                _fdf = pd.DataFrame(_rows).drop_duplicates(subset=["date"], keep="last").set_index("date").sort_index()
+                                _fdf = (
+                                    pd.DataFrame(_rows)
+                                    .drop_duplicates(subset=["date"], keep="last")
+                                    .set_index("date")
+                                    .sort_index()
+                                )
                                 # Forward-fill to daily index
                                 _ci = cache.index.union(_fdf.index).sort_values()
                                 _aligned = _fdf["value"].reindex(_ci).ffill().reindex(cache.index)
                                 if _aligned.notna().sum() > 0:
                                     cache[_field] = _aligned
                                     _filled += 1
-                                    logger.info("CompanyFacts filled '%s' from %s: %d non-NaN days",
-                                               _field, _concept, _aligned.notna().sum())
+                                    logger.info(
+                                        "CompanyFacts filled '%s' from %s: %d non-NaN days",
+                                        _field,
+                                        _concept,
+                                        _aligned.notna().sum(),
+                                    )
                                 break  # stop trying alternative concepts
                     # P10: Auto-discovery of company-specific XBRL concepts.
                     # When explicit concept names don't match, scan ALL us-gaap
@@ -622,7 +685,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             "cash_and_equivalents": ["CashAndCashEquivalent", "CashCashEquivalent"],
                         }
                         _still_missing = [
-                            f for f in _all_critical_fields
+                            f
+                            for f in _all_critical_fields
                             if (f not in cache.columns or cache[f].isna().all())
                             and f in _KEYWORD_MAP
                         ]
@@ -637,21 +701,45 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                         _entries = _cdata.get("units", {}).get("USD", [])
                                     _rows = []
                                     for _e in _entries:
-                                        if _e.get("form") in ("10-K", "10-Q") and _e.get("val") is not None and _e.get("end"):
-                                            _rows.append({"date": pd.Timestamp(_e["end"]), "value": float(_e["val"])})
+                                        if (
+                                            _e.get("form") in ("10-K", "10-Q")
+                                            and _e.get("val") is not None
+                                            and _e.get("end")
+                                        ):
+                                            _rows.append(
+                                                {
+                                                    "date": pd.Timestamp(_e["end"]),
+                                                    "value": float(_e["val"]),
+                                                }
+                                            )
                                     if _rows:
-                                        _fdf = pd.DataFrame(_rows).drop_duplicates(subset=["date"], keep="last").set_index("date").sort_index()
+                                        _fdf = (
+                                            pd.DataFrame(_rows)
+                                            .drop_duplicates(subset=["date"], keep="last")
+                                            .set_index("date")
+                                            .sort_index()
+                                        )
                                         _ci = cache.index.union(_fdf.index).sort_values()
-                                        _aligned = _fdf["value"].reindex(_ci).ffill().reindex(cache.index)
+                                        _aligned = (
+                                            _fdf["value"].reindex(_ci).ffill().reindex(cache.index)
+                                        )
                                         if _aligned.notna().sum() > 0:
                                             cache[_field] = _aligned
                                             _filled += 1
-                                            logger.info("Auto-discovered '%s' from concept '%s': %d non-NaN days",
-                                                       _field, _concept_name, _aligned.notna().sum())
+                                            logger.info(
+                                                "Auto-discovered '%s' from concept '%s': %d non-NaN days",
+                                                _field,
+                                                _concept_name,
+                                                _aligned.notna().sum(),
+                                            )
                                             break  # found a match, stop searching
 
                     if _filled > 0:
-                        logger.info("CompanyFacts fallback: filled %d/%d missing critical fields", _filled, len(_missing_critical))
+                        logger.info(
+                            "CompanyFacts fallback: filled %d/%d missing critical fields",
+                            _filled,
+                            len(_missing_critical),
+                        )
             except Exception as exc:
                 logger.debug("CompanyFacts fallback failed: %s", exc)
 
@@ -659,16 +747,24 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         bt_end = pd.Timestamp(end_dt)
         bt_start = bt_end - pd.Timedelta(days=int(state.years * 365))
         cache = cache[(cache.index >= bt_start) & (cache.index <= bt_end)]
-        logger.info("Cache after backtest filter: %d rows x %d cols", len(cache), len(cache.columns))
+        logger.info(
+            "Cache after backtest filter: %d rows x %d cols", len(cache), len(cache.columns)
+        )
 
         # -- Inject shares_outstanding from profile if missing from cache --
         # shares_outstanding lives in the profile dict (from edgartools
         # company.shares_outstanding or yfinance info) but is NOT in any
         # financial statement DataFrame. Without it, market_cap, PE, EV,
         # fcf_yield, and the cash adequacy survival floor all break.
-        if ("shares_outstanding" not in cache.columns
-                or cache.get("shares_outstanding") is None
-                or (cache["shares_outstanding"].isna().all() if "shares_outstanding" in cache.columns else True)):
+        if (
+            "shares_outstanding" not in cache.columns
+            or cache.get("shares_outstanding") is None
+            or (
+                cache["shares_outstanding"].isna().all()
+                if "shares_outstanding" in cache.columns
+                else True
+            )
+        ):
             _shares = state.target_profile.get("shares_outstanding")
             if _shares is not None:
                 try:
@@ -683,15 +779,17 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     pass
 
         # Compute market_cap from close * shares_outstanding if not already present
-        if ("close" in cache.columns
-                and "shares_outstanding" in cache.columns
-                and cache["shares_outstanding"].notna().any()):
-            if "market_cap" not in cache.columns or cache["market_cap"].isna().all():
-                cache["market_cap"] = cache["close"] * cache["shares_outstanding"]
-                logger.info(
-                    "Computed market_cap: latest=%.0f",
-                    cache["market_cap"].dropna().iloc[-1] if cache["market_cap"].notna().any() else 0,
-                )
+        if (
+            "close" in cache.columns
+            and "shares_outstanding" in cache.columns
+            and cache["shares_outstanding"].notna().any()
+            and ("market_cap" not in cache.columns or cache["market_cap"].isna().all())
+        ):
+            cache["market_cap"] = cache["close"] * cache["shares_outstanding"]
+            logger.info(
+                "Computed market_cap: latest=%.0f",
+                cache["market_cap"].dropna().iloc[-1] if cache["market_cap"].notna().any() else 0,
+            )
 
         # -- CHECKPOINT 1.4a: Cache built (OHLCV + statements merged) --
         state.cache = cache
@@ -706,7 +804,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if macro_api_info:
             try:
                 from operator1.clients.macro_provider import fetch_macro
-                state.macro_data = fetch_macro(market_info.country_code, secrets=state._secrets, years=int(state.years))
+
+                state.macro_data = fetch_macro(
+                    market_info.country_code, secrets=state._secrets, years=int(state.years)
+                )
                 if state.macro_data:
                     logger.info("Macro: %d indicators", len(state.macro_data))
             except Exception as exc:
@@ -715,19 +816,31 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state.macro_data:
             try:
                 from operator1.steps.macro_mapping import fetch_macro_data
-                state.macro_dataset = fetch_macro_data(country_iso2=market_info.country_code, macro_raw=state.macro_data)
+
+                state.macro_dataset = fetch_macro_data(
+                    country_iso2=market_info.country_code, macro_raw=state.macro_data
+                )
             except Exception:
                 pass
             try:
                 from operator1.features.macro_quadrant import compute_macro_quadrant
-                cache, state.macro_quadrant_result = compute_macro_quadrant(cache, macro_data=state.macro_dataset)
+
+                cache, state.macro_quadrant_result = compute_macro_quadrant(
+                    cache, macro_data=state.macro_dataset
+                )
             except Exception:
                 pass
 
         # Conflict risk
         try:
-            from operator1.features.conflict_risk import assess_conflict_risk, inject_conflict_risk_into_cache
-            state.conflict_result = assess_conflict_risk(country_iso2=market_info.country_code, company_name=company_name)
+            from operator1.features.conflict_risk import (
+                assess_conflict_risk,
+                inject_conflict_risk_into_cache,
+            )
+
+            state.conflict_result = assess_conflict_risk(
+                country_iso2=market_info.country_code, company_name=company_name
+            )
             cache = inject_conflict_risk_into_cache(cache, state.conflict_result)
         except Exception:
             pass
@@ -735,9 +848,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Market buying power
         try:
             from operator1.features.market_buying_power import compute_market_buying_power
+
             cache, state.buying_power_result = compute_market_buying_power(
-                cache, sector=state.target_profile.get("sector"),
-                country_iso2=market_info.country_code, macro_data=state.macro_data,
+                cache,
+                sector=state.target_profile.get("sector"),
+                country_iso2=market_info.country_code,
+                macro_data=state.macro_data,
             )
         except Exception:
             pass
@@ -745,6 +861,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Pre-estimation ratios
         try:
             from operator1.constants import EPSILON
+
             _pre_ratios = {
                 "current_ratio": ("current_assets", "current_liabilities"),
                 "interest_coverage": ("ebit", "interest_expense"),
@@ -773,8 +890,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state.market_id == "ch_six":
             try:
                 from operator1.features.six_derived_proxies import (
-                    compute_six_proxies, seed_canonical_columns,
+                    compute_six_proxies,
+                    seed_canonical_columns,
                 )
+
                 state.six_proxy_result = compute_six_proxies(cache, state.target_profile)
                 if state.six_proxy_result.computed:
                     seed_canonical_columns(cache, state.target_profile, state.six_proxy_result)
@@ -787,10 +906,13 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 logger.warning("SIX proxy computation failed: %s", exc)
 
         try:
-            from operator1.estimation.estimator import run_estimation
             from operator1.config_loader import load_config
+            from operator1.estimation.estimator import run_estimation
+
             cfg = load_config("global_config")
-            cache, state.estimation_coverage = run_estimation(cache, imputer_method=cfg.get("estimation_imputer", "bayesian_ridge"))
+            cache, state.estimation_coverage = run_estimation(
+                cache, imputer_method=cfg.get("estimation_imputer", "bayesian_ridge")
+            )
             logger.info("Estimation complete")
         except Exception as exc:
             logger.warning("Estimation failed: %s", exc)
@@ -798,17 +920,22 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Filing calendar
         try:
             from operator1.features.filing_calendar import analyze_filing_calendar
+
             state.filing_calendar_result = analyze_filing_calendar(cache, market_id=state.market_id)
         except Exception:
             pass
 
         # Event calendar features (Gap 4)
         try:
-            from operator1.features.event_calendar import compute_event_calendar_features
             from datetime import datetime as _dt
+
+            from operator1.features.event_calendar import compute_event_calendar_features
+
             _ref = _dt.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None
             cache, _evt_result = compute_event_calendar_features(
-                cache, ticker=ticker, filing_calendar_result=state.filing_calendar_result,
+                cache,
+                ticker=ticker,
+                filing_calendar_result=state.filing_calendar_result,
                 reference_date=_ref,
             )
             if _evt_result and _evt_result.available:
@@ -819,6 +946,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Derived variables
         try:
             from operator1.features.derived_variables import compute_derived_variables
+
             cache = compute_derived_variables(cache)
             logger.info("Features: %d cols", len(cache.columns))
         except Exception as exc:
@@ -826,7 +954,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Private company proxies
         try:
-            from operator1.features.private_company_proxies import is_private_company, compute_private_company_proxies, resolve_proxies
+            from operator1.features.private_company_proxies import (
+                compute_private_company_proxies,
+                is_private_company,
+                resolve_proxies,
+            )
+
             state.is_private = is_private_company(cache)
             if state.is_private:
                 cache = compute_private_company_proxies(cache)
@@ -837,6 +970,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Institutional flow
         try:
             from operator1.features.institutional_flow import compute_institutional_flow
+
             cache = compute_institutional_flow(cache, insider_transactions=state.target_insiders)
         except Exception:
             pass
@@ -844,15 +978,21 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # (Estimation + features done, continuing to survival...)
 
         # Survival mode
-        from operator1.analysis.survival_mode import compute_company_survival_flag, compute_survival_probability
         from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+        from operator1.analysis.survival_mode import (
+            compute_company_survival_flag,
+            compute_survival_probability,
+        )
+
         state.weights = {f"tier{i}": 20.0 for i in range(1, 6)}
         try:
             cache["company_survival_mode_flag"] = compute_company_survival_flag(
-                cache, sector=state.target_profile.get("sector", ""))
+                cache, sector=state.target_profile.get("sector", "")
+            )
             cache["survival_probability"] = compute_survival_probability(cache)
             try:
                 from operator1.analysis.survival_mode import compute_cox_survival_score
+
                 cox = compute_cox_survival_score(cache)
                 if cox.notna().any():
                     cache["cox_survival_score"] = cox
@@ -863,6 +1003,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             # Gradient-based early warning: deterioration velocity
             try:
                 from operator1.analysis.survival_mode import compute_survival_velocity
+
                 _vel_flag, _vel_rate = compute_survival_velocity(cache)
                 cache["survival_velocity_flag"] = _vel_flag
                 cache["survival_deterioration_rate"] = _vel_rate
@@ -871,7 +1012,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             # Survival uncertainty bands (bootstrap P10/P90)
             try:
                 from operator1.analysis.survival_mode import compute_survival_uncertainty
-                _p10, _p90, _unc = compute_survival_uncertainty(cache, probability=cache.get("survival_probability"))
+
+                _p10, _p90, _unc = compute_survival_uncertainty(
+                    cache, probability=cache.get("survival_probability")
+                )
                 cache["survival_probability_p10"] = _p10
                 cache["survival_probability_p90"] = _p90
                 cache["survival_uncertainty"] = _unc
@@ -889,12 +1033,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Fuzzy protection
         try:
             from operator1.analysis.fuzzy_protection import compute_fuzzy_protection
+
             gdp_val = None
             if state.macro_data and state.macro_data.get("gdp") is not None:
                 gs = state.macro_data["gdp"]
                 if not gs.empty:
                     gdp_val = float(gs.dropna().iloc[-1])
-            cache = compute_fuzzy_protection(cache, sector=state.target_profile.get("sector"), gdp=gdp_val)
+            cache = compute_fuzzy_protection(
+                cache, sector=state.target_profile.get("sector"), gdp=gdp_val
+            )
             state.fuzzy_result = {
                 "mean_degree": float(cache["fuzzy_protection_degree"].mean()),
                 "sector_score": float(cache["fuzzy_sector_score"].iloc[0]),
@@ -906,15 +1053,21 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Financial health
         try:
             from operator1.models.financial_health import compute_financial_health
+
             _sector = state.target_profile.get("sector", "") if state.target_profile else ""
-            cache, state.fh_result = compute_financial_health(cache, hierarchy_weights=state.weights, sector=_sector)
-            logger.info("FH: %.1f (%s)", state.fh_result.latest_composite, state.fh_result.latest_label)
+            cache, state.fh_result = compute_financial_health(
+                cache, hierarchy_weights=state.weights, sector=_sector
+            )
+            logger.info(
+                "FH: %.1f (%s)", state.fh_result.latest_composite, state.fh_result.latest_label
+            )
         except Exception as exc:
             logger.warning("FH failed: %s", exc)
 
         # Vanity
         try:
             from operator1.analysis.vanity import compute_vanity_score
+
             cache = compute_vanity_score(cache)
         except Exception:
             pass
@@ -929,12 +1082,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     # LLM client for entity discovery
     if "1.6a" not in _skip:
         from operator1.clients.llm_factory import create_llm_client
+
         state._llm_client = create_llm_client(state._secrets)
 
         # Entity discovery + linked entity fetch
         if state._llm_client is not None:
             try:
                 from operator1.steps.entity_discovery import discover_linked_entities
+
                 discovery_result = discover_linked_entities(
                     target_profile=state.target_profile,
                     llm_client=state._llm_client,
@@ -945,26 +1100,47 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     state.relationships = discovery_result.linked
                 elif isinstance(discovery_result, dict):
                     state.relationships = discovery_result
-                logger.info("Linked entities: %d", sum(len(v) for v in state.relationships.values() if isinstance(v, list)))
+                logger.info(
+                    "Linked entities: %d",
+                    sum(len(v) for v in state.relationships.values() if isinstance(v, list)),
+                )
             except Exception as exc:
                 logger.warning("Entity discovery failed: %s", exc)
 
             # GLEIF
             try:
                 from operator1.clients.gleif import fetch_corporate_structure
-                gleif_id = state.target_profile.get("lei") or state.target_profile.get("name") or company_name
+
+                gleif_id = (
+                    state.target_profile.get("lei")
+                    or state.target_profile.get("name")
+                    or company_name
+                )
                 cs = fetch_corporate_structure(gleif_id)
                 if cs.available:
-                    parents = []
-                    for p in [cs.ultimate_parent, cs.direct_parent]:
-                        if p:
-                            parents.append({"name": p.name, "country": p.country, "lei": p.lei,
-                                            "relationship": p.relationship, "relationship_group": "parent_companies"})
+                    parents = [
+                        {
+                            "name": p.name,
+                            "country": p.country,
+                            "lei": p.lei,
+                            "relationship": p.relationship,
+                            "relationship_group": "parent_companies",
+                        }
+                        for p in [cs.ultimate_parent, cs.direct_parent]
+                        if p
+                    ]
                     if parents:
                         state.relationships["parent_companies"] = parents
-                    subs = [{"name": s.name, "country": s.country, "lei": s.lei,
-                             "relationship": "subsidiary", "relationship_group": "subsidiaries"}
-                            for s in cs.subsidiaries[:15]]
+                    subs = [
+                        {
+                            "name": s.name,
+                            "country": s.country,
+                            "lei": s.lei,
+                            "relationship": "subsidiary",
+                            "relationship_group": "subsidiaries",
+                        }
+                        for s in cs.subsidiaries[:15]
+                    ]
                     if subs:
                         state.relationships["subsidiaries"] = subs
             except Exception:
@@ -982,11 +1158,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state._llm_client is not None:
             # Fetch financial data for each linked entity (parity with main.py lines 1860-1994)
             if state.relationships:
-                from operator1.features.derived_variables import compute_derived_variables as _cdv_linked
-                from concurrent.futures import ThreadPoolExecutor as _TPE, as_completed as _ac
+                from concurrent.futures import ThreadPoolExecutor as _TPE
+                from concurrent.futures import as_completed as _ac
 
                 # Per-group entity fetch caps from config
                 from operator1.config_loader import get_global_config as _ggc
+                from operator1.features.derived_variables import (
+                    compute_derived_variables as _cdv_linked,
+                )
+
                 _fetch_caps = _ggc().get("entity_fetch_caps", {})
                 _default_cap = _fetch_caps.get("_default", 2)
 
@@ -1006,8 +1186,21 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             elif hasattr(_e, "isin"):
                                 _eid = _e.isin or getattr(_e, "ticker", "")
                             if _eid and _eid not in {x.get("id") for x in _all_linked}:
-                                _mkt = _e.get("market_id", "") if isinstance(_e, dict) else getattr(_e, "market_id", "")
-                                _all_linked.append({"id": _eid, "name": _e.get("name", "") if isinstance(_e, dict) else getattr(_e, "name", ""), "group": _grp, "market_id": _mkt})
+                                _mkt = (
+                                    _e.get("market_id", "")
+                                    if isinstance(_e, dict)
+                                    else getattr(_e, "market_id", "")
+                                )
+                                _all_linked.append(
+                                    {
+                                        "id": _eid,
+                                        "name": _e.get("name", "")
+                                        if isinstance(_e, dict)
+                                        else getattr(_e, "name", ""),
+                                        "group": _grp,
+                                        "market_id": _mkt,
+                                    }
+                                )
                                 _ids.append(_eid)
                                 _added += 1
                     _entity_groups[_grp] = _ids
@@ -1021,7 +1214,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         _mkt = ent_info.get("market_id", "")
                         if _mkt and _mkt != state.market_id:
                             try:
-                                from operator1.clients.equity_provider import create_pit_client as _cpc
+                                from operator1.clients.equity_provider import (
+                                    create_pit_client as _cpc,
+                                )
+
                                 _cl = _cpc(_mkt, state._secrets)
                             except Exception:
                                 pass  # fall back to target's client
@@ -1030,23 +1226,25 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             _qt["date"] = pd.to_datetime(_qt["date"])
                             _ec = _qt.set_index("date").sort_index()
                         else:
-                            _ec = pd.DataFrame(index=pd.date_range(cache.index[0], cache.index[-1], freq="B", name="date"))
-                        for _lbl, _sdf in [("inc", _cl.get_income_statement(_eid)), ("bal", _cl.get_balance_sheet(_eid)), ("cf", _cl.get_cashflow_statement(_eid))]:
-                            if _sdf.empty:
-                                continue
-                            _dc = "report_date" if "report_date" in _sdf.columns else "filing_date"
-                            if _dc not in _sdf.columns:
-                                continue
-                            _sdf[_dc] = pd.to_datetime(_sdf[_dc])
-                            _sdf = _sdf.sort_values(_dc).drop_duplicates(subset=[_dc], keep="last")
-                            _nc = [c for c in _sdf.select_dtypes(include=["number"]).columns if c != _dc and "date" not in c.lower()]
-                            if _nc:
-                                _si = _sdf.set_index(_dc)[_nc]
-                                _ci = _ec.index.union(_si.index).sort_values()
-                                _sa = _si.reindex(_ci).ffill().reindex(_ec.index)
-                                _nw = [c for c in _sa.columns if c not in _ec.columns]
-                                if _nw:
-                                    _ec = _ec.join(_sa[_nw], how="left")
+                            _ec = pd.DataFrame(
+                                index=pd.date_range(
+                                    cache.index[0], cache.index[-1], freq="B", name="date"
+                                )
+                            )
+                        # Same shared point-in-time merge as the target cache.
+                        # This block was a sixth hand-rolled copy and preferred
+                        # report_date, so linked entities leaked look-ahead the
+                        # target did not.
+                        _ec = merge_statements(
+                            _ec.index,
+                            {
+                                "income_statement": _cl.get_income_statement(_eid),
+                                "balance_sheet": _cl.get_balance_sheet(_eid),
+                                "cashflow_statement": _cl.get_cashflow_statement(_eid),
+                            },
+                            entity_id=str(_eid),
+                            base=_ec,
+                        ).frame
                         if "close" in _ec.columns and _ec["close"].notna().sum() > 5:
                             _ec = _cdv_linked(_ec)
                         return _eid, _ec
@@ -1063,19 +1261,26 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                     state.linked_caches[_eid] = _ec
                             except Exception:
                                 pass
-                    logger.info("Linked data: %d/%d fetched", len(state.linked_caches), len(_all_linked))
+                    logger.info(
+                        "Linked data: %d/%d fetched", len(state.linked_caches), len(_all_linked)
+                    )
 
             # Graph risk
             try:
-                from operator1.models.graph_risk import compute_graph_risk_metrics
                 from dataclasses import asdict
+
+                from operator1.models.graph_risk import compute_graph_risk_metrics
+
                 rel_dicts = {}
                 for grp, ents in state.relationships.items():
                     if isinstance(ents, list):
-                        rel_dicts[grp] = [asdict(e) if hasattr(e, "__dataclass_fields__") else e for e in ents]
+                        rel_dicts[grp] = [
+                            asdict(e) if hasattr(e, "__dataclass_fields__") else e for e in ents
+                        ]
                 state.graph_risk_result = compute_graph_risk_metrics(
                     target_isin=state.target_profile.get("isin", ticker),
-                    relationships=rel_dicts, target_cache=cache,
+                    relationships=rel_dicts,
+                    target_cache=cache,
                     linked_caches=state.linked_caches or None,
                 )
             except Exception:
@@ -1084,11 +1289,19 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             # Game theory
             try:
                 from operator1.models.game_theory import analyze_competitive_dynamics
-                _competitor_caches = {eid: state.linked_caches[eid]
-                                      for eid in _entity_groups.get("competitors", [])
-                                      if eid in (state.linked_caches or {})} if '_entity_groups' in dir() else {}
+
+                _competitor_caches = (
+                    {
+                        eid: state.linked_caches[eid]
+                        for eid in _entity_groups.get("competitors", [])
+                        if eid in (state.linked_caches or {})
+                    }
+                    if "_entity_groups" in dir()
+                    else {}
+                )
                 state.game_theory_result = analyze_competitive_dynamics(
-                    target_cache=cache, target_name=state.target_profile.get("name", "target"),
+                    target_cache=cache,
+                    target_name=state.target_profile.get("name", "target"),
                     competitor_caches=_competitor_caches or None,
                 )
             except Exception:
@@ -1098,7 +1311,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             if state.target_holders and state.linked_caches:
                 try:
                     _comp_holders: dict[str, list] = {}
-                    _comp_ids = _entity_groups.get("competitors", []) if '_entity_groups' in dir() else []
+                    _comp_ids = (
+                        _entity_groups.get("competitors", []) if "_entity_groups" in dir() else []
+                    )
                     for _cid in _comp_ids[:5]:
                         try:
                             _ch = pit_client.get_holders(_cid)
@@ -1107,12 +1322,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         except Exception:
                             pass
                     from operator1.models.ownership_contagion import (
-                        compute_ownership_contagion, inject_contagion_into_cache,
+                        compute_ownership_contagion,
                         get_ownership_edge_weights,
+                        inject_contagion_into_cache,
                     )
+
                     state.contagion_result = compute_ownership_contagion(
                         target_holders=state.target_holders,
-                        competitor_holders=_comp_holders, cache=cache,
+                        competitor_holders=_comp_holders,
+                        cache=cache,
                     )
                     if state.contagion_result and state.contagion_result.available:
                         cache = inject_contagion_into_cache(cache, state.contagion_result)
@@ -1121,20 +1339,37 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         if _ow and state.graph_risk_result is not None:
                             state.graph_risk_result = compute_graph_risk_metrics(
                                 target_isin=state.target_profile.get("isin", ticker),
-                                relationships=rel_dicts, edge_weights=_ow,
-                                target_cache=cache, linked_caches=state.linked_caches or None,
+                                relationships=rel_dicts,
+                                edge_weights=_ow,
+                                target_cache=cache,
+                                linked_caches=state.linked_caches or None,
                             )
-                        logger.info("Ownership contagion: MHHI=%.3f, crowding=%.3f",
-                                    state.contagion_result.mhhi_delta, state.contagion_result.crowding_score)
+                        logger.info(
+                            "Ownership contagion: MHHI=%.3f, crowding=%.3f",
+                            state.contagion_result.mhhi_delta,
+                            state.contagion_result.crowding_score,
+                        )
                 except Exception as exc:
                     logger.debug("Ownership contagion skipped: %s", exc)
 
         # News sentiment
         try:
             from operator1.features.news_sentiment import compute_news_sentiment
+
             cache, _sr = compute_news_sentiment(
-                cache, llm_client=state._llm_client, symbol=ticker,
-                market_id=state.market_id, company_name=company_name,
+                cache,
+                llm_client=state._llm_client,
+                symbol=ticker,
+                market_id=state.market_id,
+                company_name=company_name,
+                # Same reason as in main.py: without an anchor, undated articles
+                # are stamped with today() and a past backtest window receives
+                # future news.
+                reference_date=(
+                    datetime.strptime(state.end_date, "%Y-%m-%d").date()
+                    if getattr(state, "end_date", None)
+                    else None
+                ),
             )
             if _sr.n_articles_scored > 0:
                 state.sentiment_result = {
@@ -1151,13 +1386,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Product catalysts (Fix 12: pass news_articles from sentiment step)
         try:
             from operator1.features.product_catalysts import detect_product_catalysts
+
             _news_articles = []
             try:
-                _news_articles = _sr.articles if '_sr' in dir() and hasattr(_sr, 'articles') else []
+                _news_articles = _sr.articles if "_sr" in dir() and hasattr(_sr, "articles") else []
             except Exception:
                 _news_articles = []
             cache, state.catalyst_result = detect_product_catalysts(
-                cache, profile=state.target_profile,
+                cache,
+                profile=state.target_profile,
                 news_articles=_news_articles if _news_articles else None,
             )
         except Exception:
@@ -1167,13 +1404,22 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state.linked_caches:
             try:
                 from operator1.features.peer_ranking import compute_peer_ranking
-                _peer_caches = {eid: state.linked_caches[eid]
-                               for eid in _entity_groups.get("competitors", [])
-                               if eid in state.linked_caches} if '_entity_groups' in dir() else {}
+
+                _peer_caches = (
+                    {
+                        eid: state.linked_caches[eid]
+                        for eid in _entity_groups.get("competitors", [])
+                        if eid in state.linked_caches
+                    }
+                    if "_entity_groups" in dir()
+                    else {}
+                )
                 cache, pr = compute_peer_ranking(
-                    cache, linked_caches=_peer_caches if _peer_caches else state.linked_caches)
+                    cache, linked_caches=_peer_caches if _peer_caches else state.linked_caches
+                )
                 state.peer_ranking_result = {
-                    "n_peers": pr.n_peers, "n_variables_ranked": pr.n_variables_ranked,
+                    "n_peers": pr.n_peers,
+                    "n_variables_ranked": pr.n_variables_ranked,
                     "latest_composite_rank": pr.latest_composite_rank,
                     "latest_label": pr.latest_label,
                 }
@@ -1185,14 +1431,17 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state._llm_client is not None and state.market_id == "us_sec_edgar":
             try:
                 _still_missing = [
-                    f for f in ("goodwill", "intangible_assets", "rd_expenses")
+                    f
+                    for f in ("goodwill", "intangible_assets", "rd_expenses")
                     if f not in cache.columns or cache[f].isna().all()
                 ]
                 if _still_missing:
                     from operator1.clients.canonical_translator import resolve_unmapped_concepts_llm
+
                     _llm_map = resolve_unmapped_concepts_llm(_still_missing, state._llm_client)
                     if _llm_map:
                         import requests as _req
+
                         _cik = state.target_profile.get("cik", "")
                         _cik_padded = str(_cik).zfill(10) if _cik else ""
                         if _cik_padded:
@@ -1200,26 +1449,54 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             try:
                                 _facts_resp = _req.get(
                                     f"https://data.sec.gov/api/xbrl/companyfacts/CIK{_cik_padded}.json",
-                                    headers=_headers, timeout=30,
+                                    headers=_headers,
+                                    timeout=30,
                                 )
                                 if _facts_resp.status_code == 200:
                                     _usgaap = _facts_resp.json().get("facts", {}).get("us-gaap", {})
                                     for _field, _concept in _llm_map.items():
-                                        if not _concept or (_field in cache.columns and not cache[_field].isna().all()):
+                                        if not _concept or (
+                                            _field in cache.columns
+                                            and not cache[_field].isna().all()
+                                        ):
                                             continue
                                         _cdata = _usgaap.get(_concept, {})
                                         _entries = _cdata.get("units", {}).get("USD", [])
                                         _rows = []
                                         for _e in _entries:
-                                            if _e.get("form") in ("10-K", "10-Q") and _e.get("val") is not None and _e.get("end"):
-                                                _rows.append({"date": pd.Timestamp(_e["end"]), "value": float(_e["val"])})
+                                            if (
+                                                _e.get("form") in ("10-K", "10-Q")
+                                                and _e.get("val") is not None
+                                                and _e.get("end")
+                                            ):
+                                                _rows.append(
+                                                    {
+                                                        "date": pd.Timestamp(_e["end"]),
+                                                        "value": float(_e["val"]),
+                                                    }
+                                                )
                                         if _rows:
-                                            _fdf = pd.DataFrame(_rows).drop_duplicates(subset=["date"], keep="last").set_index("date").sort_index()
+                                            _fdf = (
+                                                pd.DataFrame(_rows)
+                                                .drop_duplicates(subset=["date"], keep="last")
+                                                .set_index("date")
+                                                .sort_index()
+                                            )
                                             _ci = cache.index.union(_fdf.index).sort_values()
-                                            _aligned = _fdf["value"].reindex(_ci).ffill().reindex(cache.index)
+                                            _aligned = (
+                                                _fdf["value"]
+                                                .reindex(_ci)
+                                                .ffill()
+                                                .reindex(cache.index)
+                                            )
                                             if _aligned.notna().sum() > 0:
                                                 cache[_field] = _aligned
-                                                logger.info("LLM concept resolution filled '%s' from '%s': %d vals", _field, _concept, _aligned.notna().sum())
+                                                logger.info(
+                                                    "LLM concept resolution filled '%s' from '%s': %d vals",
+                                                    _field,
+                                                    _concept,
+                                                    _aligned.notna().sum(),
+                                                )
                             except Exception:
                                 pass
             except Exception as exc:
@@ -1236,19 +1513,33 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     if "1.7" not in _skip:
         _t_17a = time.time()
         try:
-            from operator1.analysis.adaptive_thresholds import compute_adaptive_thresholds, threshold_set_to_survival_dict
-            _competitor_caches_for_thresh = {eid: state.linked_caches[eid]
-                                           for eid in _entity_groups.get("competitors", [])
-                                           if eid in (state.linked_caches or {})} if '_entity_groups' in dir() else {}
+            from operator1.analysis.adaptive_thresholds import (
+                compute_adaptive_thresholds,
+                threshold_set_to_survival_dict,
+            )
+
+            _competitor_caches_for_thresh = (
+                {
+                    eid: state.linked_caches[eid]
+                    for eid in _entity_groups.get("competitors", [])
+                    if eid in (state.linked_caches or {})
+                }
+                if "_entity_groups" in dir()
+                else {}
+            )
             state.adaptive_thresholds = compute_adaptive_thresholds(
-                cache, linked_caches=_competitor_caches_for_thresh or None,
+                cache,
+                linked_caches=_competitor_caches_for_thresh or None,
                 fh_composite_scores=cache.get("fh_composite_score"),
             )
             if state.adaptive_thresholds.adapted:
                 adapted = threshold_set_to_survival_dict(state.adaptive_thresholds)
                 cache["company_survival_mode_flag"] = compute_company_survival_flag(
-                    cache, thresholds=adapted, sector=state.target_profile.get("sector", ""))
-                cache["survival_probability"] = compute_survival_probability(cache, thresholds=adapted)
+                    cache, thresholds=adapted, sector=state.target_profile.get("sector", "")
+                )
+                cache["survival_probability"] = compute_survival_probability(
+                    cache, thresholds=adapted
+                )
                 cache = compute_hierarchy_weights(cache)
         except Exception:
             pass
@@ -1258,11 +1549,14 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         _t_17b = time.time()
         try:
             from operator1.analysis.adaptive_model_params import (
-                compute_blend_weights, compute_regime_risk_multiplier,
-                compute_garman_klass_factor, compute_transition_halflife,
-                compute_adaptive_mc_params, compute_adaptive_participation_rate,
                 AdaptiveModelParams,
+                compute_adaptive_mc_params,
+                compute_adaptive_participation_rate,
+                compute_blend_weights,
+                compute_garman_klass_factor,
+                compute_regime_risk_multiplier,
             )
+
             state.adaptive_model_params = AdaptiveModelParams()
             if "survival_probability" in cache.columns and "cox_survival_score" in cache.columns:
                 _sig = cache.get("survival_probability")
@@ -1274,13 +1568,16 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     state.adaptive_model_params.blend_w_cox = w_cox
                     cache["survival_probability"] = w_sig * _sig + w_cox * _cox.fillna(_sig)
             state.adaptive_model_params.survival_risk_multiplier = compute_regime_risk_multiplier(
-                state.regime_detector, cache,
+                state.regime_detector,
+                cache,
             )
             state.adaptive_model_params.intraday_low_factor = compute_garman_klass_factor(cache)
             state.adaptive_model_params.mc_n_paths, state.adaptive_model_params.mc_is_tilt = (
                 compute_adaptive_mc_params(cache)
             )
-            state.adaptive_model_params.participation_rate = compute_adaptive_participation_rate(cache)
+            state.adaptive_model_params.participation_rate = compute_adaptive_participation_rate(
+                cache
+            )
             state.adaptive_model_params.adapted = True
             logger.info("Adaptive model params computed")
         except Exception as exc:
@@ -1290,12 +1587,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Adaptive windows (Tier 3)
         _t_17c = time.time()
         try:
-            from operator1.analysis.adaptive_windows import (
-                compute_adaptive_windows, compute_nn_hyperparams,
-                compute_pattern_thresholds, compute_stale_threshold,
-                AdaptiveTier3Params,
-            )
             from operator1.analysis.adaptive_model_params import compute_effective_sample_size
+            from operator1.analysis.adaptive_windows import (
+                AdaptiveTier3Params,
+                compute_adaptive_windows,
+                compute_nn_hyperparams,
+                compute_pattern_thresholds,
+                compute_stale_threshold,
+            )
+
             _freq = (
                 state.filing_calendar_result.detected_frequency
                 if state.filing_calendar_result is not None
@@ -1305,11 +1605,18 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             state.adaptive_tier3.windows = compute_adaptive_windows(_freq)
             state.adaptive_tier3.stale_threshold_days = compute_stale_threshold(_freq)
             _n_eff = compute_effective_sample_size(cache, "close")
-            _n_feat = sum(1 for c in cache.columns if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 10)
-            state.adaptive_tier3.nn_params = compute_nn_hyperparams(n_eff=_n_eff, n_features=min(_n_feat, 30))
-            state.adaptive_tier3.pattern_body_threshold, state.adaptive_tier3.pattern_doji_threshold = (
-                compute_pattern_thresholds(cache, lookback=state.adaptive_tier3.windows.medium)
+            _n_feat = sum(
+                1
+                for c in cache.columns
+                if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 10
             )
+            state.adaptive_tier3.nn_params = compute_nn_hyperparams(
+                n_eff=_n_eff, n_features=min(_n_feat, 30)
+            )
+            (
+                state.adaptive_tier3.pattern_body_threshold,
+                state.adaptive_tier3.pattern_doji_threshold,
+            ) = compute_pattern_thresholds(cache, lookback=state.adaptive_tier3.windows.medium)
             state.adaptive_tier3.adapted = True
             logger.info("Adaptive windows computed")
         except Exception as exc:
@@ -1319,13 +1626,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Signal IC measurement
         _t_17d = time.time()
         try:
-            from operator1.analysis.signal_ic import compute_signal_ic, get_ic_weighted_signals
+            from operator1.analysis.signal_ic import compute_signal_ic
+
             state.signal_ic_result = compute_signal_ic(cache)
             if state.signal_ic_result and state.signal_ic_result.available:
                 logger.info(
                     "Signal IC: %d strong, best=%s (IC=%.4f)",
                     len(state.signal_ic_result.strong_signals),
-                    state.signal_ic_result.best_signal, state.signal_ic_result.best_ic,
+                    state.signal_ic_result.best_signal,
+                    state.signal_ic_result.best_ic,
                 )
         except Exception as exc:
             logger.debug("Signal IC skipped: %s", exc)
@@ -1334,9 +1643,13 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Fill actuals from previous prediction log
         try:
             from operator1.analysis.prediction_log import fill_actuals
+
             state.prediction_log_summary = fill_actuals(
-                ticker=state.company, cache=cache,
-                reference_date=datetime.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None,
+                ticker=state.company,
+                cache=cache,
+                reference_date=datetime.strptime(state.end_date, "%Y-%m-%d").date()
+                if state.end_date
+                else None,
             )
         except Exception as exc:
             logger.debug("Prediction log fill skipped: %s", exc)
@@ -1351,27 +1664,45 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
     # Enriched survival timeline
     if "1.8a" not in _skip:
         try:
-            from operator1.models.regime_detector import run_early_regime_detection
             from operator1.analysis.survival_timeline import compute_enriched_survival_timeline
+            from operator1.models.regime_detector import run_early_regime_detection
+
             target_var = "equity_change_rate" if state.is_private else "return_1d"
-            cache, state.early_regime_result = run_early_regime_detection(cache, target_variable=target_var)
+            cache, state.early_regime_result = run_early_regime_detection(
+                cache, target_variable=target_var
+            )
             if state.early_regime_result and state.early_regime_result.fitted:
                 state.regime_detector = state.early_regime_result.detector
             rl = state.early_regime_result.regime_labels if state.early_regime_result else None
             rc = state.early_regime_result.regime_confidence if state.early_regime_result else None
-            state.enriched_timeline_result = compute_enriched_survival_timeline(cache, regime_labels=rl, regime_confidence=rc)
+            state.enriched_timeline_result = compute_enriched_survival_timeline(
+                cache, regime_labels=rl, regime_confidence=rc
+            )
             if state.enriched_timeline_result and state.enriched_timeline_result.fitted:
                 etl = state.enriched_timeline_result.timeline
-                for col in ["regime_state", "survival_intensity", "regime_confidence",
-                            "regime_switch", "regime_transition_prob", "survival_mode",
-                            "survival_mode_code", "switch_point", "days_in_mode", "stability_score_21d"]:
+                for col in [
+                    "regime_state",
+                    "survival_intensity",
+                    "regime_confidence",
+                    "regime_switch",
+                    "regime_transition_prob",
+                    "survival_mode",
+                    "survival_mode_code",
+                    "switch_point",
+                    "days_in_mode",
+                    "stability_score_21d",
+                ]:
                     if col in etl.columns and col not in cache.columns:
                         cache[col] = etl[col].reindex(cache.index)
-                logger.info("Enriched timeline: intensity=%.3f", state.enriched_timeline_result.mean_intensity)
+                logger.info(
+                    "Enriched timeline: intensity=%.3f",
+                    state.enriched_timeline_result.mean_intensity,
+                )
 
             # ChangeFinder online change point scores (no look-ahead)
             try:
                 from operator1.models.regime_detector import compute_online_change_scores
+
                 _regime_target = "equity_change_rate" if state.is_private else "return_1d"
                 _ret_for_cf = cache.get(_regime_target)
                 if _ret_for_cf is not None and _ret_for_cf.notna().sum() > 30:
@@ -1395,6 +1726,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if state.conflict_result is not None and state.relationships:
             try:
                 from operator1.features.conflict_risk import assess_linked_entity_conflict
+
                 state.linked_conflict = assess_linked_entity_conflict(
                     linked_entities=state.relationships,
                     target_conflict=state.conflict_result,
@@ -1405,6 +1737,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Supply chain stress
         try:
             from operator1.features.conflict_risk import compute_supply_chain_stress
+
             _scs = compute_supply_chain_stress(
                 conflict_result=state.conflict_result,
                 linked_caches=state.linked_caches if state.linked_caches else None,
@@ -1419,7 +1752,11 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Linked aggregates (requires linked_caches from entity fetch above)
         if state.linked_caches:
             try:
-                from operator1.features.linked_aggregates import compute_linked_aggregates, compute_relative_metrics
+                from operator1.features.linked_aggregates import (
+                    compute_linked_aggregates,
+                    compute_relative_metrics,
+                )
+
                 _entity_groups = {}
                 for grp, ents in state.relationships.items():
                     if isinstance(ents, list):
@@ -1434,7 +1771,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                 ids.append(eid)
                         _entity_groups[grp] = ids
                 state.linked_agg_df = compute_linked_aggregates(
-                    target_daily=cache, linked_daily=state.linked_caches,
+                    target_daily=cache,
+                    linked_daily=state.linked_caches,
                     entity_groups=_entity_groups,
                 )
                 if state.linked_agg_df is not None and not state.linked_agg_df.empty:
@@ -1445,7 +1783,11 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     # Relative metrics
                     _rel = compute_relative_metrics(cache, state.linked_agg_df)
                     if _rel is not None and not _rel.empty:
-                        _new_rel = [c for c in _rel.columns if c not in cache.columns and _rel[c].notna().any()]
+                        _new_rel = [
+                            c
+                            for c in _rel.columns
+                            if c not in cache.columns and _rel[c].notna().any()
+                        ]
                         if _new_rel:
                             cache = cache.join(_rel[_new_rel], how="left")
             except Exception as exc:
@@ -1454,7 +1796,11 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Ownership contagion
         if state.target_holders:
             try:
-                from operator1.models.ownership_contagion import compute_ownership_contagion, inject_contagion_into_cache
+                from operator1.models.ownership_contagion import (
+                    compute_ownership_contagion,
+                    inject_contagion_into_cache,
+                )
+
                 state.contagion_result = compute_ownership_contagion(
                     target_holders=state.target_holders,
                     competitor_holders={},
@@ -1468,14 +1814,15 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
         # Save segment result for Stage 3 profile injection
         # Recover _seg_result from state if loaded from checkpoint (1.3 sets it)
-        if '_seg_result' not in dir():
-            _seg_result = getattr(state, 'seg_result', {}) or {}
+        if "_seg_result" not in dir():
+            _seg_result = getattr(state, "seg_result", {}) or {}
         state.seg_result = _seg_result
 
         # Product segment metrics (for _extra_vars + MC concentration risk)
         if _seg_result and _seg_result.get("n_segments", 0) >= 2:
             try:
                 from operator1.features.product_metrics import compute_product_metrics
+
                 cache = compute_product_metrics(cache, _seg_result)
             except Exception as exc:
                 logger.debug("Product metrics computation failed: %s", exc)
@@ -1484,6 +1831,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         if _seg_result:
             try:
                 from operator1.features.product_metrics import compute_geographic_metrics
+
                 _geo_segs = _seg_result.get("geo_segments", {})
                 _gleif_subs = state.relationships.get("subsidiaries", [])
                 _sub_dicts = [
@@ -1491,7 +1839,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     for s in _gleif_subs
                 ]
                 cache = compute_geographic_metrics(
-                    cache, geo_segments=_geo_segs, subsidiaries=_sub_dicts,
+                    cache,
+                    geo_segments=_geo_segs,
+                    subsidiaries=_sub_dicts,
                 )
             except Exception as exc:
                 logger.debug("Geographic metrics computation failed: %s", exc)
@@ -1499,6 +1849,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Operational efficiency features
         try:
             from operator1.features.product_metrics import compute_operational_efficiency
+
             cache = compute_operational_efficiency(cache)
         except Exception:
             pass
@@ -1506,6 +1857,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Behavioral finance signals
         try:
             from operator1.features.behavioral_signals import compute_behavioral_signals
+
             cache = compute_behavioral_signals(cache)
         except Exception:
             pass
@@ -1513,6 +1865,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Complexity / entropy signals
         try:
             from operator1.features.complexity_signals import compute_complexity_signals
+
             cache = compute_complexity_signals(cache)
         except Exception:
             pass
@@ -1520,6 +1873,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Feature normalization (MUST run last before temporal models)
         try:
             from operator1.features.feature_normalization import compute_feature_normalization
+
             cache = compute_feature_normalization(cache)
         except Exception:
             pass
@@ -1527,6 +1881,7 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         # Build USS controller (parity with main.py Step 5-USS)
         try:
             from operator1.analysis.survival_regime_controller import SurvivalRegimeController
+
             state.survival_controller = SurvivalRegimeController.from_cache(cache)
             if state.survival_controller is not None:
                 if not state.survival_controller.early_warning.empty:
@@ -1550,9 +1905,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 # Stage 2: Temporal models
 # ---------------------------------------------------------------------------
 
+
 def run_stage2(state, stage_spec: str = "all") -> None:
     """Run temporal model stages via the staged runner.
-    
+
     Args:
         state: PipelineState with cache populated from Stage 1.
         stage_spec: Which sub-stages to run. Examples:
@@ -1566,23 +1922,24 @@ def run_stage2(state, stage_spec: str = "all") -> None:
             '3-6'  -- stages 3 through 6
     """
     from operator1.stages.runner import run_stages
-    
+
     # Ensure PipelineState has output_dir set for checkpoints
     if not state.output_dir:
-        state.output_dir = 'cache'
-    
+        state.output_dir = "cache"
+
     run_stages(state, stage_spec, save_checkpoints=True)
 
     # Post-pipeline hierarchy weight recalibration with forward pass errors
-    if state.forward_pass_result is not None and hasattr(state.forward_pass_result, 'errors_by_tier'):
+    if state.forward_pass_result is not None and hasattr(
+        state.forward_pass_result, "errors_by_tier"
+    ):
         try:
             _fp_errors = {
-                f"tier{k}": v
-                for k, v in state.forward_pass_result.errors_by_tier.items()
-                if v
+                f"tier{k}": v for k, v in state.forward_pass_result.errors_by_tier.items() if v
             }
             if _fp_errors:
                 from operator1.analysis.hierarchy_weights import compute_hierarchy_weights
+
                 state.cache = compute_hierarchy_weights(state.cache, forward_pass_errors=_fp_errors)
                 for i in range(1, 6):
                     col = f"hierarchy_tier{i}_weight"
@@ -1594,6 +1951,7 @@ def run_stage2(state, stage_spec: str = "all") -> None:
 
     logger.info("Stage 2 complete via staged runner (spec=%s)", stage_spec)
 
+
 def run_stage3(state: PipelineState) -> None:
     """Build profile, extract predictions, optionally validate against actuals."""
     logger.info("=" * 60)
@@ -1601,12 +1959,15 @@ def run_stage3(state: PipelineState) -> None:
     logger.info("=" * 60)
 
     cache = state.cache
-    from operator1.report.profile_builder import build_company_profile
     from dataclasses import asdict
+
+    from operator1.report.profile_builder import build_company_profile
 
     def _safe_float(val):
         import math
-        if val is None: return None
+
+        if val is None:
+            return None
         try:
             f = float(val)
             return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
@@ -1614,17 +1975,23 @@ def run_stage3(state: PipelineState) -> None:
             return None
 
     def _to_dict(obj):
-        if obj is None: return None
-        if isinstance(obj, dict): return obj
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj
         if hasattr(obj, "__dataclass_fields__"):
-            try: return asdict(obj)
-            except Exception: pass
-        if hasattr(obj, "__dict__"): return obj.__dict__.copy()
+            try:
+                return asdict(obj)
+            except Exception:
+                pass
+        if hasattr(obj, "__dict__"):
+            return obj.__dict__.copy()
         return None
 
     def _available_dict(obj):
         d = _to_dict(obj)
-        if d is not None: d.setdefault("available", True)
+        if d is not None:
+            d.setdefault("available", True)
         return d
 
     fh_dict = _to_dict(state.fh_result)
@@ -1633,8 +2000,10 @@ def run_stage3(state: PipelineState) -> None:
         try:
             rd = state.regime_detector.result
             regime_result_dict = {
-                "hmm_fitted": rd.hmm_fitted, "gmm_fitted": rd.gmm_fitted,
-                "pelt_fitted": rd.pelt_fitted, "bcp_fitted": rd.bcp_fitted,
+                "hmm_fitted": rd.hmm_fitted,
+                "gmm_fitted": rd.gmm_fitted,
+                "pelt_fitted": rd.pelt_fitted,
+                "bcp_fitted": rd.bcp_fitted,
             }
         except Exception:
             pass
@@ -1648,6 +2017,7 @@ def run_stage3(state: PipelineState) -> None:
     else:
         try:
             from operator1.hedge_fund.engine import run_hedge_fund_analysis
+
             hf_result = run_hedge_fund_analysis(
                 income_df=state.income_df,
                 balance_df=state.balance_df,
@@ -1661,7 +2031,9 @@ def run_stage3(state: PipelineState) -> None:
                 signal_ic_result=state.signal_ic_result,
                 filing_calendar_result=state.filing_calendar_result,
                 fh_result=state.fh_result,
-                peer_ranking_result=state.peer_ranking_result if isinstance(state.peer_ranking_result, dict) else None,
+                peer_ranking_result=state.peer_ranking_result
+                if isinstance(state.peer_ranking_result, dict)
+                else None,
                 sentiment_result=state.sentiment_result,
                 survival_controller=state.survival_controller,
                 linked_caches=state.linked_caches,
@@ -1670,8 +2042,11 @@ def run_stage3(state: PipelineState) -> None:
                 prediction_log_summary=state.prediction_log_summary or None,
             )
             if hf_result and hf_result.available:
-                logger.info("HF Analysis: grade=%s, signal=%+.2f",
-                            hf_result.scorecard.investment_grade, hf_result.position.signal)
+                logger.info(
+                    "HF Analysis: grade=%s, signal=%+.2f",
+                    hf_result.scorecard.investment_grade,
+                    hf_result.position.signal,
+                )
         except Exception as exc:
             logger.debug("HF analysis skipped: %s", exc)
 
@@ -1689,7 +2064,9 @@ def run_stage3(state: PipelineState) -> None:
             fuzzy_protection_result=_available_dict(state.fuzzy_result),
             financial_health_result=fh_dict,
             sentiment_result=state.sentiment_result,
-            peer_ranking_result=state.peer_ranking_result if isinstance(state.peer_ranking_result, dict) else None,
+            peer_ranking_result=state.peer_ranking_result
+            if isinstance(state.peer_ranking_result, dict)
+            else None,
             macro_quadrant_result=_to_dict(state.macro_quadrant_result),
         )
         state.profile = profile
@@ -1699,8 +2076,10 @@ def run_stage3(state: PipelineState) -> None:
         profile_path = run_dir / "company_profile.json"
 
         def _sanitize(obj):
-            if isinstance(obj, dict): return {str(k): _sanitize(v) for k, v in obj.items()}
-            if isinstance(obj, list): return [_sanitize(i) for i in obj]
+            if isinstance(obj, dict):
+                return {str(k): _sanitize(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_sanitize(i) for i in obj]
             return obj
 
         # Inject USS data into profile
@@ -1722,9 +2101,11 @@ def run_stage3(state: PipelineState) -> None:
             profile["scenario_analysis"] = {"available": False}
 
         # Multi-frequency fusion
-        if (state.multi_frequency_result is not None
-                and hasattr(state.multi_frequency_result, "available")
-                and state.multi_frequency_result.available):
+        if (
+            state.multi_frequency_result is not None
+            and hasattr(state.multi_frequency_result, "available")
+            and state.multi_frequency_result.available
+        ):
             profile["multi_frequency"] = state.multi_frequency_result.to_profile_dict()
         else:
             profile["multi_frequency"] = {"available": False}
@@ -1786,6 +2167,7 @@ def run_stage3(state: PipelineState) -> None:
         # 4. economic_plane
         try:
             from operator1.analysis.economic_planes import classify_economic_plane
+
             profile["economic_plane"] = classify_economic_plane(
                 sector=state.target_profile.get("sector"),
                 industry=state.target_profile.get("industry"),
@@ -1797,21 +2179,51 @@ def run_stage3(state: PipelineState) -> None:
         _parent_list = state.relationships.get("parent_companies", [])
         _sub_list = state.relationships.get("subsidiaries", [])
         if _parent_list or _sub_list:
-            _parent_dicts = [{"name": p.get("name", ""), "lei": p.get("lei", ""), "country": p.get("country", "")} for p in _parent_list if isinstance(p, dict)]
-            _sub_dicts = [{"name": s.get("name", ""), "lei": s.get("lei", ""), "country": s.get("country", "")} for s in _sub_list if isinstance(s, dict)]
-            _sub_countries = sorted({s.get("country", "") for s in _sub_list if isinstance(s, dict) and s.get("country")})
+            _parent_dicts = [
+                {
+                    "name": p.get("name", ""),
+                    "lei": p.get("lei", ""),
+                    "country": p.get("country", ""),
+                }
+                for p in _parent_list
+                if isinstance(p, dict)
+            ]
+            _sub_dicts = [
+                {
+                    "name": s.get("name", ""),
+                    "lei": s.get("lei", ""),
+                    "country": s.get("country", ""),
+                }
+                for s in _sub_list
+                if isinstance(s, dict)
+            ]
+            _sub_countries = sorted(
+                {
+                    s.get("country", "")
+                    for s in _sub_list
+                    if isinstance(s, dict) and s.get("country")
+                }
+            )
             profile["corporate_structure"] = {
-                "available": True, "source": "gleif",
-                "parent_companies": _parent_dicts, "n_parents": len(_parent_dicts),
-                "subsidiaries": _sub_dicts[:10], "n_subsidiaries": len(_sub_dicts),
-                "subsidiaries_countries": _sub_countries, "cross_border": len(_sub_countries) > 1,
+                "available": True,
+                "source": "gleif",
+                "parent_companies": _parent_dicts,
+                "n_parents": len(_parent_dicts),
+                "subsidiaries": _sub_dicts[:10],
+                "n_subsidiaries": len(_sub_dicts),
+                "subsidiaries_countries": _sub_countries,
+                "cross_border": len(_sub_countries) > 1,
             }
         else:
             profile["corporate_structure"] = {"available": False}
 
         # 6. institutional_holders
         if state.target_holders:
-            profile["institutional_holders"] = {"available": True, "holders": state.target_holders[:10], "total_holders": len(state.target_holders)}
+            profile["institutional_holders"] = {
+                "available": True,
+                "holders": state.target_holders[:10],
+                "total_holders": len(state.target_holders),
+            }
         else:
             profile["institutional_holders"] = {"available": False}
 
@@ -1819,7 +2231,9 @@ def run_stage3(state: PipelineState) -> None:
         _inst_analysis = {"available": False}
         try:
             _has_contagion = state.contagion_result is not None and state.contagion_result.available
-            _has_flow = "inst_flow_momentum" in cache.columns and cache["inst_flow_momentum"].notna().any()
+            _has_flow = (
+                "inst_flow_momentum" in cache.columns and cache["inst_flow_momentum"].notna().any()
+            )
             if _has_contagion or _has_flow:
                 _inst_analysis = {"available": True}
                 if _has_contagion:
@@ -1866,7 +2280,9 @@ def run_stage3(state: PipelineState) -> None:
             profile["supply_chain_stress"] = {
                 "available": True,
                 "supply_chain_stress_flag": bool(cache["supply_chain_stress_flag"].iloc[-1]),
-                "supply_chain_stress_score": _safe_float(cache.get("supply_chain_stress_score", pd.Series([0])).iloc[-1]),
+                "supply_chain_stress_score": _safe_float(
+                    cache.get("supply_chain_stress_score", pd.Series([0])).iloc[-1]
+                ),
             }
         else:
             profile["supply_chain_stress"] = {"available": False}
@@ -1903,16 +2319,24 @@ def run_stage3(state: PipelineState) -> None:
 
         # 11b. behavioral signals
         try:
-            _beh_cols = [c for c in cache.columns if c.startswith("anchoring_") or c.startswith("disposition_") or c.startswith("attention_") or c.startswith("lottery_")]
+            _beh_cols = [
+                c
+                for c in cache.columns
+                if c.startswith(("anchoring_", "disposition_", "attention_", "lottery_"))
+            ]
             if _beh_cols:
                 _latest = cache.iloc[-1]
                 profile["behavioral_signals"] = {
                     "available": True,
                     "anchoring_52w_high": float(_latest.get("anchoring_52w_high", 0) or 0),
                     "anchoring_52w_low": float(_latest.get("anchoring_52w_low", 0) or 0),
-                    "disposition_effect_proxy": float(_latest.get("disposition_effect_proxy", 0) or 0),
+                    "disposition_effect_proxy": float(
+                        _latest.get("disposition_effect_proxy", 0) or 0
+                    ),
                     "attention_spike": int(_latest.get("attention_spike", 0) or 0),
-                    "lottery_characteristics": float(_latest.get("lottery_characteristics", 0) or 0),
+                    "lottery_characteristics": float(
+                        _latest.get("lottery_characteristics", 0) or 0
+                    ),
                 }
             else:
                 profile["behavioral_signals"] = {"available": False}
@@ -1921,7 +2345,11 @@ def run_stage3(state: PipelineState) -> None:
 
         # 11c. complexity signals
         try:
-            _cpx_cols = [c for c in cache.columns if c.startswith("sample_entropy") or c.startswith("perm_entropy") or c.startswith("lz_") or c.startswith("approx_entropy")]
+            _cpx_cols = [
+                c
+                for c in cache.columns
+                if c.startswith(("sample_entropy", "perm_entropy", "lz_", "approx_entropy"))
+            ]
             if _cpx_cols:
                 _latest = cache.iloc[-1]
                 profile["complexity_signals"] = {
@@ -1944,53 +2372,75 @@ def run_stage3(state: PipelineState) -> None:
             _total_rev = sum(_seg_rev.values()) if _seg_rev else 0
             _dom_pct = _seg_rev.get(_dominant, 0) / _total_rev if _total_rev > 0 else 0
             profile["product_segments"] = {
-                "available": True, "segments": _seg.get("segments", {}),
+                "available": True,
+                "segments": _seg.get("segments", {}),
                 "n_segments": _seg.get("n_segments", 0),
-                "dominant_segment": _dominant, "dominant_segment_pct": round(_dom_pct, 4),
+                "dominant_segment": _dominant,
+                "dominant_segment_pct": round(_dom_pct, 4),
             }
         else:
             profile["product_segments"] = {"available": False}
 
         # 13. model_diagnostics
-        if state.model_diagnostics_result is not None and getattr(state.model_diagnostics_result, "available", False):
+        if state.model_diagnostics_result is not None and getattr(
+            state.model_diagnostics_result, "available", False
+        ):
             profile["model_diagnostics"] = state.model_diagnostics_result.to_dict()
         else:
             profile["model_diagnostics"] = {"available": False}
 
         # 14. predicted_regime_shifts
-        if state.regime_shift_result is not None and getattr(state.regime_shift_result, "available", False):
+        if state.regime_shift_result is not None and getattr(
+            state.regime_shift_result, "available", False
+        ):
             profile["predicted_regime_shifts"] = state.regime_shift_result.to_dict()
         else:
             profile["predicted_regime_shifts"] = {"available": False}
 
         # 15. feature_selection
-        if state.feature_selection_result is not None and getattr(state.feature_selection_result, "fitted", False):
+        if state.feature_selection_result is not None and getattr(
+            state.feature_selection_result, "fitted", False
+        ):
             profile["feature_selection"] = {
                 "available": True,
                 "n_input": state.feature_selection_result.n_input,
                 "n_output": state.feature_selection_result.n_output,
                 "boruta_confirmed": state.feature_selection_result.boruta_confirmed[:20],
-                "boruta_tentative": getattr(state.feature_selection_result, "boruta_tentative", [])[:10],
+                "boruta_tentative": getattr(state.feature_selection_result, "boruta_tentative", [])[
+                    :10
+                ],
                 "regime_selected": {
-                    k: v[:10] for k, v in getattr(state.feature_selection_result, "regime_selected", {}).items()
+                    k: v[:10]
+                    for k, v in getattr(
+                        state.feature_selection_result, "regime_selected", {}
+                    ).items()
                 },
                 "mrmr_selected": state.feature_selection_result.mrmr_selected[:15],
-                "method_contributions": getattr(state.feature_selection_result, "method_contributions", {}),
+                "method_contributions": getattr(
+                    state.feature_selection_result, "method_contributions", {}
+                ),
             }
         else:
             profile["feature_selection"] = {"available": False}
 
         # 16. recursive_predictions
-        if state.recursive_result is not None and getattr(state.recursive_result, "available", False):
+        if state.recursive_result is not None and getattr(
+            state.recursive_result, "available", False
+        ):
             try:
-                profile.setdefault("extended_models", {})["recursive_predictions"] = state.recursive_result.to_dict()
+                profile.setdefault("extended_models", {})["recursive_predictions"] = (
+                    state.recursive_result.to_dict()
+                )
             except Exception:
-                profile.setdefault("extended_models", {})["recursive_predictions"] = {"available": True}
+                profile.setdefault("extended_models", {})["recursive_predictions"] = {
+                    "available": True
+                }
 
         # 14. ohlc_predictions
         if state.ohlc_result is not None and state.ohlc_result.fitted:
             try:
                 from operator1.models.ohlc_predictor import format_ohlc_for_profile
+
                 profile["ohlc_predictions"] = format_ohlc_for_profile(state.ohlc_result)
             except Exception:
                 profile["ohlc_predictions"] = {"available": False}
@@ -2004,15 +2454,21 @@ def run_stage3(state: PipelineState) -> None:
         if "extended_models" not in profile:
             profile["extended_models"] = {}
         if state.transfer_entropy_result is not None:
-            profile["extended_models"]["transfer_entropy"] = _available_dict(state.transfer_entropy_result)
+            profile["extended_models"]["transfer_entropy"] = _available_dict(
+                state.transfer_entropy_result
+            )
         if state.cycle_result is not None:
             profile["extended_models"]["cycle_decomposition"] = _available_dict(state.cycle_result)
         if state.pattern_result is not None:
-            profile["extended_models"]["candlestick_patterns"] = _available_dict(state.pattern_result)
+            profile["extended_models"]["candlestick_patterns"] = _available_dict(
+                state.pattern_result
+            )
         if state.copula_result is not None:
             profile["extended_models"]["copula"] = _available_dict(state.copula_result)
         if state.conformal_result is not None:
-            profile["extended_models"]["conformal_prediction"] = _available_dict(state.conformal_result)
+            profile["extended_models"]["conformal_prediction"] = _available_dict(
+                state.conformal_result
+            )
         if state.dtw_result is not None:
             profile["extended_models"]["dtw_analogs"] = _available_dict(state.dtw_result)
         if state.shap_result is not None:
@@ -2020,7 +2476,9 @@ def run_stage3(state: PipelineState) -> None:
         if state.sobol_result is not None:
             profile["extended_models"]["sobol_sensitivity"] = _available_dict(state.sobol_result)
         if state.particle_filter_result is not None:
-            profile["extended_models"]["particle_filter"] = _available_dict(state.particle_filter_result)
+            profile["extended_models"]["particle_filter"] = _available_dict(
+                state.particle_filter_result
+            )
         if state.transformer_result is not None:
             profile["extended_models"]["transformer"] = _available_dict(state.transformer_result)
         if state.granger_result is not None and state.granger_result.fitted:
@@ -2035,7 +2493,9 @@ def run_stage3(state: PipelineState) -> None:
             profile["extended_models"]["walk_forward"] = {
                 "available": True,
                 "overall_mae": getattr(state.walk_forward_result, "overall_mae", None),
-                "overall_best_model": getattr(state.walk_forward_result, "overall_best_model", None),
+                "overall_best_model": getattr(
+                    state.walk_forward_result, "overall_best_model", None
+                ),
             }
         if state.burnout_result is not None:
             profile["extended_models"]["burnout"] = {
@@ -2047,7 +2507,8 @@ def run_stage3(state: PipelineState) -> None:
             profile["extended_models"]["genetic_optimizer"] = {"available": True}
         if state.tv_granger_result is not None and state.tv_granger_result.get("n_windows", 0) > 0:
             profile["extended_models"]["time_varying_granger"] = {
-                "available": True, "n_windows": state.tv_granger_result["n_windows"],
+                "available": True,
+                "n_windows": state.tv_granger_result["n_windows"],
             }
         if state.mv_mc_result is not None and state.mv_mc_result.get("available"):
             profile["extended_models"]["multivariate_monte_carlo"] = state.mv_mc_result
@@ -2093,7 +2554,9 @@ def run_stage3(state: PipelineState) -> None:
                     _recovery_active = True
             _raw = _return_forecast * _ic_conf * _surv_mult
             _position_signal = max(-1.0, min(1.0, _raw * 100))
-            _pos_label = "buy" if _position_signal > 0.3 else "sell" if _position_signal < -0.3 else "hold"
+            _pos_label = (
+                "buy" if _position_signal > 0.3 else "sell" if _position_signal < -0.3 else "hold"
+            )
             profile["position_signal"] = {
                 "available": True,
                 "signal": round(_position_signal, 4),
@@ -2131,7 +2594,7 @@ def run_stage3(state: PipelineState) -> None:
                 profile["model_metrics"]["available"] = True
 
         profile = _sanitize(profile)
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump(profile, f, indent=2, default=str)
         logger.info("Profile saved: %s", profile_path)
 
@@ -2139,8 +2602,11 @@ def run_stage3(state: PipelineState) -> None:
         if state.pred_result is not None and hasattr(state.pred_result, "predictions"):
             try:
                 from operator1.analysis.prediction_log import store_predictions
+
                 _model_used = {}
-                if state.forecast_result is not None and hasattr(state.forecast_result, "model_used"):
+                if state.forecast_result is not None and hasattr(
+                    state.forecast_result, "model_used"
+                ):
                     _model_used = state.forecast_result.model_used
                 _surv_regime = "normal"
                 if "survival_regime" in cache.columns:
@@ -2152,27 +2618,68 @@ def run_stage3(state: PipelineState) -> None:
                     predictions=state.pred_result.predictions,
                     model_used=_model_used,
                     survival_regime=_surv_regime,
-                    run_date=datetime.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None,
+                    run_date=datetime.strptime(state.end_date, "%Y-%m-%d").date()
+                    if state.end_date
+                    else None,
+                    cache=cache,
                 )
             except Exception:
                 pass
     except Exception as exc:
         logger.error("Profile build failed: %s", exc)
         import traceback
+
         traceback.print_exc()
 
     # Extract predictions summary
     preds_summary = extract_predictions(state)
     state.predictions_summary = preds_summary
     preds_path = Path(state.output_dir) / "predictions_summary.json"
-    with open(preds_path, "w") as f:
+    with open(preds_path, "w", encoding="utf-8") as f:
         json.dump(preds_summary, f, indent=2, default=str)
     logger.info("Predictions saved: %s", preds_path)
 
+    # Append to the durable prediction ledger.
+    #
+    # This is what makes accuracy measurable across runs: predictions_summary.json
+    # is overwritten every run, so without an append-only store there is no
+    # history to score. Strictly additive -- nothing reads the ledger during a
+    # run, and a ledger failure must never fail the pipeline.
+    try:
+        if state.pred_result is not None and hasattr(state.pred_result, "predictions"):
+            from operator1.monitoring.prediction_ledger import (
+                LEDGER_PATH,
+                append_predictions,
+                build_records,
+            )
+
+            _ledger_model_used = {}
+            if state.forecast_result is not None and hasattr(state.forecast_result, "model_used"):
+                _ledger_model_used = state.forecast_result.model_used
+
+            _ledger_run_id = f"{state.market_id}:{state.company}:{state.end_date}"
+            _ledger_records = build_records(
+                run_id=_ledger_run_id,
+                market_id=state.market_id,
+                company=state.company,
+                as_of=state.end_date,
+                predictions=state.pred_result.predictions,
+                model_used=_ledger_model_used,
+                cache=cache,
+                n_rows=len(cache) if cache is not None else 0,
+            )
+            _added = append_predictions(
+                _ledger_records,
+                Path(state.output_dir) / LEDGER_PATH.name,
+            )
+            logger.info("Prediction ledger: %d new record(s)", _added)
+    except Exception as exc:
+        logger.warning("Prediction ledger append skipped: %s", exc)
+
     # Report generation (optional, requires LLM client)
     try:
-        from operator1.report.report_generator import generate_all_reports
         from operator1.clients.llm_factory import create_llm_client
+        from operator1.report.report_generator import generate_all_reports
 
         llm_client = create_llm_client(state._secrets) if state._secrets else None
         report_dir = Path(state.output_dir) / "report"
@@ -2216,7 +2723,10 @@ def extract_predictions(state: PipelineState) -> dict:
         fc = {}
         for var, horizons in (state.forecast_result.forecasts or {}).items():
             if isinstance(horizons, dict):
-                fc[var] = {h: float(v) if isinstance(v, (int, float)) else str(v) for h, v in horizons.items()}
+                fc[var] = {
+                    h: float(v) if isinstance(v, (int, float)) else str(v)
+                    for h, v in horizons.items()
+                }
         summary["forecasts"] = fc
         summary["model_used"] = state.forecast_result.model_used or {}
 
@@ -2224,8 +2734,13 @@ def extract_predictions(state: PipelineState) -> dict:
     if state.mc_result is not None:
         mc = {}
         if hasattr(state.mc_result, "survival_probability"):
-            mc["survival_probability"] = {k: float(v) for k, v in (state.mc_result.survival_probability or {}).items()}
-        if hasattr(state.mc_result, "max_drawdown_distribution") and state.mc_result.max_drawdown_distribution:
+            mc["survival_probability"] = {
+                k: float(v) for k, v in (state.mc_result.survival_probability or {}).items()
+            }
+        if (
+            hasattr(state.mc_result, "max_drawdown_distribution")
+            and state.mc_result.max_drawdown_distribution
+        ):
             mc["max_drawdown_distribution"] = state.mc_result.max_drawdown_distribution
         summary["monte_carlo"] = mc
 
@@ -2265,7 +2780,11 @@ def extract_predictions(state: PipelineState) -> dict:
                 "close": getattr(nd, "close", None),
             }
         # Also extract week/month/year series summaries
-        for period, attr in [("next_week", "next_week"), ("next_month", "next_month"), ("next_year", "next_year")]:
+        for period, attr in [
+            ("next_week", "next_week"),
+            ("next_month", "next_month"),
+            ("next_year", "next_year"),
+        ]:
             series = getattr(state.ohlc_result, attr, None)
             if series and len(series) > 0:
                 last_candle = series[-1]
@@ -2281,6 +2800,7 @@ def extract_predictions(state: PipelineState) -> dict:
 # ---------------------------------------------------------------------------
 # Validation: compare predictions to actual 2025 data
 # ---------------------------------------------------------------------------
+
 
 def validate_predictions(state: PipelineState) -> dict:
     """Fetch actual data for the prediction period and compare."""
@@ -2298,15 +2818,22 @@ def validate_predictions(state: PipelineState) -> dict:
     # Fetch actual OHLCV
     try:
         import yfinance as yf
-        actual_df = yf.download(ticker, start=str(actual_start), end=str(min(actual_end, date.today())), progress=False)
+
+        actual_df = yf.download(
+            ticker, start=str(actual_start), end=str(min(actual_end, date.today())), progress=False
+        )
         if actual_df.empty:
             logger.warning("No actual data available for validation period")
             return {"error": "no_actual_data"}
         # Flatten MultiIndex columns if present
         if isinstance(actual_df.columns, pd.MultiIndex):
             actual_df.columns = [c[0] if isinstance(c, tuple) else c for c in actual_df.columns]
-        logger.info("Actual data: %d trading days (%s to %s)",
-                     len(actual_df), actual_df.index[0].date(), actual_df.index[-1].date())
+        logger.info(
+            "Actual data: %d trading days (%s to %s)",
+            len(actual_df),
+            actual_df.index[0].date(),
+            actual_df.index[-1].date(),
+        )
     except Exception as exc:
         logger.error("Failed to fetch actual data: %s", exc)
         return {"error": str(exc)}
@@ -2314,7 +2841,7 @@ def validate_predictions(state: PipelineState) -> dict:
     # Load predictions
     preds_path = Path(state.output_dir) / "predictions_summary.json"
     if preds_path.exists():
-        with open(preds_path) as f:
+        with open(preds_path, encoding="utf-8") as f:
             preds = json.load(f)
     else:
         preds = state.predictions_summary
@@ -2335,22 +2862,30 @@ def validate_predictions(state: PipelineState) -> dict:
         # 1-day actual
         if len(actual_close) >= 1:
             validation["actual_1d_close"] = float(actual_close.iloc[0])
-            validation["actual_1d_return"] = float((actual_close.iloc[0] - last_predicted_close) / last_predicted_close)
+            validation["actual_1d_return"] = float(
+                (actual_close.iloc[0] - last_predicted_close) / last_predicted_close
+            )
 
         # 5-day actual
         if len(actual_close) >= 5:
             validation["actual_5d_close"] = float(actual_close.iloc[4])
-            validation["actual_5d_return"] = float((actual_close.iloc[4] - last_predicted_close) / last_predicted_close)
+            validation["actual_5d_return"] = float(
+                (actual_close.iloc[4] - last_predicted_close) / last_predicted_close
+            )
 
         # 21-day actual
         if len(actual_close) >= 21:
             validation["actual_21d_close"] = float(actual_close.iloc[20])
-            validation["actual_21d_return"] = float((actual_close.iloc[20] - last_predicted_close) / last_predicted_close)
+            validation["actual_21d_return"] = float(
+                (actual_close.iloc[20] - last_predicted_close) / last_predicted_close
+            )
 
         # 252-day actual (1 year)
         if len(actual_close) >= 252:
             validation["actual_252d_close"] = float(actual_close.iloc[251])
-            validation["actual_252d_return"] = float((actual_close.iloc[251] - last_predicted_close) / last_predicted_close)
+            validation["actual_252d_return"] = float(
+                (actual_close.iloc[251] - last_predicted_close) / last_predicted_close
+            )
 
         # Max drawdown
         cummax = actual_close.cummax()
@@ -2358,7 +2893,7 @@ def validate_predictions(state: PipelineState) -> dict:
         validation["actual_max_drawdown"] = float(dd.min())
 
         # Actual volatility (21-day)
-        returns = actual_close.pct_change().dropna()
+        returns = actual_close.pct_change(fill_method=None).dropna()
         if len(returns) >= 21:
             validation["actual_volatility_21d"] = float(returns.iloc[:21].std())
         if len(returns) >= 252:
@@ -2366,7 +2901,9 @@ def validate_predictions(state: PipelineState) -> dict:
 
         # Latest actual close
         validation["actual_latest_close"] = float(actual_close.iloc[-1])
-        validation["actual_total_return"] = float((actual_close.iloc[-1] - last_predicted_close) / last_predicted_close)
+        validation["actual_total_return"] = float(
+            (actual_close.iloc[-1] - last_predicted_close) / last_predicted_close
+        )
 
     # Compare with predictions
     comparisons = []
@@ -2377,14 +2914,19 @@ def validate_predictions(state: PipelineState) -> dict:
                 actual_key = f"actual_{h}_close"
                 if actual_key in validation:
                     error = float(pred_val) - validation[actual_key]
-                    pct_error = error / validation[actual_key] * 100 if validation[actual_key] != 0 else 0
-                    comparisons.append({
-                        "variable": var, "horizon": h,
-                        "predicted": float(pred_val),
-                        "actual": validation[actual_key],
-                        "error": round(error, 4),
-                        "pct_error": round(pct_error, 2),
-                    })
+                    pct_error = (
+                        error / validation[actual_key] * 100 if validation[actual_key] != 0 else 0
+                    )
+                    comparisons.append(
+                        {
+                            "variable": var,
+                            "horizon": h,
+                            "predicted": float(pred_val),
+                            "actual": validation[actual_key],
+                            "error": round(error, 4),
+                            "pct_error": round(pct_error, 2),
+                        }
+                    )
 
     agg_preds = preds.get("aggregated_predictions", {})
     for key, pred_data in agg_preds.items():
@@ -2395,19 +2937,23 @@ def validate_predictions(state: PipelineState) -> dict:
                 pf = float(pred_data["point_forecast"])
                 actual = validation[actual_key]
                 error = pf - actual
-                comparisons.append({
-                    "variable": "close (aggregated)", "horizon": h,
-                    "predicted": pf, "actual": actual,
-                    "error": round(error, 4),
-                    "pct_error": round(error / actual * 100, 2) if actual != 0 else 0,
-                    "lower_bound": pred_data.get("lower_bound"),
-                    "upper_bound": pred_data.get("upper_bound"),
-                    "actual_in_bounds": (
-                        pred_data.get("lower_bound") is not None
-                        and pred_data.get("upper_bound") is not None
-                        and pred_data["lower_bound"] <= actual <= pred_data["upper_bound"]
-                    ),
-                })
+                comparisons.append(
+                    {
+                        "variable": "close (aggregated)",
+                        "horizon": h,
+                        "predicted": pf,
+                        "actual": actual,
+                        "error": round(error, 4),
+                        "pct_error": round(error / actual * 100, 2) if actual != 0 else 0,
+                        "lower_bound": pred_data.get("lower_bound"),
+                        "upper_bound": pred_data.get("upper_bound"),
+                        "actual_in_bounds": (
+                            pred_data.get("lower_bound") is not None
+                            and pred_data.get("upper_bound") is not None
+                            and pred_data["lower_bound"] <= actual <= pred_data["upper_bound"]
+                        ),
+                    }
+                )
 
     validation["comparisons"] = comparisons
 
@@ -2419,25 +2965,36 @@ def validate_predictions(state: PipelineState) -> dict:
     for c in comparisons:
         bounds_str = ""
         if "actual_in_bounds" in c:
-            lb = c.get('lower_bound')
-            ub = c.get('upper_bound')
+            lb = c.get("lower_bound")
+            ub = c.get("upper_bound")
             if lb is not None and ub is not None:
-                bounds_str = f" [{'IN' if c.get('actual_in_bounds') else 'OUT'} bounds: {lb:.2f}-{ub:.2f}]"
+                bounds_str = (
+                    f" [{'IN' if c.get('actual_in_bounds') else 'OUT'} bounds: {lb:.2f}-{ub:.2f}]"
+                )
             else:
                 bounds_str = ""
-        logger.info("  %s %s: predicted=$%.2f, actual=$%.2f, error=%.2f%%$%s",
-                     c["variable"], c["horizon"], c["predicted"], c["actual"], c["pct_error"], bounds_str)
+        logger.info(
+            "  %s %s: predicted=$%.2f, actual=$%.2f, error=%.2f%%$%s",
+            c["variable"],
+            c["horizon"],
+            c["predicted"],
+            c["actual"],
+            c["pct_error"],
+            bounds_str,
+        )
 
     if "actual_max_drawdown" in validation:
         logger.info("  Actual max drawdown: %.2f%%", validation["actual_max_drawdown"] * 100)
     if "actual_volatility_21d" in validation:
         logger.info("  Actual 21d volatility: %.4f", validation["actual_volatility_21d"])
     if "actual_total_return" in validation:
-        logger.info("  Actual total return to date: %.2f%%", validation["actual_total_return"] * 100)
+        logger.info(
+            "  Actual total return to date: %.2f%%", validation["actual_total_return"] * 100
+        )
 
     # Save validation
     val_path = Path(state.output_dir) / "validation_results.json"
-    with open(val_path, "w") as f:
+    with open(val_path, "w", encoding="utf-8") as f:
         json.dump(validation, f, indent=2, default=str)
     logger.info("Validation saved: %s", val_path)
 
@@ -2447,6 +3004,7 @@ def validate_predictions(state: PipelineState) -> dict:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -2469,25 +3027,33 @@ Examples:
   python backtest_runner.py --market kr_dart --company 005930 --end-date 2024-06-30 --years 1.5 --stage all
 """,
     )
-    parser.add_argument("--stage", type=str, default="all",
-                        help="Which stage to run. Top-level: 1 (data), 2 (temporal), 3 (profile), all. "
-                             "Sub-stages: 3.1 (regime), 4.1 (forecast), 5.4 (MC), 6.11 (recursive), "
-                             "7.4 (multi-freq), 7.5 (HF). Ranges: 3-6. "
-                             "and 2a2 (forecasting). Use '2a' to run both, '2' for all sub-stages.")
-    parser.add_argument("--market", type=str, default="us_sec_edgar",
-                        help="Market ID (e.g. us_sec_edgar, kr_dart, jp_jquants)")
-    parser.add_argument("--company", type=str, default="AAPL",
-                        help="Company ticker or name")
-    parser.add_argument("--end-date", type=str, default="2024-12-31",
-                        help="Backtest end date (YYYY-MM-DD)")
-    parser.add_argument("--years", type=float, default=2.0,
-                        help="Lookback window in years")
-    parser.add_argument("--run-dir", type=str, default="",
-                        help="Run directory (auto-generated if not set)")
-    parser.add_argument("--validate", action="store_true",
-                        help="Validate predictions against actual data")
-    parser.add_argument("--verbose", "-v", action="store_true",
-                        help="Enable debug logging")
+    parser.add_argument(
+        "--stage",
+        type=str,
+        default="all",
+        help="Which stage to run. Top-level: 1 (data), 2 (temporal), 3 (profile), all. "
+        "Sub-stages: 3.1 (regime), 4.1 (forecast), 5.4 (MC), 6.11 (recursive), "
+        "7.4 (multi-freq), 7.5 (HF). Ranges: 3-6. "
+        "and 2a2 (forecasting). Use '2a' to run both, '2' for all sub-stages.",
+    )
+    parser.add_argument(
+        "--market",
+        type=str,
+        default="us_sec_edgar",
+        help="Market ID (e.g. us_sec_edgar, kr_dart, jp_jquants)",
+    )
+    parser.add_argument("--company", type=str, default="AAPL", help="Company ticker or name")
+    parser.add_argument(
+        "--end-date", type=str, default="2024-12-31", help="Backtest end date (YYYY-MM-DD)"
+    )
+    parser.add_argument("--years", type=float, default=2.0, help="Lookback window in years")
+    parser.add_argument(
+        "--run-dir", type=str, default="", help="Run directory (auto-generated if not set)"
+    )
+    parser.add_argument(
+        "--validate", action="store_true", help="Validate predictions against actual data"
+    )
+    parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
 
     if args.verbose:
@@ -2537,9 +3103,20 @@ Examples:
     # Stage 3: Profile build + prediction extraction (backtest-specific)
     # Stage 1 sub-stage IDs
     _STAGE1_SUBSTAGES = {
-        "1.1", "1.2", "1.3", "1.4", "1.4a", "1.4b",
-        "1.5", "1.6", "1.6a", "1.6b",
-        "1.7", "1.8", "1.8a", "1.8b",
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.4a",
+        "1.4b",
+        "1.5",
+        "1.6",
+        "1.6a",
+        "1.6b",
+        "1.7",
+        "1.8",
+        "1.8a",
+        "1.8b",
     }
 
     if args.stage == "all":
@@ -2590,14 +3167,14 @@ Examples:
         "1.8": "1.7",
         "1.8a": "1.7",
         "1.8b": "1.8a",
-        "2": "1",   # temporal models depend on Stage 1 (data fetch)
+        "2": "1",  # temporal models depend on Stage 1 (data fetch)
         "3": None,  # profile build loads latest checkpoint dynamically
     }
 
     # Handle sub-stage routing: "2:3.1" means "load latest checkpoint, run sub-stage 3.1"
     for i, stage_key in enumerate(stages):
         if ":" in stage_key:
-            parent, sub_spec = stage_key.split(":", 1)
+            _parent, sub_spec = stage_key.split(":", 1)
             _STAGE_FUNCS[stage_key] = lambda s, spec=sub_spec: run_stage2(s, spec)
             # Find the best dependency: look for the previous sub-stage checkpoint
             # (e.g., 5.1 should load from 4.1, not from Stage 1)
@@ -2631,7 +3208,9 @@ Examples:
                     if _fb_pkl.exists():
                         logger.warning(
                             "Stage %s dep '%s' not found, falling back to '%s'",
-                            stage_key, dep_key, _fallback,
+                            stage_key,
+                            dep_key,
+                            _fallback,
                         )
                         state.load_checkpoint(_fallback)
                         _loaded = True
@@ -2639,7 +3218,8 @@ Examples:
                 if not _loaded:
                     logger.warning(
                         "No checkpoint found for stage %s (dep=%s), running with current state",
-                        stage_key, dep_key,
+                        stage_key,
+                        dep_key,
                     )
 
         t0 = time.time()
@@ -2648,6 +3228,7 @@ Examples:
         except Exception as exc:
             logger.error("Stage %s FAILED: %s", stage_key, exc)
             import traceback
+
             traceback.print_exc()
             return 1
 

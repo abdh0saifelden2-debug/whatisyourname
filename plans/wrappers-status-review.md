@@ -1,4 +1,20 @@
-# Wrappers Status Review (2026-05-09)
+# Wrappers Status Review
+
+> **Freshness note (2026-12-03).** The statuses below are a *point-in-time snapshot*
+> from live probes, not a property of the code. Exchange sites change, add WAFs and
+> rate-limit without notice, so a wrapper marked WORKING can fail tomorrow and one
+> marked BROKEN can start working. Re-measure before trusting any specific row:
+>
+> ```bash
+> python -m operator1.monitoring.health_check --quick        # fast reachability
+> python -m operator1.monitoring.health_check                # full L3 probe
+> python -m operator1.monitoring.health_check --market us_sec_edgar
+> python -m operator1.monitoring.health_check --json         # machine-readable
+> ```
+>
+> Structural facts in this document (which wrapper exists, which market it covers,
+> which auth it needs) age slowly and can be trusted. Verified on 2026-12-03:
+> **25 markets** are registered (`python main.py --list-markets`).
 
 **Changes since 2026-04-17:**
 - **shares_outstanding injection (2026-05-07):** Profile dict `shares_outstanding` now injected into cache. `market_cap = close * shares_outstanding` computed when missing. Fixes PE, EV, fcf_yield all being NaN.

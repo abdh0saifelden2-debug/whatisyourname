@@ -143,10 +143,7 @@ In `_build_pooled_or_single()`, detect free-tier OpenRouter and enable proactive
 _proactive = (
     provider == "openrouter"
     and len(primary_clients) > 1
-    and all(
-        ":free" in getattr(c, "_model", "")
-        for c in primary_clients
-    )
+    and all(":free" in getattr(c, "_model", "") for c in primary_clients)
 )
 
 pool = PooledLLMClient(primary_clients, fallback_clients or None)
@@ -164,7 +161,8 @@ In `_call_with_rotation()`, log the key index and task type so the user can see 
 ```python
 logger.info(
     "LLM call: key %d/%d (%s) for %s",
-    self._current_idx + 1, len(self._all_clients),
+    self._current_idx + 1,
+    len(self._all_clients),
     self._active.provider_name,
     method_name,
 )

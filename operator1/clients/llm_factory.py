@@ -70,7 +70,7 @@ def get_available_models(provider: str) -> list[dict[str, Any]]:
     -------
     List of model info dicts, sorted by tier priority then output capacity.
     """
-    from operator1.clients.llm_base import GEMINI_MODELS, CLAUDE_MODELS
+    from operator1.clients.llm_base import CLAUDE_MODELS, GEMINI_MODELS
     from operator1.clients.openrouter import OPENROUTER_MODELS
 
     if provider == "gemini":
@@ -83,17 +83,21 @@ def get_available_models(provider: str) -> list[dict[str, Any]]:
     tier_priority = {"balanced": 0, "stable": 1, "fast": 2, "preview": 3, "flagship": 4}
     models = []
     for name, info in registry.items():
-        models.append({
-            "name": name,
-            "max_output_tokens": info.get("max_output_tokens", 0),
-            "context_window": info.get("context_window", 0),
-            "report_capable": info.get("report_capable", False),
-            "tier": info.get("tier", "unknown"),
-        })
-    models.sort(key=lambda m: (
-        tier_priority.get(m["tier"], 5),
-        -m["max_output_tokens"],
-    ))
+        models.append(
+            {
+                "name": name,
+                "max_output_tokens": info.get("max_output_tokens", 0),
+                "context_window": info.get("context_window", 0),
+                "report_capable": info.get("report_capable", False),
+                "tier": info.get("tier", "unknown"),
+            }
+        )
+    models.sort(
+        key=lambda m: (
+            tier_priority.get(m["tier"], 5),
+            -m["max_output_tokens"],
+        )
+    )
     return models
 
 
@@ -154,15 +158,22 @@ class PooledLLMClient:
                 if old_provider != new_provider:
                     logger.info(
                         "LLM key exhausted -- switching provider: %s -> %s (key %d/%d)",
-                        old_provider, new_provider, i + 1, len(self._all_clients),
+                        old_provider,
+                        new_provider,
+                        i + 1,
+                        len(self._all_clients),
                     )
                 else:
                     logger.info(
                         "LLM key exhausted -- rotating to next key (%d/%d) for %s",
-                        i + 1, len(self._all_clients), new_provider,
+                        i + 1,
+                        len(self._all_clients),
+                        new_provider,
                     )
                 return True
-        logger.warning("All %d LLM keys exhausted -- falling back to templates", len(self._all_clients))
+        logger.warning(
+            "All %d LLM keys exhausted -- falling back to templates", len(self._all_clients)
+        )
         return False
 
     def _proactive_rotate_next(self) -> None:
@@ -179,8 +190,10 @@ class PooledLLMClient:
             if i not in self._exhausted:
                 logger.debug(
                     "Proactive rotate: key %d/%d -> %d/%d",
-                    self._current_idx + 1, len(self._all_clients),
-                    i + 1, len(self._all_clients),
+                    self._current_idx + 1,
+                    len(self._all_clients),
+                    i + 1,
+                    len(self._all_clients),
                 )
                 self._current_idx = i
                 return
@@ -210,7 +223,8 @@ class PooledLLMClient:
             try:
                 logger.info(
                     "LLM call: key %d/%d (%s) for %s",
-                    self._current_idx + 1, len(self._all_clients),
+                    self._current_idx + 1,
+                    len(self._all_clients),
                     self._active.provider_name,
                     method_name,
                 )
@@ -317,6 +331,7 @@ def create_llm_client(
     # Build the client
     if provider == "claude":
         from operator1.secrets_loader import get_key_pool
+
         keys = get_key_pool(secrets, "ANTHROPIC_API_KEY")
         if not keys:
             logger.info("No ANTHROPIC_API_KEY found; LLM features disabled.")
@@ -324,6 +339,7 @@ def create_llm_client(
         return _build_pooled_or_single("claude", keys, model, secrets)
     elif provider == "openrouter":
         from operator1.secrets_loader import get_key_pool
+
         keys = get_key_pool(secrets, "OPENROUTER_API_KEY")
         if not keys:
             logger.info("No OPENROUTER_API_KEY found; LLM features disabled.")
@@ -331,6 +347,7 @@ def create_llm_client(
         return _build_pooled_or_single("openrouter", keys, model, secrets)
     else:
         from operator1.secrets_loader import get_key_pool
+
         keys = get_key_pool(secrets, "GEMINI_API_KEY")
         if not keys:
             logger.info("No GEMINI_API_KEY found; LLM features disabled.")
@@ -371,6 +388,7 @@ def _build_pooled_or_single(
     fallback_clients: list[LLMClient] = []
     if provider == "gemini":
         from operator1.secrets_loader import get_key_pool
+
         alt_keys = get_key_pool(secrets, "ANTHROPIC_API_KEY")
         for ak in alt_keys:
             fc = _build_single_client("claude", ak, "")
@@ -378,6 +396,7 @@ def _build_pooled_or_single(
                 fallback_clients.append(fc)
     elif provider == "claude":
         from operator1.secrets_loader import get_key_pool
+
         alt_keys = get_key_pool(secrets, "GEMINI_API_KEY")
         for ak in alt_keys:
             fc = _build_single_client("gemini", ak, "")
@@ -399,15 +418,14 @@ def _build_pooled_or_single(
         _proactive = (
             provider == "openrouter"
             and len(primary_clients) > 1
-            and all(
-                ":free" in getattr(c, "_model", "")
-                for c in primary_clients
-            )
+            and all(":free" in getattr(c, "_model", "") for c in primary_clients)
         )
 
     logger.info(
         "PooledLLMClient: %d %s keys + %d fallback keys%s",
-        len(primary_clients), provider, len(fallback_clients),
+        len(primary_clients),
+        provider,
+        len(fallback_clients),
         " (proactive rotation)" if _proactive else "",
     )
     return PooledLLMClient(primary_clients, fallback_clients or None, proactive_rotate=_proactive)
@@ -416,6 +434,7 @@ def _build_pooled_or_single(
 def _auto_detect_provider(secrets: dict[str, str]) -> str:
     """Pick the first provider that has an API key available."""
     from operator1.secrets_loader import get_key_pool
+
     if get_key_pool(secrets, "GEMINI_API_KEY"):
         return "gemini"
     if get_key_pool(secrets, "ANTHROPIC_API_KEY"):
@@ -452,6 +471,7 @@ def _build_single_client(
     if provider == "gemini":
         try:
             from operator1.clients.gemini import GeminiClient
+
             return GeminiClient(**kwargs)
         except Exception as exc:
             logger.warning("Failed to build Gemini client: %s", exc)
@@ -460,6 +480,7 @@ def _build_single_client(
     if provider == "claude":
         try:
             from operator1.clients.claude import ClaudeClient
+
             return ClaudeClient(**kwargs)
         except Exception as exc:
             logger.warning("Failed to build Claude client: %s", exc)
@@ -468,6 +489,7 @@ def _build_single_client(
     if provider == "openrouter":
         try:
             from operator1.clients.openrouter import OpenRouterClient
+
             return OpenRouterClient(**kwargs)
         except Exception as exc:
             logger.warning("Failed to build OpenRouter client: %s", exc)
@@ -492,6 +514,7 @@ def _build_openrouter(secrets: dict[str, str], model: str = "") -> LLMClient | N
     client = OpenRouterClient(**kwargs)
     logger.info(
         "Using OpenRouter as LLM provider (model: %s, max_output: %d tokens)",
-        client.model_name, client.max_output_tokens,
+        client.model_name,
+        client.max_output_tokens,
     )
     return client

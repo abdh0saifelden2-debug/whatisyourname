@@ -54,10 +54,9 @@ def fit_batched_lstm(cache, target_vars, n_forecast=252, epochs=50):
 
     # 2. Stack into batch tensor: (n_vars, seq_len, 1)
     min_len = min(len(v) for v in normalized.values())
-    batch = torch.stack([
-        torch.tensor(v[-min_len:]).unsqueeze(-1)
-        for v in normalized.values()
-    ])  # shape: (31, min_len, 1)
+    batch = torch.stack(
+        [torch.tensor(v[-min_len:]).unsqueeze(-1) for v in normalized.values()]
+    )  # shape: (31, min_len, 1)
 
     # 3. Train ONE LSTM on the batch
     model = nn.LSTM(input_size=1, hidden_size=64, num_layers=2, batch_first=True)
@@ -66,7 +65,7 @@ def fit_batched_lstm(cache, target_vars, n_forecast=252, epochs=50):
 
     train_len = int(min_len * 0.85)
     X_train = batch[:, :train_len, :]
-    Y_train = batch[:, 1:train_len+1, :]  # shifted by 1
+    Y_train = batch[:, 1 : train_len + 1, :]  # shifted by 1
 
     for epoch in range(epochs):
         output, _ = model(X_train)
@@ -88,7 +87,7 @@ def fit_batched_lstm(cache, target_vars, n_forecast=252, epochs=50):
         output, hidden = model(last_window)
         forecasts = {}
         for i, var in enumerate(target_vars):
-            pred_normalized = decoder(output[i:i+1, -1:, :]).item()
+            pred_normalized = decoder(output[i : i + 1, -1:, :]).item()
             mu, sigma = stats[var]
             forecasts[var] = pred_normalized * sigma + mu
 
@@ -107,10 +106,12 @@ class GlobalForecastingDataset(Dataset):
         self.samples = []
         for series in series_list:
             for i in range(len(series) - input_length - output_length):
-                self.samples.append((
-                    series[i:i+input_length],
-                    series[i+input_length:i+input_length+output_length],
-                ))
+                self.samples.append(
+                    (
+                        series[i : i + input_length],
+                        series[i + input_length : i + input_length + output_length],
+                    )
+                )
 
     def __len__(self):
         return len(self.samples)
@@ -198,8 +199,8 @@ def _fit_global_lightgbm(cache, available_vars, n_forecast=252):
             row = {"var_id": var, "target": float(series.iloc[i])}
             for lag in lags:
                 row[f"lag_{lag}"] = float(series.iloc[i - lag])
-            row["rolling_mean_21"] = float(series.iloc[max(0, i-21):i].mean())
-            row["rolling_std_21"] = float(series.iloc[max(0, i-21):i].std())
+            row["rolling_mean_21"] = float(series.iloc[max(0, i - 21) : i].mean())
+            row["rolling_std_21"] = float(series.iloc[max(0, i - 21) : i].std())
             rows.append(row)
 
     df = pd.DataFrame(rows)
@@ -368,8 +369,7 @@ for var in available_vars:
 
 # DURING parallel phase: workers use pre-extracted data (no cache access)
 results = Parallel(n_jobs=4, backend="threading")(
-    delayed(_forecast_one_var)(var, pre_extracted[var], ...)
-    for var in available_vars
+    delayed(_forecast_one_var)(var, pre_extracted[var], ...) for var in available_vars
 )
 ```
 

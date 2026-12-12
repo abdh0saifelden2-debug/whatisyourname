@@ -142,14 +142,16 @@ class TestHMMCovarianceFallback(unittest.TestCase):
         # Create data where one regime has near-zero volatility
         np.random.seed(42)
         n = 200
-        returns = np.concatenate([
-            np.random.randn(100) * 0.001,  # very low vol regime
-            np.random.randn(100) * 0.03,   # normal vol regime
-        ])
+        returns = np.concatenate(
+            [
+                np.random.randn(100) * 0.001,  # very low vol regime
+                np.random.randn(100) * 0.03,  # normal vol regime
+            ]
+        )
         volatility = np.abs(returns)
 
         detector = RegimeDetector(n_regimes=4, random_state=42)
-        regimes, probs = detector.fit_hmm(returns, volatility)
+        regimes, _probs = detector.fit_hmm(returns, volatility)
 
         # Should succeed (possibly with diag fallback), not crash
         if regimes is not None:
@@ -171,13 +173,16 @@ class TestForecastingWithNaNVariables(unittest.TestCase):
 
         np.random.seed(42)
         idx = pd.bdate_range("2023-01-02", periods=300, name="date")
-        cache = pd.DataFrame({
-            "close": 100 + np.cumsum(np.random.randn(300) * 0.5),
-            "return_1d": np.random.randn(300) * 0.01,
-            "cash_ratio": np.full(300, np.nan),  # all NaN -- estimator couldn't fill
-            "current_ratio": np.full(300, np.nan),  # all NaN
-            "volatility_21d": np.abs(np.random.randn(300)) * 0.02,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "close": 100 + np.cumsum(np.random.randn(300) * 0.5),
+                "return_1d": np.random.randn(300) * 0.01,
+                "cash_ratio": np.full(300, np.nan),  # all NaN -- estimator couldn't fill
+                "current_ratio": np.full(300, np.nan),  # all NaN
+                "volatility_21d": np.abs(np.random.randn(300)) * 0.02,
+            },
+            index=idx,
+        )
 
         _, result = run_forecasting(
             cache,
@@ -205,12 +210,15 @@ class TestForecastingWithNaNVariables(unittest.TestCase):
         for i in range(0, 300, 63):  # ~quarterly
             revenue[i:] = 100e9 + np.random.randn() * 5e9
 
-        cache = pd.DataFrame({
-            "close": 100 + np.cumsum(np.random.randn(300) * 0.5),
-            "return_1d": np.random.randn(300) * 0.01,
-            "revenue": revenue,
-            "volatility_21d": np.abs(np.random.randn(300)) * 0.02,
-        }, index=idx)
+        cache = pd.DataFrame(
+            {
+                "close": 100 + np.cumsum(np.random.randn(300) * 0.5),
+                "return_1d": np.random.randn(300) * 0.01,
+                "revenue": revenue,
+                "volatility_21d": np.abs(np.random.randn(300)) * 0.02,
+            },
+            index=idx,
+        )
 
         _, result = run_forecasting(
             cache,
@@ -248,9 +256,7 @@ class TestFailedModulesIncludeVariableNames(unittest.TestCase):
         failed = _build_failed_modules_section(forecast_result=forecast_result)
 
         # Should have entries for kalman and var
-        kalman_entry = next(
-            (f for f in failed if "Kalman" in f["module"]), None
-        )
+        kalman_entry = next((f for f in failed if "Kalman" in f["module"]), None)
         self.assertIsNotNone(kalman_entry)
         # The error should mention the affected variables
         self.assertIn("cash_ratio", kalman_entry["error"])

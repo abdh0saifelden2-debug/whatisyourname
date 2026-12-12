@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -36,21 +37,86 @@ logger = logging.getLogger(__name__)
 _MOMENTUM_SHORT: int = 5
 _MOMENTUM_LONG: int = 21
 
+# Article count at which a day's sentiment is treated as fully evidenced.
+#
+# Why a confidence channel at all: `sentiment_score` is a mean, and a mean over
+# one headline and a mean over two hundred are not equally trustworthy. The
+# count was already computed and stored but read by nothing, so a thin day and a
+# well-covered one produced equally-weighted values with no record of which was
+# which. This mirrors the confidence `conflict_risk` already derives from its
+# data-source count.
+#
+# The knee is 5: a single article is weak evidence, and the marginal value of
+# the 6th article over the 5th is small. Configurable via scoring_weights.yml so
+# it can be tuned without a code change.
+_NEWS_CONFIDENCE_FULL_AT: int = 5
+
+# Keyword hits at which a policy-risk score saturates to 1.0.
+#
+# Derived, not chosen: the previous expression was
+# `total_hits / (total_keywords * 0.05)` and the taxonomy held 60 keywords when
+# this was written, so 3 hits saturated. Pinning that value explicitly keeps
+# every current score identical while removing the dependency on the taxonomy
+# size -- see the note in `_compute_policy_risk_score`.
+_POLICY_RISK_SATURATE_AT: float = 3.0
+
 # Keyword-based fallback scoring
 _POSITIVE_KEYWORDS: set[str] = {
-    "record", "growth", "beat", "profit", "upgrade", "buyback",
-    "surge", "rally", "gain", "revenue", "strong", "positive",
-    "outperform", "expand", "raise", "exceed", "dividend",
-    "acquisition", "partnership", "breakthrough", "innovation",
-    "approval", "launch", "bullish", "upside", "recovery",
+    "record",
+    "growth",
+    "beat",
+    "profit",
+    "upgrade",
+    "buyback",
+    "surge",
+    "rally",
+    "gain",
+    "revenue",
+    "strong",
+    "positive",
+    "outperform",
+    "expand",
+    "raise",
+    "exceed",
+    "dividend",
+    "acquisition",
+    "partnership",
+    "breakthrough",
+    "innovation",
+    "approval",
+    "launch",
+    "bullish",
+    "upside",
+    "recovery",
 }
 
 _NEGATIVE_KEYWORDS: set[str] = {
-    "decline", "loss", "downgrade", "lawsuit", "fine", "debt",
-    "drop", "fall", "miss", "weak", "warning", "concern",
-    "layoff", "restructuring", "investigation", "default",
-    "bankruptcy", "sell", "bearish", "downside", "recession",
-    "crash", "plunge", "violation", "fraud", "delay",
+    "decline",
+    "loss",
+    "downgrade",
+    "lawsuit",
+    "fine",
+    "debt",
+    "drop",
+    "fall",
+    "miss",
+    "weak",
+    "warning",
+    "concern",
+    "layoff",
+    "restructuring",
+    "investigation",
+    "default",
+    "bankruptcy",
+    "sell",
+    "bearish",
+    "downside",
+    "recession",
+    "crash",
+    "plunge",
+    "violation",
+    "fraud",
+    "delay",
 }
 
 # Sentiment label thresholds
@@ -100,13 +166,14 @@ def _keyword_score(text: str) -> float:
     # Try VADER first (better accuracy: handles negation, degree modifiers)
     try:
         from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
         analyzer = SentimentIntensityAnalyzer()
         return analyzer.polarity_scores(text)["compound"]
     except ImportError:
         pass
 
     # Fallback: simple keyword matching
-    words = set(re.findall(r'\w+', text.lower()))
+    words = set(re.findall(r"\w+", text.lower()))
     pos = len(words & _POSITIVE_KEYWORDS)
     neg = len(words & _NEGATIVE_KEYWORDS)
     total = pos + neg
@@ -121,20 +188,76 @@ def _keyword_score(text: str) -> float:
 # ---------------------------------------------------------------------------
 
 _POLICY_RISK_TAXONOMY: dict[str, list[str]] = {
-    "trade": ["tariff", "trade war", "embargo", "import duty", "quota",
-              "sanctions", "trade deficit", "trade surplus", "protectionism",
-              "dumping", "countervailing", "anti-dumping", "customs"],
-    "regulatory": ["regulation", "antitrust", "break up", "fine", "penalty",
-                   "compliance", "enforcement", "deregulation", "oversight",
-                   "investigation", "probe", "lawsuit", "ruling", "ban"],
-    "fiscal": ["tax hike", "tax cut", "stimulus", "austerity", "deficit",
-               "spending bill", "budget", "subsidy", "bailout", "debt ceiling"],
-    "monetary": ["rate hike", "rate cut", "taper", "quantitative easing",
-                 "hawkish", "dovish", "inflation target", "fed", "ecb",
-                 "central bank", "interest rate"],
-    "geopolitical": ["war", "invasion", "conflict", "military", "missile",
-                     "nuclear", "coup", "election", "political crisis",
-                     "regime change", "uprising", "protest"],
+    "trade": [
+        "tariff",
+        "trade war",
+        "embargo",
+        "import duty",
+        "quota",
+        "sanctions",
+        "trade deficit",
+        "trade surplus",
+        "protectionism",
+        "dumping",
+        "countervailing",
+        "anti-dumping",
+        "customs",
+    ],
+    "regulatory": [
+        "regulation",
+        "antitrust",
+        "break up",
+        "fine",
+        "penalty",
+        "compliance",
+        "enforcement",
+        "deregulation",
+        "oversight",
+        "investigation",
+        "probe",
+        "lawsuit",
+        "ruling",
+        "ban",
+    ],
+    "fiscal": [
+        "tax hike",
+        "tax cut",
+        "stimulus",
+        "austerity",
+        "deficit",
+        "spending bill",
+        "budget",
+        "subsidy",
+        "bailout",
+        "debt ceiling",
+    ],
+    "monetary": [
+        "rate hike",
+        "rate cut",
+        "taper",
+        "quantitative easing",
+        "hawkish",
+        "dovish",
+        "inflation target",
+        "fed",
+        "ecb",
+        "central bank",
+        "interest rate",
+    ],
+    "geopolitical": [
+        "war",
+        "invasion",
+        "conflict",
+        "military",
+        "missile",
+        "nuclear",
+        "coup",
+        "election",
+        "political crisis",
+        "regime change",
+        "uprising",
+        "protest",
+    ],
 }
 
 
@@ -162,15 +285,65 @@ def _compute_policy_risk_score(text: str) -> tuple[float, str]:
         return 0.0, "none"
 
     total_hits = sum(category_hits.values())
-    total_keywords = sum(len(kws) for kws in _POLICY_RISK_TAXONOMY.values())
 
-    # Score: normalize by total possible keywords, cap at 1.0
-    score = min(1.0, total_hits / max(total_keywords * 0.05, 1))
+    # Normalise against a configured saturation count, not the taxonomy size.
+    #
+    # The previous form was `total_hits / (total_keywords * 0.05)`, where
+    # `total_keywords` is the size of the whole taxonomy (60 at the time of
+    # writing, so 3 hits saturated the score). That coupling means editing ANY
+    # category -- adding one word to "trade" -- silently rescales EVERY score,
+    # because the denominator moves with it. A score should not depend on how
+    # many words the dictionary happens to contain.
+    #
+    # The default is 3, which is exactly today's effective value, so this is a
+    # pure refactor at default settings: no published number moves. It becomes
+    # tunable via `news_sentiment.policy_risk_saturate_at` like the conflict
+    # weights already are.
+    try:
+        from operator1.scoring_weights import get_weight
+
+        saturate_at = float(
+            get_weight(
+                "news_sentiment.policy_risk_saturate_at",
+                _POLICY_RISK_SATURATE_AT,
+            )
+        )
+    except Exception:
+        saturate_at = _POLICY_RISK_SATURATE_AT
+    saturate_at = max(1.0, saturate_at)
+
+    score = min(1.0, total_hits / saturate_at)
 
     # Dominant category
     dominant = max(category_hits, key=category_hits.get)
 
     return score, dominant
+
+
+def _sentiment_confidence(article_count: pd.Series) -> pd.Series:
+    """Map a day's article count to a 0-1 confidence.
+
+    A linear ramp to `_NEWS_CONFIDENCE_FULL_AT`, then flat at 1.0. Deliberately
+    not a log curve: the counts are small (single digits per day for most
+    companies) and a log would make 1 vs 2 articles look nearly equal, which is
+    the distinction that matters most.
+
+    Zero articles gives 0.0, which keeps "no news" and "thin news" distinct --
+    the same distinction `is_missing_sentiment` makes for presence.
+
+    Read from config so the knee can be tuned without a code change; defaults to
+    `_NEWS_CONFIDENCE_FULL_AT`.
+    """
+    try:
+        from operator1.scoring_weights import get_weight
+
+        full_at = int(get_weight("news_sentiment.confidence_full_at", _NEWS_CONFIDENCE_FULL_AT))
+    except Exception:
+        full_at = _NEWS_CONFIDENCE_FULL_AT
+    full_at = max(1, full_at)
+
+    counts = article_count.astype(float).clip(lower=0.0)
+    return (counts / full_at).clip(upper=1.0)
 
 
 def _sentiment_label(score: float) -> str:
@@ -191,31 +364,31 @@ def _sentiment_label(score: float) -> str:
 # markets so keyword scoring works, but target the correct country so
 # Google News returns locally relevant English articles.
 _MARKET_TO_GNEWS_COUNTRY: dict[str, str] = {
-    "us_sec_edgar":       "US",
+    "us_sec_edgar": "US",
     "uk_companies_house": "GB",
-    "eu_esef":            "GB",   # pan-EU defaults to UK English news
-    "fr_esef":            "FR",
-    "de_esef":            "DE",
-    "nl_esef":            "NL",
-    "es_esef":            "ES",
-    "it_esef":            "IT",
-    "se_esef":            "SE",
-    "jp_jquants":         "JP",
-    "kr_dart":            "KR",
-    "tw_mops":            "TW",
-    "br_cvm":             "BR",
-    "cl_cmf":             "CL",
-    "cn_sse":             "CN",
-    "in_bse":             "IN",
-    "au_asx":             "AU",
-    "hk_hkex":            "HK",
-    "sg_sgx":             "SG",
-    "za_jse":             "ZA",
-    "sa_tadawul":         "SA",
-    "ae_dfm":             "AE",
-    "mx_bmv":             "MX",
-    "ch_six":             "CH",
-    "ca_sedar":           "CA",
+    "eu_esef": "GB",  # pan-EU defaults to UK English news
+    "fr_esef": "FR",
+    "de_esef": "DE",
+    "nl_esef": "NL",
+    "es_esef": "ES",
+    "it_esef": "IT",
+    "se_esef": "SE",
+    "jp_jquants": "JP",
+    "kr_dart": "KR",
+    "tw_mops": "TW",
+    "br_cvm": "BR",
+    "cl_cmf": "CL",
+    "cn_sse": "CN",
+    "in_bse": "IN",
+    "au_asx": "AU",
+    "hk_hkex": "HK",
+    "sg_sgx": "SG",
+    "za_jse": "ZA",
+    "sa_tadawul": "SA",
+    "ae_dfm": "AE",
+    "mx_bmv": "MX",
+    "ch_six": "CH",
+    "ca_sedar": "CA",
 }
 
 
@@ -253,13 +426,17 @@ def _fetch_news_gnews(
             return pd.DataFrame()
 
         rows = []
-        for art in articles:
-            rows.append({
+        rows.extend(
+            {
                 "date": pd.to_datetime(art.get("published date", ""), errors="coerce"),
                 "title": art.get("title", ""),
                 "url": art.get("url", ""),
-                "source": art.get("publisher", {}).get("title", "") if isinstance(art.get("publisher"), dict) else str(art.get("publisher", "")),
-            })
+                "source": art.get("publisher", {}).get("title", "")
+                if isinstance(art.get("publisher"), dict)
+                else str(art.get("publisher", "")),
+            }
+            for art in articles
+        )
 
         df = pd.DataFrame(rows)
         df = df.dropna(subset=["date"])
@@ -403,12 +580,16 @@ def _fetch_news_rss(symbol: str, market_id: str = "", company_name: str = "") ->
             rows = []
             for entry in feed.entries[:50]:
                 pub_date = entry.get("published", "")
-                rows.append({
-                    "date": pd.to_datetime(pub_date, errors="coerce"),
-                    "title": entry.get("title", ""),
-                    "url": entry.get("link", ""),
-                    "source": entry.get("source", {}).get("title", "") if isinstance(entry.get("source"), dict) else "",
-                })
+                rows.append(
+                    {
+                        "date": pd.to_datetime(pub_date, errors="coerce"),
+                        "title": entry.get("title", ""),
+                        "url": entry.get("link", ""),
+                        "source": entry.get("source", {}).get("title", "")
+                        if isinstance(entry.get("source"), dict)
+                        else "",
+                    }
+                )
 
             df = pd.DataFrame(rows)
             df = df.dropna(subset=["date"])
@@ -420,9 +601,6 @@ def _fetch_news_rss(symbol: str, market_id: str = "", company_name: str = "") ->
 
     logger.debug("No RSS articles found for %s across %d sources", symbol, len(urls_to_try))
     return pd.DataFrame()
-
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +617,7 @@ def compute_news_sentiment(
     market_id: str = "",
     company_name: str = "",
     news_df: pd.DataFrame | None = None,
+    reference_date: date | None = None,
 ) -> tuple[pd.DataFrame, SentimentResult]:
     """Compute daily news sentiment and inject into cache.
 
@@ -467,6 +646,12 @@ def compute_news_sentiment(
     news_df:
         Pre-fetched news DataFrame (for testing). If provided,
         news fetchers are not called.
+    reference_date:
+        The "today" the caller is analysing as. Used when an article carries no
+        publication date, so the score is anchored inside the window being
+        assessed instead of on the wall-clock date -- which for a backtest is
+        outside it. When omitted, undated articles are dropped rather than
+        stamped with ``today()``.
 
     Returns
     -------
@@ -487,7 +672,9 @@ def compute_news_sentiment(
         # Supplementary: local-language RSS (if market has regional feeds)
         if market_id:
             rss_articles = _fetch_news_rss(
-                symbol, market_id=market_id, company_name=company_name or symbol,
+                symbol,
+                market_id=market_id,
+                company_name=company_name or symbol,
             )
             if not rss_articles.empty:
                 if articles.empty:
@@ -498,7 +685,8 @@ def compute_news_sentiment(
                     articles = articles.drop_duplicates(subset=["title"], keep="first")
                     logger.info(
                         "Merged %d RSS articles with GNews (total: %d)",
-                        len(rss_articles), len(articles),
+                        len(rss_articles),
+                        len(articles),
                     )
     else:
         logger.warning("No symbol for sentiment -- skipping news fetch")
@@ -508,14 +696,19 @@ def compute_news_sentiment(
         logger.info("No news articles available for sentiment scoring")
         cache["sentiment_score"] = np.nan
         cache["sentiment_count"] = 0
+        cache["sentiment_confidence"] = 0.0
         cache["sentiment_momentum_5d"] = np.nan
         cache["sentiment_momentum_21d"] = np.nan
         cache["sentiment_volatility_21d"] = np.nan
         cache["is_missing_sentiment"] = 1
         result.columns_added = [
-            "sentiment_score", "sentiment_count",
-            "sentiment_momentum_5d", "sentiment_momentum_21d",
-            "sentiment_volatility_21d", "is_missing_sentiment",
+            "sentiment_score",
+            "sentiment_count",
+            "sentiment_confidence",
+            "sentiment_momentum_5d",
+            "sentiment_momentum_21d",
+            "sentiment_volatility_21d",
+            "is_missing_sentiment",
         ]
         return cache, result
 
@@ -581,9 +774,17 @@ def compute_news_sentiment(
         # when reindexing against the tz-naive cache index.
         _dt = pd.to_datetime(articles["publishedDate"], utc=True, errors="coerce")
         articles["date"] = _dt.dt.tz_localize(None).dt.normalize()
+    elif reference_date is not None:
+        # No publication date on the articles. Anchor to the reference date so
+        # the score lands inside the window the caller asked about, rather than
+        # on today -- which for a backtest is outside it entirely.
+        articles["date"] = pd.Timestamp(reference_date)
     else:
-        # Last resort: assign today's date to all
-        articles["date"] = pd.Timestamp.now().normalize()
+        # Neither a publication date nor a reference date. Stamping `today()`
+        # on every article is what used to manufacture a single constant value
+        # across the whole cache; leave the date unset so the overlap check
+        # below drops these articles instead.
+        articles["date"] = pd.NaT
 
     # Group by date: mean sentiment and article count
     daily = articles.groupby("date").agg(
@@ -591,28 +792,45 @@ def compute_news_sentiment(
         article_count=("sentiment", "count"),
     )
 
-    # Reindex to cache dates with forward-fill + backfill.
-    # Articles from GNews are from "now" which may be AFTER the backtest
-    # end date.  Forward-fill alone produces all-NaN in that case.
-    # Use bfill as fallback so the earliest available score propagates
-    # backward into the cache period.
+    # Articles outside the cache window are DROPPED, not smeared into it.
+    #
+    # What this used to do, and why it was wrong: when ffill produced all-NaN --
+    # which happens whenever the articles lie outside the cache, e.g. GNews
+    # returning "now" for a backtest window in the past -- the code fell back to
+    # `bfill`. That fills every earlier day with a LATER article's score, i.e. it
+    # places a value on a day derived from news that had not been published yet.
+    # Measured: one article dated 2026-12-10 filled all 40 days of a Jan-Feb 2023
+    # cache with a single constant, and `is_missing_sentiment` read 0, claiming
+    # data was present.
+    #
+    # Absent evidence must read as absent. A window with no overlapping news gets
+    # NaN and `is_missing_sentiment = 1`; the distinction between "no news" and
+    # "neutral news" is the whole point of that flag.
     daily_sentiment = daily["sentiment_mean"].reindex(cache.index, method="ffill")
-    if daily_sentiment.isna().all() and not daily.empty:
-        daily_sentiment = daily["sentiment_mean"].reindex(cache.index, method="bfill")
     daily_count = daily["article_count"].reindex(cache.index, fill_value=0)
+
+    if daily_sentiment.isna().all() and not daily.empty:
+        logger.warning(
+            "News sentiment: %d scored articles lie entirely outside the cache "
+            "window %s..%s (article dates %s..%s). No sentiment is injected -- "
+            "the column will be NaN with is_missing_sentiment=1. This is "
+            "deliberate: propagating them would place future news in the past.",
+            len(daily),
+            cache.index.min().date() if len(cache.index) else "?",
+            cache.index.max().date() if len(cache.index) else "?",
+            daily.index.min().date(),
+            daily.index.max().date(),
+        )
 
     # Inject columns
     cache["sentiment_score"] = daily_sentiment
     cache["sentiment_count"] = daily_count.astype(int)
-    cache["sentiment_momentum_5d"] = daily_sentiment.rolling(
-        _MOMENTUM_SHORT, min_periods=1
-    ).mean()
-    cache["sentiment_momentum_21d"] = daily_sentiment.rolling(
-        _MOMENTUM_LONG, min_periods=1
-    ).mean()
-    cache["sentiment_volatility_21d"] = daily_sentiment.rolling(
-        _MOMENTUM_LONG, min_periods=2
-    ).std()
+    # Confidence from the article count. Additive: it records how thin the
+    # evidence for each day is, without changing `sentiment_score` itself.
+    cache["sentiment_confidence"] = _sentiment_confidence(daily_count)
+    cache["sentiment_momentum_5d"] = daily_sentiment.rolling(_MOMENTUM_SHORT, min_periods=1).mean()
+    cache["sentiment_momentum_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=1).mean()
+    cache["sentiment_volatility_21d"] = daily_sentiment.rolling(_MOMENTUM_LONG, min_periods=2).std()
     cache["is_missing_sentiment"] = daily_sentiment.isna().astype(int)
 
     # D2: Inject policy risk columns into cache
@@ -621,13 +839,15 @@ def compute_news_sentiment(
             policy_risk_mean=("policy_risk_score", "mean"),
             policy_risk_max=("policy_risk_score", "max"),
         )
+        # Forward-fill only, for the same reason as `sentiment_score` above: a
+        # `bfill` here would move a later article's policy-risk reading onto an
+        # earlier day, which is look-ahead. These two sites had the identical
+        # defect and were missed on the first pass -- caught by a test asserting
+        # the module contains no `bfill` at all, which is the right granularity
+        # for this class of bug.
         _pr_score = daily_policy["policy_risk_mean"].reindex(cache.index, method="ffill")
-        if _pr_score.isna().all() and not daily_policy.empty:
-            _pr_score = daily_policy["policy_risk_mean"].reindex(cache.index, method="bfill")
         cache["policy_risk_score"] = _pr_score
         _pr_max = daily_policy["policy_risk_max"].reindex(cache.index, method="ffill")
-        if _pr_max.isna().all() and not daily_policy.empty:
-            _pr_max = daily_policy["policy_risk_max"].reindex(cache.index, method="bfill")
         cache["policy_risk_max"] = _pr_max
         # Dominant category for the most recent day
         _latest_cats = articles.groupby("date")["policy_risk_category"].agg(
@@ -639,15 +859,23 @@ def compute_news_sentiment(
         if len(_pr_mean) > 0 and float(_pr_mean.iloc[-1]) > 0.1:
             logger.info(
                 "D2 policy risk: mean=%.3f, max=%.3f, dominant_category=%s",
-                float(_pr_mean.mean()), float(cache["policy_risk_max"].dropna().max()),
-                str(_latest_cat_series.iloc[-1]) if len(_latest_cat_series.dropna()) > 0 else "none",
+                float(_pr_mean.mean()),
+                float(cache["policy_risk_max"].dropna().max()),
+                str(_latest_cat_series.iloc[-1])
+                if len(_latest_cat_series.dropna()) > 0
+                else "none",
             )
 
     result.columns_added = [
-        "sentiment_score", "sentiment_count",
-        "sentiment_momentum_5d", "sentiment_momentum_21d",
-        "sentiment_volatility_21d", "is_missing_sentiment",
-        "policy_risk_score", "policy_risk_max",
+        "sentiment_score",
+        "sentiment_count",
+        "sentiment_confidence",
+        "sentiment_momentum_5d",
+        "sentiment_momentum_21d",
+        "sentiment_volatility_21d",
+        "is_missing_sentiment",
+        "policy_risk_score",
+        "policy_risk_max",
     ]
 
     # Summary

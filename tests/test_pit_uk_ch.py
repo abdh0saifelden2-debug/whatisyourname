@@ -10,8 +10,9 @@ Test data generator: test-data-sandbox.company-information.service.gov.uk
 
 from __future__ import annotations
 
+import contextlib
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -20,28 +21,33 @@ class TestUKCompaniesHouseClient:
     """Unit tests (mock-based, always run)."""
 
     def test_import(self):
-        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient, UKCompaniesHouseError
+        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         assert UKCompaniesHouseClient is not None
 
     def test_instantiation(self, tmp_path):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(api_key="test_key", cache_dir=tmp_path / "cache")
         assert client.market_id == "uk_companies_house"
 
     def test_sandbox_mode(self, tmp_path):
-        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient, _CH_SANDBOX_BASE
+        from operator1.clients.uk_ch_wrapper import _CH_SANDBOX_BASE, UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(api_key="test_key", cache_dir=tmp_path, sandbox=True)
         assert client._sandbox is True
         assert client._base_url == _CH_SANDBOX_BASE
 
     def test_production_mode_default(self, tmp_path):
-        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient, _CH_BASE
+        from operator1.clients.uk_ch_wrapper import _CH_BASE, UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(api_key="test_key", cache_dir=tmp_path)
         assert client._sandbox is False
         assert client._base_url == _CH_BASE
 
     def test_market_properties(self, tmp_path):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(cache_dir=tmp_path / "cache")
         assert client.market_id == "uk_companies_house"
         assert "UK" in client.market_name or "United Kingdom" in client.market_name
@@ -54,6 +60,7 @@ class TestUKCompaniesHouseClient:
         Source: developer-specs.company-information.service.gov.uk/guides/authorisation
         """
         import base64
+
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
 
         client = UKCompaniesHouseClient(api_key="my_test_key_123", cache_dir=tmp_path)
@@ -64,12 +71,14 @@ class TestUKCompaniesHouseClient:
 
     def test_cache_path(self, tmp_path):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(cache_dir=tmp_path / "cache")
         path = client._cache_path("00000001", "profile.json")
         assert "00000001" in str(path).upper()
 
     def test_cache_read_write(self, tmp_path):
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
+
         client = UKCompaniesHouseClient(cache_dir=tmp_path / "cache")
         cache_data = {"name": "TEST PLC", "ticker": "TEST", "country": "GB"}
         client._write_cache("TEST", "profile.json", cache_data)
@@ -82,15 +91,15 @@ class TestUKCompaniesHouseClient:
         from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
 
         client = UKCompaniesHouseClient(
-            api_key="test_key", cache_dir=tmp_path, sandbox=True,
+            api_key="test_key",
+            cache_dir=tmp_path,
+            sandbox=True,
         )
 
         with patch("operator1.http_utils.cached_get") as mock_get:
             mock_get.return_value = {"items": []}
-            try:
+            with contextlib.suppress(Exception):
                 client._get("/search/companies", params={"q": "test"})
-            except Exception:
-                pass
 
             if mock_get.called:
                 call_url = mock_get.call_args[0][0]
@@ -133,8 +142,9 @@ class TestUKCompaniesHouseSandboxIntegration:
             pass
 
     def test_sandbox_filing_history(self):
-        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
         import pandas as pd
+
+        from operator1.clients.uk_ch_wrapper import UKCompaniesHouseClient
 
         client = UKCompaniesHouseClient(sandbox=True)
         # Try to get filing data -- sandbox may or may not have filings

@@ -21,11 +21,11 @@ _PRIMARY_FETCHERS: dict[str, str] = {
     "EU": "ecb",
     "DE": "ecb",
     "FR": "ecb",
-    "NL": "ecb",    # Netherlands -- eurozone, use ECB
-    "ES": "ecb",    # Spain -- eurozone, use ECB
-    "IT": "ecb",    # Italy -- eurozone, use ECB
-    "CH": "ecb",    # Switzerland -- ECB has CHF series, wbgapi fallback
-    "SE": "ecb",    # Sweden -- ECB has SEK series
+    "NL": "ecb",  # Netherlands -- eurozone, use ECB
+    "ES": "ecb",  # Spain -- eurozone, use ECB
+    "IT": "ecb",  # Italy -- eurozone, use ECB
+    "CH": "ecb",  # Switzerland -- ECB has CHF series, wbgapi fallback
+    "SE": "ecb",  # Sweden -- ECB has SEK series
     "CA": "fred_country",  # Canada -- FRED has monthly CA series
     "AU": "fred_country",  # Australia -- FRED has monthly AU series
     "HK": "fred_country",  # Hong Kong -- FRED has HK series
@@ -35,11 +35,11 @@ _PRIMARY_FETCHERS: dict[str, str] = {
     "IN": "fred_country",  # India -- FRED has IN series
     "BR": "bcb",
     "MX": "banxico",
-    "GB": "ons",       # UK -- ONS (no key needed)
-    "JP": "estat",     # Japan -- FRED (JP series) / e-Stat
-    "KR": "kosis",     # Korea -- FRED (KR series) / KOSIS
-    "TW": "dgbas",     # Taiwan -- FRED (TW series) / DGBAS
-    "CL": "bcch",      # Chile -- FRED (CL series) / BCCh
+    "GB": "ons",  # UK -- ONS (no key needed)
+    "JP": "estat",  # Japan -- FRED (JP series) / e-Stat
+    "KR": "kosis",  # Korea -- FRED (KR series) / KOSIS
+    "TW": "dgbas",  # Taiwan -- FRED (TW series) / DGBAS
+    "CL": "bcch",  # Chile -- FRED (CL series) / BCCh
     # Phase 2 markets -- wbgapi is the primary fallback for these.
     # Adding them here so they try wbgapi directly without logging
     # "no primary" warnings.
@@ -82,6 +82,7 @@ def fetch_macro(
     if primary == "fred":
         try:
             from operator1.clients.macro_fredapi import fetch_macro_fred
+
             results = fetch_macro_fred(
                 api_key=secrets.get("FRED_API_KEY", ""),
                 years=years,
@@ -92,6 +93,7 @@ def fetch_macro(
     elif primary == "fred_country":
         try:
             from operator1.clients.macro_fredapi import fetch_macro_fred_country
+
             results = fetch_macro_fred_country(
                 country_iso2=cc,
                 api_key=secrets.get("FRED_API_KEY", ""),
@@ -103,6 +105,7 @@ def fetch_macro(
     elif primary == "ecb":
         try:
             from operator1.clients.macro_sdmx import fetch_macro_ecb
+
             results = fetch_macro_ecb(years=years)
         except Exception as exc:
             logger.debug("ECB primary failed: %s", exc)
@@ -110,6 +113,7 @@ def fetch_macro(
     elif primary == "bcb":
         try:
             from operator1.clients.macro_bcb import fetch_macro_bcb
+
             results = fetch_macro_bcb(years=years)
         except Exception as exc:
             logger.debug("BCB primary failed: %s", exc)
@@ -117,6 +121,7 @@ def fetch_macro(
     elif primary == "banxico":
         try:
             from operator1.clients.macro_banxico import fetch_macro_banxico
+
             results = fetch_macro_banxico(
                 api_token=secrets.get("BANXICO_TOKEN", ""),
                 years=years,
@@ -127,6 +132,7 @@ def fetch_macro(
     elif primary == "ons":
         try:
             from operator1.clients.macro_ons import fetch_macro_ons
+
             results = fetch_macro_ons(years=years)
         except Exception as exc:
             logger.debug("ONS primary failed: %s", exc)
@@ -134,6 +140,7 @@ def fetch_macro(
     elif primary == "estat":
         try:
             from operator1.clients.macro_estat import fetch_macro_estat
+
             results = fetch_macro_estat(years=years)
         except Exception as exc:
             logger.debug("e-Stat primary failed: %s", exc)
@@ -141,6 +148,7 @@ def fetch_macro(
     elif primary == "kosis":
         try:
             from operator1.clients.macro_kosis import fetch_macro_kosis
+
             results = fetch_macro_kosis(years=years)
         except Exception as exc:
             logger.debug("KOSIS primary failed: %s", exc)
@@ -148,6 +156,7 @@ def fetch_macro(
     elif primary == "dgbas":
         try:
             from operator1.clients.macro_dgbas import fetch_macro_dgbas
+
             results = fetch_macro_dgbas(years=years)
         except Exception as exc:
             logger.debug("DGBAS primary failed: %s", exc)
@@ -155,6 +164,7 @@ def fetch_macro(
     elif primary == "bcch":
         try:
             from operator1.clients.macro_bcch import fetch_macro_bcch
+
             results = fetch_macro_bcch(years=years)
         except Exception as exc:
             logger.debug("BCCh primary failed: %s", exc)
@@ -163,9 +173,9 @@ def fetch_macro(
     if len(results) < 3:  # Need at least GDP, inflation, unemployment
         if primary and results:
             logger.info(
-                "Per-region macro (%s) returned only %d indicators; "
-                "supplementing with wbgapi",
-                primary, len(results),
+                "Per-region macro (%s) returned only %d indicators; supplementing with wbgapi",
+                primary,
+                len(results),
             )
         elif primary:
             logger.info(
@@ -175,6 +185,7 @@ def fetch_macro(
 
         try:
             from operator1.clients.macro_wbgapi import fetch_macro_wbgapi
+
             wb_results = fetch_macro_wbgapi(cc, years=years)
 
             # Merge: only add indicators not already fetched from primary
@@ -189,7 +200,8 @@ def fetch_macro(
     # not well covered by wbgapi (e.g. Taiwan)
     if len(results) < 3:
         try:
-            from operator1.clients.macro_dgbas import _fetch_imf_series, _IMF_TW_SERIES
+            from operator1.clients.macro_dgbas import _fetch_imf_series
+
             # IMF uses ISO-2 codes; build URLs dynamically for any country
             _IMF_BASE = "http://dataservices.imf.org/REST/SDMX_JSON.svc"
             imf_series = {

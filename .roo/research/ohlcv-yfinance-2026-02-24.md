@@ -52,7 +52,7 @@ df = yf.download(
     tickers="AAPL MSFT GOOG",
     start="2020-01-01",
     end="2025-01-01",
-    auto_adjust=False,   # IMPORTANT: False = raw/unadjusted OHLCV
+    auto_adjust=False,  # IMPORTANT: False = raw/unadjusted OHLCV
     interval="1d",
     progress=False,
 )
@@ -101,6 +101,7 @@ Index: DatetimeIndex (trading dates)
 ```python
 # yfinance returns empty DataFrame on failure, logs warnings
 import yfinance as yf
+
 ticker = yf.Ticker("INVALID_TICKER")
 hist = ticker.history(period="1y")
 # hist will be empty DataFrame, no exception raised

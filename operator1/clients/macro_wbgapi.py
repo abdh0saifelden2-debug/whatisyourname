@@ -112,7 +112,9 @@ def fetch_macro_wbgapi(
 
             logger.debug(
                 "wbgapi %s/%s: %d observations",
-                wb_code, canonical_name, len(series),
+                wb_code,
+                canonical_name,
+                len(series),
             )
 
         except Exception as exc:
@@ -120,6 +122,8 @@ def fetch_macro_wbgapi(
 
     logger.info(
         "wbgapi fetched %d/%d indicators for %s",
-        len(results), len(_WB_INDICATORS), wb_code,
+        len(results),
+        len(_WB_INDICATORS),
+        wb_code,
     )
     return results

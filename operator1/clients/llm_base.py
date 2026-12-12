@@ -19,6 +19,7 @@ from typing import Any
 import requests
 
 from operator1.config_loader import get_global_config
+from operator1.http_utils import _extract_host, _sanitise_url  # shared utilities
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +50,9 @@ _last_request_time_by_host: dict[str, float] = {}
 # These are conservative defaults; override via global_config.yml.
 _LLM_HOST_RATE_LIMITS: dict[str, float] = {
     "generativelanguage.googleapis.com": 0.25,  # Gemini free tier
-    "api.anthropic.com": 0.8,                   # Claude Tier 1
-    "openrouter.ai": 0.15,                      # OpenRouter free tier: ~10 RPM = 0.17/s (conservative)
+    "api.anthropic.com": 0.8,  # Claude Tier 1
+    "openrouter.ai": 0.15,  # OpenRouter free tier: ~10 RPM = 0.17/s (conservative)
 }
-
-
-from operator1.http_utils import _extract_host, _sanitise_url  # shared utilities
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +70,7 @@ def _load_system_prompts() -> dict[str, Any]:
 
     try:
         from operator1.config_loader import load_config
+
         _system_prompt_cache = load_config("llm_system_prompts")
     except Exception as exc:
         logger.debug("System prompts config not found: %s (using defaults)", exc)
@@ -188,9 +187,7 @@ def get_best_model(provider: str, model_registry: dict[str, dict[str, Any]]) -> 
     Returns the model name string.
     """
     candidates = [
-        (name, info)
-        for name, info in model_registry.items()
-        if info.get("report_capable", False)
+        (name, info) for name, info in model_registry.items() if info.get("report_capable", False)
     ]
     if not candidates:
         return next(iter(model_registry))
@@ -225,7 +222,8 @@ def validate_model(
         info = model_registry[model]
         logger.info(
             "%s model '%s': max_output=%d, context=%d, report_capable=%s",
-            provider, model,
+            provider,
+            model,
             info["max_output_tokens"],
             info["context_window"],
             info["report_capable"],
@@ -244,7 +242,9 @@ def validate_model(
         "%s model '%s' not in known registry -- accepting with default "
         "capabilities (max_output=4096, context=32768). "
         "Known models: %s",
-        provider, model, ", ".join(model_registry.keys()),
+        provider,
+        model,
+        ", ".join(model_registry.keys()),
     )
     return model
 
@@ -252,6 +252,7 @@ def validate_model(
 # ---------------------------------------------------------------------------
 # Abstract base class
 # ---------------------------------------------------------------------------
+
 
 class LLMClient(ABC):
     """Abstract LLM client interface.
@@ -369,8 +370,13 @@ class LLMClient(ABC):
                 if resp.status_code == 200:
                     logger.debug(
                         "%s request OK (%.1fs, attempt %d)",
-                        self.provider_name, elapsed, attempt,
+                        self.provider_name,
+                        elapsed,
+                        attempt,
                     )
+                    # Parse OpenRouter rate limit headers for smarter pacing
+                    if self.provider_name == "OpenRouter":
+                        self._parse_rate_limit_headers(resp.headers)
                     data = resp.json()
                     return self._parse_response(data)
 
@@ -380,10 +386,14 @@ class LLMClient(ABC):
                     error_detail = resp.text[:500]
                     logger.error(
                         "%s API error %d (non-retryable): %s",
-                        self.provider_name, resp.status_code, error_detail,
+                        self.provider_name,
+                        resp.status_code,
+                        error_detail,
                     )
                     raise LLMNonRetryableError(
-                        self.provider_name, resp.status_code, error_detail,
+                        self.provider_name,
+                        resp.status_code,
+                        error_detail,
                     )
 
                 # Retryable error -- backoff.
@@ -397,17 +407,22 @@ class LLMClient(ABC):
                     try:
                         wait = float(retry_after)
                     except ValueError:
-                        wait = backoff ** attempt
+                        wait = backoff**attempt
                 else:
-                    wait = backoff ** attempt
+                    wait = backoff**attempt
 
                 logger.warning(
                     "%s HTTP %d on attempt %d/%d for %s -- retrying in %.1fs",
-                    self.provider_name, resp.status_code, attempt,
-                    _max_attempts_for_code, _sanitise_url(url), wait,
+                    self.provider_name,
+                    resp.status_code,
+                    attempt,
+                    _max_attempts_for_code,
+                    _sanitise_url(url),
+                    wait,
                 )
                 last_exc = requests.HTTPError(
-                    f"HTTP {resp.status_code}", response=resp,
+                    f"HTTP {resp.status_code}",
+                    response=resp,
                 )
 
                 if attempt >= _max_attempts_for_code:
@@ -423,17 +438,21 @@ class LLMClient(ABC):
             except requests.RequestException as exc:
                 elapsed = time.time() - t0
                 last_exc = exc
-                wait = backoff ** attempt
+                wait = backoff**attempt
                 logger.warning(
                     "%s request error on attempt %d/%d (%.1fs): %s -- retrying in %.1fs",
-                    self.provider_name, attempt, max_retries, elapsed, exc, wait,
+                    self.provider_name,
+                    attempt,
+                    max_retries,
+                    elapsed,
+                    exc,
+                    wait,
                 )
                 time.sleep(wait)
 
         # All retries exhausted
         raise RuntimeError(
-            f"{self.provider_name}: all {max_retries} retries exhausted. "
-            f"Last error: {last_exc}"
+            f"{self.provider_name}: all {max_retries} retries exhausted. Last error: {last_exc}"
         )
 
     # ------------------------------------------------------------------
@@ -501,7 +520,7 @@ class LLMClient(ABC):
         if cleaned.startswith("```"):
             lines = cleaned.split("\n")
             # Remove first and last fence lines
-            lines = [l for l in lines if not l.strip().startswith("```")]
+            lines = [ln for ln in lines if not ln.strip().startswith("```")]
             cleaned = "\n".join(lines).strip()
 
         # Attempt 1: Direct JSON parse
@@ -511,7 +530,7 @@ class LLMClient(ABC):
             pass
 
         # Attempt 2: Extract JSON array via regex (handles preamble/postamble)
-        array_match = re.search(r'\[[\s\S]*?\]', cleaned)
+        array_match = re.search(r"\[[\s\S]*?\]", cleaned)
         if array_match:
             try:
                 return json.loads(array_match.group())
@@ -519,7 +538,7 @@ class LLMClient(ABC):
                 pass
 
         # Attempt 3: Extract JSON object via regex
-        obj_match = re.search(r'\{[\s\S]*?\}', cleaned)
+        obj_match = re.search(r"\{[\s\S]*?\}", cleaned)
         if obj_match:
             try:
                 return json.loads(obj_match.group())
@@ -527,7 +546,7 @@ class LLMClient(ABC):
                 pass
 
         # Attempt 4: Try to extract comma-separated numbers (sentiment scores)
-        numbers = re.findall(r'-?\d+\.?\d*', cleaned)
+        numbers = re.findall(r"-?\d+\.?\d*", cleaned)
         if len(numbers) >= 3:
             try:
                 return [float(n) for n in numbers]
@@ -536,6 +555,51 @@ class LLMClient(ABC):
 
         logger.warning("Failed to parse LLM JSON response; returning None")
         return None
+
+    def _parse_rate_limit_headers(self, headers: dict[str, str]) -> None:
+        """Parse OpenRouter rate limit headers and adjust pacing proactively.
+
+        OpenRouter returns:
+        - X-RateLimit-Limit: max requests in window
+        - X-RateLimit-Remaining: requests left in window
+        - X-RateLimit-Reset: seconds until window resets (or Unix timestamp)
+
+        If remaining is low, adds extra delay to avoid 429.
+        """
+        try:
+            remaining = headers.get("X-RateLimit-Remaining")
+            limit = headers.get("X-RateLimit-Limit")
+            reset = headers.get("X-RateLimit-Reset")
+
+            if remaining is not None:
+                remaining = int(remaining)
+                if remaining <= 3:  # Proactive slowdown when running low
+                    # Try to parse reset time
+                    wait_time = 5.0  # Default
+                    if reset:
+                        try:
+                            reset_val = float(reset)
+                            if reset_val > 1e10:  # Unix timestamp
+                                import time as time_module
+
+                                wait_time = max(1.0, reset_val - time_module.time() + 1)
+                            else:  # Seconds until reset
+                                wait_time = max(1.0, reset_val + 1)
+                        except (ValueError, TypeError):
+                            pass
+                    logger.warning(
+                        "OpenRouter rate limit near exhaustion: %d/%s remaining. "
+                        "Proactive wait %.1fs",
+                        remaining,
+                        limit or "?",
+                        wait_time,
+                    )
+                    import time as time_module
+
+                    time_module.sleep(wait_time)
+        except Exception:
+            # Never fail due to rate limit parsing
+            pass
 
     # ------------------------------------------------------------------
     # Linked entity discovery (Sec 5)
@@ -615,11 +679,13 @@ Return valid JSON only, no markdown.
                             name = v.get("name", "")
                             if name:
                                 # Preserve market routing info from LLM
-                                entities.append({
-                                    "name": str(name),
-                                    "market_id": str(v.get("market_id", "") or ""),
-                                    "ticker": str(v.get("ticker", "") or ""),
-                                })
+                                entities.append(
+                                    {
+                                        "name": str(name),
+                                        "market_id": str(v.get("market_id", "") or ""),
+                                        "ticker": str(v.get("ticker", "") or ""),
+                                    }
+                                )
                         elif isinstance(v, str):
                             entities.append(v)
                     if entities:
@@ -792,7 +858,7 @@ Return valid JSON only, no markdown.
         # ---- Call 2: Domestic deep dive ----
         try:
             already_found = json.dumps(
-                {g: [n for n in names] for g, names in all_entities.items()},
+                {g: list(names) for g, names in all_entities.items()},
                 indent=2,
             )
             prompt2 = self._LINKED_ENTITIES_LOCAL_PROMPT.format(
@@ -815,8 +881,12 @@ Return valid JSON only, no markdown.
         try:
             # Identify thin groups
             target_counts = {
-                "competitors": 5, "suppliers": 3, "customers": 3,
-                "financial_institutions": 2, "logistics": 2, "regulators": 1,
+                "competitors": 5,
+                "suppliers": 3,
+                "customers": 3,
+                "financial_institutions": 2,
+                "logistics": 2,
+                "regulators": 1,
             }
             thin_groups = []
             for group, target_count in target_counts.items():
@@ -827,7 +897,7 @@ Return valid JSON only, no markdown.
             if thin_groups:
                 found_summary = "\n".join(
                     f"  {g}: {', '.join(names[:5])}"
-                    + (f" (+{len(names)-5} more)" if len(names) > 5 else "")
+                    + (f" (+{len(names) - 5} more)" if len(names) > 5 else "")
                     for g, names in all_entities.items()
                     if names
                 )
@@ -846,9 +916,9 @@ Return valid JSON only, no markdown.
                     _merge_results(parsed3)
                     after = sum(len(v) for v in all_entities.values())
                     logger.info(
-                        "3-call discovery: Call 3 (gap-fill) done. "
-                        "added %d entities, total=%d",
-                        after - before, after,
+                        "3-call discovery: Call 3 (gap-fill) done. added %d entities, total=%d",
+                        after - before,
+                        after,
                     )
             else:
                 logger.info("3-call discovery: Call 3 skipped (all groups sufficient)")
@@ -861,14 +931,16 @@ Return valid JSON only, no markdown.
         total = sum(len(v) for v in all_entities.values())
         logger.info(
             "3-call discovery complete: %d total entities across %d groups",
-            total, len(all_entities),
+            total,
+            len(all_entities),
         )
 
         if total == 0:
             # Fall back to single-call if 3-call produced nothing
             logger.warning("3-call discovery returned 0 entities; falling back to single call")
             return self.propose_linked_entities(
-                target_profile, sector_hints=sector_hints,
+                target_profile,
+                sector_hints=sector_hints,
                 available_markets=available_markets,
             )
 
@@ -1178,10 +1250,11 @@ Generate the complete Bloomberg-style investment report now.
         effective_tokens = min(max_output_tokens, self.max_output_tokens)
         if effective_tokens < max_output_tokens:
             logger.info(
-                "%s model '%s' max output is %d tokens (requested %d); "
-                "capping to model limit.",
-                self.provider_name, self.model_name,
-                self.max_output_tokens, max_output_tokens,
+                "%s model '%s' max output is %d tokens (requested %d); capping to model limit.",
+                self.provider_name,
+                self.model_name,
+                self.max_output_tokens,
+                max_output_tokens,
             )
 
         try:
@@ -1240,10 +1313,8 @@ Generate the complete Bloomberg-style investment report now.
         all_scores: list[float] = []
 
         for i in range(0, len(headlines), batch_size):
-            batch = headlines[i:i + batch_size]
-            numbered = "\n".join(
-                f"{j + 1}. {h}" for j, h in enumerate(batch)
-            )
+            batch = headlines[i : i + batch_size]
+            numbered = "\n".join(f"{j + 1}. {h}" for j, h in enumerate(batch))
             prompt = (
                 "Score the sentiment of each financial news headline below "
                 "from -1.0 (very bearish/negative for the stock) to +1.0 "

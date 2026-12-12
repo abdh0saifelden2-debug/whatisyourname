@@ -2,11 +2,10 @@
 
 Tests use mocked probes to avoid hitting real APIs.
 """
+
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
+from datetime import UTC
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -23,19 +22,19 @@ from operator1.monitoring.health_check import (
     is_market_healthy,
     load_health_report,
     preflight_check,
-    run_health_check,
     save_health_report,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def health_file(tmp_path):
     """Override health file path to temp dir."""
     import operator1.monitoring.health_check as hc
+
     old = hc._HEALTH_FILE
     hc._HEALTH_FILE = tmp_path / "wrapper_health.json"
     hc._HISTORY_FILE = tmp_path / "wrapper_health_history.jsonl"
@@ -63,14 +62,19 @@ def mock_pit_registry():
     fake_markets = {
         "test_healthy": FakeMarket(market_id="test_healthy", pit_api_url="https://httpbin.org"),
         "test_degraded": FakeMarket(market_id="test_degraded", pit_api_url="https://httpbin.org"),
-        "test_critical": FakeMarket(market_id="test_critical", pit_api_url="https://nonexistent.invalid"),
+        "test_critical": FakeMarket(
+            market_id="test_critical", pit_api_url="https://nonexistent.invalid"
+        ),
     }
 
-    with patch("operator1.monitoring.health_check.CANARY_COMPANIES", {
-        "test_healthy": {"identifier": "TEST1", "name": "Test Healthy Co"},
-        "test_degraded": {"identifier": "TEST2", "name": "Test Degraded Co"},
-        "test_critical": {"identifier": "TEST3", "name": "Test Critical Co"},
-    }):
+    with patch(
+        "operator1.monitoring.health_check.CANARY_COMPANIES",
+        {
+            "test_healthy": {"identifier": "TEST1", "name": "Test Healthy Co"},
+            "test_degraded": {"identifier": "TEST2", "name": "Test Degraded Co"},
+            "test_critical": {"identifier": "TEST3", "name": "Test Critical Co"},
+        },
+    ):
         with patch("operator1.clients.pit_registry.MARKETS", fake_markets):
             yield fake_markets
 
@@ -78,6 +82,7 @@ def mock_pit_registry():
 # ---------------------------------------------------------------------------
 # Test: ProbeResult and MarketHealth data classes
 # ---------------------------------------------------------------------------
+
 
 class TestDataClasses:
     def test_probe_result_defaults(self):
@@ -100,7 +105,11 @@ class TestDataClasses:
 
     def test_health_report_summary(self):
         report = HealthReport(
-            total_markets=25, healthy=20, degraded=3, critical=1, unknown=1,
+            total_markets=25,
+            healthy=20,
+            degraded=3,
+            critical=1,
+            unknown=1,
         )
         summary = report.summary_line()
         assert "20 healthy" in summary
@@ -111,6 +120,7 @@ class TestDataClasses:
 # ---------------------------------------------------------------------------
 # Test: Health check with mocked clients
 # ---------------------------------------------------------------------------
+
 
 class TestHealthCheck:
     def test_check_healthy_market(self, mock_pit_registry):
@@ -172,6 +182,7 @@ class TestHealthCheck:
 # Test: Persistence (save/load)
 # ---------------------------------------------------------------------------
 
+
 class TestPersistence:
     def test_save_and_load(self, health_file):
         report = HealthReport(
@@ -181,10 +192,14 @@ class TestPersistence:
             degraded=1,
         )
         report.markets["test_a"] = MarketHealth(
-            market_id="test_a", status="healthy", level_passed="L3",
+            market_id="test_a",
+            status="healthy",
+            level_passed="L3",
         )
         report.markets["test_b"] = MarketHealth(
-            market_id="test_b", status="degraded", degraded_reason="API down",
+            market_id="test_b",
+            status="degraded",
+            degraded_reason="API down",
         )
 
         save_health_report(report)
@@ -206,6 +221,7 @@ class TestPersistence:
 # Test: Auto-healing (path routing)
 # ---------------------------------------------------------------------------
 
+
 class TestAutoHealing:
     def test_get_active_path_no_data(self, health_file):
         """With no health file, default to primary."""
@@ -214,7 +230,9 @@ class TestAutoHealing:
     def test_get_active_path_healthy(self, health_file):
         report = HealthReport()
         report.markets["us_sec_edgar"] = MarketHealth(
-            market_id="us_sec_edgar", status="healthy", active_path="primary",
+            market_id="us_sec_edgar",
+            status="healthy",
+            active_path="primary",
         )
         save_health_report(report)
         assert get_active_path("us_sec_edgar") == "primary"
@@ -222,7 +240,9 @@ class TestAutoHealing:
     def test_get_active_path_degraded(self, health_file):
         report = HealthReport()
         report.markets["de_esef"] = MarketHealth(
-            market_id="de_esef", status="degraded", active_path="fallback",
+            market_id="de_esef",
+            status="degraded",
+            active_path="fallback",
         )
         save_health_report(report)
         assert get_active_path("de_esef") == "fallback"
@@ -254,28 +274,35 @@ class TestAutoHealing:
 # Test: Alerting (status change detection)
 # ---------------------------------------------------------------------------
 
+
 class TestAlerting:
     def test_status_change_detected(self, health_file):
         """When status changes, an alert should be logged."""
         # Save initial state
         report1 = HealthReport()
         report1.markets["test"] = MarketHealth(
-            market_id="test", status="healthy",
+            market_id="test",
+            status="healthy",
         )
         save_health_report(report1)
 
         # New state: degraded
         report2 = HealthReport(last_check="2026-03-23T20:00:00Z")
         report2.markets["test"] = MarketHealth(
-            market_id="test", status="degraded",
+            market_id="test",
+            status="degraded",
             degraded_reason="API returned 404",
         )
 
         with patch("operator1.monitoring.health_check._emit_alert") as mock_alert:
             from operator1.monitoring.health_check import _detect_and_alert
+
             _detect_and_alert(report2, report1)
             mock_alert.assert_called_once_with(
-                "test", "healthy", "degraded", "API returned 404",
+                "test",
+                "healthy",
+                "degraded",
+                "API returned 404",
             )
 
 
@@ -283,14 +310,17 @@ class TestAlerting:
 # Test: Preflight check
 # ---------------------------------------------------------------------------
 
+
 class TestPreflight:
     def test_preflight_healthy(self, health_file):
-        from datetime import datetime, timezone
+        from datetime import datetime
+
         report = HealthReport(
-            last_check=datetime.now(timezone.utc).isoformat(),
+            last_check=datetime.now(UTC).isoformat(),
         )
         report.markets["us_sec_edgar"] = MarketHealth(
-            market_id="us_sec_edgar", status="healthy",
+            market_id="us_sec_edgar",
+            status="healthy",
         )
         save_health_report(report)
 
@@ -299,12 +329,14 @@ class TestPreflight:
         assert "healthy" in msg
 
     def test_preflight_critical(self, health_file):
-        from datetime import datetime, timezone
+        from datetime import datetime
+
         report = HealthReport(
-            last_check=datetime.now(timezone.utc).isoformat(),
+            last_check=datetime.now(UTC).isoformat(),
         )
         report.markets["cl_cmf"] = MarketHealth(
-            market_id="cl_cmf", status="critical",
+            market_id="cl_cmf",
+            status="critical",
             degraded_reason="CMF API down",
         )
         save_health_report(report)
@@ -318,23 +350,46 @@ class TestPreflight:
 # Test: Canary companies coverage
 # ---------------------------------------------------------------------------
 
+
 class TestCanaryCoverage:
     def test_all_tier1_have_canaries(self):
         """Every Tier 1 market should have a canary company defined."""
         tier1 = [
-            "us_sec_edgar", "uk_companies_house", "eu_esef", "fr_esef",
-            "de_esef", "jp_jquants", "kr_dart", "tw_mops", "br_cvm", "cl_cmf",
+            "us_sec_edgar",
+            "uk_companies_house",
+            "eu_esef",
+            "fr_esef",
+            "de_esef",
+            "jp_jquants",
+            "kr_dart",
+            "tw_mops",
+            "br_cvm",
+            "cl_cmf",
         ]
         for market_id in tier1:
             assert market_id in CANARY_COMPANIES, f"Missing canary for {market_id}"
-            assert CANARY_COMPANIES[market_id].get("identifier"), f"Empty identifier for {market_id}"
+            assert CANARY_COMPANIES[market_id].get("identifier"), (
+                f"Empty identifier for {market_id}"
+            )
 
     def test_all_tier2_have_canaries(self):
         """Every Tier 2 market should have a canary company defined."""
         tier2 = [
-            "in_bse", "cn_sse", "hk_hkex", "ca_sedar", "au_asx",
-            "sg_sgx", "sa_tadawul", "ch_six", "za_jse", "mx_bmv",
-            "ae_dfm", "nl_esef", "es_esef", "it_esef", "se_esef",
+            "in_bse",
+            "cn_sse",
+            "hk_hkex",
+            "ca_sedar",
+            "au_asx",
+            "sg_sgx",
+            "sa_tadawul",
+            "ch_six",
+            "za_jse",
+            "mx_bmv",
+            "ae_dfm",
+            "nl_esef",
+            "es_esef",
+            "it_esef",
+            "se_esef",
         ]
         for market_id in tier2:
             assert market_id in CANARY_COMPANIES, f"Missing canary for {market_id}"

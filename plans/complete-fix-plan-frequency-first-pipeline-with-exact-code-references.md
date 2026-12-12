@@ -26,15 +26,15 @@ Currently Stage 7.4 runs AFTER all temporal models on the broken daily cache. Mo
 ```python
 # NEW order in _build_registry():
 # Stage 2: Per-frequency preprocessing (was 7.4.0)
-("2.0", run_2_0_resample_prep),
-("2.A", run_2_A_annual),
-("2.Q", run_2_Q_quarterly), 
-("2.M", run_2_M_monthly),
-("2.W", run_2_W_weekly),
-("2.D", run_2_D_daily),
-("2.F", run_2_F_fusion),
+(("2.0", run_2_0_resample_prep),)
+(("2.A", run_2_A_annual),)
+(("2.Q", run_2_Q_quarterly),)
+(("2.M", run_2_M_monthly),)
+(("2.W", run_2_W_weekly),)
+(("2.D", run_2_D_daily),)
+(("2.F", run_2_F_fusion),)
 # Stage 3: Temporal models (on D cache with correct Q/A ratios fused in)
-("3.1", run_3_1_regime),
+(("3.1", run_3_1_regime),)
 ...
 ```
 
@@ -49,10 +49,12 @@ Thin wrappers around existing `_run_7_4_single_freq()` and `run_7_4_0_resample_p
 def run_2_0_resample_prep(state):
     """Build per-freq caches using build_cache_from_raw_filings."""
     # Call existing run_7_4_0_resample_prep(state) logic
-    
+
+
 def run_2_A_annual(state):
     """Run full pipeline at Annual frequency."""
     _run_7_4_single_freq(state, "A")
+
 
 def run_2_F_fusion(state):
     """Fuse all frequency results and forward-fill Q/A ratios to daily."""
@@ -67,14 +69,12 @@ After fusion, take the Q pipeline's correct ratios (PE=~40, gross_margin=0.469, 
 ```python
 # After fusion, inject correct Q/A ratios into daily cache
 q_result = state.load_mf_result("Q")
-if q_result and hasattr(q_result, 'cache'):
+if q_result and hasattr(q_result, "cache"):
     q_cache = q_result.cache  # has correct PE, ROA, gross_margin at quarterly values
     for ratio_col in RATIOS_FROM_NATIVE_FREQ:
         if ratio_col in q_cache.columns:
             # Forward-fill quarterly values onto daily index
-            state.cache[ratio_col] = q_cache[ratio_col].reindex(
-                state.cache.index, method='ffill'
-            )
+            state.cache[ratio_col] = q_cache[ratio_col].reindex(state.cache.index, method="ffill")
 ```
 
 `RATIOS_FROM_NATIVE_FREQ` = the 18 broken ratios identified in the debug scan.
@@ -90,14 +90,14 @@ def compute_derived_variables(df, freq="D"):
     When freq="Q" or "A": compute all ratios normally (values at native scale)
     """
     df = _compute_returns_and_risk(df)
-    df = _compute_solvency(df)          # stock/stock, always OK
-    df = _compute_liquidity(df)          # stock/stock, always OK
+    df = _compute_solvency(df)  # stock/stock, always OK
+    df = _compute_liquidity(df)  # stock/stock, always OK
     if freq in ("Q", "A", "S"):
-        df = _compute_cash_reality(df)   # flow/market ratios -- only at native freq
+        df = _compute_cash_reality(df)  # flow/market ratios -- only at native freq
         df = _compute_profitability(df)  # flow/flow but diff sources -- only at native freq
-        df = _compute_valuation(df)      # market/flow -- only at native freq
-        df = _compute_roa(df)            # flow/stock -- only at native freq
-        df = _compute_ttm_and_growth(df) # TTM sums -- only at native freq
+        df = _compute_valuation(df)  # market/flow -- only at native freq
+        df = _compute_roa(df)  # flow/stock -- only at native freq
+        df = _compute_ttm_and_growth(df)  # TTM sums -- only at native freq
     df = _compute_interest_coverage(df)  # flow/flow same source, OK
     df = _compute_volume_avg(df)
     if freq == "D":

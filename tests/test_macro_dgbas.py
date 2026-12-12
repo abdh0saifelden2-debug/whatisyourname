@@ -6,7 +6,6 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-import pytest
 
 
 class TestMacroDGBAS:
@@ -14,10 +13,12 @@ class TestMacroDGBAS:
 
     def test_import(self):
         from operator1.clients.macro_dgbas import fetch_macro_dgbas
+
         assert callable(fetch_macro_dgbas)
 
     def test_fred_tw_series_defined(self):
         from operator1.clients.macro_dgbas import _FRED_TW_SERIES
+
         assert "inflation_rate_yoy" in _FRED_TW_SERIES
         assert "interest_rate" in _FRED_TW_SERIES
 

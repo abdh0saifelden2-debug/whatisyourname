@@ -7,10 +7,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_daily_index(days: int = 30) -> pd.DatetimeIndex:
     return pd.bdate_range(start="2024-01-02", periods=days, name="date")
@@ -56,15 +56,17 @@ def _make_feature_df(days: int = 30, **overrides) -> pd.DataFrame:
         "hierarchy_tier5_weight": np.full(days, 0.25),
     }
 
-    for k, v in overrides.items():
-        defaults[k] = v
+    defaults.update(overrides)
 
     df = pd.DataFrame(defaults, index=idx)
 
     # Add is_missing flags
     for col in list(df.columns):
-        if not col.startswith("is_missing_") and not col.startswith("invalid_math_") \
-                and not col.startswith("hierarchy_tier"):
+        if (
+            not col.startswith("is_missing_")
+            and not col.startswith("invalid_math_")
+            and not col.startswith("hierarchy_tier")
+        ):
             df[f"is_missing_{col}"] = df[col].isna().astype(int)
 
     return df
@@ -73,6 +75,7 @@ def _make_feature_df(days: int = 30, **overrides) -> pd.DataFrame:
 # ===========================================================================
 # Pass 1: Deterministic identity fill tests
 # ===========================================================================
+
 
 class TestPass1IdentityFill(unittest.TestCase):
     """Test deterministic accounting identity fill."""
@@ -195,6 +198,7 @@ class TestPass1IdentityFill(unittest.TestCase):
 # Pass 2: Rolling imputer tests
 # ===========================================================================
 
+
 class TestPass2RollingImputer(unittest.TestCase):
     """Test the regime-weighted rolling imputer."""
 
@@ -223,7 +227,7 @@ class TestPass2RollingImputer(unittest.TestCase):
 
         df = _make_feature_df(30)
         # No missing values
-        estimated, confidence = _estimate_variable_rolling(df, "revenue")
+        estimated, _confidence = _estimate_variable_rolling(df, "revenue")
         self.assertTrue(estimated.isna().all())
 
     def test_observed_values_never_overwritten(self):
@@ -235,7 +239,7 @@ class TestPass2RollingImputer(unittest.TestCase):
         # Introduce some missing values
         df.loc[df.index[25:], "revenue"] = np.nan
 
-        result, coverage = run_estimation(df, variables=["revenue"])
+        result, _coverage = run_estimation(df, variables=["revenue"])
 
         # Check that observed values are preserved
         observed_mask = original_revenue.notna() & (df.index < df.index[25])
@@ -276,6 +280,7 @@ class TestPass2RollingImputer(unittest.TestCase):
 # ===========================================================================
 # Estimation output columns
 # ===========================================================================
+
 
 class TestEstimationColumns(unittest.TestCase):
     """Test that output columns are correctly structured."""
@@ -344,6 +349,7 @@ class TestEstimationColumns(unittest.TestCase):
 # Coverage tracking
 # ===========================================================================
 
+
 class TestEstimationCoverage(unittest.TestCase):
     """Test coverage statistics."""
 
@@ -395,6 +401,7 @@ class TestEstimationCoverage(unittest.TestCase):
 # Tier membership
 # ===========================================================================
 
+
 class TestTierMembership(unittest.TestCase):
     """Test tier membership lookup from config."""
 
@@ -426,6 +433,7 @@ class TestTierMembership(unittest.TestCase):
 # ===========================================================================
 # Integration: full estimation pipeline
 # ===========================================================================
+
 
 class TestEstimationIntegration(unittest.TestCase):
     """End-to-end estimation pipeline test."""
@@ -459,7 +467,7 @@ class TestEstimationIntegration(unittest.TestCase):
         from operator1.estimation.estimator import run_estimation
 
         df = _make_feature_df(20)
-        result, coverage = run_estimation(df)
+        _result, coverage = run_estimation(df)
 
         # No fills or estimates needed
         self.assertEqual(coverage.pass1_fills, {})
@@ -477,7 +485,8 @@ class TestEstimationIntegration(unittest.TestCase):
         final = result["total_equity_final"]
         for i in range(20):
             self.assertAlmostEqual(
-                final.iloc[i], original_values.iloc[i],
+                final.iloc[i],
+                original_values.iloc[i],
                 msg=f"Original value modified at position {i}",
             )
 

@@ -32,9 +32,14 @@ def _init_extra_vars(state: PipelineState) -> None:
         return
 
     _linked_prefixes = (
-        "competitors_", "suppliers_", "customers_",
-        "financial_institutions_", "sector_peers_", "industry_peers_",
-        "rel_", "valuation_premium_",
+        "competitors_",
+        "suppliers_",
+        "customers_",
+        "financial_institutions_",
+        "sector_peers_",
+        "industry_peers_",
+        "rel_",
+        "valuation_premium_",
     )
     _hmm_lookahead_cols = {
         "survival_intensity",
@@ -42,71 +47,123 @@ def _init_extra_vars(state: PipelineState) -> None:
         "regime_transition_prob",
     }
     state.extra_vars = [
-        c for c in cache.columns
-        if (c.startswith("fh_") or c.startswith("sentiment_")
-            or c.startswith("peer_") or c.startswith("macro_")
-            or c.startswith("inst_")
-            or c.startswith("buying_power_") or c.startswith("catalyst_")
-            or c.startswith("conflict_") or c.startswith("demand_")
-            or c.startswith("merton_") or c.startswith("rv_")
-            or c.startswith("policy_risk_") or c.startswith("sector_leader_")
-            or c.startswith("segment_") or c.startswith("product_")
-            or c.startswith("pricing_") or c.startswith("margin_")
-            or c.startswith("som_") or c.startswith("customer_")
-            # Layer 1 enhancement: microstructure, stationarity, credit,
-            # behavioral, complexity, tail risk, forensic, normalization
-            or c.startswith("corwin_") or c.startswith("kyle_")
-            or c.startswith("parkinson_") or c.startswith("yang_zhang_")
-            or c.startswith("hurst_") or c.startswith("autocorr_")
-            or c.startswith("anchoring_") or c.startswith("disposition_")
-            or c.startswith("lottery_") or c.startswith("attention_")
-            or c.startswith("cash_burn_") or c.startswith("debt_maturity_")
-            or c.startswith("covenant_") or c.startswith("sample_entropy")
-            or c.startswith("perm_entropy") or c.startswith("lz_")
-            or c.startswith("approx_entropy") or c.startswith("skewness_")
-            or c.startswith("kurtosis_") or c.startswith("tail_ratio")
-            or c.startswith("vol_of_vol") or c.startswith("revenue_rec")
-            or c.startswith("capex_depr") or c.startswith("soft_asset")
-            or c.startswith("ocf_ratio") or c.startswith("inventory_turn")
-            or c.startswith("receivables_turn") or c.startswith("payables_turn")
-            or c.startswith("sga_effic") or c.startswith("capex_intens")
-            or c.endswith("_zscore_63d") or c.endswith("_percentile_252d")
-            or c.endswith("_regime_zscore") or c.endswith("_change_21d")
-            # Layer 2 enhancement: survival velocity, uncertainty,
-            # semi-Markov duration, ensemble distress, CVaR composite
-            or c.startswith("survival_velocity") or c.startswith("survival_deterioration")
-            or c.startswith("survival_prob_") or c.startswith("survival_probability_p")
-            or c.startswith("survival_uncertainty")
-            or c.startswith("expected_remaining") or c.startswith("mode_exit_")
-            or c.startswith("fh_ensemble_") or c.startswith("fh_cvar_")
-            or c.startswith("dominant_risk_")
-            or c in ("stability_score_21d",
-                     "buying_power_index", "sector_demand_momentum",
-                     "catalyst_score", "online_change_score",
-                     "iv30", "iv_rv_spread",
-                     "days_to_next_event", "event_uncertainty_premium",
-                     "fomc_proximity", "earnings_proximity",
-                     "event_density_30d",
-                     "sector_relative_strength", "sector_rank_12m",
-                     "sector_dispersion", "yield_curve_10y2y",
-                     "usd_momentum_21d", "cross_asset_stress",
-                     "geo_hhi", "china_revenue_pct",
-                     "supply_chain_geo_hhi", "trade_policy_uncertainty",
-                     "tariff_exposure_score",
-                     "put_call_ratio", "risk_reversal_25d",
-                     "iv_skew", "vix_term_structure",
-                     "skew_index", "variance_risk_premium",
-                     "cannibalization_rate", "net_new_revenue_pct",
-                     "network_effect_score", "input_cost_pressure",
-                     "growth_runway_quarters", "maturity_concentration",
-                     "estimated_market_share", "dominant_segment_growth",
-                     # Raw macro indicators (Gap C)
-                     "gdp_growth", "inflation_rate_yoy", "real_interest_rate",
-                     "unemployment_rate", "official_exchange_rate_lcu_per_usd")
+        c
+        for c in cache.columns
+        if (
+            c.startswith(
+                (
+                    "fh_",
+                    "sentiment_",
+                    "peer_",
+                    "macro_",
+                    "inst_",
+                    "buying_power_",
+                    "catalyst_",
+                    "conflict_",
+                    "demand_",
+                    "merton_",
+                    "rv_",
+                    "policy_risk_",
+                    "sector_leader_",
+                    "segment_",
+                    "product_",
+                    "pricing_",
+                    "margin_",
+                    "som_",
+                    "customer_",
+                    "corwin_",
+                    "kyle_",
+                    "parkinson_",
+                    "yang_zhang_",
+                    "hurst_",
+                    "autocorr_",
+                    "anchoring_",
+                    "disposition_",
+                    "lottery_",
+                    "attention_",
+                    "cash_burn_",
+                    "debt_maturity_",
+                    "covenant_",
+                    "sample_entropy",
+                    "perm_entropy",
+                    "lz_",
+                    "approx_entropy",
+                    "skewness_",
+                    "kurtosis_",
+                    "tail_ratio",
+                    "vol_of_vol",
+                    "revenue_rec",
+                    "capex_depr",
+                    "soft_asset",
+                    "ocf_ratio",
+                    "inventory_turn",
+                    "receivables_turn",
+                    "payables_turn",
+                    "sga_effic",
+                    "capex_intens",
+                    "survival_velocity",
+                    "survival_deterioration",
+                    "survival_prob_",
+                    "survival_probability_p",
+                    "survival_uncertainty",
+                    "expected_remaining",
+                    "mode_exit_",
+                    "fh_ensemble_",
+                    "fh_cvar_",
+                    "dominant_risk_",
+                    "interp_confidence_",
+                )
+            )
+            or c.endswith(
+                ("_zscore_63d", "_percentile_252d", "_regime_zscore", "_change_21d", "_confidence")
+            )
+            or c
+            in (
+                "stability_score_21d",
+                "buying_power_index",
+                "sector_demand_momentum",
+                "catalyst_score",
+                "online_change_score",
+                "iv30",
+                "iv_rv_spread",
+                "days_to_next_event",
+                "event_uncertainty_premium",
+                "fomc_proximity",
+                "earnings_proximity",
+                "event_density_30d",
+                "sector_relative_strength",
+                "sector_rank_12m",
+                "sector_dispersion",
+                "yield_curve_10y2y",
+                "usd_momentum_21d",
+                "cross_asset_stress",
+                "geo_hhi",
+                "china_revenue_pct",
+                "supply_chain_geo_hhi",
+                "trade_policy_uncertainty",
+                "tariff_exposure_score",
+                "put_call_ratio",
+                "risk_reversal_25d",
+                "iv_skew",
+                "vix_term_structure",
+                "skew_index",
+                "variance_risk_premium",
+                "cannibalization_rate",
+                "net_new_revenue_pct",
+                "network_effect_score",
+                "input_cost_pressure",
+                "growth_runway_quarters",
+                "maturity_concentration",
+                "estimated_market_share",
+                "dominant_segment_growth",
+                "gdp_growth",
+                "inflation_rate_yoy",
+                "real_interest_rate",
+                "unemployment_rate",
+                "official_exchange_rate_lcu_per_usd",
+            )
             or any(c.startswith(p) for p in _linked_prefixes)
-            # Estimation confidence columns (Gap B)
-            or c.endswith("_confidence")
-            or c.startswith("interp_confidence_"))
+        )
         and cache[c].dtype in ("float64", "float32", "int64")
         and not c.startswith("is_missing_")
         and c not in _hmm_lookahead_cols
@@ -115,6 +172,7 @@ def _init_extra_vars(state: PipelineState) -> None:
     if state.signal_ic_result is not None and getattr(state.signal_ic_result, "available", False):
         try:
             from operator1.analysis.signal_ic import get_ic_weighted_signals
+
             state.extra_vars = get_ic_weighted_signals(state.signal_ic_result, state.extra_vars)
         except Exception:
             pass
@@ -133,9 +191,9 @@ def _init_extra_vars(state: PipelineState) -> None:
     if _bases_with_normalized:
         _before = len(state.extra_vars)
         state.extra_vars = [
-            v for v in state.extra_vars
-            if v not in _bases_with_normalized
-            or any(v.endswith(s) for s in _normalized_suffixes)
+            v
+            for v in state.extra_vars
+            if v not in _bases_with_normalized or any(v.endswith(s) for s in _normalized_suffixes)
         ]
         _removed = _before - len(state.extra_vars)
         if _removed > 0:
@@ -163,6 +221,7 @@ def run_3_1_regime(state: PipelineState) -> None:
     if not _regime_ready:
         try:
             from operator1.models.regime_detector import detect_regimes_and_breaks
+
             cache, state.regime_detector = detect_regimes_and_breaks(cache)
             state.cache = cache
             logger.info("Regimes detected")
@@ -177,15 +236,20 @@ def run_3_2_dual_regime(state: PipelineState) -> None:
     logger.info("Sub-stage 3.2: Dual regime mixer")
     try:
         from operator1.models.regime_mixer import compute_dual_regimes
+
         _regime_thresholds = None
-        if state.adaptive_thresholds is not None and getattr(state.adaptive_thresholds, "adapted", False):
+        if state.adaptive_thresholds is not None and getattr(
+            state.adaptive_thresholds, "adapted", False
+        ):
             try:
                 from operator1.analysis.adaptive_thresholds import threshold_set_to_regime_dict
+
                 _regime_thresholds = threshold_set_to_regime_dict(state.adaptive_thresholds)
             except Exception:
                 pass
         state.dual_regime_result = compute_dual_regimes(
-            state.cache, thresholds=_regime_thresholds,
+            state.cache,
+            thresholds=_regime_thresholds,
         )
         if state.dual_regime_result and state.dual_regime_result.fitted:
             logger.info("Dual regime classification complete")
@@ -201,10 +265,11 @@ def run_3_3_granger(state: PipelineState) -> None:
         from operator1.models.granger_causality import (
             compute_granger_causality,
         )
+
         gc_vars = [
-            c for c in cache.columns
-            if cache[c].dtype in ("float64", "float32")
-            and cache[c].notna().sum() > 50
+            c
+            for c in cache.columns
+            if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 50
         ][:25]
         if len(gc_vars) >= 3:
             state.granger_result = compute_granger_causality(cache, variables=gc_vars)
@@ -226,15 +291,17 @@ def run_3_4_transfer_entropy(state: PipelineState) -> None:
     cache = state.cache
     try:
         from operator1.models.causality import compute_transfer_entropy
+
         te_vars = [
-            c for c in cache.columns
-            if cache[c].dtype in ("float64", "float32")
-            and cache[c].notna().sum() > 30
+            c
+            for c in cache.columns
+            if cache[c].dtype in ("float64", "float32") and cache[c].notna().sum() > 30
         ][:20]
         if len(te_vars) >= 2:
             state.transfer_entropy_result = compute_transfer_entropy(cache, variables=te_vars)
-            logger.info("Transfer entropy computed: %d variable pairs",
-                        len(te_vars) * (len(te_vars) - 1))
+            logger.info(
+                "Transfer entropy computed: %d variable pairs", len(te_vars) * (len(te_vars) - 1)
+            )
     except Exception as exc:
         logger.warning("Transfer entropy failed: %s", exc)
 
@@ -248,6 +315,7 @@ def run_3_5_cycles(state: PipelineState) -> None:
         _cycle_var = "revenue" if "revenue" in cache.columns else "total_equity"
     try:
         from operator1.models.cycle_decomposition import run_cycle_decomposition
+
         state.cycle_result = run_cycle_decomposition(cache, variable=_cycle_var)
         logger.info("Cycle decomposition complete (variable=%s)", _cycle_var)
     except Exception as exc:
@@ -259,6 +327,7 @@ def run_3_6_patterns(state: PipelineState) -> None:
     logger.info("Sub-stage 3.6: Pattern detection")
     try:
         from operator1.models.pattern_detector import detect_patterns
+
         state.pattern_result = detect_patterns(state.cache)
         logger.info("Candlestick patterns detected")
     except Exception as exc:
@@ -273,6 +342,7 @@ def run_3_7_synergies(state: PipelineState) -> None:
     # Classify economic plane
     try:
         from operator1.analysis.economic_planes import classify_economic_plane
+
         state.economic_plane = classify_economic_plane(
             sector=state.target_profile.get("sector"),
             industry=state.target_profile.get("industry"),
@@ -283,6 +353,7 @@ def run_3_7_synergies(state: PipelineState) -> None:
     # Apply synergies
     try:
         from operator1.models.model_synergies import apply_pre_forecasting_synergies
+
         cache, state.extra_vars, state.synergy_meta = apply_pre_forecasting_synergies(
             cache,
             cycle_result=state.cycle_result,
@@ -328,7 +399,8 @@ def run_3_8_feature_selection(state: PipelineState) -> None:
         state.feature_selection_result = result
         logger.info(
             "Feature selection: %d -> %d features",
-            result.n_input, result.n_output,
+            result.n_input,
+            result.n_output,
         )
     except Exception as exc:
         logger.warning("Feature selection failed (keeping all features): %s", exc)
@@ -337,9 +409,11 @@ def run_3_8_feature_selection(state: PipelineState) -> None:
     # LSTM gets tick-only (~20), Tree gets tick+normalized (~45), VAR gets tick.
     try:
         from operator1.features.feature_classifier import FeatureClassifier
+
         classifier = FeatureClassifier()
         state.model_feature_sets = classifier.build_model_feature_sets(
-            state.cache, state.extra_vars,
+            state.cache,
+            state.extra_vars,
         )
     except Exception as exc:
         logger.warning("Feature classification failed (all models get all features): %s", exc)

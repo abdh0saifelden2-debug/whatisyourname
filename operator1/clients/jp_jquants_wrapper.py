@@ -19,12 +19,13 @@ VERIFIED AGAINST OFFICIAL DOCS:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -50,6 +51,7 @@ def _jquants_throttle() -> None:
         logger.debug("J-Quants rate limit: waiting %.1fs", wait)
         time.sleep(wait)
     _jquants_last_call = time.monotonic()
+
 
 # V2 column name -> canonical field mapping
 # get_eq_master() uses short column names (V2 API): CoName, CoNameEn, S33, S33Nm, Mkt, MktNm
@@ -91,13 +93,14 @@ _V2_BALANCE_MAP = {
 
 _V2_CASHFLOW_MAP = {
     "CFO": "operating_cash_flow",  # must match cache_builder.STATEMENT_FIELDS
-    "CFI": "investing_cf",          # was "investing_cashflow" (wrong)
-    "CFF": "financing_cf",          # was "financing_cashflow" (wrong)
+    "CFI": "investing_cf",  # was "investing_cashflow" (wrong)
+    "CFF": "financing_cf",  # was "financing_cashflow" (wrong)
 }
 
 
 class JPJquantsError(Exception):
     """Raised on Japan J-Quants wrapper failures."""
+
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -132,6 +135,7 @@ class JPJquantsClient:
         if self._api_key:
             try:
                 import jquantsapi
+
                 self._client = jquantsapi.ClientV2(api_key=self._api_key)
                 logger.info("J-Quants ClientV2 initialized successfully")
             except ImportError:
@@ -169,7 +173,10 @@ class JPJquantsClient:
             if age_hours < 24:
                 try:
                     _jquants_eq_master_cache = pd.read_parquet(cache_path)
-                    logger.debug("J-Quants eq_master loaded from disk cache (%d rows)", len(_jquants_eq_master_cache))
+                    logger.debug(
+                        "J-Quants eq_master loaded from disk cache (%d rows)",
+                        len(_jquants_eq_master_cache),
+                    )
                     return _jquants_eq_master_cache
                 except Exception:
                     pass
@@ -177,7 +184,10 @@ class JPJquantsClient:
             elif not self._client:
                 try:
                     _jquants_eq_master_cache = pd.read_parquet(cache_path)
-                    logger.debug("J-Quants eq_master loaded from stale disk cache (%d rows)", len(_jquants_eq_master_cache))
+                    logger.debug(
+                        "J-Quants eq_master loaded from stale disk cache (%d rows)",
+                        len(_jquants_eq_master_cache),
+                    )
                     return _jquants_eq_master_cache
                 except Exception:
                     pass
@@ -230,8 +240,16 @@ class JPJquantsClient:
             #   get_eq_master(): CoName, CoNameEn, S33Nm
             #   get_list():      CompanyName, CompanyNameEnglish, Sector33CodeName
             if query:
-                name_cols = [c for c in ("CoNameEn", "CoName", "CompanyNameEnglish", "CompanyName") if c in df.columns]
-                mask = df.get("Code", pd.Series(dtype=str)).astype(str).str.contains(query, case=False, na=False)
+                name_cols = [
+                    c
+                    for c in ("CoNameEn", "CoName", "CompanyNameEnglish", "CompanyName")
+                    if c in df.columns
+                ]
+                mask = (
+                    df.get("Code", pd.Series(dtype=str))
+                    .astype(str)
+                    .str.contains(query, case=False, na=False)
+                )
                 for col in name_cols:
                     mask = mask | df[col].astype(str).str.contains(query, case=False, na=False)
                 df = df[mask]
@@ -239,16 +257,27 @@ class JPJquantsClient:
             results = []
             for _, row in df.head(50).iterrows():
                 # Handle both column name patterns
-                name = str(row.get("CoNameEn", "") or row.get("CompanyNameEnglish", "") or row.get("CoName", "") or row.get("CompanyName", ""))
-                sector = str(row.get("S33NmEn", "") or row.get("S33Nm", "") or row.get("Sector33CodeName", ""))
+                name = str(
+                    row.get("CoNameEn", "")
+                    or row.get("CompanyNameEnglish", "")
+                    or row.get("CoName", "")
+                    or row.get("CompanyName", "")
+                )
+                sector = str(
+                    row.get("S33NmEn", "")
+                    or row.get("S33Nm", "")
+                    or row.get("Sector33CodeName", "")
+                )
                 ticker_code = str(row.get("Code", ""))[:4]
-                results.append({
-                    "identifier": ticker_code,
-                    "ticker": ticker_code,
-                    "name": name,
-                    "exchange": "TSE",
-                    "sector": sector,
-                })
+                results.append(
+                    {
+                        "identifier": ticker_code,
+                        "ticker": ticker_code,
+                        "name": name,
+                        "exchange": "TSE",
+                        "sector": sector,
+                    }
+                )
             return results
 
         except Exception as exc:
@@ -300,11 +329,26 @@ class JPJquantsClient:
             row = exact.iloc[0]
             # V2 eq_master columns: CoName, CoNameEn, S33, S33Nm, Mkt, MktNm
             profile = {
-                "name": str(row.get("CoNameEn", "") or row.get("CoName", "") or row.get("CompanyNameEnglish", "") or row.get("CompanyName", "")),
+                "name": str(
+                    row.get("CoNameEn", "")
+                    or row.get("CoName", "")
+                    or row.get("CompanyNameEnglish", "")
+                    or row.get("CompanyName", "")
+                ),
                 "ticker": str(row.get("Code", ""))[:4],
                 "exchange": "TSE",
-                "sector": str(row.get("S33Nm", "") or row.get("S33", "") or row.get("Sector33CodeName", "") or row.get("Sector33Code", "")),
-                "market_segment": str(row.get("MktNm", "") or row.get("Mkt", "") or row.get("MarketCodeName", "") or row.get("MarketCode", "")),
+                "sector": str(
+                    row.get("S33Nm", "")
+                    or row.get("S33", "")
+                    or row.get("Sector33CodeName", "")
+                    or row.get("Sector33Code", "")
+                ),
+                "market_segment": str(
+                    row.get("MktNm", "")
+                    or row.get("Mkt", "")
+                    or row.get("MarketCodeName", "")
+                    or row.get("MarketCode", "")
+                ),
                 "country": "Japan",
                 "currency": "JPY",
             }
@@ -315,7 +359,9 @@ class JPJquantsClient:
                 logger.error(
                     "J-Quants profile mismatch: requested %s but got %s (%s). "
                     "Check code normalization.",
-                    base4, returned_ticker, profile.get("name"),
+                    base4,
+                    returned_ticker,
+                    profile.get("name"),
                 )
 
             return profile
@@ -425,6 +471,7 @@ class JPJquantsClient:
                     if "FY" in s or "ANNUAL" in s or "4Q" in s:
                         return "annual"
                     return "quarterly"
+
                 df["period_type"] = df[period_col].apply(_map_period)
             else:
                 df["period_type"] = "annual"  # conservative default
@@ -460,10 +507,8 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_INCOME_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 income_rows.append(rec)
 
             # Build balance sheet
@@ -476,10 +521,8 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_BALANCE_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 # Derive missing fields from accounting identities
                 ta = rec.get("total_assets")
                 eq = rec.get("total_equity")
@@ -497,19 +540,24 @@ class JPJquantsClient:
                 for v2_col, canonical in _V2_CASHFLOW_MAP.items():
                     val = row.get(v2_col)
                     if pd.notna(val) and str(val).strip() != "":
-                        try:
+                        with contextlib.suppress(ValueError, TypeError):
                             rec[canonical] = float(val)
-                        except (ValueError, TypeError):
-                            pass
                 cashflow_rows.append(rec)
 
             # Log unmapped J-Quants V2 columns for diagnostic purposes.
             # J-Quants bypasses canonical_translator, so the global
             # unmapped concept logging doesn't cover this wrapper.
             _meta_cols = {
-                date_col, period_end_col, "Code", "LocalCode",
-                "CurPerType", "DocType", "DiscDate", "DisclosedDate",
-                "CurPerEn", "CurrentPeriodEndDate",
+                date_col,
+                period_end_col,
+                "Code",
+                "LocalCode",
+                "CurPerType",
+                "DocType",
+                "DiscDate",
+                "DisclosedDate",
+                "CurPerEn",
+                "CurrentPeriodEndDate",
             }
             _all_mapped = set(_V2_INCOME_MAP) | set(_V2_BALANCE_MAP) | set(_V2_CASHFLOW_MAP)
             _available = set(df_annual.columns) - _meta_cols
@@ -575,13 +623,20 @@ class JPJquantsClient:
 
             results = []
             for _, row in peers_df.head(limit).iterrows():
-                name = str(row.get("CoNameEn", "") or row.get("CompanyNameEnglish", "") or row.get("CoName", "") or row.get("CompanyName", ""))
-                results.append({
-                    "identifier": str(row.get("Code", ""))[:4],
-                    "name": name,
-                    "exchange": "TSE",
-                    "sector": str(row.get(sector_col, "")),
-                })
+                name = str(
+                    row.get("CoNameEn", "")
+                    or row.get("CompanyNameEnglish", "")
+                    or row.get("CoName", "")
+                    or row.get("CompanyName", "")
+                )
+                results.append(
+                    {
+                        "identifier": str(row.get("Code", ""))[:4],
+                        "name": name,
+                        "exchange": "TSE",
+                        "sector": str(row.get(sector_col, "")),
+                    }
+                )
             return results
 
         except Exception as exc:
@@ -614,7 +669,7 @@ class JPJquantsClient:
         try:
             code = identifier.strip()[:4]
             # J-Quants V2 financial summary has some shareholder fields
-            stmts = self._get_financial_statements(code)
+            self._get_financial_statements(code)
             # The statements may contain major shareholder info in comments
             # but J-Quants doesn't have a dedicated holder endpoint.
             # Log and continue to filing extraction.
@@ -630,6 +685,7 @@ class JPJquantsClient:
         if not holders:
             try:
                 from operator1.clients.filing_discoverer import try_filing_extraction
+
                 # Securities reports (有価証券報告書) contain major shareholder tables
                 # Try extracting from the company's annual filing
                 df = try_filing_extraction(
@@ -644,18 +700,19 @@ class JPJquantsClient:
                     logger.info(
                         "JP filings available for %s (%d rows); "
                         "holder extraction from securities report available via LLM",
-                        identifier, len(df),
+                        identifier,
+                        len(df),
                     )
             except Exception as exc:
                 logger.debug("JP filing discovery for holders failed: %s", exc)
-
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -666,14 +723,16 @@ class JPJquantsClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
 
         return holders
 
-    def get_holder_history(self, identifier: str, years: int = 2) -> "pd.DataFrame":
+    def get_holder_history(self, identifier: str, years: int = 2) -> pd.DataFrame:
         """Return institutional ownership metrics from J-Quants / filing data.
 
         Derives aggregate metrics from get_holders().  Returns a single-row
@@ -693,12 +752,16 @@ class JPJquantsClient:
             if total_pct > 0:
                 hhi = sum((h.get("percentage", 0) / total_pct) ** 2 for h in top5)
 
-            return pd.DataFrame([{
-                "date_reported": pd.Timestamp(_date.today()),
-                "inst_ownership_pct": round(inst_pct, 2),
-                "inst_top5_concentration": round(hhi, 4),
-                "inst_holder_count": len(holders),
-            }])
+            return pd.DataFrame(
+                [
+                    {
+                        "date_reported": pd.Timestamp(_date.today()),
+                        "inst_ownership_pct": round(inst_pct, 2),
+                        "inst_top5_concentration": round(hhi, 4),
+                        "inst_holder_count": len(holders),
+                    }
+                ]
+            )
         except Exception as exc:
             logger.debug("JP holder history failed for %s: %s", identifier, exc)
         return pd.DataFrame()
@@ -722,37 +785,37 @@ class JPJquantsClient:
 
     # Major Japanese companies with NYSE/NASDAQ ADR listings.
     # Used for SEC EDGAR 20-F segment extraction fallback.
-    _JP_ADR_MAP: dict[str, str] = {
-        "7203": "TM",      # Toyota Motor
-        "6758": "SONY",    # Sony Group
-        "7267": "HMC",     # Honda Motor
-        "8306": "MUFG",    # Mitsubishi UFJ Financial
-        "4502": "TAK",     # Takeda Pharmaceutical
-        "7751": "CAJ",     # Canon
-        "8604": "NMR",     # Nomura Holdings
-        "9984": "SFTBY",   # SoftBank Group
-        "6501": "HTHIY",   # Hitachi
-        "6902": "DNZOY",   # Denso
-        "8316": "SMFG",    # Sumitomo Mitsui Financial
-        "6861": "KYOCY",   # Keyence
-        "9432": "NTTYY",   # NTT (Nippon Telegraph)
-        "6367": "DKILY",   # Daikin Industries
-        "4503": "ALPMY",   # Astellas Pharma
-        "6752": "PCRFY",   # Panasonic
-        "7741": "HOCPY",   # HOYA
-        "6594": "NIDEY",   # Nidec
-        "8058": "MSBHF",   # Mitsubishi Corp
-        "8001": "ITOCY",   # Itochu
-        "7974": "NTDOY",   # Nintendo
-        "4519": "CHUGF",   # Chugai Pharmaceutical
-        "6301": "KMTUY",   # Komatsu
-        "8766": "TKOMY",   # Tokio Marine
-        "9433": "KDDIY",   # KDDI
-        "6857": "ASMLY",   # Advantest
-        "3382": "SVNDY",   # Seven & i Holdings
-        "4568": "DSKYF",   # Daiichi Sankyo
-        "9983": "FRCOY",   # Fast Retailing (Uniqlo)
-        "6723": "RNECY",   # Renesas Electronics
+    _JP_ADR_MAP: ClassVar[dict[str, str]] = {
+        "7203": "TM",  # Toyota Motor
+        "6758": "SONY",  # Sony Group
+        "7267": "HMC",  # Honda Motor
+        "8306": "MUFG",  # Mitsubishi UFJ Financial
+        "4502": "TAK",  # Takeda Pharmaceutical
+        "7751": "CAJ",  # Canon
+        "8604": "NMR",  # Nomura Holdings
+        "9984": "SFTBY",  # SoftBank Group
+        "6501": "HTHIY",  # Hitachi
+        "6902": "DNZOY",  # Denso
+        "8316": "SMFG",  # Sumitomo Mitsui Financial
+        "6861": "KYOCY",  # Keyence
+        "9432": "NTTYY",  # NTT (Nippon Telegraph)
+        "6367": "DKILY",  # Daikin Industries
+        "4503": "ALPMY",  # Astellas Pharma
+        "6752": "PCRFY",  # Panasonic
+        "7741": "HOCPY",  # HOYA
+        "6594": "NIDEY",  # Nidec
+        "8058": "MSBHF",  # Mitsubishi Corp
+        "8001": "ITOCY",  # Itochu
+        "7974": "NTDOY",  # Nintendo
+        "4519": "CHUGF",  # Chugai Pharmaceutical
+        "6301": "KMTUY",  # Komatsu
+        "8766": "TKOMY",  # Tokio Marine
+        "9433": "KDDIY",  # KDDI
+        "6857": "ASMLY",  # Advantest
+        "3382": "SVNDY",  # Seven & i Holdings
+        "4568": "DSKYF",  # Daiichi Sankyo
+        "9983": "FRCOY",  # Fast Retailing (Uniqlo)
+        "6723": "RNECY",  # Renesas Electronics
     }
 
     @property
@@ -787,8 +850,11 @@ class JPJquantsClient:
         ``n_segments``, ``has_revenue``, ``has_descriptions``, ``source``.
         """
         empty: dict[str, Any] = {
-            "n_segments": 0, "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False,
+            "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
         }
 
         code = identifier.strip()[:4]
@@ -806,23 +872,29 @@ class JPJquantsClient:
         if adr_ticker:
             try:
                 import os
+
                 if not os.environ.get("EDGAR_IDENTITY"):
                     os.environ["EDGAR_IDENTITY"] = "operator1@example.com"
 
                 from operator1.clients.us_edgar import USEdgarClient
+
                 edgar = USEdgarClient()
                 result = edgar.extract_segment_data(adr_ticker)
                 if result and result.get("n_segments", 0) >= 2:
                     result["source"] = "sec_edgar_20f_adr"
                     logger.info(
                         "JP segment extraction via SEC EDGAR 20-F for %s -> %s: %d segments",
-                        code, adr_ticker, result["n_segments"],
+                        code,
+                        adr_ticker,
+                        result["n_segments"],
                     )
                     return result
             except Exception as exc:
                 logger.debug(
                     "JP SEC EDGAR ADR segment extraction failed for %s (%s): %s",
-                    code, adr_ticker, exc,
+                    code,
+                    adr_ticker,
+                    exc,
                 )
 
         return empty
@@ -844,22 +916,22 @@ class JPJquantsClient:
         # Remove whitespace, commas, and YoY growth rates like "+7.9%"
         s = text.strip()
         # Strip trailing growth rate (e.g. " -1.6%", " +7.9%")
-        s = re.sub(r'\s*[+\-][\d.]+%$', '', s)
-        s = s.replace(',', '').replace(' ', '')
+        s = re.sub(r"\s*[+\-][\d.]+%$", "", s)
+        s = s.replace(",", "").replace(" ", "")
 
         if not s:
             return None
 
         # Japanese unit multipliers
         multipliers = {
-            '兆': 1_000_000_000_000,   # trillion (10^12)
-            '億': 100_000_000,          # hundred million (10^8)
-            '万': 10_000,               # ten thousand (10^4)
+            "兆": 1_000_000_000_000,  # trillion (10^12)
+            "億": 100_000_000,  # hundred million (10^8)
+            "万": 10_000,  # ten thousand (10^4)
         }
 
         for unit, mult in multipliers.items():
             if unit in s:
-                num_str = s.replace(unit, '').strip()
+                num_str = s.replace(unit, "").strip()
                 try:
                     return float(num_str) * mult
                 except ValueError:
@@ -896,13 +968,16 @@ class JPJquantsClient:
         Standard segment dict, or empty dict if extraction fails.
         """
         import io
+
         import requests as _requests
 
         url = f"https://irbank.net/{ticker_code}/segment"
         try:
             resp = _requests.get(
                 url,
-                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"},
+                headers={
+                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+                },
                 timeout=15,
             )
             if resp.status_code != 200 or len(resp.text) < 1000:
@@ -930,9 +1005,9 @@ class JPJquantsClient:
 
         # Filter to revenue rows (営業収益 = operating revenue, 売上高 = sales)
         revenue_keywords = ["営業収益", "売上高", "売上収益", "収益"]
-        revenue_rows = df[df.iloc[:, 0].astype(str).apply(
-            lambda x: any(kw in x for kw in revenue_keywords)
-        )]
+        revenue_rows = df[
+            df.iloc[:, 0].astype(str).apply(lambda x: any(kw in x for kw in revenue_keywords))
+        ]
 
         if revenue_rows.empty:
             # Try first data row as fallback
@@ -959,7 +1034,9 @@ class JPJquantsClient:
 
         logger.info(
             "JP segment extraction via IRBank for %s (%s): %d segments",
-            ticker_code, fiscal_year, len(segments),
+            ticker_code,
+            fiscal_year,
+            len(segments),
         )
 
         return {

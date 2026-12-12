@@ -62,6 +62,7 @@ def _resolve_slug(company_name: str) -> str:
 
     try:
         from curl_cffi import requests as cf_requests
+
         s = cf_requests.Session(impersonate="chrome")
 
         # Search DuckDuckGo for the MarketScreener stock page
@@ -72,7 +73,7 @@ def _resolve_slug(company_name: str) -> str:
         )
         if r.ok:
             slugs = re.findall(
-                r'marketscreener\.com/quote/stock/([A-Z0-9-]+-\d+)/',
+                r"marketscreener\.com/quote/stock/([A-Z0-9-]+-\d+)/",
                 r.text,
             )
             if slugs:
@@ -90,7 +91,7 @@ def _resolve_slug(company_name: str) -> str:
         )
         if r2.ok:
             slugs2 = re.findall(
-                r'zonebourse\.com/cours/action/([A-Z0-9-]+-\d+)/',
+                r"zonebourse\.com/cours/action/([A-Z0-9-]+-\d+)/",
                 r2.text,
             )
             if slugs2:
@@ -115,9 +116,9 @@ def _resolve_slug(company_name: str) -> str:
 def _parse_number(text: str) -> int:
     """Parse a number string with non-breaking spaces and French formatting."""
     # Remove all whitespace/non-breaking space variants
-    clean = re.sub(r'[\s\u00a0\u202f\u2009]', '', text.strip())
+    clean = re.sub(r"[\s\u00a0\u202f\u2009]", "", text.strip())
     # Replace comma decimal separator with dot
-    clean = clean.replace(',', '.')
+    clean = clean.replace(",", ".")
     try:
         return int(float(clean))
     except (ValueError, TypeError):
@@ -126,7 +127,7 @@ def _parse_number(text: str) -> int:
 
 def _parse_percentage(text: str) -> float:
     """Parse a percentage string (French format: 5,661 means 5.661%)."""
-    clean = text.strip().replace('%', '').replace(',', '.').replace(' ', '')
+    clean = text.strip().replace("%", "").replace(",", ".").replace(" ", "")
     try:
         return round(float(clean), 4)
     except (ValueError, TypeError):
@@ -162,6 +163,7 @@ def fetch_shareholders(
 
     try:
         from curl_cffi import requests as cf_requests
+
         s = cf_requests.Session(impersonate="chrome")
 
         # Fetch the company/societe page (has shareholder table)
@@ -183,19 +185,22 @@ def fetch_shareholders(
         # Each section has: data-collapse-group="shareholders-table"
         # followed by entity name, shares count, percentage, value
         for m in re.finditer(r'data-collapse-group="shareholders-table"', text):
-            chunk = text[m.start():m.start() + 3000]
+            chunk = text[m.start() : m.start() + 3000]
 
             # Extract holder name
             name_match = re.search(
-                r'>([^<]+(?:Management|Investment|Asset|Bank|Capital|Group|Fund|'
-                r'SA|SAS|SASU|Ltd|Inc|PLC|NV|AG|GmbH|LLC|LP|Trust|'
-                r'Advisors|Partners|Holdings|Securities|Financial|'
-                r'Insurance|Pension|Plan|State|Government|Employee)[^<]*)<',
-                chunk, re.I,
+                r">([^<]+(?:Management|Investment|Asset|Bank|Capital|Group|Fund|"
+                r"SA|SAS|SASU|Ltd|Inc|PLC|NV|AG|GmbH|LLC|LP|Trust|"
+                r"Advisors|Partners|Holdings|Securities|Financial|"
+                r"Insurance|Pension|Plan|State|Government|Employee)[^<]*)<",
+                chunk,
+                re.IGNORECASE,
             )
             if not name_match:
                 # Try simpler: first link text
-                name_match = re.search(r'<a[^>]+href="[^"]*shareholders[^"]*"[^>]*>([^<]{5,})</a>', chunk)
+                name_match = re.search(
+                    r'<a[^>]+href="[^"]*shareholders[^"]*"[^>]*>([^<]{5,})</a>', chunk
+                )
             if not name_match:
                 continue
 
@@ -203,17 +208,17 @@ def fetch_shareholders(
             if not name or len(name) < 3:
                 continue
             # Reject CSS selectors, HTML fragments, and other garbage
-            if any(c in name for c in ('{', '}', '<', '>', 'not(', '.c-')):
+            if any(c in name for c in ("{", "}", "<", ">", "not(", ".c-")):
                 continue
             # Reject strings that start with special chars
-            if name[0] in '.(#[':
+            if name[0] in ".(#[":
                 continue
             # Reject French/English labels that aren't holder names
             if name.lower().startswith(("liste des", "list of", "shareholders of")):
                 continue
 
             # Extract numbers (shares counts)
-            numbers = re.findall(r'>\s*([\d\u00a0\u202f\u2009\s,.]+)\s*<', chunk)
+            numbers = re.findall(r">\s*([\d\u00a0\u202f\u2009\s,.]+)\s*<", chunk)
             clean_nums = []
             for n in numbers:
                 n = n.strip()
@@ -221,27 +226,31 @@ def fetch_shareholders(
                     clean_nums.append(n)
 
             # Extract percentages
-            pcts = re.findall(r'([\d,.]+)\s*%', chunk)
+            pcts = re.findall(r"([\d,.]+)\s*%", chunk)
 
             # Build holder record
             shares = _parse_number(clean_nums[0]) if clean_nums else 0
             percentage = _parse_percentage(pcts[0]) if pcts else 0.0
 
             if name and (shares > 0 or percentage > 0):
-                holders.append({
-                    "name": name,
-                    "shares": shares,
-                    "value": 0.0,
-                    "percentage": percentage,
-                    "holder_type": "institutional",
-                    "date_reported": "",
-                    "source": "marketscreener",
-                })
+                holders.append(
+                    {
+                        "name": name,
+                        "shares": shares,
+                        "value": 0.0,
+                        "percentage": percentage,
+                        "holder_type": "institutional",
+                        "date_reported": "",
+                        "source": "marketscreener",
+                    }
+                )
 
         if holders:
             logger.info(
                 "MarketScreener holders for %s (%s): %d found",
-                company_name, slug, len(holders),
+                company_name,
+                slug,
+                len(holders),
             )
 
     except ImportError:

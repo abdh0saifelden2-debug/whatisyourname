@@ -98,6 +98,7 @@ The discrete hazard function uses complementary log-log link:
 def _hazard_transformation(self, a):
     return np.log(-np.log(1 - a))
 
+
 def _hazard_inverse_transformation(self, a):
     return 1 - np.exp(-np.exp(a))
 ```
@@ -172,9 +173,9 @@ forecaster.fit(y_train, fh=fh)
 Nixtla's `statsforecast` uses `season_length` parameter that adapts all internal computations:
 
 ```python
-AutoETS(season_length=4)   # quarterly
+AutoETS(season_length=4)  # quarterly
 AutoETS(season_length=12)  # monthly
-AutoETS(season_length=252) # daily
+AutoETS(season_length=252)  # daily
 ```
 
 **For our use:** This is exactly what our proposed `ANNUALIZATION_FACTOR[freq]` map does.

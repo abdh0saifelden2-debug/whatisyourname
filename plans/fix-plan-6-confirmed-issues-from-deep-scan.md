@@ -38,14 +38,14 @@ _critical_balance_fields = {
 ```python
 def __getstate__(self):
     state = self.__dict__.copy()
-    state['model_states'] = {}  # Not picklable (fitted models)
-    state['conformal_calibrator'] = None  # Thread-local refs
+    state["model_states"] = {}  # Not picklable (fitted models)
+    state["conformal_calibrator"] = None  # Thread-local refs
     return state
 ```
 
 **Part B:** In `stage5_forward.py run_5_1_forward_pass()`, after the forward pass completes, extract the conformal calibrator's residuals into a picklable list and store separately on PipelineState so conformal (6.3) can rebuild the calibrator:
 ```python
-if state.forward_pass_result and hasattr(state.forward_pass_result, 'conformal_calibrator'):
+if state.forward_pass_result and hasattr(state.forward_pass_result, "conformal_calibrator"):
     cal = state.forward_pass_result.conformal_calibrator
     if cal:
         state._conformal_residuals = list(cal.scores)  # picklable

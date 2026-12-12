@@ -11,24 +11,21 @@ replaced by inline ThreadPoolExecutor usage in the estimator (Fix 5).
 
 from __future__ import annotations
 
-import time
-from datetime import date
-
 import numpy as np
 import pandas as pd
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Upgrade 2: Profile Schema Validation
 # ---------------------------------------------------------------------------
+
 
 class TestProfileSchema:
     """Test profile schema validation."""
 
     def test_valid_profile(self):
         """Test that a complete profile passes validation."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -41,7 +38,7 @@ class TestProfileSchema:
 
     def test_missing_required_key(self):
         """Test that missing keys are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         del profile["conflict_risk"]
@@ -52,7 +49,7 @@ class TestProfileSchema:
 
     def test_none_value_caught(self):
         """Test that None values are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -63,7 +60,7 @@ class TestProfileSchema:
 
     def test_missing_available_flag(self):
         """Test that optional sections missing 'available' flag are caught."""
-        from operator1.report.profile_schema import validate_profile, REQUIRED_PROFILE_KEYS
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
@@ -84,13 +81,15 @@ class TestProfileSchema:
 # Upgrade 3: Historical Conflict Time-Varying
 # ---------------------------------------------------------------------------
 
+
 class TestHistoricalConflictTimeVarying:
     """Test time-varying conflict flags."""
 
     def test_ukraine_pre_war_peaceful(self):
         """Ukraine cache should show flag=0 before 2022-02-24."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         # Cache spanning 2021-2023 (before and after war)
@@ -114,7 +113,8 @@ class TestHistoricalConflictTimeVarying:
     def test_peaceful_country_unchanged(self):
         """US cache should have flag=0 for all dates (no time-varying change)."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         dates = pd.bdate_range("2021-01-01", "2025-01-01")
@@ -128,7 +128,8 @@ class TestHistoricalConflictTimeVarying:
     def test_recent_cache_all_flagged(self):
         """If cache is entirely after the conflict start, all days should be flagged."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         # Cache starting after Ukraine war
@@ -146,34 +147,39 @@ class TestHistoricalConflictTimeVarying:
 # Upgrade 4: Cache Column Namespacing
 # ---------------------------------------------------------------------------
 
+
 class TestCacheColumnNamespacing:
     """Test cache column namespace validation."""
 
     def test_known_columns_pass(self):
         """Test that registered columns are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "close": [100],
-            "revenue": [1000],
-            "fh_composite_score": [75],
-            "regime_label": ["bull"],
-            "country_conflict_flag": [0],
-            "is_missing_revenue": [0],
-        })
+        cache = pd.DataFrame(
+            {
+                "close": [100],
+                "revenue": [1000],
+                "fh_composite_score": [75],
+                "regime_label": ["bull"],
+                "country_conflict_flag": [0],
+                "is_missing_revenue": [0],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
 
     def test_unknown_columns_detected(self):
         """Test that unregistered columns are flagged."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "close": [100],
-            "mystery_column": [42],
-            "xyz_unknown_prefix": [0],
-        })
+        cache = pd.DataFrame(
+            {
+                "close": [100],
+                "mystery_column": [42],
+                "xyz_unknown_prefix": [0],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert "mystery_column" in unknown
@@ -181,31 +187,35 @@ class TestCacheColumnNamespacing:
 
     def test_derived_columns_accepted(self):
         """Test that derived variable columns are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "return_1d": [0.01],
-            "volatility_21d": [0.15],
-            "current_ratio": [1.5],
-            "debt_to_equity_abs": [0.8],
-        })
+        cache = pd.DataFrame(
+            {
+                "return_1d": [0.01],
+                "volatility_21d": [0.15],
+                "current_ratio": [1.5],
+                "debt_to_equity_abs": [0.8],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
 
     def test_prefix_columns_accepted(self):
         """Test that columns matching registered prefixes are accepted."""
-        from operator1.steps.cache_builder import validate_cache_columns
+        from operator1.steps.cache_handler import validate_cache_columns
 
-        cache = pd.DataFrame({
-            "is_missing_net_income": [0],
-            "invalid_math_pe_ratio": [0],
-            "fh_liquidity_score": [80],
-            "peer_return_rank": [0.75],
-            "sentiment_momentum_21d": [0.3],
-            "vanity_score": [60],
-            "competitors_avg_return_1d": [0.005],
-        })
+        cache = pd.DataFrame(
+            {
+                "is_missing_net_income": [0],
+                "invalid_math_pe_ratio": [0],
+                "fh_liquidity_score": [80],
+                "peer_return_rank": [0.75],
+                "sentiment_momentum_21d": [0.3],
+                "vanity_score": [60],
+                "competitors_avg_return_1d": [0.005],
+            }
+        )
 
         unknown = validate_cache_columns(cache)
         assert len(unknown) == 0
@@ -214,6 +224,7 @@ class TestCacheColumnNamespacing:
 # ---------------------------------------------------------------------------
 # Upgrade 5: Estimation-Conflict Integration (placeholder)
 # ---------------------------------------------------------------------------
+
 
 class TestEstimationConflictIntegration:
     """Placeholder tests for estimation-conflict integration.
@@ -226,14 +237,18 @@ class TestEstimationConflictIntegration:
     def test_conflict_columns_available_for_estimator(self):
         """Verify conflict columns exist in cache before estimation runs."""
         from operator1.features.conflict_risk import (
-            assess_conflict_risk, inject_conflict_risk_into_cache,
+            assess_conflict_risk,
+            inject_conflict_risk_into_cache,
         )
 
         dates = pd.bdate_range("2025-01-01", periods=50)
-        cache = pd.DataFrame({
-            "close": [100] * 50,
-            "revenue": [np.nan] * 20 + [1000] * 30,
-        }, index=dates)
+        cache = pd.DataFrame(
+            {
+                "close": [100] * 50,
+                "revenue": [np.nan] * 20 + [1000] * 30,
+            },
+            index=dates,
+        )
 
         result = assess_conflict_risk("UA", skip_ucdp=True, skip_gdelt=True)
         cache = inject_conflict_risk_into_cache(cache, result)

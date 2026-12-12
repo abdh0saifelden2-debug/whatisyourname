@@ -141,12 +141,12 @@ quarterly_gp = model.predict()
 1. **Constructor accepts mixed-frequency data directly:**
    ```python
    DynamicFactorMQ(
-       endog=monthly_data,        # monthly observations
+       endog=monthly_data,  # monthly observations
        endog_quarterly=quarterly_data,  # quarterly observations
        k_endog_monthly=n_monthly_vars,
-       factors=1,                 # number of latent factors
-       factor_orders=1,           # AR order for factor
-       idiosyncratic_ar1=True,    # AR(1) for each variable's error
+       factors=1,  # number of latent factors
+       factor_orders=1,  # AR order for factor
+       idiosyncratic_ar1=True,  # AR(1) for each variable's error
    )
    ```
 
@@ -218,9 +218,10 @@ No single GitHub repo implements this because it's domain-specific accounting lo
 1. **Per-exchange calendar access:**
    ```python
    import exchange_calendars as ec
+
    nyse = ec.get_calendar("XNYS")  # NYSE
-   tse = ec.get_calendar("XTKS")   # Tokyo Stock Exchange
-   lse = ec.get_calendar("XLON")   # London Stock Exchange
+   tse = ec.get_calendar("XTKS")  # Tokyo Stock Exchange
+   lse = ec.get_calendar("XLON")  # London Stock Exchange
    ```
 
 2. **Trading day count between dates** (useful for period classification):
@@ -269,9 +270,7 @@ This is a standard database pattern. No specialized repo needed.
 1. **Simple dedup (our primary need):**
    ```python
    # For each report_date, keep only the latest filing_date
-   stmt_df = stmt_df.sort_values("filing_date").drop_duplicates(
-       subset=["report_date"], keep="last"
-   )
+   stmt_df = stmt_df.sort_values("filing_date").drop_duplicates(subset=["report_date"], keep="last")
    ```
 
 2. **Amendment tracking** (for audit trail):
@@ -293,8 +292,12 @@ This is a standard database pattern. No specialized repo needed.
            for col in numeric_cols:
                pct_change = abs(amended[col] - original[col]) / abs(original[col])
                if pct_change > 0.10:
-                   logger.warning("Material restatement: %s changed %d%% on %s",
-                                  col, pct_change * 100, report_date)
+                   logger.warning(
+                       "Material restatement: %s changed %d%% on %s",
+                       col,
+                       pct_change * 100,
+                       report_date,
+                   )
    ```
 
 **What we should adopt:**

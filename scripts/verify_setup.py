@@ -10,8 +10,8 @@ Usage:
 
 from __future__ import annotations
 
-import sys
 import importlib
+import sys
 
 
 def _check(name: str, import_name: str | None = None) -> bool:

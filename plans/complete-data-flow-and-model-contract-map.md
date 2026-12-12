@@ -1,9 +1,19 @@
 # Complete Data Flow and Model Contract Map
 
-*Last updated: 2026-05-09*
+*Sections 1-4 (current data flow): verified 2026-12-03.*
+*Appendix (S1-S45 fix log): historical record, kept as written.*
 
 Every model in the Operator 1 pipeline, from raw cache construction through
 report generation, with expected vs actual inputs, outputs, and operations.
+
+**Measured facts (2026-12-03):**
+- **46** sub-stages are registered in `operator1/stages/runner.py`
+  (`_build_registry()`). Stage 1's 11 sub-stages live separately in
+  `backtest_runner._SUBSTAGE_ORDER` because they run before a `PipelineState`
+  exists. Earlier revisions of this document said "30 sub-stages"; that was the
+  count before the Stage 2 frequency pipeline and the Stage 7.5 HF split landed.
+- **25 markets** registered (`python main.py --list-markets`).
+- **161,571** lines of Python total; `operator1/` is 123,240 of that.
 
 **Legend:**
 - OK = expected matches actual
@@ -22,14 +32,47 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Output** | Wide-format DataFrame: one row per `report_date`, columns = canonical field names (revenue, total_assets, etc.) | Same -- pivot + merge filing_date from latest filing per report_date | OK |
 | **Operation** | Pivot long to wide using `report_date` as row key, `canonical_name` as column key, `value` as cell value | Same | OK |
 
-### A2. Cache Builder -- inline in `main.py` Step 4
+### A2. Cache Builder -- `operator1/steps/pit_merge.py` (one implementation)
 
 | | Expected | Actual | Status |
 |---|----------|--------|--------|
 | **Input** | `quotes_df` (OHLCV), wide `income_df`, `balance_df`, `cashflow_df` | Same | OK |
-| **Output** | Daily cache DataFrame with DatetimeIndex (OHLCV spine) + forward-filled financial statement columns | Same -- uses index union + ffill for as-of join | OK |
-| **Operation** | 1. Set OHLCV as the daily spine. 2. For each statement: sort by date, dedup by date, union indices with cache, ffill, reindex to daily. 3. First-statement-wins for duplicate column names. | Same | OK |
-| **Note** | The as-of join correctly uses `report_date` (not `filing_date`) as the merge key. PIT constraint is satisfied: report_date <= filing_date always. | Verified in data_reconciliation.py | OK |
+| **Output** | Daily cache DataFrame with DatetimeIndex (OHLCV spine) + statement columns held from each public date | Same -- `merge_statements()` joins onto a `base` frame | OK |
+| **Operation** | 1. Set OHLCV as the daily spine. 2. Per statement: resolve the public date, dedup, select numeric columns, hold each value from its public date, then join. 3. First-statement-wins for duplicate column names. | Same -- `merge_statements()` / `merge_statement()` | OK |
+| **Merge key** | `filing_date` when present, else `report_date` (warned loudly). There is no mode switch. | Implements this. |
+| **Callers** | `main.py` (target + linked entities), `backtest_runner.py` (target + linked entities), `cache_builder._asof_merge_statement` | All six delegate here |
+
+**History (2026-12):** this step used to be an inline block in `main.py`, *and* a
+separate function in `steps/cache_builder.py`, *and* a third copy in
+`backtest_runner.py`, *and* a fourth in the linked-entity fetch, *and* a fifth in
+`backtest_runner`'s linked-entity fetch, *and* a sixth in the frequency
+resampler. They disagreed. Measured on one synthetic filing, the `cache_builder`
+merge and the live inline merge differed on **51 of 140 rows, by up to 96.9**,
+and the live one attached values from the period end -- up to a quarter before
+the filing existed.
+
+The previous version of this table claimed the `report_date` key was correct
+because "report_date <= filing_date always". That reasoning is backwards: the
+inequality is what makes `report_date` the *leaky* key. A statement is knowable
+on its `filing_date`; keying on the earlier date is look-ahead by definition.
+
+**One policy, no knobs.** Earlier revisions exposed `--pit-mode`, `interpolate`
+and `strict_pit`; every combination produced a different answer from the same
+input, which is how the copies drifted. All three are gone. The merge is always
+point-in-time, and interpolation is not reachable from it.
+
+**Interpolation is look-ahead by construction.** `_distribute_flow()` spreads a
+period total across that period's days, so it fills days before the filing.
+Measured: 89 of 89 pre-filing days carried a value, and a later filing changed
+an earlier day's value (513.19 vs 500.00 on 2023-04-03). The daily merge no
+longer interpolates. The same leak existed in
+`frequency_resampler.build_cache_from_raw_filings()` (41 pre-filing rows
+measured) and is clamped there with the shared `clamp_pre_public()`.
+
+**Entry-point defaults.** `main.py` and `run.py` both defaulted to
+`report_date`, and `run.py` unconditionally forwarded `--pit-mode`, so the
+interactive runner silently overrode the safe default on every run. Both now
+have no mode to select.
 
 ### A3. Data Reconciliation -- `reconcile_financial_data()`
 
@@ -195,7 +238,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `ticker`, `market_id` | Same | OK |
 | **Output** | cache + `put_call_ratio`, `risk_reversal_25d`, `iv_skew`, `vix_term_structure`, `skew_index`, `variance_risk_premium`; `options_signal_result` | Same | OK |
 | **Operation** | Fetches full options surface via yfinance. Computes 6 forward-looking features: put/call OI ratio, 25-delta risk reversal, OTM/ATM IV skew, VIX/VIX3M term structure, CBOE SKEW index, variance risk premium (IV30 - RV21). These are leading indicators -- institutional positioning visible in options before price moves. | Same | OK |
-| **Location** | `operator1/features/options_signals.py` (~530 lines) | | |
+| **Location** | `operator1/features/options_signals.py` (~539 lines) | | |
 | **Profile** | Stored in `profile["options_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C16. Cross-Asset Sector Rotation Signals -- `compute_cross_asset_signals()` (NEW -- 2026-04-18)
@@ -205,7 +248,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `sector` string | Same | OK |
 | **Output** | cache + `sector_relative_strength`, `sector_rank_12m`, `sector_dispersion`, `yield_curve_10y2y`, `usd_momentum_21d`, `cross_asset_stress`; `cross_asset_result` | Same | OK |
 | **Operation** | Tracks 11 sector ETFs + Treasury yields + USD + gold via yfinance to detect institutional capital rotation before it hits individual stocks. Computes relative strength, rank, dispersion, yield curve slope, USD momentum, composite stress index. | Same | OK |
-| **Location** | `operator1/features/cross_asset_signals.py` (~420 lines) | | |
+| **Location** | `operator1/features/cross_asset_signals.py` (~427 lines) | | |
 | **Profile** | Stored in `profile["cross_asset_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C17. Event Calendar Features -- `compute_event_calendar_features()` (NEW -- 2026-04-18)
@@ -215,7 +258,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache, `ticker`, `filing_calendar_result`, `reference_date` | Same | OK |
 | **Output** | cache + `days_to_next_event`, `event_uncertainty_premium`, `fomc_proximity`, `earnings_proximity`, `event_density_30d`; `event_calendar_result` | Same | OK |
 | **Operation** | Tracks known upcoming events (FOMC meetings, estimated earnings, political dates from `config/event_calendar.json`) and computes proximity features that adjust prediction confidence. Used by conformal for interval widening near events and by PEAD for drift decay. | Same | OK |
-| **Location** | `operator1/features/event_calendar.py` (~340 lines) | | |
+| **Location** | `operator1/features/event_calendar.py` (~338 lines) | | |
 | **Profile** | Stored in `profile["event_calendar_signals"]` via `result.to_profile_dict()` | Same | OK |
 
 ### C18. Behavioral Signals -- `compute_behavioral_signals()` (NEW -- 2026-05-01)
@@ -225,7 +268,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache (requires `inst_flow_momentum` from Step 5.inst, `beta_252d` from derived_variables) | Same | OK |
 | **Output** | cache + `anchoring_52w_high`, `anchoring_52w_low`, `disposition_effect_proxy`, `attention_spike`, `lottery_characteristics` | Same | OK |
 | **Operation** | 5 behavioral finance signals: 52-week high/low anchoring (George & Hwang 2004), disposition effect proxy (Shefrin & Statman 1985), attention spike (Barber & Odean 2008), lottery characteristics composite (Bali, Cakici & Whitelaw 2011). Must run AFTER institutional flow (requires `inst_flow_momentum`). | Same | OK |
-| **Location** | `operator1/features/behavioral_signals.py` (121 lines) | | |
+| **Location** | `operator1/features/behavioral_signals.py` (129 lines) | | |
 
 ### C19. Complexity Signals -- `compute_complexity_signals()` (NEW -- 2026-05-01)
 
@@ -234,7 +277,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache with `return_1d`, `close` | Same | OK |
 | **Output** | cache + `sample_entropy_21d`, `perm_entropy_21d`, `lz_complexity`, `approx_entropy_price` | Same | OK |
 | **Operation** | 4 information-theoretic complexity measures: sample entropy (Richman & Moorman 2000), permutation entropy (Bandt & Pompe 2002), Lempel-Ziv complexity (1976), approximate entropy on price (Pincus 1991). Inlined from `antropy`/`tsfresh` -- zero added dependencies. High complexity signals low predictability (conformal band widening). | Same | OK |
-| **Location** | `operator1/features/complexity_signals.py` (254 lines) | | |
+| **Location** | `operator1/features/complexity_signals.py` (256 lines) | | |
 
 ### C20. Feature Normalization -- `compute_feature_normalization()` (NEW -- 2026-05-01)
 
@@ -243,7 +286,7 @@ report generation, with expected vs actual inputs, outputs, and operations.
 | **Input** | cache with `survival_regime` column (from hierarchy_weights) | Same | OK |
 | **Output** | cache + ~35 columns: `{var}_zscore_63d`, `{var}_percentile_252d`, `{var}_change_21d` for 10 key variables + `{var}_regime_zscore` for 5 survival-critical variables | Same | OK |
 | **Operation** | MUST run LAST in feature pipeline before temporal models. Rolling z-scores (63d), percentile ranks (252d), and level changes (21d) for 10 key variables. Regime-conditional expanding z-scores for 5 survival variables using per-regime mean/std. Enables "is this unusual FOR THIS REGIME?" detection. | Same | OK |
-| **Location** | `operator1/features/feature_normalization.py` (130 lines) | | |
+| **Location** | `operator1/features/feature_normalization.py` (135 lines) | | |
 
 ### C21. Geographic Supply Chain Risk -- `compute_geographic_metrics()` (NEW -- 2026-04-18)
 
@@ -288,7 +331,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `cache`, `linked_caches` (peer data from Step 5f), `regime_detector` (from Step 5.5), `fh_composite_scores` | Same | OK |
 | **Output** | `ThresholdSet` with calibrated survival thresholds, regime mixer thresholds, vanity thresholds, FH label breakpoints | Same | OK |
-| **Location** | `operator1/analysis/adaptive_thresholds.py` (837 lines) | | |
+| **Location** | `operator1/analysis/adaptive_thresholds.py` (836 lines) | | |
 | **Operation** | 5 methods: (A) **Peer Percentile** (Huber 1981) -- survival triggers at P10/P90 of sector peer distribution, MAD-based fallback for small groups. (D) **BOCPD Deterioration Tightening** (Adams & MacKay 2007) -- when own-history shows structural downward shift, thresholds tighten by 20%. (E) **Sector Z-Score** (Iglewicz & Hoaglin 1993) -- vanity metrics flagged at 2 modified-Z-scores from sector median. (H) **Jenks Natural Breaks** (Fisher 1958) -- FH composite labels from optimal class boundaries via DP. (J) **HMM Emission Crossover** (Rabiner 1989) -- regime mixer thresholds from HMM Gaussian crossover point. | Same | OK |
 | **Downstream** | Consumed by `compute_company_survival_flag()` (recalibrated), `compute_survival_probability()` (recalibrated), `compute_hierarchy_weights()` (re-run), `run_monte_carlo()` (via `threshold_set_to_mc_dict()`), `compute_dual_regimes()` (via `threshold_set_to_regime_dict()`) | Same | OK |
 | **Fallback** | All thresholds have textbook defaults; adapted only when sufficient peer data or HMM results are available. Absolute floors prevent over-adaptation. | Same | OK |
@@ -299,7 +342,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `cache`, `regime_detector`, `enriched_timeline_result`, Cox/sigmoid series | Same | OK |
 | **Output** | `AdaptiveModelParams` with: blend weights, risk multiplier, GK factor, transition halflife, MC params, participation rate, PID gains, contagion probs, train splits, confidence bounds | Same | OK |
-| **Location** | `operator1/analysis/adaptive_model_params.py` (1186 lines) | | |
+| **Location** | `operator1/analysis/adaptive_model_params.py` (1,215 lines) | | |
 | **Operation** | 10+ methods: (5) **Kish Effective Sample Size** (Kish 1965) -- true information content from interpolation weights. (6) **Inverse-Variance Blending** (Cochrane 1954) -- Cox/sigmoid blend from prediction variance. (7) **Lambda PID Tuning** (Dahlin 1968) -- PID gains from error ACF half-life. (8a) **Copula Tail Contagion** (Joe 2014) -- edge-specific contagion from tail dependence. (8b) **Amihud Participation Rate** (Amihud 2002) -- liquidation rate from illiquidity. (9a) **Regime Risk Multiplier** -- HMM volatility ratio. (9b) **Garman-Klass Factor** (1980) -- intraday low from OHLC volatility. (9c) **Transition Half-Life** -- from enriched timeline switch durations. (10) **Precision-Targeted MC** (Glasserman 2003) -- path count for target SE. Also includes Category A (train splits, confidence bounds, percentile scoring) and Category C (conflict scoring, OHLC noise, Hurst exponent, bootstrap spread). | Same | OK |
 | **Downstream** | Consumed by `survival_probability` (re-blended), `run_monte_carlo()` (n_paths, is_tilt), `run_forward_pass()` (PID gains), graph_risk (contagion probs), ownership_contagion (participation rate) | Same | OK |
 
@@ -309,7 +352,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `filing_calendar_result.detected_frequency`, `cache`, Kish n_eff | Same | OK |
 | **Output** | `AdaptiveTier3Params` with: filing-anchored windows, NN hyperparams, particle noise, pattern thresholds, stale threshold, entity scoring weights | Same | OK |
-| **Location** | `operator1/analysis/adaptive_windows.py` (553 lines) | | |
+| **Location** | `operator1/analysis/adaptive_windows.py` (552 lines) | | |
 | **Operation** | 7 methods: (11) **Filing-Frequency-Anchored Windows** (Nyquist-Shannon) -- all rolling windows are integer multiples of filing period (short=base/3, medium=base, long=2*base, trend=4*base). (12) **Scaling-Law NN Architecture** (Kaplan 2020) -- d_model/hidden_dim proportional to n_eff. (13) **Innovation-Based Particle Noise** (Mehra 1970) -- state/obs noise from difference series std. (14) **Distribution-Based Pattern Thresholds** (Bulkowski 2008) -- doji=P10, body=P50 of body/range ratio. (16) **Confidence Decay Half-Life** -- proportional to filing period. (18) **Filing-Frequency Staleness** -- 2x filing period. (19) **Market-Specific Entity Scoring** -- CJK markets get higher ticker weight, lower name weight. | Same | OK |
 | **Downstream** | Windows consumed by derived_variables, forecasting, forward_pass, burnout. NN params consumed by transformer_forecaster. Pattern thresholds consumed by pattern_detector. Staleness consumed by filing_calendar. | Same | OK |
 
@@ -402,7 +445,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | **Input** | cache, `extra_variables` list, `regime_labels` | Same | OK |
 | **Output** | `FeatureSelectionResult` with `boruta_confirmed`, `boruta_tentative`, `regime_selected` (per-regime), `mrmr_selected`, `method_contributions`, `n_input`, `n_output` | Same | OK |
 | **Operation** | 3-layer feature selection replacing Granger-based pruning: (1) **Boruta** (Kursa & Rudnicki 2010) -- shadow-feature importance test via random forest, identifies confirmed/tentative/rejected features. (2) **PIMP** (Altmann 2010) -- Permutation Importance with P-values, per-regime feature ranking. (3) **mRMR** (Peng, Long & Ding 2005) -- minimum Redundancy Maximum Relevance, selects complementary feature set. Union of all three methods retained. | Same | OK |
-| **Location** | `operator1/models/feature_selector.py` (~500 lines) | | |
+| **Location** | `operator1/models/feature_selector.py` (~432 lines) | | |
 | **Profile** | Stored in `profile["feature_selection"]` | Same | OK |
 
 ### F8. Forecasting -- `run_forecasting()`
@@ -445,6 +488,19 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | **Input** | cache (needs `return_1d`, `regime_label`) | Same | OK |
 | **Output** | `MonteCarloResult` with `survival_probability` per horizon, `regime_distributions`, `transition_matrix`, `terminal_values` | Same | OK |
 | **Operation** | 1. Estimate per-regime return distributions. 2. Build regime transition matrix. 3. Simulate 10,000 paths with regime switching. 4. Apply importance sampling for tail events. 5. Compute survival probability (fraction of paths not triggering survival thresholds). **NEW (2026-05-01):** Jump-diffusion model (Merton 1976) with Poisson jumps + antithetic variates for variance reduction. Jump parameters passed to importance sampling paths. **`run_multivariate_monte_carlo()`** jointly simulates (return, delta_current_ratio, delta_fcf_yield, delta_debt_to_equity) using copula correlation structure, checking survival triggers on simulated ratios directly. | Same | **ENHANCED** |
+
+**Defects found in F12 during research (2026-12-09, all reproduced).** Full
+rationale, industry sources and phased fix in
+`plans/monte-carlo-industry-methods-adoption-plan.md`.
+
+| ID | Defect | Evidence | Status |
+|----|--------|----------|--------|
+| D1 | **Importance weights overflow to `nan` when a jump coincides with a floored regime `std`.** The tilt alone is safe (max log-weight −283); adding the jump term against `std=1e-6` (sites 436, 1555) reaches log-weight **+5285**, so `exp` at line 1062 overflows → `inf` → `nan` survival probabilities. | Minimal repro: jump off → finite; jump on → `RuntimeWarning: overflow encountered in exp`. | **LIVE BUG** |
+| D2 | The bootstrap CI resamples the *same* paths, so it cannot shrink with more computation; it is not a simulation error bar. QuantLib's `errorEstimate()=sqrt(variance/N)` is what an error bar looks like, and it is absent. | `bootstrap_survival_probability` draws only indices; consumed at `model_diagnostics.py:668`. | GAP |
+| D3 | `effective_sample_size` (Kish) is computed and **never read** anywhere in `operator1/` — the exact warning that would catch D1. | grep across `operator1/` finds zero consumers. | GAP |
+| D4 | `bootstrap_survival_probability:1115` computes `np.dot(weights, survival_flags)` as a bare expression and discards the point estimate. | Byte-verified dead expression. | MINOR |
+| D5 | `run_multivariate_monte_carlo` is serial Python over `n_paths × horizon_steps`, with no error bar — same shape and same cost problem as `simulate_return_paths`. | Code read at line 1907; not covered by the Phase 4 vectorisation. | GAP |
+| P | Serial sampler costs **103 s** per horizon at `n_paths=10_000`; a vectorised core costs **0.276 s** (**373x**, measured) and is distribution-equivalent (mean diff 1.3e-05, sd diff 2.1e-05, below 4.6e-05 seed noise). | Benchmarked locally; equivalence over 12 seeds. | MEASURED |
 
 ### F13. Copula -- `run_copula_analysis()`
 
@@ -553,7 +609,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | cache, `forecast_result`, `mc_result`, `copula_result`, `granger_result`, `cycle_result`, `dtw_result`, `conformal_result` | Same | OK |
 | **Output** | `ModelDiagnosticsResult` with `n_models_assessed`, `n_models_on_track`, `overall_robustness`, per-model `expected_path` vs `actual_path` comparison | Same | OK |
-| **Location** | `operator1/monitoring/model_diagnostics.py` (875 lines) | | |
+| **Location** | `operator1/monitoring/model_diagnostics.py` (935 lines) | | |
 | **Operation** | For each of 10 models (Kalman, GARCH, VAR, LSTM, Tree, MC, Copula, Granger, Cycle, DTW, Conformal), pre-computes what it SHOULD produce based on data characteristics, then compares against what it actually produced. Produces per-model robustness ratings (on_track/degraded/failed). | Same | OK |
 | **Profile** | Stored in `profile["model_diagnostics"]` via `result.to_dict()` | Same | OK |
 | **Report** | Rendered in sections 19.95-19.98 (Unified Survival System + Scenario Analysis + Model Diagnostics) in Premium tier | Same | OK |
@@ -696,7 +752,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 ### W6: `vanity.py` -- WIRED
 
 **Status:** FIXED
-**Location:** `operator1/analysis/vanity.py` (637 lines)
+**Location:** `operator1/analysis/vanity.py` (649 lines)
 **Tests:** `tests/test_vanity_v2.py` (dedicated), referenced in `test_phase4_analysis.py`, `test_phase7_report.py`
 
 | | Expected | Actual | Status |
@@ -708,7 +764,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 ### W7: `supplement.py` -- WIRED
 
 **Status:** FIXED
-**Location:** `operator1/clients/supplement.py` (549 lines)
+**Location:** `operator1/clients/supplement.py` (555 lines)
 **Tests:** `tests/test_supplement_and_translator.py`
 
 | | Expected | Actual | Status |
@@ -740,6 +796,49 @@ Three modules that replace fixed constants across the pipeline with data-derived
 
 ---
 
+## Phase I-extra: Run Provenance and Artifact Trust (NEW -- 2026-12-09)
+
+Adopted from Qlib's `MLflowRecorder.start_run()` and `RestrictedUnpickler`.
+Full rationale in `plans/qlib-institutional-rigor-adoption-plan.md`.
+
+### I-P1. Run provenance -- `operator1/monitoring/provenance.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Input** | nothing (reads `git`, `sys.argv`, `os.environ`, `platform`) | Same | OK |
+| **Output** | one JSONL line: commit, branch, dirty flag, changed-file list, diff **sha256** + byte count, redacted argv, allowlisted env subset, package versions | Same -- `cache/<run>/run_provenance.jsonl` | OK |
+| **Operation** | Called once from `main.py`, unconditionally, before the `--skip-models` branch. Every field captured inside its own guard; `capture()` never raises. | Same | OK |
+| **Why** | On 2026-12-07 the PIT fix had been implemented, shipped and lost; it was recovered only by diffing the Kaggle bundle. Nothing recorded what code produced a run. | Record now exists | OK |
+| **Secret rule** | `env_subset` is an **allowlist** (a denylist fails when `FOO_KEY_V2` appears). `argv` redacts the value after any `(?i)(key|token|secret|password|credential)` flag and any bare 32+ char credential-shaped token. | Verified: both probes absent from the written file | OK |
+
+### I-P2. Restricted unpickling -- `operator1/safe_pickle.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Input** | a `.pkl` under the run directory | Same | OK |
+| **Output** | the object, or `RestrictedUnpicklingError` naming the refused global | Same | OK |
+| **Allowlist** | measured, not guessed: shipped `*_result.pkl` reference 2 globals; a `state_*.pkl` with a real `ResampledCache` references 11 | Module prefixes: `operator1`, `pandas`, `numpy`, `builtins`, `collections`, `datetime`, `pathlib`, `enum`, `decimal`, `uuid`, `scipy`, `sklearn`, `statsmodels`, `torch` (as strings, so absent libraries do not break import) | OK |
+| **Escape hatch** | `OP1_UNSAFE_PICKLE=1` or `load_trusted()`, each warning | Same | OK |
+| **Callers** | `pipeline_state.py`: `_load_state`, `load_mf_result`, `load_mf_context` | Converted | OK |
+| **Deliberately not converted** | `run_full_backtest_part{1..4}.py`, `run_lean_backtest.py` | Standalone dev scripts; load only their own files; already `try/except`-guarded | Decision recorded |
+
+### I-P3. Named segments -- `Segments` in `walk_forward.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Shape** | Qlib's `{"train": ..., "valid": ...}` idea | `Segments(train_start, min_history, valid)` frozen dataclass | OK |
+| **Guarantee** | a training window may never include a day after the one being predicted | `train_slice()` stops at `at` inclusive; enforced at the retrain site | OK |
+| **Compatibility** | omitting it reproduces previous behaviour exactly | default `None`; a test asserts identical day/prediction counts | OK |
+
+### I-P4. Log filtering -- `suppress()` in `logging_setup.py`
+
+| | Expected | Actual | Status |
+|---|----------|--------|--------|
+| **Shape** | Qlib's `LogFilter` | `@contextmanager` installing a regex filter on the target logger + console handlers | OK |
+| **Restores** | filters removed on exit, including on exception | `finally` with `contextlib.suppress` | OK |
+
+---
+
 ## Phase H: Report Generation
 
 ### H1. Report Generator -- `generate_all_reports()`
@@ -762,7 +861,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | All local variables from main.py's `main()` function | Same | OK |
 | **Output** | Serializable state bag: `cache.parquet` + `state_{sub_stage}.pkl` per checkpoint | Same | OK |
-| **Location** | `operator1/pipeline_state.py` (401 lines) | | |
+| **Location** | `operator1/pipeline_state.py` (567 lines) | | |
 | **Operation** | Replaces hundreds of local variables in main.py. Each sub-stage reads/writes to PipelineState. Between sub-stages, state serializes to disk (Parquet for DataFrames, pickle for model results) so execution can resume in a fresh process. Supports linked_caches, linked_agg_df, raw statement DFs, and multi-frequency sub-directory helpers. | Same | OK |
 
 ### I2. Stage Runner -- `run_stages()`
@@ -771,7 +870,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | `PipelineState`, `stage_spec` string (e.g. "3", "4.1", "3-6", "all") | Same | OK |
 | **Output** | Mutated PipelineState with all sub-stage results populated + disk checkpoints | Same | OK |
-| **Location** | `operator1/stages/runner.py` (279 lines) | | |
+| **Location** | `operator1/stages/runner.py` (436 lines) | | |
 | **Operation** | Dispatches sub-stages with checkpoint save/resume. Parses stage specs, filters registry, loads from previous checkpoint if resuming. Each sub-stage wrapped in try/except with failed checkpoint save. | Same | OK |
 
 ### I3. Sub-Stage Modules (5 files, ~1,360 lines total)
@@ -849,7 +948,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | cache DataFrame, segment data dict | Same | OK |
 | **Output** | cache + `segment_hhi`, `cannibalization_rate`, `network_effect_score`, `input_cost_pressure`, `growth_runway_quarters`, `maturity_concentration`, `estimated_market_share`, `dominant_segment_growth`, `net_new_revenue_pct` | Same | OK |
-| **Location** | `operator1/features/product_metrics.py` (289 lines, NEW) | | |
+| **Location** | `operator1/features/product_metrics.py` (579 lines, NEW) | | |
 | **Operation** | Computes quantitative product metrics from segment revenue data. HHI measures concentration risk. Cannibalization rate detects revenue shifts between segments. Network effects scored from revenue acceleration patterns. | Same | OK |
 | **Downstream** | Consumed by temporal models (via `_extra_vars`), Monte Carlo (`segment_hhi` for concentration risk flag), profile builder (`profile["product_segments"]`) | Same | OK |
 
@@ -877,7 +976,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | Raw statement DFs, cache, all upstream model results | Same | OK |
 | **Output** | 15 additional investment-grade metrics (Piotroski F-Score, Ohlson-Udell, Altman Z''', forensic CF, Merton default, etc.) | Same | OK |
-| **Location** | `operator1/hedge_fund/advanced_methods.py` (911 lines, NEW) | | |
+| **Location** | `operator1/hedge_fund/advanced_methods.py` (1,403 lines, NEW) | | |
 | **Profile** | Stored in `profile["hedge_fund"]["advanced_methods"]` | Same | OK |
 
 ### L2. Cross-Pipeline Insight Fusion -- `hedge_fund/fusion.py`
@@ -886,7 +985,7 @@ Three modules that replace fixed constants across the pipeline with data-derived
 |---|----------|--------|--------|
 | **Input** | HF results, multi-frequency results, signal IC, filing calendar, survival controller | Same | OK |
 | **Output** | 8-method fused insights combining HF metrics with pipeline temporal/multi-freq results | Same | OK |
-| **Location** | `operator1/hedge_fund/fusion.py` (652 lines, NEW) | | |
+| **Location** | `operator1/hedge_fund/fusion.py` (818 lines, NEW) | | |
 | **Operation** | Fuses: (1) signal quality from IC, (2) filing frequency alignment, (3) survival regime context, (4) multi-frequency trend consistency, (5) cross-method convergence scoring, (6) regime-conditional HF weighting, (7) temporal decay adjustment, (8) confidence calibration | Same | OK |
 
 ---
@@ -963,3 +1062,304 @@ Three modules that replace fixed constants across the pipeline with data-derived
 | S46 | forecasting.py / monte_carlo.py / ohlc_predictor.py / financial_health.py | 4 cascading backtest bugs: (1) MC drawdown NaN from burn-out contamination, (2) OHLC year-end $78.89 crash, (3) FH=28.97 for Apple, (4) survival non-monotonic 1d=0%/21d=99.8% | **FIXED (2026-05-09)** -- (1) `get_regime_distributions()` filters to return-scale values only (`|v|<1.0`), MC rejects burn-out distributions with `|mean|>1.0` or `std>1.0`. (2) Noise growth changed from linear `0.02*day` to `sqrt(day)/12`, survival_mult clamped to [1.0,1.5]. (3) Sector-aware FH baseline floors for technology/financial/comms sectors, gated by gross margin + positive FCF. (4) `SECTOR_SURVIVAL_OVERRIDES` dict + `get_sector_aware_thresholds()` propagate sector thresholds to MC (technology: current_ratio<0.7 instead of <1.0). |
 | S47 | stage5_forward.py / main.py | Sector-aware survival thresholds from `survival_mode.py` not propagated to MC simulation or FH scoring | **FIXED (2026-05-09)** -- MC `run_monte_carlo()` now receives sector via `get_sector_aware_thresholds()`. `compute_financial_health()` now accepts `sector` parameter for baseline floor adjustments. |
 | S48 | various | Deep scan fixes (2026-05-03 to 2026-05-06): forward pass KeyError 0, CopulaResult attribute mismatches, 4 broken models for pickle serialization, conformal residuals attribute name, 9 missing profile defaults, balance field gaps, dead code removal, NameError bugs, SEC EDGAR rate limiting | **FIXED** -- 30+ individual bug fixes across 15+ files from 4 deep scan passes. |
+
+---
+
+# External research: how comparable projects obtain and organise this data
+
+Researched 2026-12-07 from primary sources (library source, official docs), to
+answer "is there a pattern, feature, algorithm or whole arrangement worth
+copying". Four findings, ordered by how much they change what we do.
+
+## F1 (actionable, highest value): our as-of join ignores knowledge time
+
+The bitemporal pattern — every fact carries **event time** (the fiscal period)
+and **knowledge time** (when it became knowable) — is standard practice for
+point-in-time financial data. The invariant: *a query as-of K sees exactly the
+rows whose knowledge time ≤ K*. Restatements and late filings then become visible
+history rather than silent rewrites.
+
+**We already hold both timestamps and use only one.** Measured:
+
+- `us_edgar.get_income_statement` returns `filing_date` ("the SEC acceptance
+  date") alongside `report_date` — verified in the client's own docstring and
+  code.
+- `canonical_translator` preserves both columns and even sorts by
+  `filing_date` DESC to pick the latest filing per period.
+- But `cache_builder._asof_merge_statement` joins on **`report_date` only**:
+
+      pd.merge_asof(..., left_on="date", right_on="_report_date",
+                    direction="backward")
+
+So for each day t we attach the latest row whose *period* ended before t, not the
+latest row a person *could have read* before t. A 10-K covering FY2023 filed in
+February 2024 is attached from 2023-12-31, handing the model about two months of
+future knowledge. That is textbook look-ahead bias — the exact failure the
+bitemporal pattern exists to prevent — and it is in the feature-building path
+every downstream model consumes.
+
+Not yet quantified in days: the live client needs network, and the frozen AAPL
+fixtures are absent (`tests/fixtures/` holds only `expected_ranges.yml`, so golden
+data was never generated). Quantifying it is the first step of any fix, and needs
+either network or generated fixtures.
+
+**STATUS: FIXED (2026-12-07).** And the fix had already been written once —
+this is a *recovered* defect, not a new one.
+
+Diffing the local `cache_builder.py` against the copy shipped to Kaggle in the
+archived bundle (`cache/kaggle/AbduK5_operator1-ca-sedar-aapl/.../cache_builder.py`)
+showed the shipped file already contained the PIT alignment, in a later revision
+than local. It had been implemented, shipped, and then lost when the local tree
+diverged. Recovered from the archive and re-applied.
+
+What was recovered:
+
+- the merge key becomes `_public_date` = `filing_date` when usable, else
+  `report_date`;
+- the `report_date` fallback logs "This is NOT strict point-in-time -- expect
+  look-ahead bias", so an unsafe run announces itself;
+- `_validate_no_lookahead` takes `date_col` and checks `_merge_date`;
+- `keep_cols` excludes every raw date column, so `report_date`/`filing_date`
+  cannot leak into the daily frame behind the merge key.
+
+Verified: a statement covering FY2023 and filed 2024-02-15 now attaches from
+**2024-02-15** instead of 2024-01-01. The 45-day leak is gone. The fallback path
+still attaches from the period end and warns.
+
+Three tests pin it (`TestPointInTimeAlignment` in `tests/test_phase3_features.py`),
+including one asserting no raw date column survives into the daily frame.
+
+**Follow-up (2026-12): the recovered fix is now the only implementation.**
+Recovering it fixed *one* of six copies of the merge. The full consolidation,
+the removal of every mode switch, and the end-to-end proof are in section A2
+above. The short version:
+
+- `operator1/steps/pit_merge.py` is the single merge; six call sites delegate
+  (`main.py` target + linked entities, `backtest_runner.py` target + linked
+  entities, `cache_builder._asof_merge_statement`, and the frequency resampler).
+- `--pit-mode`, `interpolate` and `strict_pit` are gone. There is one policy.
+- `run.py` used to hardcode `report_date` and always forward it, silently
+  overriding the safe default on every interactive run. It no longer has a mode.
+- Verified again end-to-end: FY2023 filed 2024-02-15 attaches from **2024-02-15**
+  with `pit_safe=True` and **0** pre-filing values.
+
+### Entry-point audit (found while consolidating)
+
+The default is not the only place a leak can enter. `run.py` resolved a
+`pit_mode` and placed `--pit-mode <value>` in the argv it built for `main.py`,
+unconditionally. Because it defaulted that value to `report_date`, the
+interactive launcher overrode `main.py`'s own (safe) default on every run -- the
+leak came back through the front door while `main.py` looked correct. Both
+defaults are now removed rather than aligned, so there is nothing to override.
+
+Also noted, and deliberately NOT changed:
+
+- The pre-existing `test_lookahead_raises` validated `report_date` — the wrong
+  invariant. It asserted that the merge was self-consistent, which `merge_asof`
+  guarantees by construction, so it could never fire. The new tests check the
+  public-date boundary instead.
+
+### Two further look-ahead mechanisms, found while verifying (F1b, F1c)
+
+Fixing the merge alone did **not** make the pipeline PIT-safe. Two more existed
+downstream. **Both are now fixed** (2026-12); the diagnosis is kept because it
+explains why the merge must not interpolate.
+
+**F1b — flow smoothing writes pre-filing days.** *(FIXED 2026-12)*
+`frequency_interpolator._distribute_flow` spreads a period total evenly across
+that period's business days:
+
+    period_mask = (daily_index >= period_start) & (daily_index <= period_end)
+
+So a Q1 total reported in May is written onto every January–March day — all of
+which precede the May filing. This is *documented intent* ("Total assets don't
+jump on filing day -- they change gradually"), so it is a modelling choice rather
+than an oversight, but the choice as implemented assumes knowledge of a period
+before it was reported.
+
+**Decision: gate it, do not accept it.** Measured on a two-filing fixture, the
+interpolator produced values on **89 of 89** days before the first filing, and a
+later filing changed an earlier day's value (513.19 knowing the June filing vs
+500.00 knowing only the March one). A figure that moves when new data arrives is
+not a point-in-time figure, so the daily merge no longer interpolates at all --
+`merge_statement()` holds each value from its public date. The W/M resampler,
+which legitimately needs a smooth series, still interpolates but clamps the
+result with `clamp_pre_public()` (41 pre-filing rows measured and removed).
+
+**F1c — `.bfill()` backfills from the future.** *(FIXED 2026-12)*
+
+Ten call sites in `operator1/estimation/` (and two in `frequency_interpolator`)
+used `ffill().bfill()`. `bfill` copies a later observation backwards, so an early
+gap gets a value that did not exist yet.
+
+**Measured, not assumed.** The three layouts behave differently:
+
+| layout | `ffill().bfill()` | `ffill_bfill_within()` |
+|---|---|---|
+| leading gap | fills rows before the first real value — **leak** | leaves them NaN |
+| mid-frame gap | fills from the next value | same |
+| trailing gap | unaffected (ffill covers it) | same |
+
+On the real archived cache (`cache/kaggle/.../M_cache.parquet`, 24 monthly rows
+x 342 columns) **27 columns have a leading gap**, and some are severe:
+`benchmark_return_1d` and `sector_leader_SMH` are first valid on the *last*
+row, `momentum_12_1` a year in, `sma_200`/`macd_signal` a month in. So the leak
+was real wherever those columns reached a `bfill`.
+
+`operator1/estimation/fill_safe.py` now provides `ffill_bfill_within()` and
+`ffill_bfill_frame()`, which forward-fill, then backward-fill *only at or after*
+each column's first real observation. Every case except the leaking one returns
+byte-identical output, so this is not a behaviour change for correct data.
+All ten estimation sites were converted; a guard test fails if a new
+`.ffill().bfill()` appears in `operator1/estimation/`.
+
+`frequency_interpolator`'s two sites are exempt: they are no longer reachable
+from the daily merge, and the W/M resampler clamps their output with
+`clamp_pre_public()` (verified end-to-end: 0 pre-filing rows).
+
+Neither is outstanding: F1b was resolved by removing interpolation from the
+daily merge, and F1c by auditing all ten sites against a measured criterion
+(leading gap) and replacing the fill with one that cannot reach backwards.
+
+## F2 (pattern worth adopting): EdgarTools' synonym groups
+
+`edgar/standardization/synonym_groups.py` (verified from source, we already ship
+`edgartools==5.19.1`) solves the same problem as our `canonical_translator.py`,
+with a cleaner shape:
+
+- `SynonymGroup(name, synonyms, description, namespace, category, basis)` — one
+  object per canonical concept, `_synonym_set` giving **O(1) membership**.
+- `identify_concept(tag) -> ConceptInfo` — reverse lookup from a raw XBRL tag to
+  its canonical name, plus which group and how it matched.
+- **Multi-group membership on purpose**: `DepreciationAndAmortization` resolves
+  in both income-statement and cash-flow contexts. Our flat dict cannot express
+  that.
+- **`basis: 'net' | 'gross'`** as first-class metadata. Their documented trap is
+  precisely our `InterestPaid` work: `interest_paid` is net of capitalised
+  interest, `interest_paid_gross` includes it, and *neither falls back to the
+  other*. They keep the two groups separate and tag the basis so a caller cannot
+  silently mix them.
+- Priorities are justified in comments with real filings (Duke, BHP, TD, Oracle),
+  including why an IFRS parent-attributable measure is ordered before the total.
+  That is the kind of evidence our own mapping comments mostly lack.
+- Scope stated explicitly: tag identity only, not calculated concepts, period
+  selection or aggregation.
+
+Worth copying: the `basis` field, multi-group membership, and the reverse index.
+Not worth copying: replacing our translator wholesale — ours also handles
+profile/ISIN/exchange/currency and non-US taxonomies.
+
+## F3 (architecture worth borrowing selectively): OpenBB's standardization
+
+OpenBB normalises 25+ providers behind one contract, which is the closest
+analogue to our 57 clients:
+
+- Two Pydantic models per dataset: `QueryParams` (inputs) and `Data` (one output
+  row). "Standard" fields are those declared in the shared base model;
+  provider-specific fields are added in the subclass — the boundary is
+  **structural, not documented**.
+- `__alias_dict__` maps source names to model names (direction differs between
+  Data and QueryParams).
+- Normalisation rules worth stealing verbatim: **percent as 0.01 not 1**;
+  **missing is `None`, never NaN/""/placeholder**; camelCase→snake_case accepted
+  without mapping.
+- Provider-specific parameters arrive via `**kwargs`, still validated.
+
+We already do parts of this (`_normalize_numeric`, the canonical field map). The
+transferable discipline is the explicit "standard vs provider-specific"
+distinction and the missing-value rule. Adopting Pydantic for 57 clients is a
+large change and should wait for a driver.
+
+## F4 (storage guidance): two-tier split, documented
+
+The PIT guidance is that fundamentals live happily in Postgres at this scale while
+**the tick layer stays in Parquet** — which is what we already do (Parquet cache,
+`cache/*.json`). Worth recording as a decision rather than an accident.
+
+Also relevant: corporate actions should be stored as knowledge-timed facts and
+adjustments applied *at query time*, because pre-adjusted storage is "a rolling
+rewrite of the past". We store adjusted series from the providers and do not
+maintain a corporate-actions table — a known simplification, not currently a
+bug, but it means split history cannot be reconstructed as-of.
+
+## Ranked recommendation
+
+1. **Fix F1** — join on knowledge time. It is a genuine correctness bug in the
+   feature path, the columns already exist, and the change is one function.
+2. **Adopt F2's `basis` and multi-group membership** in the canonical translator,
+   with the reverse index, so `InterestPaid`-class ambiguities are structurally
+   impossible rather than fixed one at a time.
+3. **Record F3/F4 as decisions** (standard-vs-provider boundary, None-not-NaN,
+   Parquet/Postgres split) without a rewrite.
+
+## F5 (to fix): report dates are strings, not calendar-validated dates
+
+Requirement stated by the user, recorded here so it is not lost among the
+smaller items: if report timing is a *standard*, then it should not be stored as
+free text. It should be a **collapsible list of every possible time** — a start
+date and an end date — and that list should be **live**, updating from a
+calendar, with the two lists never conflicting with one another.
+
+### What exists today
+
+Dates enter as strings and are only converted at the last moment:
+
+- `canonical_translator.translate_financials` runs `pd.to_datetime(...,
+  errors="coerce")` over `filing_date`, `report_date`, `period_start`. Anything
+  unparseable becomes `NaT` and is silently dropped later — no diagnosis of
+  *why* a date failed.
+- Two markets need bespoke parsers (`_normalize_roc_date` for Taiwan ROC years,
+  `_normalize_japanese_era_date` for Japanese eras), so "a date" already means
+  two different things depending on the market. Adding markets means adding
+  parsers; there is no general model.
+- Dates are plain columns on the statement frame. There is no object that knows
+  a period's start *and* end as one unit, so `report_date` (a period end) and
+  `period_start` are correlated only by convention and can drift apart.
+- Nothing validates a date against the market's actual trading calendar.
+
+### What already exists and should be built on
+
+`config/frequency_separator.yml` already holds a `fiscal_calendars` block for
+**21 markets**, each with:
+
+    exchange: XNYS
+    common_fy_ends: [12-31, 09-30, 06-30, 03-31]
+    default_freq: quarterly
+    freq_prior: {quarterly: 0.8, semiannual: 0.05, annual: 0.15}
+    typical_filing_lag_days: 40
+
+That is the calendar and the lag prior in one place. It is currently consumed
+only by `frequency_separator`, never by date parsing or the as-of join.
+
+### The design to implement
+
+1. **A period is a range, not a column pair.** Model `ReportingPeriod` with
+   `start` and `end` as a single value object, so a period cannot exist with
+   half its bounds missing or with `end < start`.
+2. **Both bounds are calendar-aware.** They resolve against the market's
+   `exchange` calendar: a `common_fy_end` of `12-31` on a weekend resolves to the
+   last trading day, not a fixed string.
+3. **Live, derived from config.** The list of possible periods is generated from
+   `fiscal_calendars` (frequency prior + FY ends) rather than hand-maintained, so
+   adding a market's calendar immediately yields its periods. Same spirit as
+   `freq_constants.steps_per_year`, which already replaced hardcoded 252.
+4. **The two lists must not conflict.** The *event-time* list (periods) and the
+   *knowledge-time* list (filings, each with `typical_filing_lag_days` as a
+   prior) are related but never merged: a period can exist with no filing yet,
+   and several filings can restate one period. Enforce the separation in the
+   type, not by convention — this is the same distinction F1 depends on, so
+   getting it structural here is what makes F1's fix safe.
+5. **Reject, do not coerce.** An unparseable or out-of-calendar date must raise
+   with the market and the raw value, rather than becoming `NaT` and vanishing.
+
+### Why it is worth doing rather than patching
+
+F1 (join on knowledge time) is only as sound as the dates it joins on. Today a
+bad date turns into `NaT` and the row is dropped without trace, and a period end
+is trusted as a literal string. Fixing the join while dates remain
+unvalidated strings would move the bug rather than remove it.
+
+### Status
+
+Not started. F1 depends on parts of this (a trustworthy knowledge-time value),
+so the two should be planned together.

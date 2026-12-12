@@ -41,20 +41,20 @@
 import wbgapi as wb
 
 # Fetch GDP for a country, most recent 5 years
-wb.data.DataFrame('NY.GDP.PCAP.CD', 'USA', mrv=5)
+wb.data.DataFrame("NY.GDP.PCAP.CD", "USA", mrv=5)
 
 # Fetch multiple indicators for multiple countries
 wb.data.DataFrame(
-    ['NY.GDP.PCAP.CD', 'SP.POP.TOTL'],
-    'CAN',
+    ["NY.GDP.PCAP.CD", "SP.POP.TOTL"],
+    "CAN",
     mrv=5,
 )
 
 # Fetch for specific years
-wb.data.DataFrame('SP.POP.TOTL', wb.region.members('AFR'), range(2010, 2020, 2))
+wb.data.DataFrame("SP.POP.TOTL", wb.region.members("AFR"), range(2010, 2020, 2))
 
 # Fetch as row iterator (dict objects)
-for row in wb.data.fetch('SP.POP.TOTL', 'USA'):
+for row in wb.data.fetch("SP.POP.TOTL", "USA"):
     print(row)
 ```
 
@@ -111,7 +111,7 @@ for row in wb.data.fetch('SP.POP.TOTL', 'USA'):
 # Values: indicator values (float)
 
 # Example:
-df = wb.data.DataFrame('NY.GDP.MKTP.CD', ['USA', 'GBR', 'JPN'], mrv=5)
+df = wb.data.DataFrame("NY.GDP.MKTP.CD", ["USA", "GBR", "JPN"], mrv=5)
 #           YR2021          YR2022          YR2023          YR2024          YR2025
 # USA  23315080560000  25462700000000  27360935000000  ...
 # GBR  3131225973700   3070668348000   3332059267350   ...
@@ -122,7 +122,7 @@ df = wb.data.DataFrame('NY.GDP.MKTP.CD', ['USA', 'GBR', 'JPN'], mrv=5)
 ```python
 # wbgapi raises exceptions for invalid indicators or countries
 try:
-    df = wb.data.DataFrame('INVALID_ID', 'USA', mrv=5)
+    df = wb.data.DataFrame("INVALID_ID", "USA", mrv=5)
 except Exception as e:
     # Typically raises requests-related errors or empty results
     print(f"Error: {e}")

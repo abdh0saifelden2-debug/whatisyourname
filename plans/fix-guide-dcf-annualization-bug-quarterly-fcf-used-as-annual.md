@@ -106,5 +106,5 @@ After fix, re-run stage 7.5.1 and verify:
 ```python
 dcf = profile["hedge_fund"]["dcf"]
 assert dcf["intrinsic_p50"] > 80  # should be ~$130, not $32
-assert dcf["upside_pct"] > -60    # should be ~-48%, not -87%
+assert dcf["upside_pct"] > -60  # should be ~-48%, not -87%
 ```

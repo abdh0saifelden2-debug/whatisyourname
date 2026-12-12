@@ -20,16 +20,16 @@ Coverage: ~200+ listed companies, $0.4T market cap.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-from operator1.http_utils import cached_get, HTTPError
+from operator1.http_utils import cached_get
 
 logger = logging.getLogger(__name__)
 
@@ -111,9 +111,8 @@ def _resolve_adr_ticker(identifier: str) -> str:
 
     # Substring match
     for local, adr in _CHILE_ADR_MAP.items():
-        if local in key or key in local:
-            if adr.isalpha() and len(adr) <= 5:
-                return adr
+        if (local in key or key in local) and adr.isalpha() and len(adr) <= 5:
+            return adr
 
     return ""
 
@@ -240,7 +239,13 @@ class CLCmfClient:
                 params={"tipo": "SA", "formato": "json"},
                 headers=self._headers,
             )
-            items = data if isinstance(data, list) else data.get("data", []) if isinstance(data, dict) else []
+            items = (
+                data
+                if isinstance(data, list)
+                else data.get("data", [])
+                if isinstance(data, dict)
+                else []
+            )
         except Exception:
             pass
 
@@ -252,20 +257,28 @@ class CLCmfClient:
                     params={"tipo": "SA", "formato": "json"},
                     headers=self._headers,
                 )
-                items = data if isinstance(data, list) else data.get("data", []) if isinstance(data, dict) else []
+                items = (
+                    data
+                    if isinstance(data, list)
+                    else data.get("data", [])
+                    if isinstance(data, dict)
+                    else []
+                )
             except Exception:
                 logger.debug("CMF Chile: both new and old company endpoints failed")
 
         companies = []
-        for item in items:
-            companies.append({
+        companies.extend(
+            {
                 "ticker": item.get("rut", "") or item.get("nemo", ""),
                 "name": item.get("razonSocial", "") or item.get("nombre", ""),
                 "rut": item.get("rut", ""),
                 "country": "CL",
                 "exchange": "Santiago",
                 "market_id": self.market_id,
-            })
+            }
+            for item in items
+        )
 
         if query:
             q = query.lower()
@@ -280,21 +293,24 @@ class CLCmfClient:
         # Fallback: try yfinance with Santiago exchange suffix
         try:
             import yfinance as yf
+
             for suffix in ["-B.SN", "-A.SN", ".SN", ""]:
                 ticker = f"{name.upper()}{suffix}"
                 t = yf.Ticker(ticker)
                 info = t.info or {}
                 yf_name = info.get("longName") or info.get("shortName")
                 if yf_name and info.get("country", "").lower() in ("chile", ""):
-                    results.append({
-                        "ticker": ticker,
-                        "name": yf_name,
-                        "rut": "",
-                        "country": info.get("country", "CL"),
-                        "exchange": info.get("exchange", "Santiago"),
-                        "sector": info.get("sector", ""),
-                        "market_id": self.market_id,
-                    })
+                    results.append(
+                        {
+                            "ticker": ticker,
+                            "name": yf_name,
+                            "rut": "",
+                            "country": info.get("country", "CL"),
+                            "exchange": info.get("exchange", "Santiago"),
+                            "sector": info.get("sector", ""),
+                            "market_id": self.market_id,
+                        }
+                    )
                     break
         except Exception as exc:
             logger.debug("yfinance fallback failed for CL search: %s", exc)
@@ -325,6 +341,7 @@ class CLCmfClient:
         }
 
         from operator1.clients.canonical_translator import translate_profile
+
         profile = translate_profile(raw_profile, self.market_id)
         self._write_cache(identifier, "profile.json", profile)
         return profile
@@ -376,7 +393,10 @@ class CLCmfClient:
             for period in ["Q4", "Q2"]:
                 try:
                     fecu_data = None
-                    for base_url in [f"{_CMF_OPENDATA}/fecu", f"{_CMF_BASE}/portal/estadisticas/fecu"]:
+                    for base_url in [
+                        f"{_CMF_OPENDATA}/fecu",
+                        f"{_CMF_BASE}/portal/estadisticas/fecu",
+                    ]:
                         try:
                             fecu_data = cached_get(
                                 base_url,
@@ -394,8 +414,15 @@ class CLCmfClient:
                             continue
                     data = fecu_data
 
-                    items = data if isinstance(data, list) else data.get("data", []) if isinstance(data, dict) else []
+                    items = (
+                        data
+                        if isinstance(data, list)
+                        else data.get("data", [])
+                        if isinstance(data, dict)
+                        else []
+                    )
                     from operator1.clients.canonical_translator import _CMF_MAP
+
                     for item in items:
                         label = item.get("cuenta", "") or item.get("concepto", "")
                         canonical = _CMF_MAP.get(label)
@@ -406,13 +433,15 @@ class CLCmfClient:
                             continue
                         try:
                             month = "12" if period == "Q4" else "06"
-                            rows.append({
-                                "concept": canonical,
-                                "value": float(str(value).replace(".", "").replace(",", ".")),
-                                "filing_date": f"{year}-{month}-31",
-                                "report_date": f"{year}-{month}-31",
-                                "period_type": "annual" if period == "Q4" else "semi-annual",
-                            })
+                            rows.append(
+                                {
+                                    "concept": canonical,
+                                    "value": float(str(value).replace(".", "").replace(",", ".")),
+                                    "filing_date": f"{year}-{month}-31",
+                                    "report_date": f"{year}-{month}-31",
+                                    "period_type": "annual" if period == "Q4" else "semi-annual",
+                                }
+                            )
                         except (ValueError, TypeError):
                             continue
                 except Exception:
@@ -427,6 +456,7 @@ class CLCmfClient:
                 df[col] = pd.to_datetime(df[col], errors="coerce")
 
         from operator1.clients.canonical_translator import translate_financials
+
         return translate_financials(df, self.market_id, statement_type)
 
     def _try_us_adr(self, identifier: str, statement_type: str) -> pd.DataFrame:
@@ -463,11 +493,13 @@ class CLCmfClient:
 
         logger.info(
             "CL CMF: using US ADR fallback for '%s' -> SEC EDGAR '%s'",
-            identifier, adr_ticker,
+            identifier,
+            adr_ticker,
         )
 
         try:
             from operator1.clients.us_edgar import USEdgarClient
+
             edgar = USEdgarClient()
 
             if statement_type == "income":
@@ -482,16 +514,18 @@ class CLCmfClient:
             if df is not None and not df.empty:
                 logger.info(
                     "CL CMF ADR fallback: %s -> %s %s: %d rows from SEC EDGAR",
-                    identifier, adr_ticker, statement_type, len(df),
+                    identifier,
+                    adr_ticker,
+                    statement_type,
+                    len(df),
                 )
                 # Cache the result under the Chilean identifier
-                try:
+                with contextlib.suppress(Exception):
                     self._write_cache(
-                        identifier, cache_key,
+                        identifier,
+                        cache_key,
                         df.to_dict(orient="records"),
                     )
-                except Exception:
-                    pass
                 return df
 
         except ImportError:
@@ -499,7 +533,9 @@ class CLCmfClient:
         except Exception as exc:
             logger.warning(
                 "CL CMF ADR fallback failed for %s -> %s: %s",
-                identifier, adr_ticker, exc,
+                identifier,
+                adr_ticker,
+                exc,
             )
 
         return pd.DataFrame()
@@ -517,6 +553,7 @@ class CLCmfClient:
 
         try:
             import yfinance as yf
+
             t = yf.Ticker(adr_ticker)
 
             if statement_type == "income":
@@ -544,15 +581,18 @@ class CLCmfClient:
                         continue
                     # Map yfinance label to canonical name
                     canonical = _yf_label_to_canonical(
-                        str(row_label), statement_type,
+                        str(row_label),
+                        statement_type,
                     )
                     if canonical:
-                        records.append({
-                            "canonical_name": canonical,
-                            "value": float(value),
-                            "report_date": report_date,
-                            "filing_date": "",  # yfinance has no filing dates
-                        })
+                        records.append(
+                            {
+                                "canonical_name": canonical,
+                                "value": float(value),
+                                "report_date": report_date,
+                                "filing_date": "",  # yfinance has no filing dates
+                            }
+                        )
 
             if not records:
                 return pd.DataFrame()
@@ -562,7 +602,10 @@ class CLCmfClient:
 
             logger.info(
                 "CL CMF yfinance ADR: %s -> %s %s: %d records across %d periods",
-                identifier, adr_ticker, statement_type, len(df),
+                identifier,
+                adr_ticker,
+                statement_type,
+                len(df),
                 df["report_date"].nunique(),
             )
             return df
@@ -604,28 +647,33 @@ class CLCmfClient:
         if adr_ticker and adr_ticker != identifier:
             try:
                 from operator1.clients.us_edgar import USEdgarClient
-                edgar = USEdgarClient(
-                    user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)"
-                )
+
+                edgar = USEdgarClient(user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)")
                 holders = edgar.get_holders(adr_ticker)
                 if holders:
                     for h in holders:
                         h["source"] = f"sec_edgar_adr ({adr_ticker})"
                     logger.info(
                         "CL holders for %s: %d from SEC EDGAR via ADR %s",
-                        identifier, len(holders), adr_ticker,
+                        identifier,
+                        len(holders),
+                        adr_ticker,
                     )
             except Exception as exc:
-                logger.debug("SEC EDGAR ADR holder lookup failed for %s -> %s: %s",
-                             identifier, adr_ticker, exc)
-
+                logger.debug(
+                    "SEC EDGAR ADR holder lookup failed for %s -> %s: %s",
+                    identifier,
+                    adr_ticker,
+                    exc,
+                )
 
         # --- MarketScreener fallback (global institutional shareholder data) ---
         if not holders:
             try:
                 from operator1.clients.marketscreener import fetch_shareholders
+
                 company_name = ""
-                if hasattr(self, '_read_cache'):
+                if hasattr(self, "_read_cache"):
                     profile = self._read_cache(identifier, "profile.json")
                     if profile:
                         company_name = profile.get("name", "")
@@ -636,7 +684,9 @@ class CLCmfClient:
                     holders.extend(ms_holders)
                     logger.info(
                         "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id, identifier, len(ms_holders),
+                        self.market_id,
+                        identifier,
+                        len(ms_holders),
                     )
             except Exception as exc:
                 logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
@@ -653,9 +703,8 @@ class CLCmfClient:
         if adr_ticker and adr_ticker != identifier:
             try:
                 from operator1.clients.us_edgar import USEdgarClient
-                edgar = USEdgarClient(
-                    user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)"
-                )
+
+                edgar = USEdgarClient(user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)")
                 df = edgar.get_holder_history(adr_ticker, years=years)
                 if df is not None and not df.empty:
                     return df
@@ -668,12 +717,17 @@ class CLCmfClient:
             return pd.DataFrame()
 
         from datetime import datetime
-        return pd.DataFrame([{
-            "date_reported": datetime.now().strftime("%Y-%m-%d"),
-            "inst_ownership_pct": 0.0,
-            "inst_top5_concentration": 0.0,
-            "inst_holder_count": len(holders),
-        }])
+
+        return pd.DataFrame(
+            [
+                {
+                    "date_reported": datetime.now().strftime("%Y-%m-%d"),
+                    "inst_ownership_pct": 0.0,
+                    "inst_top5_concentration": 0.0,
+                    "inst_holder_count": len(holders),
+                }
+            ]
+        )
 
     def extract_segment_data(self, identifier: str) -> dict[str, Any]:
         """Extract product segment data for Chilean companies via US ADR.
@@ -687,32 +741,41 @@ class CLCmfClient:
         (SQM, LATAM, Santander Chile, BCH, CCU, Enel Chile, Cencosud).
         """
         empty: dict[str, Any] = {
-            "n_segments": 0, "segments": {}, "descriptions": {},
-            "has_revenue": False, "has_descriptions": False,
+            "n_segments": 0,
+            "segments": {},
+            "descriptions": {},
+            "has_revenue": False,
+            "has_descriptions": False,
         }
 
         adr_ticker = _resolve_adr_ticker(identifier)
         if not adr_ticker:
             logger.debug(
-                "CL segment: no US ADR found for '%s'", identifier,
+                "CL segment: no US ADR found for '%s'",
+                identifier,
             )
             return empty
 
         try:
             from operator1.clients.us_edgar import USEdgarClient
+
             edgar = USEdgarClient()
             result = edgar.extract_segment_data(adr_ticker)
             if result and result.get("n_segments", 0) >= 2:
                 result["source"] = f"sec_edgar_adr ({adr_ticker})"
                 logger.info(
                     "CL segment extraction via ADR for %s -> %s: %d segments",
-                    identifier, adr_ticker, result["n_segments"],
+                    identifier,
+                    adr_ticker,
+                    result["n_segments"],
                 )
                 return result
         except Exception as exc:
             logger.debug(
                 "CL SEC EDGAR ADR segment extraction failed for %s (%s): %s",
-                identifier, adr_ticker, exc,
+                identifier,
+                adr_ticker,
+                exc,
             )
 
         return empty
@@ -727,9 +790,8 @@ class CLCmfClient:
         if adr_ticker and adr_ticker != identifier:
             try:
                 from operator1.clients.us_edgar import USEdgarClient
-                edgar = USEdgarClient(
-                    user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)"
-                )
+
+                edgar = USEdgarClient(user_agent="Operator1/1.0 (https://github.com/Abdu2024/OP-1)")
                 txns = edgar.get_insider_transactions(adr_ticker)
                 if txns:
                     for t in txns:

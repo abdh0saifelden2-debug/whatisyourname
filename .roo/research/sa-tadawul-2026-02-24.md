@@ -72,10 +72,11 @@ No key required. Tadawul provides limited free data.
 ```python
 # VERBATIM from yfinance source -- fetch Saudi Arabia OHLCV
 import yfinance as yf
+
 df = yf.download(
-    "2222.SR",     # Saudi Arabia ticker with ".SR" suffix
+    "2222.SR",  # Saudi Arabia ticker with ".SR" suffix
     period="5y",
-    auto_adjust=False,      # raw/unadjusted OHLCV (PIT-safe)
+    auto_adjust=False,  # raw/unadjusted OHLCV (PIT-safe)
     progress=False,
 )
 # Returns: DataFrame(Open, High, Low, Close, Adj Close, Volume)
@@ -93,10 +94,11 @@ df = yf.download(
 ```python
 # VERBATIM from wbgapi source -- fetch Saudi Arabia macro indicators
 import wbgapi as wb
+
 df = wb.data.DataFrame(
     ["NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG", "SL.UEM.TOTL.ZS"],
-    economy="SAU",    # Saudi Arabia World Bank code
-    mrv=10,                 # most recent 10 years
+    economy="SAU",  # Saudi Arabia World Bank code
+    mrv=10,  # most recent 10 years
     numericTimeKeys=True,
 )
 # Returns: DataFrame with GDP growth, inflation, unemployment

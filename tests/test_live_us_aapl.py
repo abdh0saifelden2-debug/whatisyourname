@@ -57,6 +57,7 @@ class TestUSFullPipeline(unittest.TestCase):
     def test_01_micro_edgar_profile(self):
         try:
             from operator1.clients.us_edgar import USEdgarClient
+
             client = USEdgarClient(user_agent=f"Operator1/1.0 ({EDGAR_EMAIL})")
             profile = client.get_profile(TICKER)
             self.assertIsInstance(profile, dict)
@@ -68,6 +69,7 @@ class TestUSFullPipeline(unittest.TestCase):
     def test_02_micro_edgar_financials(self):
         try:
             from operator1.clients.us_edgar import USEdgarClient
+
             client = USEdgarClient(user_agent=f"Operator1/1.0 ({EDGAR_EMAIL})")
             income = client.get_income_statement(TICKER)
             balance = client.get_balance_sheet(TICKER)
@@ -100,6 +102,7 @@ class TestUSFullPipeline(unittest.TestCase):
     def test_05_build_cache(self):
         try:
             from operator1.clients.us_edgar import USEdgarClient
+
             pit_client = USEdgarClient(user_agent=f"Operator1/1.0 ({EDGAR_EMAIL})")
             cache = build_real_cache(
                 ticker=TICKER,
@@ -107,7 +110,7 @@ class TestUSFullPipeline(unittest.TestCase):
                 country_iso2=COUNTRY,
                 pit_client=pit_client,
             )
-        except Exception as exc:
+        except Exception:
             # Fallback to minimal cache if real builder fails
             cache = build_minimal_cache(
                 self.__class__._ohlcv,
@@ -154,7 +157,9 @@ class TestUSFullPipeline(unittest.TestCase):
         if forecast is None:
             self.skipTest("No forecast available")
         result = run_aggregation_safe(
-            cache, forecast, self.__class__._mc,
+            cache,
+            forecast,
+            self.__class__._mc,
             cache_dir=self.__class__._cache_dir,
         )
         self.assertIsNotNone(result)
@@ -165,9 +170,9 @@ class TestUSFullPipeline(unittest.TestCase):
     def test_10_end_to_end_summary(self):
         result = self.__class__._result
         cache = self.__class__._cache
-        print(f"\n{'='*60}")
-        print(f"US AAPL Pipeline Summary")
-        print(f"{'='*60}")
+        print(f"\n{'=' * 60}")
+        print("US AAPL Pipeline Summary")
+        print(f"{'=' * 60}")
         print(f"Cache rows: {len(cache)}")
         print(f"OHLCV rows: {len(self.__class__._ohlcv)}")
         print(f"Macro indicators: {len(self.__class__._macro)}")
@@ -177,7 +182,7 @@ class TestUSFullPipeline(unittest.TestCase):
             print(f"Fitted: {result.fitted}")
             print(f"Error: {result.error}")
             print(f"Regime: {result.current_regime}")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
         # This test always passes -- it's a summary
         self.assertTrue(True)
 

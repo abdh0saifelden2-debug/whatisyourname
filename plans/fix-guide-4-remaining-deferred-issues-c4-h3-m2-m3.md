@@ -55,6 +55,7 @@ For **Sobol**, the issue is similar -- it needs a predict function. Add a lightw
 if not _predict_fns and state.cache is not None:
     try:
         from sklearn.ensemble import GradientBoostingRegressor
+
         _target = state.cache.get("return_1d")
         if _target is not None and _target.notna().sum() >= 50:
             _features = state.cache.select_dtypes(include=["number"]).dropna(axis=1, how="all")

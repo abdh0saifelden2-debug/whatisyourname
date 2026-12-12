@@ -10,6 +10,7 @@ Sub-stages:
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -24,33 +25,42 @@ def run_7_1_uss(state: PipelineState) -> None:
     logger.info("Sub-stage 7.1: USS integration")
     cache = state.cache
 
-    if state.survival_controller is None or not getattr(state.survival_controller, "is_survival", False):
+    if state.survival_controller is None or not getattr(
+        state.survival_controller, "is_survival", False
+    ):
         # Check early warning even if not in survival
-        if state.survival_controller is not None and hasattr(state.survival_controller, "is_approaching_survival"):
-            if state.survival_controller.is_approaching_survival():
-                logger.warning(
-                    "USS early warning: score=%.2f -- approaching survival triggers",
-                    state.survival_controller.get_early_warning_latest(),
-                )
+        if (
+            state.survival_controller is not None
+            and hasattr(state.survival_controller, "is_approaching_survival")
+        ) and (state.survival_controller.is_approaching_survival()):
+            logger.warning(
+                "USS early warning: score=%.2f -- approaching survival triggers",
+                state.survival_controller.get_early_warning_latest(),
+            )
         return
 
     # Forecast bounding
     if state.forecast_result is not None:
         try:
             from operator1.analysis.survival_regime_controller import bound_forecast_dict
+
             if hasattr(state.forecast_result, "forecasts") and state.forecast_result.forecasts:
                 state.forecast_result.forecasts = bound_forecast_dict(
-                    state.forecast_result.forecasts, cache,
+                    state.forecast_result.forecasts,
+                    cache,
                     state.survival_controller.current_regime,
                 )
-                logger.info("USS forecast bounding applied (regime=%s)",
-                            state.survival_controller.current_regime)
+                logger.info(
+                    "USS forecast bounding applied (regime=%s)",
+                    state.survival_controller.current_regime,
+                )
         except Exception as exc:
             logger.debug("USS forecast bounding failed: %s", exc)
 
     # Scenario engine
     try:
         from operator1.analysis.scenario_engine import run_scenario_engine
+
         state.scenario_result = run_scenario_engine(
             cache,
             regime=state.survival_controller.current_regime,
@@ -69,6 +79,7 @@ def run_7_1_uss(state: PipelineState) -> None:
     # Reverse stress test (Basel III): minimum shock to trigger survival
     try:
         from operator1.analysis.scenario_engine import compute_reverse_stress_test
+
         _reverse = compute_reverse_stress_test(cache)
         if _reverse.available:
             # Attach to scenario_result for profile injection
@@ -76,8 +87,10 @@ def run_7_1_uss(state: PipelineState) -> None:
                 state.scenario_result.reverse_stress = _reverse
             logger.info(
                 "Reverse stress: revenue=%.1f%%, margin=%.1fpp, rates=+%.0fbps -> %s",
-                _reverse.revenue_shock_pct, _reverse.margin_shock_pp,
-                _reverse.rate_shock_bps, _reverse.triggered_variable,
+                _reverse.revenue_shock_pct,
+                _reverse.margin_shock_pp,
+                _reverse.rate_shock_bps,
+                _reverse.triggered_variable,
             )
     except Exception as exc:
         logger.debug("Reverse stress test skipped: %s", exc)
@@ -114,8 +127,9 @@ def run_7_2_retro_calibration(state: PipelineState) -> None:
             target_profile=state.target_profile,
         )
         if state.retro_params.n_calibrated > 0:
-            logger.info("Retroactive calibration: %d groups calibrated",
-                        state.retro_params.n_calibrated)
+            logger.info(
+                "Retroactive calibration: %d groups calibrated", state.retro_params.n_calibrated
+            )
     except Exception as exc:
         logger.warning("Retroactive calibration failed: %s", exc)
 
@@ -125,6 +139,7 @@ def run_7_3_diagnostics(state: PipelineState) -> None:
     logger.info("Sub-stage 7.3: Model diagnostics")
     try:
         from operator1.monitoring.model_diagnostics import compute_model_diagnostics
+
         state.model_diagnostics_result = compute_model_diagnostics(
             state.cache,
             forecast_result=state.forecast_result,
@@ -157,6 +172,7 @@ def run_7_4_multi_frequency(state: PipelineState) -> None:
 def _get_mf_ref_date(state: PipelineState):
     """Extract reference date for multi-frequency pipeline."""
     from datetime import datetime as _dt
+
     return _dt.strptime(state.end_date, "%Y-%m-%d").date() if state.end_date else None
 
 
@@ -164,17 +180,62 @@ def _get_mf_secrets() -> dict:
     """Load secrets for multi-frequency pipeline."""
     try:
         from operator1.secrets_loader import load_secrets
+
         return load_secrets()
     except Exception:
         return {}
 
 
 def run_7_4_0_resample_prep(state: PipelineState) -> None:
-    """7.4.0: Build all ResampledCache objects and save to disk."""
+    """7.4.0: Build all ResampledCache objects and save to disk.
+
+    **Idempotent.** The work is skipped when a previous call already produced and
+    persisted the per-frequency caches.
+
+    Why the guard exists: this function is invoked from two places -- Stage 2.0
+    (`run_2_0_resample_prep`, the frequency-first path) and Stage 7.4
+    (`run_7_4_multi_frequency`, the backward-compatible path). Both write to the
+    same state, and there was no guard, so a run that touched both rebuilt every
+    frequency cache twice from identical inputs. Measured: two back-to-back calls
+    produced 5 resample operations each, 10 in total.
+
+    The guard keys on the persisted frequency list plus the presence of the
+    cached frames, which is the state a completed pass leaves behind. If either is
+    missing the work runs, so a partially-completed or interrupted prep is
+    retried rather than skipped.
+    """
     logger.info("Sub-stage 7.4.0: Multi-frequency resample prep")
 
-    from operator1.features.frequency_resampler import (
-        ResampledCache,
+    # Idempotence check, before doing any work.
+    #
+    # Keys on the *saved* caches, not on the requested frequency list. Those two
+    # are not the same thing and the difference matters: a frequency is appended
+    # to the list before its cache is built, and the build is then skipped when
+    # only one or two periods are available (`n_periods < 3`). So the list can
+    # advertise a frequency with no cache on disk -- which is exactly what
+    # happened for "A" here, and it defeated a first version of this guard that
+    # compared against the list.
+    #
+    # The saved-cache marker is therefore authoritative: if every frame a prior
+    # pass actually wrote is still on disk, the pass completed.
+    try:
+        _marker = state._mf_dir() / "_prep_complete.json"
+    except Exception:
+        _marker = None
+    if _marker is not None and _marker.exists():
+        try:
+            _saved = json.loads(_marker.read_text(encoding="utf-8")).get("saved", [])
+        except Exception:
+            _saved = []
+        if _saved and all((state._mf_dir() / f"{f}_cache.parquet").exists() for f in _saved):
+            logger.info(
+                "Resample prep already complete (%d frequencies: %s) -- skipping rebuild",
+                len(_saved),
+                ", ".join(_saved),
+            )
+            return
+
+    from operator1.steps.cache_handler import (
         build_cache_from_raw_filings,
         detect_all_filing_frequencies,
         detect_native_filing_frequency,
@@ -265,19 +326,20 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
             _inc = state.income_freq_groups.get(_sep_label)
             _bal = state.balance_freq_groups.get(_sep_label)
             _cf = state.cashflow_freq_groups.get(_sep_label)
-            _any_freq_data = any(
-                df is not None and not df.empty
-                for df in [_inc, _bal, _cf]
-            )
+            _any_freq_data = any(df is not None and not df.empty for df in [_inc, _bal, _cf])
             if _any_freq_data:
                 resampled = build_cache_from_raw_filings(
-                    income_df=_inc, balance_df=_bal,
-                    cashflow_df=_cf, quotes_df=quotes_df,
-                    frequency=freq, reference_date=ref_date,
+                    income_df=_inc,
+                    balance_df=_bal,
+                    cashflow_df=_cf,
+                    quotes_df=quotes_df,
+                    frequency=freq,
+                    reference_date=ref_date,
                 )
                 logger.info(
                     "[%s] Built from native %s filings: inc=%d, bal=%d, cf=%d",
-                    freq, _sep_label,
+                    freq,
+                    _sep_label,
                     len(_inc) if _inc is not None and not _inc.empty else 0,
                     len(_bal) if _bal is not None and not _bal.empty else 0,
                     len(_cf) if _cf is not None and not _cf.empty else 0,
@@ -289,47 +351,62 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
                     logger.info(
                         "[%s] No native %s filings in freq_groups -- "
                         "using reconciled DFs (interpolated from available frequencies)",
-                        freq, _sep_label,
+                        freq,
+                        _sep_label,
                     )
                     resampled = build_cache_from_raw_filings(
-                        income_df=income_df, balance_df=balance_df,
-                        cashflow_df=cashflow_df, quotes_df=quotes_df,
-                        frequency=freq, reference_date=ref_date,
+                        income_df=income_df,
+                        balance_df=balance_df,
+                        cashflow_df=cashflow_df,
+                        quotes_df=quotes_df,
+                        frequency=freq,
+                        reference_date=ref_date,
                     )
                 else:
                     logger.warning(
                         "[%s] DEGRADED: No native %s filings and no raw DFs -- "
                         "using resampled daily cache",
-                        freq, _sep_label,
+                        freq,
+                        _sep_label,
                     )
                     resampled = resample_cache_to_frequency(
-                        cache, frequency=freq, reference_date=ref_date,
+                        cache,
+                        frequency=freq,
+                        reference_date=ref_date,
                     )
                     _degraded_freqs.append(freq)
         elif freq in ("W", "M") and _has_raw:
             # W/M: No native filings exist at these frequencies.
             # Interpolate from reconciled (highest-freq) DFs.
             resampled = build_cache_from_raw_filings(
-                income_df=income_df, balance_df=balance_df,
-                cashflow_df=cashflow_df, quotes_df=quotes_df,
-                frequency=freq, reference_date=ref_date,
+                income_df=income_df,
+                balance_df=balance_df,
+                cashflow_df=cashflow_df,
+                quotes_df=quotes_df,
+                frequency=freq,
+                reference_date=ref_date,
             )
         elif freq == "D":
             # Daily: use daily cache as-is (always correct)
             resampled = resample_cache_to_frequency(
-                cache, frequency=freq, reference_date=ref_date,
+                cache,
+                frequency=freq,
+                reference_date=ref_date,
             )
         else:
             # Fallback: resample daily cache (degraded)
             resampled = resample_cache_to_frequency(
-                cache, frequency=freq, reference_date=ref_date,
+                cache,
+                frequency=freq,
+                reference_date=ref_date,
             )
             if freq != "D":
                 _degraded_freqs.append(freq)
                 logger.warning(
                     "[%s] DEGRADED: Using resampled daily cache (no raw %s filings). "
                     "Financial ratios are forward-filled interpolated values.",
-                    freq, resampled.label,
+                    freq,
+                    resampled.label,
                 )
 
         if resampled.n_periods < 3:
@@ -337,8 +414,22 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
             continue
 
         state.save_mf_cache(freq, resampled)
-        logger.info("[%s] Resampled: %d periods, source=%s, saved to disk",
-                    freq, resampled.n_periods, resampled.data_source)
+        logger.info(
+            "[%s] Resampled: %d periods, source=%s, saved to disk",
+            freq,
+            resampled.n_periods,
+            resampled.data_source,
+        )
+
+    # Record which frequencies were actually saved, so the guard at the top of
+    # this function can tell "completed" from "requested" -- see the note there.
+    try:
+        _saved_freqs = [f for f in frequencies if (state._mf_dir() / f"{f}_cache.parquet").exists()]
+        (state._mf_dir() / "_prep_complete.json").write_text(
+            json.dumps({"saved": _saved_freqs}), encoding="utf-8"
+        )
+    except Exception as _mk_exc:  # never let bookkeeping fail the stage
+        logger.debug("Could not write resample-prep marker: %s", _mk_exc)
 
     logger.info("Resample prep complete: %d frequencies prepared", len(frequencies))
 
@@ -373,8 +464,13 @@ def _run_7_4_single_freq(state: PipelineState, freq: str) -> None:
 
     state.save_mf_result(freq, result)
     state.save_mf_context(freq, result.context_for_next)
-    logger.info("[%s] Pipeline complete: %d periods, survival=%.3f (%.1fs)",
-                freq, result.n_periods, result.survival_probability, result.elapsed_seconds)
+    logger.info(
+        "[%s] Pipeline complete: %d periods, survival=%.3f (%.1fs)",
+        freq,
+        result.n_periods,
+        result.survival_probability,
+        result.elapsed_seconds,
+    )
 
 
 def _stage2_already_ran(state: PipelineState, freq: str) -> bool:
@@ -435,7 +531,9 @@ def run_7_4_5_daily(state: PipelineState) -> None:
 def run_7_4_6_fusion(state: PipelineState) -> None:
     """7.4.6: Fuse all frequency results into a single FusedMultiFreqResult."""
     # Skip if Stage 2.F already produced a multi_frequency_result
-    if state.multi_frequency_result is not None and getattr(state.multi_frequency_result, "available", False):
+    if state.multi_frequency_result is not None and getattr(
+        state.multi_frequency_result, "available", False
+    ):
         logger.info("Sub-stage 7.4.6: Fusion already ran in Stage 2.F, skipping")
         return
     logger.info("Sub-stage 7.4.6: Multi-frequency fusion")
@@ -481,7 +579,9 @@ def run_7_4_7_hierarchical_reconciliation(state: PipelineState) -> None:
     (7.4.6) and before HF analysis (7.5.1).
     """
     logger.info("Sub-stage 7.4.7: Hierarchical temporal reconciliation")
-    if state.multi_frequency_result is None or not getattr(state.multi_frequency_result, "available", False):
+    if state.multi_frequency_result is None or not getattr(
+        state.multi_frequency_result, "available", False
+    ):
         logger.info("No multi-frequency result to reconcile")
         return
 
@@ -567,10 +667,12 @@ def run_7_5_2_hf_advanced(state: PipelineState) -> None:
     # For now, verify advanced results exist and anchor MC survival.
     try:
         from operator1.models.monte_carlo import anchor_mc_survival
+
         _mcap = None
-        if state.cache is not None and "market_cap" in state.cache.columns:
-            if state.cache["market_cap"].notna().any():
-                _mcap = float(state.cache["market_cap"].dropna().iloc[-1])
+        if (state.cache is not None and "market_cap" in state.cache.columns) and (
+            state.cache["market_cap"].notna().any()
+        ):
+            _mcap = float(state.cache["market_cap"].dropna().iloc[-1])
         _merton_pd = None
         if state.hf_result.advanced:
             _adv = state.hf_result.advanced

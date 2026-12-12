@@ -167,9 +167,7 @@ Use the company's actual fiscal year end (from profile data) to anchor the class
 
 ```python
 # Deduplicate by report_date, keeping latest amendment
-stmt_df = stmt_df.sort_values("filing_date").drop_duplicates(
-    subset=["report_date"], keep="last"
-)
+stmt_df = stmt_df.sort_values("filing_date").drop_duplicates(subset=["report_date"], keep="last")
 ```
 
 **Advantage:** Simple, correct, and prevents the root cause of duplicate-row confusion. Already partially implemented in `data_reconciliation.py` but not in frequency_separator.

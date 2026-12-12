@@ -14,23 +14,20 @@ import pandas as pd
 import pytest
 
 from operator1.models.financial_health import (
-    AltmanZResult,
     BeneishMResult,
-    LiquidityRunwayResult,
     FinancialHealthResult,
-    compute_altman_z_score,
-    compute_beneish_m_score,
-    compute_liquidity_runway,
-    compute_financial_health,
-    _normalize_series,
     _composite_label,
+    _normalize_series,
+    _score_growth,
     _score_liquidity,
+    _score_profitability,
     _score_solvency,
     _score_stability,
-    _score_profitability,
-    _score_growth,
+    compute_altman_z_score,
+    compute_beneish_m_score,
+    compute_financial_health,
+    compute_liquidity_runway,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -219,8 +216,13 @@ class TestTierScoring:
 
     def test_empty_cache_returns_nan(self):
         empty = pd.DataFrame(index=pd.bdate_range("2023-01-02", periods=10))
-        for scorer in (_score_liquidity, _score_solvency, _score_stability,
-                       _score_profitability, _score_growth):
+        for scorer in (
+            _score_liquidity,
+            _score_solvency,
+            _score_stability,
+            _score_profitability,
+            _score_growth,
+        ):
             result = scorer(empty)
             assert result.isna().all()
 
@@ -233,7 +235,7 @@ class TestTierScoring:
 class TestComputeFinancialHealth:
     def test_columns_injected(self, cache):
         """All fh_* columns should be present after computing."""
-        result_cache, result = compute_financial_health(cache)
+        result_cache, _result = compute_financial_health(cache)
 
         expected_cols = [
             "fh_liquidity_score",
@@ -278,7 +280,13 @@ class TestComputeFinancialHealth:
         _, result_equal = compute_financial_health(cache.copy())
         _, result_survival = compute_financial_health(
             cache.copy(),
-            hierarchy_weights={"tier1": 0.50, "tier2": 0.30, "tier3": 0.15, "tier4": 0.04, "tier5": 0.01},
+            hierarchy_weights={
+                "tier1": 0.50,
+                "tier2": 0.30,
+                "tier3": 0.15,
+                "tier4": 0.04,
+                "tier5": 0.01,
+            },
         )
         # The composites should differ since weights differ
         assert result_equal.mean_composite != result_survival.mean_composite
@@ -344,6 +352,7 @@ class TestProfileBuilderIntegration:
 
         result_cache, result = compute_financial_health(cache)
         from dataclasses import asdict
+
         fh_dict = asdict(result)
 
         section = _build_financial_health_section(result_cache, fh_dict)
@@ -447,7 +456,7 @@ class TestExtendedModelsIntegration:
         assert result.altman_z.available
 
     def test_beneish_runs_in_pipeline(self, cache):
-        result_cache, result = compute_financial_health(cache)
+        _result_cache, result = compute_financial_health(cache)
         # Beneish may or may not be available depending on data
         assert isinstance(result.beneish_m, BeneishMResult)
 

@@ -91,13 +91,23 @@ class RetroactiveCalibratedParams:
 
 # Static baseline scores (defense/energy always strategic regardless of country)
 _STATIC_BASELINE: dict[str, float] = {
-    "defense": 1.0, "aerospace & defense": 1.0,
-    "energy": 0.85, "oil & gas": 0.85,
-    "banking": 0.75, "financial services": 0.65,
-    "utilities": 0.60, "telecom": 0.55, "telecommunications": 0.55,
-    "transportation": 0.45, "healthcare": 0.45, "pharmaceuticals": 0.45,
-    "insurance": 0.40, "technology": 0.30, "consumer electronics": 0.20,
-    "retail": 0.15, "consumer discretionary": 0.15,
+    "defense": 1.0,
+    "aerospace & defense": 1.0,
+    "energy": 0.85,
+    "oil & gas": 0.85,
+    "banking": 0.75,
+    "financial services": 0.65,
+    "utilities": 0.60,
+    "telecom": 0.55,
+    "telecommunications": 0.55,
+    "transportation": 0.45,
+    "healthcare": 0.45,
+    "pharmaceuticals": 0.45,
+    "insurance": 0.40,
+    "technology": 0.30,
+    "consumer electronics": 0.20,
+    "retail": 0.15,
+    "consumer discretionary": 0.15,
 }
 
 
@@ -119,7 +129,7 @@ def calibrate_sector_strategicness(
 
     # Count sectors among linked entities
     sector_counts: dict[str, int] = {}
-    for _id, cache in linked_caches.items():
+    for cache in linked_caches.values():
         # Try to get sector from profile columns if available
         sector = None
         for col in ("sector", "industry"):
@@ -160,10 +170,14 @@ def calibrate_group_contagion_weights(
     proxy for tail dependence (full copula fitting per pair is expensive).
     """
     _DEFAULT_WEIGHTS = {
-        "parent_companies": 2.8, "subsidiaries": 2.3,
-        "competitors": 1.0, "suppliers": 1.2,
-        "customers": 1.1, "financial_institutions": 1.3,
-        "logistics": 0.8, "regulators": 0.5,
+        "parent_companies": 2.8,
+        "subsidiaries": 2.3,
+        "competitors": 1.0,
+        "suppliers": 1.2,
+        "customers": 1.1,
+        "financial_institutions": 1.3,
+        "logistics": 0.8,
+        "regulators": 0.5,
     }
 
     if not linked_caches or not entity_groups:
@@ -189,9 +203,12 @@ def calibrate_group_contagion_weights(
             peer_ret = peer_cache["return_1d"].dropna()
 
             # Align indices
-            aligned = pd.DataFrame({
-                "target": target_ret, "peer": peer_ret,
-            }).dropna()
+            aligned = pd.DataFrame(
+                {
+                    "target": target_ret,
+                    "peer": peer_ret,
+                }
+            ).dropna()
 
             if len(aligned) < 20:
                 continue
@@ -330,9 +347,7 @@ def calibrate_tier_model_priors(
             total = sum(tier_inv_rmse.values())
             n = len(tier_inv_rmse)
             # Affinity = normalized weight * n_models (so mean affinity = 1.0)
-            result[tier] = {
-                m: round(w / total * n, 3) for m, w in tier_inv_rmse.items()
-            }
+            result[tier] = {m: round(w / total * n, 3) for m, w in tier_inv_rmse.items()}
 
     return result if result else None
 
@@ -427,9 +442,12 @@ def calibrate_mc_sensitivities(
         # Determine sign from correlation with returns
         sign = 1.0
         if var in cache.columns and ret_col in cache.columns:
-            aligned = pd.DataFrame({
-                "var": cache[var], "ret": cache[ret_col],
-            }).dropna()
+            aligned = pd.DataFrame(
+                {
+                    "var": cache[var],
+                    "ret": cache[ret_col],
+                }
+            ).dropna()
             if len(aligned) > 10:
                 corr = float(aligned.corr().iloc[0, 1])
                 if not math.isnan(corr):
@@ -486,7 +504,9 @@ def run_retroactive_calibration(
     try:
         target_sector = (target_profile or {}).get("sector", "")
         result.sector_strategicness = calibrate_sector_strategicness(
-            target_sector, linked_caches, target_profile,
+            target_sector,
+            linked_caches,
+            target_profile,
         )
         result.n_calibrated += 1
         result.methods_used["D1"] = "market_composition"
@@ -496,7 +516,9 @@ def run_retroactive_calibration(
     # D2: Group contagion weights
     try:
         result.group_contagion_weights = calibrate_group_contagion_weights(
-            cache, linked_caches, entity_groups,
+            cache,
+            linked_caches,
+            entity_groups,
         )
         result.n_calibrated += 1
         result.methods_used["D2"] = "tail_correlation"

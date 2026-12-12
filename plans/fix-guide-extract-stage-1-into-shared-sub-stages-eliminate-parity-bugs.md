@@ -99,6 +99,7 @@ Add `STAGE_1_SUBSTAGES` to the registry in `_build_registry()`:
 def _build_registry():
     from operator1.stages.stage1_acquisition import STAGE_1_SUBSTAGES
     from operator1.stages.stage2_preprocessing import STAGE_2_SUBSTAGES
+
     ...
     return STAGE_1_SUBSTAGES + STAGE_2_SUBSTAGES + ...
 ```
@@ -122,6 +123,7 @@ Replace `run_stage1()` (~1,000 lines) with:
 ```python
 def run_stage1(state):
     from operator1.stages.runner import run_stages
+
     run_stages(state, "1")
 ```
 
@@ -147,10 +149,10 @@ Add 2 new fields needed for Stage 1 sub-stages:
 
 ```python
 # In PipelineState.__init__():
-self._pit_client: Any = None     # already exists (transient)
-self._llm_client: Any = None     # already exists (transient)
-self.interactive: bool = False    # new: controls interactive prompts
-self.cli_args: dict = {}          # new: parsed CLI arguments
+self._pit_client: Any = None  # already exists (transient)
+self._llm_client: Any = None  # already exists (transient)
+self.interactive: bool = False  # new: controls interactive prompts
+self.cli_args: dict = {}  # new: parsed CLI arguments
 ```
 
 ### Risk Assessment
