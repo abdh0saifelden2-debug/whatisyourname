@@ -340,3 +340,43 @@ See PART 1 for the file→line table; that is the complete enumerated list from
 ```
 
 Only line **90** is in the PIT alignment path and only it warned.
+---
+
+## PART 7 — RESULT: implemented, and the suite still passes
+
+Green CI run `48909728960`, measured from its JUnit artifact:
+
+```
+tests=2319  failures=0  errors=0  skipped=75  time=902.675s (15.0 min)
+```
+
+Previous green run was 2302 tests. The difference is exactly the **17 new tests**
+this work added -- no existing test was lost and none was weakened.
+
+### What was actually done
+
+| Issue | Change | Verification |
+|---|---|---|
+| **B** fabricated returns | `fill_method=None` on **50 call sites / 22 files** | AST scan asserts zero bare calls remain; a test proves pad vs None really differ |
+| **A** date parsing | explicit formats first, inference only for genuinely ambiguous values | tests assert identical output to the old code on all provider formats, and that no row inference kept is lost |
+| **C** SALib deprecation | `sobol.sample(scramble=False, skip_values=...)` | numerically identical to `saltelli.sample` at N = 8/32/64/100/256/1024 |
+
+### Two mistakes of mine, caught before commit
+
+1. My first insertion missed the comma on positional-argument calls, producing
+   `pct_change(12fill_method=None)` in 9 places -- syntax errors. Found by parsing
+   every edited file, not by assuming the edit worked.
+2. An edit **replaced** `resolve_public_date` instead of inserting before it,
+   deleting the function. Caught by ruff's `F821 undefined name`, restored
+   verbatim from `git show HEAD:...`, then re-wired.
+
+### What is still not good enough
+
+Unchanged by this work, and stated plainly:
+
+- **75 tests are skipped** -- the `network`-marked ones. CI verifies the offline
+  contract only. No live data source is exercised by a green badge.
+- **Kaggle has never executed the suite.** Upstream, open, out of our control.
+- This plan closed the *third* fabrication path found so far (`bfill` in F1,
+  `pct_change` pad here). That both existed suggests the same class should be
+  searched for deliberately rather than discovered by warning.
