@@ -79,12 +79,17 @@ class DashboardState:
         self.skip_models: bool = False
         self.gen_pdf: bool = False
         self.data_mode: str = "wrappers"
-        # Where the pipeline executes. "local" runs main.py here; "kaggle"
-        # packages the run for Kaggle (kaggle_runner); "github" dispatches a
-        # GitHub Actions run of the same workflow CI uses. Exactly one applies.
-        self.execution_mode: str = "local"
+        # Where the pipeline executes. "local" runs main.py here; "github" dispatches a
+        # GitHub Actions run of the same workflow CI uses. Defaults to github because
+        # that is the path with working, free, verified execution.
+        #
+        # "kaggle" is intentionally NOT a selectable mode any more: its kernel queue
+        # never dispatched this suite (upstream issue Kaggle/kaggle-cli#1169, still
+        # open). The kaggle_mode flag and the runner code are kept because the
+        # model-probe paths do work; nothing selects them from the UI.
+        self.execution_mode: str = "github"
         self.kaggle_mode: bool = False
-        self.github_mode: bool = False
+        self.github_mode: bool = True
         self.keys: dict[str, str] = {}
         self.dep_status: dict[str, bool] = {}
         self.dep_versions: dict[str, str] = {}
@@ -1472,16 +1477,15 @@ def render_analyze():
     ui.radio(
         {
             "local": "Local machine",
-            "kaggle": "Kaggle (needs Kaggle credentials)",
             "github": "GitHub Actions (free on this public repo)",
         },
-        value=state.execution_mode,
+        value=state.execution_mode if state.execution_mode in ("local", "github") else "github",
         on_change=lambda e: _set_execution_mode(e.value),
     ).props("inline").classes("gap-4")
     ui.label(
-        "GitHub Actions runs the same workflow CI uses "
-        "(.github/workflows/tests.yml is tests; the pipeline workflow is separate). "
-        "Kaggle is best-effort: the queue is a known upstream issue."
+        "GitHub Actions runs the same workflow CI uses. Kaggle is switched off "
+        "because its kernel queue never dispatched (upstream issue, still open) -- "
+        "see plans/kaggle-queued-is-a-known-issue.md."
     ).classes("text-xs text-gray-400")
 
     ui.label("Pipeline Options").classes("text-lg font-bold mt-4")
@@ -1702,6 +1706,19 @@ def render_analyze():
             return
 
         if state.execution_mode == "kaggle" or state.kaggle_mode:
+            # Kaggle is switched off: its kernel queue never dispatched this suite
+            # (upstream issue Kaggle/kaggle-cli#1169, still open), so a run started
+            # here would sit QUEUED indefinitely and look like a hang. Refuse
+            # loudly rather than spend quota on a kernel that will not start.
+            ui.notify(
+                "Kaggle mode is switched off. Its queue never dispatched the suite "
+                "(open upstream issue). Use GitHub Actions or Local instead.",
+                type="warning",
+                timeout=8000,
+            )
+            return
+
+        if False:  # pragma: no cover - retained Kaggle dispatch, unreachable by design
             job_dir = Path("cache/kaggle")
             job_dir.mkdir(parents=True, exist_ok=True)
             job_path = job_dir / "job.json"
@@ -2948,11 +2965,17 @@ def render_health():
                 )
                 ui.button(
                     "Run Kaggle Check", icon="cloud", on_click=_run_kaggle_health_check
-                ).classes("bg-monokai-teal")
-                ui.switch("Kaggle Mode", value=False).bind_value(state, "kaggle_mode").classes(
-                    "mt-1"
+                ).classes("bg-monokai-teal").set_enabled(False)
+                ui.switch("Kaggle Mode (disabled)", value=False).bind_value(
+                    state, "kaggle_mode"
+                ).classes("mt-1").set_enabled(False)
+                ui.tooltip(
+                    "Kaggle is switched off. Its kernel queue never dispatched this "
+                    "suite (upstream issue Kaggle/kaggle-cli#1169, still open), so "
+                    "verification runs on GitHub Actions instead. See "
+                    "plans/kaggle-queued-is-a-known-issue.md. The code is kept "
+                    "deliberately, for the model-probe paths that do work."
                 )
-                ui.tooltip("Run health checks on Kaggle dataset mirrors and Cloudflare fallbacks")
 
         ui.linear_progress(value=healthy / total if total > 0 else 0).classes("mt-2")
 

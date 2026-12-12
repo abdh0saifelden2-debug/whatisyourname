@@ -1,0 +1,123 @@
+name: Network probes (informational)
+
+# Probes live exchange endpoints. Deliberately SEPARATE from tests.yml:
+#
+#   tests.yml   -- the 2,319-test offline suite, deterministic, on every push
+#   network.yml -- the 75 @pytest.mark.network tests, periodic, non-blocking
+#
+# Why separate and non-blocking. plans/wrappers-status-review.md states it plainly:
+#
+#   "The statuses below are a point-in-time snapshot from live probes, not a
+#    property of the code. Exchange sites change, add WAFs and rate-limit without
+#    notice, so a wrapper marked WORKING can fail tomorrow and one marked BROKEN
+#    can start working. Re-measure before trusting any specific row."
+#
+# A flaky endpoint failing a push build would be noise, not a regression. So this
+# job samples the wrappers weekly and reports, and does not gate anything.
+#
+# It also does NOT use -x: one dead endpoint must not hide the other 24.
+#
+# No secrets are required for 20 of the 25 markets (only UK, JP and KR need a key),
+# so this runs useful work with no configuration at all.
+
+on:
+  schedule:
+    # Weekly, Monday 03:00 UTC. Frequent enough to notice a WAF change, rare
+    # enough that the extra runs are irrelevant.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euox pipefail {0}
+
+jobs:
+  probes:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements/*.txt
+
+      - name: Install dependencies
+        run: pip install --timeout 300 -r requirements.txt
+
+      - name: Fast reachability sweep (machine-readable)
+        # --quick is the cheap layer; the full L3 probe belongs to the next step.
+        run: |
+          python -m operator1.monitoring.health_check --quick --json \
+            > network-health.json || true
+          python -c "
+          import json, pathlib
+          p = pathlib.Path('network-health.json')
+          if not p.exists() or not p.read_text().strip():
+              print('health_check produced no JSON; see the step log')
+          else:
+              data = json.loads(p.read_text())
+              rows = data if isinstance(data, list) else data.get('markets', [])
+              print(f'{len(rows)} market(s) probed')
+          "
+
+      - name: Run the network-marked tests
+        # continue-on-error on purpose: this job is a probe, not a gate. The
+        # known-broken rows are documented in plans/wrappers-status-review.md
+        # (ZA holder MasterID, DE Bundesanzeiger captcha, CL 404 -> ADR fallback),
+        # so a red result here is expected information, not a broken build.
+        continue-on-error: true
+        run: |
+          python -m pytest tests/ -q -m network \
+            --tb=short \
+            --junitxml=junit-network.xml
+
+      - name: Summarise which markets answered
+        # Turn the JUnit into a short table so the run is readable in one glance.
+        if: always()
+        run: |
+          python - <<'PY' || true
+          import pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path("junit-network.xml")
+          if not p.exists():
+              print("no junit produced")
+              raise SystemExit(0)
+          suites = ET.parse(p).getroot()
+          passed = failed = errored = skipped = 0
+          for tc in suites.iter("testcase"):
+              if tc.find("failure") is not None:
+                  failed += 1
+              elif tc.find("error") is not None:
+                  errored += 1
+              elif tc.find("skipped") is not None:
+                  skipped += 1
+              else:
+                  passed += 1
+          print(f"network probes: passed={passed} failed={failed} "
+                f"errored={errored} skipped={skipped}")
+          PY
+
+      - name: Upload probe results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-probes
+          path: |
+            network-health.json
+            junit-network.xml
+          if-no-files-found: ignore
