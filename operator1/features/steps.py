@@ -1,0 +1,141 @@
+"""The declared list of feature-compute steps, with measured properties.
+
+Rung 2 of ``plans/qlib-structure-round3-plan.md``. The value is not the list —
+it is that the list is **checkable against reality**: a test asserts the
+registry's names equal every ``compute_*`` defined in this package, so a new step
+that nobody registers fails CI. That is the ``return_5d`` class of defect closed
+structurally: a name that exists but is not wired.
+
+``readonly`` is **measured**, never declared. An earlier draft of the plan
+assumed the frame-transformers were read-only. Measurement over a 300-row
+fixture says otherwise: **7 of 14 mutate their input** and 7 do not. A wrong
+``True`` would make :class:`~operator1.features.processor.FnStep` pass a copy and
+discard the mutations — silent data loss, the exact failure mode this codebase
+keeps finding. So the flags below come from that measurement, and
+``tests/test_feature_steps.py`` re-runs it so a function that starts or stops
+mutating cannot drift from its declaration.
+
+Three steps need a second argument and are therefore registered with ``kwargs``
+supplied by the caller (``options_signals`` needs a ticker, ``product_metrics``
+a segment dict, ``six_proxies`` a profile). They are in the registry because they
+**are** cache transformers; they are simply not runnable without that input.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from operator1.features import processor as proc
+
+#: Steps that take the cache frame and nothing else, plus their measured
+#: ``readonly`` flag. Grouped by whether they mutate, so the distinction is
+#: visible rather than buried in a boolean per row.
+_READONLY_STEPS: tuple[tuple[str, str], ...] = (
+    ("compute_behavioral_signals", "operator1.features.behavioral_signals"),
+    ("compute_complexity_signals", "operator1.features.complexity_signals"),
+    ("compute_derived_variables", "operator1.features.derived_variables"),
+    ("compute_feature_normalization", "operator1.features.feature_normalization"),
+    ("compute_institutional_flow", "operator1.features.institutional_flow"),
+    ("compute_operational_efficiency", "operator1.features.product_metrics"),
+    ("compute_private_company_proxies", "operator1.features.private_company_proxies"),
+)
+
+#: Steps that write into the frame they are given. Passing them a copy would
+#: discard the work entirely.
+_MUTATING_STEPS: tuple[tuple[str, str], ...] = (
+    ("compute_cross_asset_signals", "operator1.features.cross_asset_signals"),
+    ("compute_event_calendar_features", "operator1.features.event_calendar"),
+    ("compute_geographic_metrics", "operator1.features.product_metrics"),
+    ("compute_macro_quadrant", "operator1.features.macro_quadrant"),
+    ("compute_market_buying_power", "operator1.features.market_buying_power"),
+    ("compute_news_sentiment", "operator1.features.news_sentiment"),
+    ("compute_peer_ranking", "operator1.features.peer_ranking"),
+)
+
+#: Cache transformers that need a second argument before they can run. Registered
+#: so the registry stays complete; ``FnStep`` takes the value through ``kwargs``.
+_NEEDS_INPUT_STEPS: tuple[tuple[str, str], ...] = (
+    ("compute_options_signals", "operator1.features.options_signals"),
+    ("compute_product_metrics", "operator1.features.product_metrics"),
+    ("compute_six_proxies", "operator1.features.six_derived_proxies"),
+)
+
+#: Functions whose ``compute_*`` name exists but which are **not** cache
+#: transformers: they take other inputs. Registered here as an explicit negative
+#: list so "absent from the steps" is a decision, not an oversight.
+NON_STEP_COMPUTATIONS: tuple[str, ...] = (
+    "compute_linked_aggregates",
+    "compute_product_weighted_conflict_exposure",
+    "compute_relative_metrics",
+    "compute_supply_chain_stress",
+)
+
+
+def _load(module_path: str, name: str) -> Any:
+    """Import *name* from *module_path* lazily.
+
+    Lazy so that importing this registry does not drag in 17 feature modules --
+    several of which read config or import optional dependencies at module scope.
+    """
+    import importlib
+
+    return getattr(importlib.import_module(module_path), name)
+
+
+def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
+    """Return ``{step_name: FnStep}`` for every cache-transforming step.
+
+    *overrides* supplies the second argument for the three steps that need one,
+    keyed by step name (``options_signals_ticker=...`` is **not** how it works --
+    the value is passed straight through, so a caller writes
+    ``build_steps(**{"compute_options_signals": "AAPL"})``). A step whose required
+    input is absent is still present in the mapping; calling it raises the same
+    ``TypeError`` the bare function would, which is honest.
+    """
+    steps: dict[str, proc.FnStep] = {}
+
+    for name, module_path in _READONLY_STEPS:
+        steps[name] = proc.FnStep(
+            fn=_load(module_path, name),
+            name=name,
+            is_readonly=True,
+            kwargs={},
+        )
+
+    for name, module_path in _MUTATING_STEPS:
+        steps[name] = proc.FnStep(
+            fn=_load(module_path, name),
+            name=name,
+            is_readonly=False,
+            kwargs={},
+        )
+
+    for name, module_path in _NEEDS_INPUT_STEPS:
+        steps[name] = proc.FnStep(
+            fn=_load(module_path, name),
+            name=name,
+            is_readonly=False,
+            kwargs={},
+        )
+
+    for name, value in overrides.items():
+        if name in steps:
+            steps[name].kwargs = {"__positional__": value}
+        else:  # pragma: no cover - a typo should be loud
+            raise KeyError(f"unknown step override: {name}")
+
+    return steps
+
+
+#: Every registered step name, in definition order.
+STEP_NAMES: tuple[str, ...] = tuple(
+    name for name, _ in (*_READONLY_STEPS, *_MUTATING_STEPS, *_NEEDS_INPUT_STEPS)
+)
+
+#: Names declared read-only, for tests and for callers that want to avoid a copy.
+READONLY_NAMES: tuple[str, ...] = tuple(name for name, _ in _READONLY_STEPS)
+
+
+def step_names() -> set[str]:
+    """Set form of :data:`STEP_NAMES`, for set comparison against reality."""
+    return set(STEP_NAMES)
