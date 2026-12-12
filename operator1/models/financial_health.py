@@ -102,26 +102,40 @@ _Z_COEFF = {
 }
 
 
-def _z_safe_threshold() -> float:
+# Altman Z zone thresholds (Altman 1968). These DEFAULTS are overridable from
+# config/scoring_weights.yml under ``financial_health.altman_safe_zone`` /
+# ``altman_distress_zone``; ``_z_zone_thresholds()`` reads them.
+#
+# History, because the previous arrangement was actively misleading: two
+# functions ``_z_safe_threshold()`` / ``_z_distress_threshold()`` read the config
+# values, and these constants were commented "kept for backward compat; use
+# _z_safe_threshold()". Measured: the functions were referenced by NOTHING while
+# the constants were used at both zone-classification sites -- so the comment
+# told readers to use a dead function, and the live path silently ignored the
+# config keys that exist in the YAML. Deleting the functions and reading config
+# here is the arrangement the comment claimed was already in place.
+_Z_SAFE_DEFAULT = 2.99
+_Z_DISTRESS_DEFAULT = 1.81
+
+
+def _z_zone_thresholds() -> tuple[float, float]:
+    """Return ``(safe, distress)`` Altman zone cut-offs, config-aware.
+
+    Read once per call rather than at import: ``scoring_weights`` may be reloaded
+    between runs, and a threshold captured at import would ignore that. Falls back
+    to the published Altman values if the config is unavailable, so a missing key
+    can never make the zone classification fail.
+    """
+    safe, distress = _Z_SAFE_DEFAULT, _Z_DISTRESS_DEFAULT
     try:
         from operator1.scoring_weights import get_weight
 
-        return float(get_weight("financial_health.altman_safe_zone", 2.99))
-    except Exception:
-        return 2.99
+        safe = float(get_weight("financial_health.altman_safe_zone", safe))
+        distress = float(get_weight("financial_health.altman_distress_zone", distress))
+    except Exception:  # config missing or malformed -- defaults are the answer
+        return _Z_SAFE_DEFAULT, _Z_DISTRESS_DEFAULT
+    return safe, distress
 
-
-def _z_distress_threshold() -> float:
-    try:
-        from operator1.scoring_weights import get_weight
-
-        return float(get_weight("financial_health.altman_distress_zone", 1.81))
-    except Exception:
-        return 1.81
-
-
-_Z_SAFE_THRESHOLD = 2.99  # kept for backward compat; use _z_safe_threshold()
-_Z_DISTRESS_THRESHOLD = 1.81  # kept for backward compat; use _z_distress_threshold()
 
 # Beneish M-Score coefficients (Beneish 1999)
 _M_INTERCEPT = -4.84
@@ -809,9 +823,10 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
         result.latest_z_score = float(latest) if latest is not None else None
 
         if result.latest_z_score is not None:
-            if result.latest_z_score >= _Z_SAFE_THRESHOLD:
+            _z_safe, _z_distress = _z_zone_thresholds()
+            if result.latest_z_score >= _z_safe:
                 result.zone = "safe"
-            elif result.latest_z_score <= _Z_DISTRESS_THRESHOLD:
+            elif result.latest_z_score <= _z_distress:
                 result.zone = "distress"
             else:
                 result.zone = "grey"
@@ -1333,15 +1348,21 @@ def compute_financial_health(
         result.altman_z = z_result
         if z_result.available and z_result.z_score_series is not None:
             cache["fh_altman_z_score"] = z_result.z_score_series
-            cache["fh_altman_z_zone"] = z_result.z_score_series.apply(
-                lambda v: (
-                    "safe"
-                    if v >= _Z_SAFE_THRESHOLD
-                    else ("distress" if v <= _Z_DISTRESS_THRESHOLD else "grey")
-                    if not np.isnan(v)
-                    else "unknown"
-                )
-            )
+            _z_safe, _z_distress = _z_zone_thresholds()
+
+            def _classify_zone(v: float) -> str:
+                """One zone label per Z score, using the config-aware cut-offs.
+
+                Extracted from a nested lambda so the thresholds are read once
+                for the whole series rather than per row.
+                """
+                if np.isnan(v):
+                    return "unknown"
+                if v >= _z_safe:
+                    return "safe"
+                return "distress" if v <= _z_distress else "grey"
+
+            cache["fh_altman_z_zone"] = z_result.z_score_series.apply(_classify_zone)
             result.columns_added.extend(["fh_altman_z_score", "fh_altman_z_zone"])
     except Exception as exc:
         logger.warning("Altman Z-Score failed: %s", exc)

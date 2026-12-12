@@ -144,10 +144,6 @@ def rangebreaks(index: Any) -> list[dict[str, Any]] | None:
         return None
 
 
-def _empty() -> None:
-    return None
-
-
 def _layout(title: str, **extra: Any) -> dict[str, Any]:
     base = {
         "title": {"text": title, "x": 0.02, "xanchor": "left"},

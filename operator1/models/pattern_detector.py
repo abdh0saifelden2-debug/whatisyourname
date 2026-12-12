@@ -105,10 +105,6 @@ def _range(h: float, l: float) -> float:
     return max(h - l, 1e-10)
 
 
-def _is_bullish(o: float, c: float) -> bool:
-    return c > o
-
-
 def _upper_shadow(o: float, h: float, c: float) -> float:
     return h - max(o, c)
 
