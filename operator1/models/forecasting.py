@@ -1176,8 +1176,8 @@ def fit_var(
     if len(clean) < _MIN_OBS_VAR:
         metrics.error = f"Insufficient observations for VAR ({len(clean)} < {_MIN_OBS_VAR})"
         logger.warning(metrics.error)
-        # Try AR(1) fallback.
-        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics)
+        # Try AR(1) fallback, carrying the reason so the returned record says why.
+        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics, reason=metrics.error)
 
     if target_col not in clean.columns:
         metrics.error = f"Target column '{target_col}' not in data"
@@ -1212,7 +1212,11 @@ def fit_var(
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             full_model = VARModel(clean)
-            full_result = full_model.fit(maxlags=max(1, lag_order), ic="aic")
+            # Cap the REFIT on the full-data length. Using `lag_order` (derived from
+            # len(train)) capped the refit more tightly than the data warranted --
+            # len(train)//3 < len(clean)//3 -- so the donor's "maxlags over available
+            # data" intent was not honoured on the final fit.
+            full_result = full_model.fit(maxlags=max(1, min(max_lag, len(clean) // 3)), ic="aic")
 
         full_lag = full_result.k_ar
         forecast_arr = full_result.forecast(clean.values[-full_lag:], steps=n_forecast)
@@ -1240,7 +1244,7 @@ def fit_var(
         msg = f"VAR fitting failed: {exc}"
         logger.warning(msg + " -- falling back to AR(1)")
         metrics.error = msg
-        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics)
+        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics, reason=msg)
 
 
 def _fit_ar1_fallback(
@@ -1248,9 +1252,24 @@ def _fit_ar1_fallback(
     target_col: str,
     n_forecast: int,
     parent_metrics: ModelMetrics,
+    reason: str | None = None,
 ) -> tuple[np.ndarray | None, ModelMetrics]:
-    """Univariate AR(1) fallback for VAR."""
-    metrics = ModelMetrics(model_name="ar1")
+    """Univariate AR(1) fallback for VAR.
+
+    ``reason`` is the VAR failure that caused this substitution. It is carried onto
+    the RETURNED metrics, because the previous code set it on ``parent_metrics`` --
+    an object the caller never receives -- so a consumer saw ``fitted=True``,
+    ``error=None`` and a successful-looking record for a model that had not run.
+    Measured: with duplicate columns forcing VAR to fail, the caller saw only
+    ``model_name='ar1'`` and ``error=None``.
+
+    The name is ``ar1_fallback`` rather than ``ar1`` so the substitution is visible in
+    the one field every consumer reads. ``_ar_models`` in the cascade lists the same
+    string, so the long-horizon tree dispatch still recognises it.
+    """
+    metrics = ModelMetrics(model_name="ar1_fallback")
+    if reason:
+        metrics.error = f"var_failed_fallback_to_ar1: {reason}"
 
     if target_col not in data.columns:
         metrics.error = f"Target '{target_col}' not in data for AR(1)"
@@ -4112,6 +4131,7 @@ def run_forecasting(
                 "garch",
                 "var",
                 "ar1",
+                "ar1_fallback",
                 "lstm",
                 "lstm_fallback_gbm",
                 "lstm_fallback_lr",

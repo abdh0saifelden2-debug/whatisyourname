@@ -316,8 +316,13 @@ class TestVAR(unittest.TestCase):
 
         data = self._make_var_data(10)
         _fcast, met = fit_var(data, "var_a")
-        # Should fall back to AR(1) or fail gracefully.
-        self.assertIn(met.model_name, ("var", "ar1"))
+        # Falls back to AR(1), and must SAY so (M8): the fallback name is
+        # "ar1_fallback", not "ar1", and the reason is carried on `error`.
+        # This assertion previously accepted "ar1", which was the name of a
+        # substitution that nothing downstream could distinguish from a VAR.
+        self.assertIn(met.model_name, ("var", "ar1_fallback"))
+        self.assertTrue(met.error, "the fallback did not record its reason")
+        self.assertIn("Insufficient observations", met.error)
 
     def test_var_missing_target_col(self):
         from operator1.models.forecasting import fit_var
