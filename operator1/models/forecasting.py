@@ -1391,13 +1391,17 @@ def fit_lstm(
     except ImportError:
         metrics.error = "PyTorch not installed -- falling back to tree/linear"
         logger.warning(metrics.error)
-        return _fit_linear_fallback(series, n_forecast, lookback, random_state)
+        return _fit_linear_fallback(
+            series, n_forecast, lookback, random_state, reason=metrics.error
+        )
 
     clean = series[~np.isnan(series)]
     if len(clean) < _MIN_OBS_LSTM:
         metrics.error = f"Insufficient observations for LSTM ({len(clean)} < {_MIN_OBS_LSTM})"
         logger.warning(metrics.error + " -- falling back to tree/linear")
-        return _fit_linear_fallback(series, n_forecast, lookback, random_state)
+        return _fit_linear_fallback(
+            series, n_forecast, lookback, random_state, reason=metrics.error
+        )
 
     try:
         torch.manual_seed(random_state)
@@ -1596,7 +1600,9 @@ def fit_transformer(
     except ImportError:
         metrics.error = "torch not installed"
         logger.warning("Transformer requires torch -- falling back")
-        _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
+        _arr, fb_metrics = _fit_linear_fallback(
+            series, n_forecast, lookback, random_state, reason=metrics.error
+        )
         fb_metrics.model_name = "transformer_fallback"
         return ForecastResult(metrics=[fb_metrics])
 
@@ -1604,7 +1610,9 @@ def fit_transformer(
         clean = series[~np.isnan(series)]
         if len(clean) < lookback + n_forecast + 10:
             metrics.error = "Insufficient data for transformer"
-            _arr, fb_metrics = _fit_linear_fallback(series, n_forecast, lookback, random_state)
+            _arr, fb_metrics = _fit_linear_fallback(
+                series, n_forecast, lookback, random_state, reason=metrics.error
+            )
             fb_metrics.model_name = "transformer_fallback"
             return ForecastResult(metrics=[fb_metrics])
 
@@ -1899,9 +1907,20 @@ def _fit_linear_fallback(
     n_forecast: int,
     lookback: int,
     random_state: int,
+    reason: str | None = None,
 ) -> tuple[np.ndarray | None, ModelMetrics]:
-    """GradientBoosting or LinearRegression fallback for LSTM."""
+    """GradientBoosting or LinearRegression fallback for LSTM/transformer.
+
+    ``reason`` is why the neural model did not run (no torch, too few observations). It is
+    recorded on the RETURNED metrics, because previously the caller built a
+    ``ModelMetrics`` with that error and then threw it away when it returned this
+    fallback's record -- so a consumer saw ``model_name='gradient_boosting'``,
+    ``fitted=True`` and ``error=None``, and could not tell a real GradientBoosting model
+    from an LSTM that never ran. Same defect and same fix as the VAR/AR(1) fallback (M8).
+    """
     metrics = ModelMetrics(model_name="gradient_boosting")
+    if reason:
+        metrics.error = reason
 
     # Accept a pandas Series as well as an ndarray. The public fit_* signatures
     # are annotated ndarray, but a Series reaches here in practice, and the
@@ -4160,8 +4179,14 @@ def run_forecasting(
                 "ar1",
                 "ar1_fallback",
                 "lstm",
-                "lstm_fallback_gbm",
-                "lstm_fallback_lr",
+                # The names _fit_linear_fallback ACTUALLY emits. The previous entries
+                # ("lstm_fallback_gbm"/"lstm_fallback_lr") matched nothing: measured,
+                # grep for either literal found only this set. So a variable won by the
+                # fallback was silently excluded from long-horizon dispatch, while plain
+                # "lstm" -- an attempt that cannot succeed without torch -- was included.
+                "gradient_boosting",
+                "linear_regression",
+                "transformer_fallback",
                 "ets",
             }
             if best_model_name.lower().split("(")[0] in _ar_models and not _use_global_lgbm:
