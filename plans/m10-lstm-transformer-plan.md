@@ -23,11 +23,26 @@ neural path takes. So:
 - `fit_batched_lstm` → returns `{}` and the cascade logs *"PyTorch not available -- skipping
   batched LSTM"*
 
-**Consequence for scope, stated plainly:** the numerical behaviour of the LSTM/transformer
-*networks* is **not testable in this environment at all**. Any claim about their weights,
-early stopping or gradient clipping would be untested inference. This pass therefore audits
-the **contract and the fallbacks** — everything that actually runs here — and records the
-network internals as unverified rather than pretending otherwise.
+**Consequence for scope, stated plainly — and CORRECTED after CI caught me:**
+
+My first version of this section said the neural *networks* are "not testable in this
+environment at all" and that any claim about weights / early stopping / gradient clipping
+would be untested inference. That was true of **this laptop** and **wrong as a general
+claim**. CI installs `requirements.txt`, which pins `torch==2.10.0` at line 57 (and
+`requirements/stage3-deeplearning.txt:5`), so **the network path runs in CI**. The M10 test
+that asserted `TORCH_PRESENT is False` failed there — correctly — which is how the error was
+caught rather than shipped.
+
+The honest statement:
+- **Laptop (torch absent):** every neural path takes its `ImportError` branch; what executes
+  is the *fallback contract*, which is what this pass audits.
+- **CI (torch present):** `fit_lstm` / `fit_transformer` / `fit_batched_lstm` run the actual
+  networks, so the internals **are** verifiable there — via
+  `tests/test_early_stopping_uses_holdout.py`, which already exists and parametrises across
+  all three.
+
+So this pass audits the contract and the fallbacks (locally verifiable), and records the
+network internals as **verified only in CI**, not as unverifiable in general.
 
 ## PART 0.5 — COMPARISON: donor vs our code as it stood before the edit
 
@@ -118,9 +133,12 @@ Acceptance:
    actually emit — asserted by set comparison against the source, not by eye.
 4. `fit_batched_lstm` returns `{}` (not None, not a fabricated forecast) with torch absent.
 
-## PART 5 — Not doing
+## PART 5 — Not doing (revised)
 - Not installing torch (environment decision, not mine to take, and it would not change the
   fallback contract).
 - Not changing `fit_transformer`'s `ForecastResult` return (it is the tested contract).
-- Not asserting anything about network weights, early stopping or gradient clipping:
-  **unverifiable without torch**, and I will not claim otherwise.
+- Not asserting anything about network weights, early stopping or gradient clipping **from
+  this laptop**: there is no torch here. Those are exercised in CI by
+  `tests/test_early_stopping_uses_holdout.py` (which parametrises over fit_lstm,
+  fit_transformer and fit_batched_lstm), and that is the correct venue for them — not a
+  reason to call them unverifiable.
