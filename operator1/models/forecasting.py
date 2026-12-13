@@ -58,6 +58,18 @@ HORIZONS: dict[str, int] = {
     "252d": 252,  # NOTE: at non-daily freq, overridden by freq_constants.get_horizons()
 }
 
+# Reserved "variable" name for models that produce a series which is NOT a cache
+# column -- HAR-RV's volatility forecast is the current case.
+#
+# Deliberately NOT a plausible variable name: HAR-RV used to publish under
+# "volatility_har" in `result.forecasts`/`result.model_used`/`ModelMetrics.variable`,
+# the same namespace as real variables. Measured: with
+# variables=["close", "volatility_har"] the HAR block overwrote that variable's
+# forecast and left it with har_rv as its only metrics record. A synthetic name
+# makes the collision impossible instead of unlikely, and the prefix documents
+# containment for the `m.variable == variable` guards in prediction_aggregator.
+_HAR_SYNTHETIC_VAR: str = "__har_rv_volatility__"
+
 # Minimum observations required for each model type.
 _MIN_OBS_KALMAN: int = 30
 _MIN_OBS_GARCH: int = 60
@@ -171,6 +183,17 @@ class ForecastResult:
     # and we skipped them" from "the triage was never consulted".
     frozen_carried_forward: list[str] = field(default_factory=list)
     frozen_enforced: bool = False
+
+    # HAR-RV is a volatility model, not a forecast of any cache variable, so it
+    # must not write into ``forecasts`` -- that dict is keyed by variable name and
+    # a collision there meant the block silently overwrote a real variable's
+    # forecast (measured: variables=["close","volatility_har"] ended with
+    # model_used["volatility_har"]=="har_rv"). It gets its own fields instead, in
+    # the same spirit as Qlib keeping portfolio analysis out of the prediction
+    # table. The matching record is also appended to ``metrics`` so every consumer
+    # that walks the metric list still sees it, under a reserved variable name.
+    har_vol_forecast: dict[str, float] = field(default_factory=dict)
+    har_vol_metrics: Any = None
 
 
 # ---------------------------------------------------------------------------
@@ -3433,10 +3456,33 @@ def run_forecasting(
         # of volatility that single-regime GARCH misses. Often outperforms GARCH
         # in empirical tests.
         #
-        # This model used to write result.forecasts directly and register NO
-        # ModelMetrics at all, so it was invisible to every consumer that walks
-        # `metrics`: ensemble weights, BMA, the ledger and the profile's
-        # model_metrics section all described a model set that excluded it.
+        # Two defects fixed here (M3/O3 in plans/output-reporting-expert-research.md),
+        # both measured before the change:
+        #
+        # 1. WRONG QUANTITY. The code read `har_fcast.variance`, which returns
+        #    sigma2 -- arch's RESIDUAL variance -- not the conditional variance.
+        #    Measured on a GARCH-like series: forecast().variance == 4.3772 ==
+        #    r.params["sigma2"], while forecast().mean == 1.3358 was the actual
+        #    conditional variance forecast the model had just produced. Consequence:
+        #    the published "volatility_har" was a near-CONSTANT (sd 0.000129 over 60
+        #    origins against actual vol sd 0.007059), 2.1x too high, with none of the
+        #    AR structure that is the model's entire purpose. It also lost to the
+        #    naive forecast (rmse 0.013042 vs 0.010807).
+        #
+        # 2. NO COMPARABLE ERROR. The old comment claimed arch "returns no
+        #    comparable error", so rmse was left NaN "on purpose". That claim was
+        #    false: forecast().mean is in the same units as realized variance, so a
+        #    rolling-origin holdout gives a directly comparable RMSE. Because rmse
+        #    was NaN, compute_ensemble_weights skipped the model, which is the only
+        #    reason the wrong quantity never entered a weighted mean -- exactly M2's
+        #    lesson (unmeasurable error hides a real bug) repeating.
+        #
+        # 3. NAMESPACE (O5). It published under result.forecasts["volatility_har"],
+        #    the same dict namespace as real variables. Measured: passing
+        #    variables=["close","volatility_har"] produced model_used
+        #    ["volatility_har"]=="har_rv" -- the block silently overwrote a real
+        #    variable's forecast and its only metrics record. It now carries a
+        #    reserved name and is reported through dedicated fields instead.
         try:
             from arch.univariate import HARX  # type: ignore[import-untyped]
 
@@ -3447,35 +3493,104 @@ def run_forecasting(
             # produced a forecast at all -- a silently dead model.
             _rv_arr = np.asarray(returns, dtype=float)
             _rv_arr = _rv_arr[np.isfinite(_rv_arr)]
-            _rv = pd.Series(_rv_arr**2, dtype=float)  # daily realized variance proxy
+            # Squared daily return is the standard realized-variance proxy when
+            # intraday data is unavailable (Andersen-Bollerslev). Kept, and now
+            # stated: this is a proxy, not a true 5-minute RV.
+            _rv = pd.Series(_rv_arr**2, dtype=float)
             if len(_rv) >= 63:
-                har_model = HARX(_rv * 10000, lags=[1, 5, 22])
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    har_res = har_model.fit(disp="off", show_warning=False)
-                har_fcast = har_res.forecast(horizon=max(HORIZONS.values()))
-                if har_fcast is not None and har_fcast.variance is not None:
-                    _har_var = har_fcast.variance.iloc[-1].values / 10000
-                    _har_values = {
-                        label: float(np.sqrt(max(_har_var[min(h - 1, len(_har_var) - 1)], 0)))
-                        for label, h in HORIZONS.items()
-                    }
-                    result.forecasts["volatility_har"] = _har_values
-                    result.model_used["volatility_har"] = "har_rv"
-                    # fitted=True: the fit really happened. rmse stays NaN on
-                    # purpose -- HAR fits variance in arch's internal units and
-                    # returns no comparable error, so inventing one would corrupt
-                    # the inverse-RMSE weights (compute_ensemble_weights skips
-                    # NaN rmse) and claim a precision that was never measured.
-                    result.metrics.append(
-                        ModelMetrics(
-                            model_name="har_rv",
-                            variable="volatility_har",
-                            fitted=True,
-                            forecast=dict(_har_values),
-                        )
+                # arch works best with values of order 1, and the *10000/1e4 pair
+                # cancels exactly, so it is a conditioning aid rather than a unit
+                # conversion. Named so the next reader does not read it as one.
+                _HAR_SCALE = 10000.0
+                _HAR_TEST = 60  # rolling-origin holdout length
+
+                def _har_conditional_var(series_scaled: pd.Series, horizon: int) -> np.ndarray:
+                    """Fit HARX and return the CONDITIONAL VARIANCE forecast.
+
+                    Reads ``.mean``, not ``.variance``: HARX is an ``ARCHModel`` (a
+                    mean model), so ``forecast().mean`` is the conditional mean of
+                    the variance target -- the HAR forecast -- while
+                    ``forecast().variance`` is the residual error variance, whose
+                    ``.residual_variance`` component is constant. Measured on arch
+                    8.0.0: mean [1.3358, 1.4119, 1.4166] (tracks y.mean()=1.3924,
+                    varies by horizon) vs variance ~= sigma2 = 4.3772 (constant).
+
+                    ``res.scale`` is divided out because arch's ``rescale=True``
+                    "rescaled and the new scale is reported in the estimation
+                    results" (arch's own docstring). Ignoring it would silently
+                    change units whenever arch decides the series needs rescaling.
+                    """
+                    _m = HARX(series_scaled, lags=[1, 5, 22])
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        _r = _m.fit(disp="off", show_warning=False)
+                    _scale = float(getattr(_r, "scale", 1.0) or 1.0)
+                    _f = _r.forecast(horizon=horizon)
+                    # arch forecasts in the *fitted* scale, so undo it to stay in
+                    # the caller's units.
+                    return np.asarray(_f.mean.iloc[-1].values, dtype=float) / _scale
+
+                _har_scaled = _rv * _HAR_SCALE
+                _har_var = _har_conditional_var(_har_scaled, max(HORIZONS.values()))
+                _har_values = {
+                    label: float(
+                        np.sqrt(max(_har_var[min(h - 1, len(_har_var) - 1)], 0.0) / _HAR_SCALE)
                     )
-                    logger.debug("HAR-RV volatility forecast computed")
+                    for label, h in HORIZONS.items()
+                }
+
+                # A real, comparable holdout error. Rolling-origin 1-step-ahead,
+                # because that is the horizon the published "1d" value claims to be.
+                # Computed only when enough data exists; a fabricated figure would be
+                # worse than NaN, so the RMSE stays NaN when it cannot be measured
+                # (and the model is then excluded from weighting, which is correct).
+                _har_rmse = float("nan")
+                _har_mae = float("nan")
+                _har_n_test = 0
+                _har_residuals: list[float] = []
+                # Needs the holdout length PLUS the 63 points the smallest HAR fit
+                # requires, or the first origin has nothing to fit on.
+                if len(_rv) >= _HAR_TEST + 63:
+                    _preds: list[float] = []
+                    _actuals: list[float] = []
+                    for _t in range(len(_rv) - _HAR_TEST, len(_rv)):
+                        try:
+                            _f1 = _har_conditional_var(_har_scaled.iloc[:_t], 1)
+                            _preds.append(float(np.sqrt(max(_f1[0], 0.0) / _HAR_SCALE)))
+                            _actuals.append(float(np.sqrt(max(float(_rv.iloc[_t]), 0.0))))
+                        except Exception:
+                            continue
+                    if len(_preds) >= 20:
+                        _p = np.asarray(_preds)
+                        _a = np.asarray(_actuals)
+                        _err = _p - _a
+                        _har_rmse = float(np.sqrt(np.mean(_err**2)))
+                        _har_mae = float(np.mean(np.abs(_err)))
+                        _har_n_test = len(_preds)
+                        _har_residuals = _err.tolist()
+
+                result.har_vol_forecast = dict(_har_values)
+                result.har_vol_metrics = ModelMetrics(
+                    model_name="har_rv",
+                    variable=_HAR_SYNTHETIC_VAR,
+                    fitted=True,
+                    forecast=dict(_har_values),
+                    rmse=_har_rmse,
+                    mae=_har_mae,
+                    n_test=_har_n_test,
+                    test_residuals=_har_residuals or None,
+                )
+                # Registered in `metrics` so it is visible to every consumer that
+                # walks the list, as F04 established. The NAME is reserved
+                # (_HAR_SYNTHETIC_VAR) so it cannot collide with a real variable,
+                # and compute_bma_between_model_std's `m.variable == variable` guard
+                # therefore cannot pull a weekly-sigma record into a close BMA.
+                result.metrics.append(result.har_vol_metrics)
+                logger.debug(
+                    "HAR-RV volatility forecast computed (holdout rmse=%s, n=%d)",
+                    "nan" if not np.isfinite(_har_rmse) else f"{_har_rmse:.6g}",
+                    _har_n_test,
+                )
         except Exception as _har_exc:
             logger.debug("HAR-RV forecast skipped: %s", _har_exc)
 

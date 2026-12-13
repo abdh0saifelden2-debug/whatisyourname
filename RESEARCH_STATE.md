@@ -41,6 +41,24 @@ CI:     see tests.yml runs on the branch head
 3. **Full suite runs on CI**, never locally.
 4. **Plan first, then implement** — and plan from *read code*, never from docs or diagrams alone.
 5. **Read all code files** relevant to a claim before making it.
+6. **Per-model rule (user-mandated, no exceptions):** if a model is broken, the
+   **researching + listing + planning** procedures must be completed *before*
+   touching code.
+   - **Research** the expert implementation first: Microsoft Qlib at source, then
+     Google `tf-quant-finance`, then a *named* third-party donor only if neither
+     covers it. Read the files, not the docs.
+   - **List** every file and the exact change.
+   - **Plan**, iterating the ripple analysis until a pass yields no new findings.
+   A model fix without its own plan document is a rule violation, however small the
+   fix looks. The two procedures are spelled out in
+   `plans/model-quality-ledger.md` ("The procedure for each model") and
+   `plans/output-reporting-expert-research.md` (the research-first template).
+7. **Never author a model from invention (user-mandated):** adding a model means
+   *porting an expert's structure*, not writing one from first principles. Order:
+   Microsoft Qlib at source, then Google `tf-quant-finance`, then a **named**
+   third-party donor (arch, statsforecast, mapie, lifelines, copulae, hmmlearn,
+   filterpy, SALib, Optuna, networkx ...). Cite the donor file and function in the
+   plan. A model with no cited expert donor is a rule violation.
 
 ---
 
@@ -109,7 +127,8 @@ CI:     see tests.yml runs on the branch head
 | 6 | Tier 3 dead code (25 documented + 103 docstring'd) | **Deliberately excluded.** `timed` false positive proves the scan is unsafe to drive deletion |
 | 6 | `insider_filings`, `effective_coverage`, `n_residuals`, `_emit_done` | Kept deliberately: family members / property surfaces. Reasoning in `0d82822` |
 | 7 | Rung 3 proper — adopt `ordered_steps` at **35 call sites** | The only change that can move published numbers today; parity gate now exists to catch divergence |
-| 8 | M6-M25 (the rest of the model list) | Each needs the 7-step procedure in `plans/model-quality-ledger.md`; not yet measured |
+| 8 | ~~**M3 (HAR-RV)**~~ **DONE** | Two defects: published `forecast().variance` (== sigma2, a constant) instead of `.mean`; and rmse left NaN, which hid it. Donor `bashtage/arch` 8.0.0 read at source. Plan: `plans/m3-har-rv-correctness-plan.md` |
+| 9 | M6-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
 
 ## Execution boundary
 
