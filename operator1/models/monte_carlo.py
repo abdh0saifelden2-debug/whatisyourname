@@ -38,6 +38,7 @@ Spec refs: Sec 17
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -849,6 +850,7 @@ def simulate_return_paths(
     ath_barrier: float = 0.0,
     support_barrier: float = 0.0,
     normal_draws: np.ndarray | None = None,
+    draws_factory: Callable[[int, int], np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Simulate return paths with optional importance sampling tilt.
 
@@ -965,7 +967,26 @@ def simulate_return_paths(
             )
         _z = _z_means + _draws * _z_stds
     else:
-        _z = rng.normal(_z_means, _z_stds)
+        # Route through the generator rather than drawing inline. This is the
+        # wiring that was missing: both generators existed and were tested, but
+        # nothing in production called them, so the seam was expressible only
+        # from a test file. Drawing raw standard normals here and applying the
+        # process's own mean/std is arithmetically the same as
+        # `rng.normal(_z_means, _z_stds)` -- the equivalence is asserted by test.
+        if draws_factory is not None:
+            # A factory, not an array, because the shape depends on THIS call:
+            # `effective_n` is halved under antithetic variates, and the nominal
+            # and importance calls use different path counts. A single pre-made
+            # array therefore cannot serve both -- which is why the seam needs a
+            # producer the consumer can ask for the shape it actually needs.
+            _draws = np.asarray(draws_factory(effective_n, n_steps), dtype=float)
+            if _draws.shape != (effective_n, n_steps):
+                raise ValueError(
+                    f"draws_factory returned {_draws.shape}, expected {(effective_n, n_steps)}"
+                )
+        else:
+            _draws = generate_normal_draws(effective_n, n_steps, rng)
+        _z = _z_means + _draws * _z_stds
 
     # Student-t regimes: resample only those cells, so fat tails are preserved
     # where Jarque-Bera asked for them and nowhere else.
@@ -1210,6 +1231,8 @@ def run_simulation(
     jump_std: float = 0.0,
     ath_barrier: float = 0.0,
     support_barrier: float = 0.0,
+    normal_draws: np.ndarray | None = None,
+    draws_factory: Callable[[int, int], np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Run Monte Carlo simulation for a single horizon.
 
@@ -1281,6 +1304,7 @@ def run_simulation(
             antithetic=True,
             ath_barrier=ath_barrier,
             support_barrier=support_barrier,
+            draws_factory=draws_factory,
         )
 
         vars_nom = evolve_variables(
@@ -1313,6 +1337,7 @@ def run_simulation(
             antithetic=False,
             ath_barrier=ath_barrier,
             support_barrier=support_barrier,
+            draws_factory=draws_factory,
         )
 
         vars_is = evolve_variables(
