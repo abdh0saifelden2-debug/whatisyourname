@@ -535,6 +535,17 @@ def fit_ets(
     the Kalman local-level model does not cover.
 
     Falls back to None if statsforecast is not installed.
+
+    Notes
+    -----
+    ``season_length`` is the donor's *observations per unit of time*
+    (``AutoETS``: "Ex: 24 Hourly data"), so for daily bars 1 is the literal reading and
+    5 would be weekday seasonality. The default here is 63, which is a *cycle length*
+    rather than a unit of time. MEASURED, this makes no difference on trend-series data:
+    ``season_length=1`` and ``season_length=63`` return identical metrics
+    (mae 1.622177, rmse 1.780024) because ``model='ZZZ'`` lets AutoETS decline the
+    seasonal term. The parameter is therefore misdescribed rather than harmful, and it is
+    documented instead of being changed on unproven grounds.
     """
     metrics = ModelMetrics(model_name="ets")
 
@@ -591,8 +602,11 @@ def fit_ets(
         return np.array(forecasts), metrics
 
     except Exception as exc:
+        # WARNING, not DEBUG: an ETS failure at DEBUG is the HAR-RV pattern that kept a
+        # dead model invisible for its whole life (F04) and the GARCH-X pattern fixed in
+        # M7. The record still carries the reason, so a caller can act on it.
         metrics.error = f"ETS failed: {exc}"
-        logger.debug(metrics.error)
+        logger.warning(metrics.error)
         return None, metrics
 
 
@@ -2609,16 +2623,29 @@ def _fit_fast_ensemble(
 
     ensemble = np.mean(padded, axis=0)
 
-    # Compute metrics on held-out portion
+    # Compute metrics on the held-out portion.
+    #
+    # Bounded by the ENSEMBLE's length, not by the caller's `n_forecast`. Production
+    # passes `max_horizon = max(HORIZONS.values()) = 252`, which already exceeded the test
+    # window, so this is a ROBUSTNESS change for small-horizon callers rather than a fix to
+    # a live defect -- measured: with n_forecast=252 and a 45-point test window, both the
+    # old `min(len(test), n_forecast)` and the new `min(len(test), len(ensemble))` give 45.
+    # A caller passing n_forecast=21 against the same window would previously have scored
+    # 21 of 45 available truths; now the bound is the ensemble's own length, which is the
+    # honest limit. (I first reported this as a live defect; the retraction is in
+    # plans/m9-ets-fast-ensemble-plan.md.)
+    #
+    # The ensemble itself is NOT changed by this -- only how much of it is measured.
     train, test = _split_train_test(valid)
     if len(test) > 0:
-        test_len = min(len(test), n_forecast)
-        test_fcast = ensemble[:test_len]
-        test_actual = test[:test_len]
-        met.mae, met.rmse = _compute_metrics(test_actual, test_fcast)
-        met.n_train = len(train)
-        met.n_test = len(test_actual)
-        met.test_residuals = list(test_fcast - test_actual)
+        test_len = min(len(test), len(ensemble))
+        if test_len > 0:
+            test_fcast = ensemble[:test_len]
+            test_actual = test[:test_len]
+            met.mae, met.rmse = _compute_metrics(test_actual, test_fcast)
+            met.n_train = len(train)
+            met.n_test = len(test_actual)
+            met.test_residuals = list(test_fcast - test_actual)
 
     met.fitted = True
     return ensemble, met
