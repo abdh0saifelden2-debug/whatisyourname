@@ -3440,6 +3440,18 @@ def run_forecasting(
         _use_global_lgbm = True
         _parallel = True
 
+    # ``forecasting.lstm_enabled`` was declared in global_config.yml and read by
+    # NOTHING -- an operator setting it to false saw no effect and no error, the
+    # same defect class as the inverted Altman thresholds. It is now honoured as a
+    # global veto over the mode, because the key expresses real intent: "do not
+    # train a neural net on this machine". A veto rather than an enabler, so the
+    # default (true) preserves every current behaviour exactly -- measured: with
+    # the key absent or true, `_use_batched_lstm` is unchanged for both modes.
+    _lstm_enabled: bool = bool(_forecasting_cfg.get("lstm_enabled", True))
+    _lstm_was = _use_batched_lstm
+    if not _lstm_enabled:
+        _use_batched_lstm = False
+
     _distributional_vars: set[str] = set(
         _forecasting_cfg.get(
             "distributional_vars",
@@ -3464,6 +3476,15 @@ def run_forecasting(
             _parallel,
             _use_batched_lstm,
             _use_global_lgbm,
+        )
+
+    # Say so when the config key actually changed the outcome, rather than letting
+    # a mode that would have used LSTM silently report that it did not.
+    if not _lstm_enabled and _lstm_was:
+        logger.info(
+            "forecasting.lstm_enabled=false overrides mode=%s: batched LSTM disabled "
+            "(the transformer and per-variable LSTM fallbacks are unaffected)",
+            _mode,
         )
 
     # Distributional model fits are collected here and batch-run in
