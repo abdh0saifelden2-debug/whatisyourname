@@ -354,6 +354,20 @@ not by tidiness.
 | **O7** | No `RecordTemp`-style contract for analysis artifacts | F09/F11/F24 pattern: built, unconsumed | Qlib `RecordTemp` (`artifact_path`, `depend_cls`, `list`, `check`) | `monitoring/analysis_record.py` |
 | **O8** | No model-performance group-return convention | `quantile_spread` exists but differs from Qlib's N-group + long-short + long-average | Qlib `_group_return(N)` | extend `evaluation_charts` |
 
+### Status of this ranking (updated after implementation)
+
+| # | Status | Evidence |
+|---|---|---|
+| **O1** | **DONE** (`79d5fb1`) | Qlib's `mode=sum|product` adopted; default `product` measured numerically inert (deltas 0.0e+00); drawdown now differs by mode by design |
+| **O2** | **DONE** (`79d5fb1`) | 8 sites / 5 files routed through `freq_constants`; repo-wide guard test; weekly error was 2.20x |
+| **O3** | **DONE** (`43dad24`) | read `forecast().mean` not `.variance` (which is `sigma2`); real holdout RMSE 0.007659 beating every causal baseline |
+| **O5** | **DONE** (`43dad24`) | `har_vol_forecast`/`har_vol_metrics` fields; reserved `_HAR_SYNTHETIC_VAR`; collision reproduced then eliminated |
+| **O6** | **DONE** (`0dbb66e`) | `monitoring/metrics_registry.py`; vocabulary derived from a live `_bucket` call, verified in both directions |
+| **O7** | **DONE** (`0dbb66e`) | `monitoring/analysis_record.py`; `RecordTemp` contract, first adopter `write_report` |
+| **O4** | **DONE** (`93d142e`) | `prediction_turnover`; donor formula kept as `set_turnover`, honest single-series `relative_change` |
+| **O8** | **OPEN** | Qlib `_group_return(N)` — group returns + long-short + long-average |
+| — | **M4 refuted** (`6e2c66f`) | the distributional model was correct; the recorded claim was inverted. Donor `ngboost` `predict`/`pred_dist` confirms the split |
+
 **Ordering: O2 → O1 → O3 → O5 → O6/O7 → O4/O8.** O2 first because it is mechanical
 and provable (byte-identical at D frequency). O1 second because it is the
 published-number change and needs the gate O2 gives it. O3/O5 are local. O6/O7 are

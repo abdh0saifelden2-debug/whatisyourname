@@ -14,8 +14,8 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: running — F09 closed; F24/F15/F25/F02/F03 done; M3-M25 pending
-BRANCH: feature/qlib-contracts-r1  (25 commits ahead of main)
+STATUS: running — F02/F03/F09/F15/F24/F25 + M3 fixed; M4 refuted; O1-O7 done; O8 + M5-M25 pending
+BRANCH: feature/qlib-contracts-r1  (31 commits ahead of main, all CI-green)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
 CI:     see tests.yml runs on the branch head
@@ -128,7 +128,13 @@ CI:     see tests.yml runs on the branch head
 | 6 | `insider_filings`, `effective_coverage`, `n_residuals`, `_emit_done` | Kept deliberately: family members / property surfaces. Reasoning in `0d82822` |
 | 7 | Rung 3 proper — adopt `ordered_steps` at **35 call sites** | The only change that can move published numbers today; parity gate now exists to catch divergence |
 | 8 | ~~**M3 (HAR-RV)**~~ **DONE** | Two defects: published `forecast().variance` (== sigma2, a constant) instead of `.mean`; and rmse left NaN, which hid it. Donor `bashtage/arch` 8.0.0 read at source. Plan: `plans/m3-har-rv-correctness-plan.md` |
-| 9 | M6-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
+| 9 | ~~**O1/O2**~~ **DONE** (`79d5fb1`) | Qlib `risk_analysis(mode=)`; annualisation through `freq_constants` (8 sites, 5 files, weekly error 2.20x) |
+| 10 | ~~**O3/O5**~~ **DONE** (`43dad24`) | HAR read `forecast().variance` (== sigma2, constant) instead of `.mean`; now varies by horizon with a real holdout RMSE |
+| 11 | ~~**M4**~~ **REFUTED** (`6e2c66f`) | The distributional model was CORRECT: forecast is the conditional mean, sigma is a separate field. The ledger row and the code comment were both inverted |
+| 12 | ~~**O4**~~ **DONE** (`93d142e`) | `prediction_turnover` ported from Qlib `_pred_turnover` |
+| 13 | ~~**O6/O7**~~ **DONE** (`0dbb66e`) | `analysis_record.py` (Qlib `RecordTemp` contract) + `metrics_registry.py`; first adopter `write_report` |
+| 14 | **O8** — Qlib `_group_return(N)` | group returns, long-short, long-average; open |
+| 15 | M5-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
 
 ## Execution boundary
 
