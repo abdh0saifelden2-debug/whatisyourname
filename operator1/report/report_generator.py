@@ -2341,6 +2341,16 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
     lines.append(f"| Primary Horizon | {uss.get('primary_horizon', 'N/A')} |")
     lines.append(f"| Active Variables | {uss.get('n_active_variables', 0)} |")
     lines.append(f"| Frozen Variables | {uss.get('n_frozen_variables', 0)} |")
+    # The classification alone does not tell a reader whether anything happened:
+    # n_frozen_variables counts variables the triage froze, which before F09 were
+    # then fitted by every model anyway. Report enforcement separately so those
+    # two very different situations cannot be confused.
+    if uss.get("frozen_enforced"):
+        lines.append(
+            f"| Frozen Variables Carried Forward | {uss.get('n_frozen_carried_forward', 0)} |"
+        )
+    else:
+        lines.append("| Frozen Variables Enforced | no (classified only) |")
     lines.append(f"| Priority Variables | {uss.get('n_priority_variables', 0)} |")
     lines.append(
         f"| Correlation Override | {uss.get('correlation_override', 'None (empirical)')} |"

@@ -67,9 +67,19 @@ def _get_tier_membership() -> dict[str, int]:
 
 # Triage status per (regime, tier) combination
 # "active" = full computation, "priority" = extra resources, "frozen" = carry forward
-# TODO: Tier 3 in company_survival and extreme_survival should enforce
-# "reduced" model subset (Kalman + baseline only, skip LSTM/transformer/tree)
-# per the architecture spec.  Currently all models run for Tier 3 "active".
+#
+# "frozen" is now enforced (F09). ``run_forecasting`` reads this triage when
+# ``forecasting.survival_triage`` is enabled and carries a frozen variable forward
+# from its last observed value instead of fitting it. Before that change the
+# classification reached exactly one place -- a count in a log line -- so a frozen
+# variable was frozen in name and fitted by the whole cascade in fact.
+#
+# Still open, and deliberately not claimed as done: the tier-3 half. In
+# company_survival and extreme_survival tier 3 remains "active", so it runs the
+# full cascade, where the architecture spec calls for a reduced subset (Kalman +
+# baseline only, skipping LSTM/transformer/tree). Enforcing "frozen" does not
+# cover that: tier 3 is not frozen, it is active with a narrower model set, which
+# needs a per-tier model restriction and its own before/after gate.
 _TRIAGE_TABLE: dict[str, dict[int, str]] = {
     "normal": {1: "active", 2: "active", 3: "active", 4: "active", 5: "active"},
     "company_survival": {1: "priority", 2: "priority", 3: "active", 4: "frozen", 5: "frozen"},
@@ -543,6 +553,12 @@ class SurvivalRegimeController:
     copula_override: str | None = None
     is_survival: bool = False
     regime_switches: int = 0
+    # Whether the triage's frozen classification was actually acted on this run
+    # (F09). False by default because classification and enforcement are separate
+    # facts, and a controller that never reached forecasting must not imply that
+    # variables were skipped. Set via ``apply_enforcement_outcome``.
+    frozen_enforced: bool = False
+    n_frozen_carried_forward: int = 0
 
     @classmethod
     def from_cache(cls, cache: pd.DataFrame) -> SurvivalRegimeController:
@@ -684,6 +700,20 @@ class SurvivalRegimeController:
         """Check if a horizon should be forecast in the current regime."""
         return horizon in self.horizons
 
+    def apply_enforcement_outcome(self, forecast_result: Any) -> None:
+        """Record whether the frozen triage was actually enforced this run.
+
+        The triage classifies variables; the forecasting stage decides whether to
+        act on that classification. Those are two different facts, and the report
+        needs both: without this, ``n_frozen_variables`` alone reads as "these
+        variables were not computed", which was precisely the misleading part of
+        F09. Called by the pipeline once a ``ForecastResult`` exists.
+        """
+        self.frozen_enforced = bool(getattr(forecast_result, "frozen_enforced", False))
+        self.n_frozen_carried_forward = len(
+            getattr(forecast_result, "frozen_carried_forward", None) or []
+        )
+
     def bound_forecast(
         self,
         variable: str,
@@ -804,6 +834,12 @@ class SurvivalRegimeController:
             "n_active_variables": len(self.triage.active_variables),
             "n_frozen_variables": len(self.triage.frozen_variables),
             "n_priority_variables": len(self.triage.priority_variables),
+            # Whether the frozen classification was actually acted on. False when
+            # the triage never reached a forecasting run, so a reader is never told
+            # "these variables were skipped" when the truth is "they were only
+            # classified" -- see ``apply_enforcement_outcome``.
+            "frozen_enforced": self.frozen_enforced,
+            "n_frozen_carried_forward": self.n_frozen_carried_forward,
             "correlation_override": self.correlation_override,
             "copula_override": self.copula_override,
             "early_warning_latest": self.get_early_warning_latest(),

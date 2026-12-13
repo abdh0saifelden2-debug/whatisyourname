@@ -3791,6 +3791,15 @@ Non-interactive examples:
 
         # Inject Unified Survival System data into profile
         if survival_controller is not None:
+            # Record whether the triage was actually enforced this run, before
+            # building the profile dict. A frozen classification that nothing acted
+            # on is a different fact from variables being carried forward, and
+            # before F09 the report showed only the former -- which read as if the
+            # variables had been skipped. The logic lives on the controller so it
+            # is unit-testable rather than inline here.
+            survival_controller.apply_enforcement_outcome(
+                getattr(_ps, "forecast_result", None),
+            )
             profile["unified_survival_system"] = survival_controller.to_profile_dict()
         else:
             profile["unified_survival_system"] = {"available": False}

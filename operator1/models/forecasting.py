@@ -163,6 +163,15 @@ class ForecastResult:
     # Fed to ConformalCalibrator for distribution-free interval calibration.
     residuals: list[float] | None = None
 
+    # Survival-triage enforcement (see run_forecasting's ``survival_controller``).
+    # A frozen variable is carried forward by policy rather than fitted, so these
+    # answer two questions the model_failed_* flags cannot: which variables were
+    # skipped on purpose, and whether the gate was active at all. Without
+    # ``frozen_enforced`` a reader cannot tell "the triage classified variables
+    # and we skipped them" from "the triage was never consulted".
+    frozen_carried_forward: list[str] = field(default_factory=list)
+    frozen_enforced: bool = False
+
 
 # ---------------------------------------------------------------------------
 # Helper: error metrics
@@ -2864,6 +2873,7 @@ def _forecast_single_variable(
     distributional_vars: set[str],
     random_state: int,
     enable_burnout: bool,
+    frozen_vars: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Fit models for a single variable (pure function, no shared mutable state).
 
@@ -2876,6 +2886,11 @@ def _forecast_single_variable(
     pre: Pre-extracted data dict with keys: series, tier, tier_num,
          max_horizon, multivariate_df, regime_labels, regime_probs,
          has_returns, n_available_vars, feat_df_dist.
+    frozen_vars:
+        Variables the survival triage froze in the current regime. A member is
+        carried forward from its last observed value instead of being fitted.
+        Empty by default, which makes the gate inert for every caller that does
+        not pass a triage (see ``run_forecasting``'s ``survival_controller``).
     """
     series = pre["series"]
     tier = pre["tier"]
@@ -2888,6 +2903,53 @@ def _forecast_single_variable(
     metrics_list: list[ModelMetrics] = []
     distributional_item: tuple[str, pd.DataFrame] | None = None
     model_flags: dict[str, Any] = {}
+
+    # --- Survival triage: frozen variables carry forward, no models run ---
+    #
+    # The triage classifies variables active/priority/frozen, and its own
+    # docstring defines frozen as "carry forward last value" -- but nothing acted
+    # on it, so every frozen variable was fitted by the full cascade anyway and
+    # the only evidence of the classification was a count in a log line. This
+    # makes the classification operative.
+    #
+    # Must be checked BEFORE the fast-ensemble branch above, not after: that
+    # branch returns. Placing this after it silently meant the gate never fired
+    # for tier3+ variables in `mode: fast` -- the tests caught exactly that, with
+    # `frozen_enforced=True` and `frozen_carried_forward=[]`, i.e. the gate
+    # claiming it ran while the fast path had already returned. Ordering is
+    # load-bearing here, so it is asserted from both sides.
+    #
+    # Also before `fast_tiers` by preference: an explicit freeze is a stronger
+    # statement than the mode-based fast path.
+    if var_name in frozen_vars:
+        fcast, met = fit_baseline(series, n_forecast=max_horizon, method="last")
+        met.variable = var_name
+        # Set the record's forecast: F02's fix reads ModelMetrics.forecast for
+        # between-model variance, so leaving it unset would drop this
+        # carry-forward opinion from BMA instead of contributing it.
+        met.forecast = _horizon_values(fcast)
+        metrics_list.append(met)
+        model_flags["frozen_carried_forward"] = True
+        best_forecast = fcast
+        best_model_name = met.model_name
+        best_metrics = met
+
+        horizons = {}
+        if best_forecast is not None:
+            for label, h in HORIZONS.items():
+                horizons[label] = float(best_forecast[min(h - 1, len(best_forecast) - 1)])
+
+        return {
+            "var_name": var_name,
+            "best_forecast": best_forecast,
+            "best_model_name": best_model_name,
+            "best_metrics": best_metrics,
+            "metrics_list": metrics_list,
+            "model_flags": model_flags,
+            "horizons": horizons,
+            "distributional_item": distributional_item,
+            "fast_path": True,
+        }
 
     # --- Fast ensemble path for Tier3+ ---
     if tier_num in fast_tiers and var_name not in fast_path_excluded:
@@ -3056,6 +3118,7 @@ def run_forecasting(
     extra_variables: list[str] | None = None,
     model_feature_sets: dict[str, list[str]] | None = None,
     windows: Any | None = None,
+    survival_controller: Any | None = None,
     random_state: int = 42,
     enable_burnout: bool = True,
 ) -> tuple[pd.DataFrame, ForecastResult]:
@@ -3084,6 +3147,13 @@ def run_forecasting(
         If provided, overrides hardcoded LSTM lookback and burnout window
         with filing-frequency-anchored values (Nyquist-Shannon).  Expected
         attributes: ``short``, ``medium``, ``long``, ``trend``.
+    survival_controller:
+        Optional ``SurvivalRegimeController``.  When supplied, the variables it
+        classifies ``frozen`` for the current regime are carried forward from
+        their last observed value instead of being fitted by the cascade --
+        which is what the triage's own docstring says frozen means.  ``None``,
+        the default and what every existing caller passes, disables the gate
+        entirely, so the default path is unchanged.
     random_state:
         Random seed for reproducible models.
     enable_burnout:
@@ -3428,6 +3498,47 @@ def run_forecasting(
     _forecasting_cfg = get_global_config().get("forecasting", {})
     _mode: str = _forecasting_cfg.get("mode", "fast")
 
+    # Survival-triage enforcement switch.
+    #
+    # Read as a STRING, never via bool(). ``bool("false")`` is ``True``, so a
+    # YAML ``survival_triage: "false"`` coerced that way would silently turn the
+    # gate on -- the same class of defect as the inverted Altman thresholds.
+    # Unknown values disable the gate and say so, rather than guessing intent.
+    _triage_mode: str = str(_forecasting_cfg.get("survival_triage", "off")).strip().lower()
+    _triage_on: bool = _triage_mode in ("frozen", "on", "true", "yes")
+    if _triage_mode not in ("off", "false", "no", "") and not _triage_on:
+        logger.warning(
+            "forecasting.survival_triage=%r is not a recognised value "
+            "(expected off|frozen); treating it as off",
+            _triage_mode,
+        )
+
+    # The controller is only consulted when the gate is on. Deriving the frozen
+    # set costs one dict lookup per column on a classification that was already
+    # computed in ``from_cache``, so there is no reason to do it when inert.
+    _frozen_vars: frozenset[str] = frozenset()
+    if _triage_on and survival_controller is not None:
+        _frozen_vars = frozenset(survival_controller.get_frozen_variables())
+        if _frozen_vars:
+            logger.info(
+                "Survival triage enforced (regime=%s): %d variable(s) carried "
+                "forward instead of fitted: %s",
+                survival_controller.current_regime,
+                len(_frozen_vars),
+                sorted(_frozen_vars),
+            )
+        else:
+            logger.info(
+                "Survival triage enabled (regime=%s) but nothing is frozen; gate is a no-op",
+                survival_controller.current_regime,
+            )
+    elif _triage_on and survival_controller is None:
+        logger.info(
+            "forecasting.survival_triage=%s but no survival_controller was supplied; "
+            "the gate cannot be applied",
+            _triage_mode,
+        )
+
     # Derive effective settings from mode
     if _mode in ("fast", "express"):  # express kept as alias for backward compat
         _fast_tiers: set[int] = set(_forecasting_cfg.get("fast_ensemble_tiers", [3, 4, 5]))
@@ -3552,6 +3663,9 @@ def run_forecasting(
         "distributional_vars": _distributional_vars,
         "random_state": random_state,
         "enable_burnout": enable_burnout,
+        # Splatted into all three _forecast_single_variable call sites below, so
+        # the gate cannot be applied on one path and missed on another.
+        "frozen_vars": _frozen_vars,
     }
 
     if _parallel and len(available_vars) > 1:
@@ -3614,6 +3728,13 @@ def run_forecasting(
         # Collect distributional deferrals
         if raw.get("distributional_item"):
             _deferred_distributional.append(raw["distributional_item"])
+
+        # Survival triage: record which variables were carried forward by policy.
+        # Kept off the model_failed_* flags on purpose -- a skipped variable did
+        # not fail, and conflating the two would corrupt the failure counters and
+        # their downstream consumers.
+        if raw["model_flags"].get("frozen_carried_forward"):
+            result.frozen_carried_forward.append(var_name)
 
         # Fast path vars already have horizons computed
         if raw.get("fast_path") and raw.get("horizons"):
@@ -4009,6 +4130,19 @@ def run_forecasting(
     models_used = {}
     for model in result.model_used.values():
         models_used[model] = models_used.get(model, 0) + 1
+
+    # ``frozen_enforced`` is True only when a non-empty frozen set was actually
+    # applied, so "the gate ran and skipped nothing" stays distinguishable from
+    # "the gate never ran". Deliberately not folded into ``n_failed``: a
+    # variable skipped by policy did not fail, and merging the two would corrupt
+    # every consumer of the failure counters.
+    result.frozen_enforced = bool(_frozen_vars)
+    if result.frozen_carried_forward:
+        logger.info(
+            "Survival triage: %d variable(s) carried forward, not fitted: %s",
+            len(result.frozen_carried_forward),
+            sorted(result.frozen_carried_forward),
+        )
 
     # Identify variables that had zero non-NaN observations (all-NaN columns)
     zero_obs_vars = []
