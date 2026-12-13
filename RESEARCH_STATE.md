@@ -134,7 +134,8 @@ CI:     see tests.yml runs on the branch head
 | 12 | ~~**O4**~~ **DONE** (`93d142e`) | `prediction_turnover` ported from Qlib `_pred_turnover` |
 | 13 | ~~**O6/O7**~~ **DONE** (`0dbb66e`) | `analysis_record.py` (Qlib `RecordTemp` contract) + `metrics_registry.py`; first adopter `write_report` |
 | 14 | **O8** — Qlib `_group_return(N)` | group returns, long-short, long-average; open |
-| 15 | M5-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
+| 15 | ~~**M6 (Kalman)**~~ **DONE** | Model correct; one defect: it compacted NaN out of the timeline while its docstring promised native handling. `UnobservedComponents` accepts NaN directly (`nobs=300`). Plan: `plans/m6-kalman-nan-handling-plan.md` |
+| 16 | M7-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
 
 ## Execution boundary
 

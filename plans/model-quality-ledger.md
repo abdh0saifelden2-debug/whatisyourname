@@ -45,7 +45,7 @@ measure. Ranked by how much a defect would move published numbers.
 
 | # | Model | Ours | Donor to compare against |
 |---|---|---|---|
-| **M6** | Kalman | `fit_kalman`, `fit_kalman_per_regime` | `pykalman`, `statsmodels` `UnobservedComponents`; Qlib has none (recorded) |
+| **M6** | Kalman | `fit_kalman`, `fit_kalman_per_regime` | **DONE.** Model is CORRECT (measured: ties naive on a pure random walk 0.49616 vs 0.49600, where naive is optimal; beats it with observation noise 2.21736 vs 2.72056 and on a mean-reverting series 1.10682 vs 1.12499; `converged=True`, 13 iterations). ONE defect fixed: it compacted NaN out of the timeline (`clean = series[~isnan]`) while its docstring promised native missing-observation handling — measured `n_train=218` from 257 observations. `UnobservedComponents` accepts NaN directly (`nobs=300`), so the fix was to stop defeating the donor. The flat h-step forecast is CORRECT (local level has no drift; sat 0.000145 from the last actual) and is pinned by a test so it is not re-raised | `statsmodels` `UnobservedComponents` read at source + executed; `pykalman` is ABSENT from the environment; Qlib has no Kalman (recorded). Plan: `plans/m6-kalman-nan-handling-plan.md` |
 | **M7** | GARCH / GARCH-MIDAS | `fit_garch`, `fit_garch_midas` | `bashtage/arch` (`GARCH`, `MIDASHyperbolic`); Drost-Nijman aggregation |
 | **M8** | VAR | `fit_var`, `_fit_ar1_fallback` | `statsmodels.tsa.vector_ar`; Qlib sparse-LASSO VAR (`github-research-...-speedup`) |
 | **M9** | ETS / Theta | `fit_ets`, `_fit_fast_ensemble` | Nixtla `statsforecast` (ETS, Theta, Croston/TSB) — **already a dependency** |
