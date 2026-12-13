@@ -787,6 +787,10 @@ def fit_garch(
     # Features from Boruta/PIMP/mRMR inform the conditional mean,
     # while GARCH(1,1) handles conditional variance.
     # ------------------------------------------------------------------
+    # Set when the GARCH-X attempt raises, so the plain-GARCH metrics can carry the
+    # reason. Always defined, so the code below never needs a hasattr dance.
+    _garch_x_failure: str | None = None
+
     if extra_variables and cache is not None:
         try:
             from arch.univariate import ARX  # type: ignore[import-untyped]
@@ -796,8 +800,34 @@ def fit_garch(
                 c for c in extra_variables if c in cache.columns and cache[c].notna().sum() > 20
             ]
             if _exog_cols:
-                # Align exog with returns length
-                _exog = cache[_exog_cols].iloc[-len(clean) :].copy()
+                # ALIGN the exog rows to the rows `clean` actually represents.
+                #
+                # `clean = returns[~isnan(returns)]` COMPACTS the series, so the two
+                # arrays no longer share an index. Taking `cache[...].iloc[-len(clean):]`
+                # therefore pairs each surviving return with whatever feature value
+                # happens to sit N-from-the-end, not with the feature value for that
+                # same date. Measured with 2 interior gaps over 100 rows: 69 of 98
+                # positions were misaligned -- a feature from one date regressed onto a
+                # return from another. Same defect class as M6 (compacted index vs
+                # full-cache slice).
+                #
+                # A boolean mask keeps the rows that correspond. With no gaps the mask
+                # is all-True, so `iloc[-len(clean):]` and the mask agree and the
+                # no-NaN path is unchanged.
+                _ret_mask = ~np.isnan(np.asarray(returns, dtype=float))
+                if len(_ret_mask) == len(cache):
+                    _exog = cache[_exog_cols].iloc[np.flatnonzero(_ret_mask)].copy()
+                else:
+                    # Length mismatch (e.g. returns came from a different source):
+                    # fall back to the tail and say so rather than silently assuming
+                    # correspondence.
+                    logger.warning(
+                        "GARCH-X: returns length (%d) != cache length (%d); "
+                        "falling back to tail alignment",
+                        len(_ret_mask),
+                        len(cache),
+                    )
+                    _exog = cache[_exog_cols].iloc[-len(clean) :].copy()
                 _exog = _exog.dropna(axis=1)  # drop cols with NaN in this window
                 if len(_exog.columns) > 0 and len(_exog) == len(clean):
                     # Z-score normalize (GARCH-X needs stationary regressors)
@@ -852,7 +882,15 @@ def fit_garch(
                     )
                     return _vol_forecasts, metrics
         except Exception as _gx_exc:
-            logger.debug("GARCH-X failed, falling back to standard GARCH: %s", _gx_exc)
+            # WARNING, not DEBUG. Previously a defect anywhere in the GARCH-X path was
+            # invisible: the run reported model_name="garch" (never "garch_x") and
+            # nothing said why, so an operator could not tell "no exogenous features
+            # were usable" from "the model threw". Same observability failure as the
+            # broad-except blocks this repo has already paid for (HAR-RV died at DEBUG
+            # for its whole life). The reason is also recorded on the metrics that
+            # plain GARCH goes on to return.
+            logger.warning("GARCH-X failed, falling back to standard GARCH: %s", _gx_exc)
+            _garch_x_failure = str(_gx_exc)
 
     try:
         # Scale returns to percentage for numerical stability.
@@ -907,6 +945,10 @@ def fit_garch(
         metrics.n_train = len(train)
         metrics.n_test = len(test)
         metrics.fitted = True
+        if _garch_x_failure:
+            # Carried on the record, not just the log: a caller that walks `metrics`
+            # can now see that GARCH-X was attempted and why it did not stick.
+            metrics.error = f"garch_x_failed: {_garch_x_failure}"
 
         logger.info(
             "GARCH(%d,%d) fit: %d train, %d test, MAE=%.6f, RMSE=%.6f",
@@ -991,7 +1033,10 @@ def fit_garch_midas(
 
         # Compute long-run component via OLS of realized variance on macro
         _macro_aligned = macro_features[_macro_cols].iloc[-len(scaled) :].copy()
-        _macro_aligned = _macro_aligned.fillna(method="ffill").fillna(0)
+        # `.ffill()` rather than `fillna(method="ffill")`: measured on pandas 2.3.3 the
+        # latter emits "Series.fillna with 'method' is deprecated and will raise in a
+        # future version" -- a scheduled break, not a style preference.
+        _macro_aligned = _macro_aligned.ffill().fillna(0)
 
         if len(_macro_aligned) != len(scaled):
             _macro_aligned = _macro_aligned.iloc[-len(scaled) :]
@@ -1024,19 +1069,40 @@ def fit_garch_midas(
                     )
                     result = model.fit(disp="off", show_warning=False)
 
-                # Forecast: combine short-run GARCH with long-run macro
+                # Forecast: combine short-run GARCH with long-run macro.
+                #
+                # UNITS, because this was wrong by 78x. Both factors below are in
+                # (percent^2): `scaled = clean * 100`, so `scaled**2` and the GARCH
+                # variance fitted on it are percent-squared. The previous code was
+                #
+                #     _short_var = variance / 10000.0
+                #     _long_component = tau / 10000.0
+                #     sqrt(_short_var * _long_component)
+                #
+                # which divides by 1e4 TWICE -- 1e-8 under the root where 1e-4
+                # belongs -- and produced 1.02e-04 against a true vol of 7.9e-03
+                # (measured: 78x too small). One factor of 100 converts
+                # percent^2 -> decimal^2, so the correct composition is
+                # sqrt(short_pct2 * tau_pct2) / 100.
                 fcast = result.forecast(horizon=n_forecast)
-                _short_var = fcast.variance.iloc[-1].values[:n_forecast] / 10000.0
-                _long_component = float(_tau[-1]) / 10000.0
+                _short_var = fcast.variance.iloc[-1].values[:n_forecast]
+                _long_component = float(_tau[-1])
 
-                # Total vol = sqrt(tau * g)
-                vol_forecasts = np.sqrt(_short_var * _long_component)
+                # Total vol = sqrt(tau * g) / 100, back in decimal units.
+                vol_forecasts = np.sqrt(np.maximum(_short_var * _long_component, 0.0)) / 100.0
 
-                # Validation
+                # Validation: score EACH step against its own realised |r|, not the
+                # first step repeated. The old code built
+                # `np.full(len(test), vol_forecasts[0])`, a constant predictor, so the
+                # reported MAE described a flat line rather than the forecast path.
                 if len(test) > 0:
-                    _test_pred = np.full(len(test), vol_forecasts[0])
-                    _test_actual = np.abs(test) / 100.0
-                    mae, rmse = _compute_metrics(_test_actual, _test_pred)
+                    _n_cmp = min(len(test), len(vol_forecasts))
+                    if _n_cmp > 0:
+                        _test_pred = np.asarray(vol_forecasts[:_n_cmp], dtype=float)
+                        _test_actual = np.abs(test[:_n_cmp]) / 100.0
+                        mae, rmse = _compute_metrics(_test_actual, _test_pred)
+                    else:
+                        mae, rmse = float("nan"), float("nan")
                 else:
                     mae, rmse = float("nan"), float("nan")
 

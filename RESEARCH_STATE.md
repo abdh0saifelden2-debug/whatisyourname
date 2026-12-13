@@ -143,7 +143,8 @@ CI:     see tests.yml runs on the branch head
 | 13 | ~~**O6/O7**~~ **DONE** (`0dbb66e`) | `analysis_record.py` (Qlib `RecordTemp` contract) + `metrics_registry.py`; first adopter `write_report` |
 | 14 | **O8** — Qlib `_group_return(N)` | group returns, long-short, long-average; open |
 | 15 | ~~**M6 (Kalman)**~~ **DONE** | Model correct; one defect: it compacted NaN out of the timeline while its docstring promised native handling. `UnobservedComponents` accepts NaN directly (`nobs=300`). Plan: `plans/m6-kalman-nan-handling-plan.md` |
-| 16 | M7-M25 (the rest of the model list) | Each needs the research+list+plan procedure in `plans/model-quality-ledger.md`; not yet measured |
+| 16 | ~~**M7 (GARCH)**~~ **DONE (partial)** | `fit_garch` correct incl. `.variance` (opposite of M3 — model-specific!). GARCH-MIDAS was **78x too small** (double /1e4); now ratio 1.254. Exog misalignment 69/98 fixed. **M7c OPEN**: ARX needs future exog, so `garch_x` never ran — recorded |
+| 17 | M8-M25 (the rest of the model list) | Each needs research+comparison+list+plan per `plans/model-quality-ledger.md`; not yet measured |
 
 ## Execution boundary
 

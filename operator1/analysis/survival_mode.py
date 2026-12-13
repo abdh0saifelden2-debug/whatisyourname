@@ -727,7 +727,8 @@ def compute_discrete_time_survival(
         model.fit(X_scaled, y)
 
         # Predict probability of distress for ALL rows in original df
-        full_X = df[covariates].fillna(method="ffill").fillna(0).values
+        # `.ffill()`: `fillna(method=...)` is deprecated in pandas 2.3 and will raise.
+        full_X = df[covariates].ffill().fillna(0).values
         full_X_scaled = scaler.transform(full_X)
         probs = model.predict_proba(full_X_scaled)[:, 1]
 
