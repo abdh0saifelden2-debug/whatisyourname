@@ -148,7 +148,8 @@ CI:     see tests.yml runs on the branch head
 | 18 | ~~**M9 (ETS/fast ensemble)**~~ **DONE** | ETS correct. **Four of my claims refuted** by measurement (season_length harmless, no silent AutoETS failure, metrics aligned, full window already scored). One fix: ETS failure DEBUG→WARNING |
 | 19 | ~~**M10 (LSTM/Transformer)**~~ **DONE (contract locally, internals in CI)** | `torch` ABSENT locally but **PRESENT in CI** (`requirements.txt:57`) — my "unverifiable" claim was wrong and CI caught it. Fixed: fallback discarded its reason; `_ar_models` listed two names nothing emits. Retracted: `fit_transformer`'s `ForecastResult` is the tested contract |
 | 20 | ~~**M11 (particle filter)**~~ **DONE** | Estimator correct (beats drift 0.732x); the **reported error measured a drift predictor** — identical to 10 dp and invariant to `n_particles` 10→5000. Now a real error surface |
-| 21 | M12-M25 (the rest of the model list) | Each needs research+comparison+list+plan per `plans/model-quality-ledger.md`; not yet measured |
+| 21 | ~~**M12 (conformal)**~~ **REFUTED** | All calibrators measurably correct (coverage conservative; adaptive converges; QRC feature responds). **3 of my diagnoses retracted**; a zero-effect fix reverted; M12b withdrawn |
+| 22 | M13-M25 (the rest of the model list) | Each needs research+comparison+list+plan per `plans/model-quality-ledger.md`; not yet measured |
 
 ## Execution boundary
 
