@@ -31,6 +31,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from operator1 import jsonl_log
@@ -728,6 +729,137 @@ def prediction_autocorrelation(
     return out
 
 
+def prediction_turnover(
+    scored: Iterable[dict[str, Any]],
+    *,
+    lag: int = 1,
+) -> dict[str, Any]:
+    """How much our forecasts churn between consecutive observations, per variable.
+
+    Borrowed from Qlib's ``contrib/report/analysis_model/analysis_model_performance.py:241``
+    ``_pred_turnover(pred_label, N=5, lag=1)``, whose algorithm is exactly
+
+        turnover_t = 1 - |Top_N(t) ∩ Top_N(t-lag)| / N
+
+    where ``Top_N(t)`` is the set of the N highest-scored instruments at time ``t``.
+    0.0 means the recommendation did not change; 1.0 means it changed completely.
+    Qlib reports it beside IC and autocorrelation because a model can have a good IC
+    and still be unusable if it reshuffles its whole ranking every period -- turnover
+    is what a cost-aware backtest pays.
+
+    **Adapted, not copied, and the difference is stated rather than hidden.** Qlib's
+    frame is a cross-section: a MultiIndex ``(datetime, instrument)`` with a ``score``
+    column, so ``Top_N`` is a set of *instruments on one day*. ``prediction_ledger``
+    is one company over time, a flat list of per-record rows already carrying
+    ``horizon``, and has no instrument axis to rank. So:
+
+    * ``relative_change`` -- the primary number for a single series: the median
+      ``|x_t - x_(t-lag)| / (|x_(t-lag)| + eps)`` across consecutive observations,
+      per variable. This is the honest single-series analogue of churn.
+    * ``set_turnover`` -- Qlib's exact ``1 - overlap/N`` formula, applied to the
+      **horizon set** at each ``as_of``: which horizons survived into the top-N by
+      magnitude. This keeps the donor formula present and testable instead of
+      silently dropped, and the question is real ("how often does the horizon ranking
+      reshuffle"). A single-element set would make the ratio 0 or 1 by construction,
+      which is why it is NOT presented as the per-variable turnover.
+
+    Returns ``{variable: {...}}`` with ``nan`` -- never 0 -- where the number cannot
+    be measured, matching the module's stated convention. Note the asymmetry with
+    :func:`prediction_autocorrelation` and why it is correct: a *constant* forecast
+    has undefined autocorrelation (``nan``) but a **turnover of exactly 0.0**, because
+    "it did not change" is a measured fact. ``constant`` is still reported so the two
+    situations stay distinguishable.
+
+    ``eps`` guards the division by zero when a previous forecast was exactly 0, and
+    ``p95`` is reported beside the median so one exploding ratio cannot masquerade as
+    a typical one.
+    """
+    rows = [r for r in (scored or []) if isinstance(r, dict)]
+    eps = 1e-12
+
+    # One observation per (variable, as_of, horizon). Several rows can share an
+    # as_of for different horizons; treating those as sequential would invent churn.
+    by_var: dict[str, dict[str, dict[str, float]]] = {}
+    for r in rows:
+        var = str(r.get("variable", ""))
+        as_of = str(r.get("as_of", ""))
+        horizon = str(r.get("horizon", "")) or "unknown"
+        point = _finite(r.get("point"))
+        if not var or not as_of or point is None:
+            continue
+        by_var.setdefault(var, {}).setdefault(as_of, {})[horizon] = point
+
+    out: dict[str, Any] = {}
+    for var, by_date in by_var.items():
+        dates = sorted(by_date)
+        # --- relative_change: the single-series churn measure ---------------
+        # For each horizon with enough dates, compare consecutive point forecasts.
+        rel_by_horizon: dict[str, list[float]] = {}
+        for d in dates:
+            for h, v in by_date[d].items():
+                rel_by_horizon.setdefault(h, []).append(v)
+        rel_ratios: list[float] = []
+        for values in rel_by_horizon.values():
+            if len(values) > lag:
+                s = pd.Series(values)
+                prev = s.shift(lag)
+                denom = prev.abs() + eps
+                ratios = ((s - prev).abs() / denom).replace([np.inf, -np.inf], np.nan).dropna()
+                rel_ratios.extend(float(x) for x in ratios)
+        n_distinct = len({v for d in dates for v in by_date[d].values()})
+        base = {
+            "lag": lag,
+            "n_dates": len(dates),
+            "n_distinct": n_distinct,
+            "constant": n_distinct <= 1,
+            "method": "single-series relative change per horizon",
+        }
+        if len(dates) <= lag or not rel_ratios:
+            out[var] = {
+                **base,
+                "relative_change": float("nan"),
+                "relative_change_p95": float("nan"),
+                "set_turnover": float("nan"),
+                "set_turnover_n": 0,
+            }
+            continue
+        rel = np.asarray(rel_ratios, dtype=float)
+        entry: dict[str, Any] = {
+            **base,
+            "relative_change": float(np.median(rel)),
+            # Median is robust to a single explosion; p95 shows the tail so a
+            # pathological ratio cannot hide behind the median.
+            "relative_change_p95": float(np.percentile(rel, 95)),
+        }
+
+        # --- set_turnover: Qlib's exact 1 - overlap/N formula ----------------
+        # Applied to the horizon set at each as_of, ranked by forecast magnitude.
+        tops: list[set[str]] = []
+        n_groups_total = 0
+        for d in dates:
+            hz = by_date[d]
+            if len(hz) < 2:
+                continue
+            k = max(1, len(hz) // 5)  # Qlib's len(x)//N with N=5
+            ranked = sorted(hz.items(), key=lambda kv: abs(kv[1]), reverse=True)
+            tops.append({name for name, _ in ranked[:k]})
+            n_groups_total = len(hz)
+        if len(tops) > lag:
+            overlaps: list[float] = []
+            for i in range(lag, len(tops)):
+                cur, prev = tops[i], tops[i - lag]
+                denom_k = max(len(cur), 1)
+                overlaps.append(1.0 - len(cur & prev) / denom_k)
+            entry["set_turnover"] = float(np.median(overlaps))
+            entry["set_turnover_n"] = len(overlaps)
+        else:
+            entry["set_turnover"] = float("nan")
+            entry["set_turnover_n"] = 0
+        entry["n_groups"] = n_groups_total
+        out[var] = entry
+    return out
+
+
 def information_coefficient_stability(
     scored: Iterable[dict[str, Any]],
     *,
@@ -980,6 +1112,12 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # alone cannot distinguish a steady edge from noise that happens to average
     # out; the ratio is what does.
     report["information_coefficient"] = information_coefficient_stability(rows)
+    # Forecast churn (Qlib's `_pred_turnover` idea). A model can have a fine IC and
+    # still be unusable if it reshuffles its recommendation every period, because
+    # turnover is what a cost-aware backtest pays. Deliberately NOT support-gated,
+    # for the same reason as prediction_autocorrelation: it is a property of the
+    # forecast sequence, not of sample support (see n-real-obs-gating-plan.md R3).
+    report["prediction_turnover"] = prediction_turnover(rows)
     return report
 
 
