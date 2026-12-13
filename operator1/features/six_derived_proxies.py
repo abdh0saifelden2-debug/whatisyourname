@@ -57,6 +57,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import get_vol_annualization
+
 logger = logging.getLogger(__name__)
 
 _EPS = 1e-10
@@ -1312,7 +1314,7 @@ def compute_six_proxies(
                 close_data = cache.get("close")
                 if close_data is not None and close_data.notna().sum() >= 20:
                     daily_ret = close_data.pct_change(fill_method=None).dropna()
-                    eq_vol = float(daily_ret.std() * np.sqrt(252))
+                    eq_vol = float(daily_ret.std() * get_vol_annualization())
 
             merton = _merton_structural_debt(
                 equity_value=equity_val,

@@ -43,6 +43,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import get_vol_annualization
 from operator1.scoring_weights import get_weight
 
 logger = logging.getLogger(__name__)
@@ -1388,7 +1389,7 @@ def compute_financial_health(
         _has_debt = "total_debt" in cache.columns
         if _has_debt and _has_vol:
             _total_debt = cache["total_debt"].fillna(0)
-            _equity_vol = cache["volatility_21d"].fillna(0.01) * np.sqrt(252)  # annualize
+            _equity_vol = cache["volatility_21d"].fillna(0.01) * get_vol_annualization()
             # Estimate market cap: close * shares_outstanding, or use total_equity as proxy
             if _has_mcap:
                 _mcap = (cache["close"] * cache["shares_outstanding"]).fillna(0)

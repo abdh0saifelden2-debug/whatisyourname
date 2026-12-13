@@ -40,6 +40,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import get_vol_annualization
+
 logger = logging.getLogger(__name__)
 
 
@@ -398,7 +400,7 @@ def find_historical_analogs(
                 if "return_1d" in cache.columns:
                     rets = cache["return_1d"].iloc[outcome_start:outcome_end].dropna()
                     if len(rets) > 1:
-                        analog.outcome_volatility = float(rets.std() * np.sqrt(252))
+                        analog.outcome_volatility = float(rets.std() * get_vol_annualization())
 
                 returns_list.append(analog.outcome_return)
 
