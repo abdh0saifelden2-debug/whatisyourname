@@ -4145,8 +4145,15 @@ def run_forecasting(
             try:
                 _dfcast, _dmet = fit_distributional(_ddf, _dv, random_state=random_state)
                 _dmet.variable = _dv
-                # fit_distributional's forecast column is a conditional sigma,
-                # not a point path, so only record it when a value came back.
+                # _dfcast is the conditional MEAN at the variable's own scale, not a
+                # sigma. Measured: on a series with real signal the returned value
+                # (100.5635) sits at the level of the target and matches the expected
+                # conditional mean (100.5523), while the conditional sigma is carried
+                # separately in `_dmet.conditional_sigma` (0.5365 vs a true residual
+                # std of 0.5144). The previous comment said the opposite ("a
+                # conditional sigma, not a point path"), and `plans/
+                # model-quality-ledger.md` M4 repeated it; both were wrong, which is
+                # why this records the measurement rather than the assertion.
                 _dmet.forecast = _horizon_values(_dfcast)
                 return _dmet if _dmet.fitted else None
             except Exception:
