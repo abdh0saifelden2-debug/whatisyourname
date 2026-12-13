@@ -15,6 +15,40 @@ a dependency (`pykalman` is **absent** from the environment, measured, so the le
 | **NaN support, executed** | `UnobservedComponents(y, level="local level")` with 43 of 300 values NaN → **`nobs = 300`**, i.e. statsmodels keeps the full timeline and treats NaN as a missing observation. This is the standard state-space contract. |
 | Fit convergence, executed | `converged=True, iterations=13, warnflag=0` at our `maxiter=200`. Parameters `sigma2.irregular=0.0`, `sigma2.level=0.2177`. No convergence defect. |
 
+## PART 0.5 — COMPARISON: donor vs our code as it stood before the edit
+
+*Required by rule 8 ("comparison before listing"): the side-by-side must be written
+before the listing and planning sections, so the plan targets the real difference rather
+than an assumed one. Our column is the code at `17ed42d:operator1/models/forecasting.py`,
+retrieved from git, not from memory.*
+
+| Aspect | Donor: `statsmodels` `UnobservedComponents` | Ours, immediately before the edit | Difference | Classification |
+|---|---|---|---|---|
+| **NaN / missing observations** | Accepts the array as-is; `nobs == 300` on an array holding 43 NaN. Missing values are a first-class state-space concept, handled by the Kalman recursion itself. | `clean = series[~np.isnan(series)]` then fits `clean` (lines 30, 37, 59 of the pre-edit function). | Ours **removes** the capability the docstring advertises. Gaps become steps that never happened: measured `n_train=218` from 257 observations. | **DEFECT** |
+| **Docstring vs behaviour** | n/a | Docstring: *"may contain NaN -- the Kalman filter handles missing observations natively."* Behaviour: NaN is stripped before the fit. | The documented contract is unreachable. | **DEFECT** (same root cause) |
+| **Train/test split boundary** | n/a | `_split_train_test(clean)` — positional split of the **compacted** index. | Validation windows stop corresponding to real dates. | **DEFECT** (consequence) |
+| **Minimum-observation gate** | n/a | `len(clean) < _MIN_OBS_KALMAN` — counts non-NaN values. | The *criterion* (observed count) is correct; it was applied to the wrong array only because the array had already been compacted. | **DELIBERATE — keep the criterion** |
+| **Model specification** | `level="local level"` is the documented string spec for a level component | `UnobservedComponents(..., level="local level")` | Identical. | **CORRECT** |
+| **Estimation settings** | `fit(disp=False, maxiter=...)` supported | `maxiter=200`, `disp=False` | Measured `converged=True`, 13 iterations — 200 is ample. | **CORRECT — do not raise** |
+| **Refit-then-forecast pattern** | `get_forecast(steps=h).predicted_mean` | Validation fit on `train`, then a full refit on all data, then `get_forecast(steps=n_forecast)` | Identical pattern, and the right one: validate on held-out data, forecast from a model fitted on everything. | **CORRECT** |
+| **Validation metric masking** | n/a | `_compute_metrics` and `_compute_residuals` both mask NaN pairs | Already correct, so the fix does not need to add masking — this is why the change is small. | **CORRECT — verified before relying on it** |
+| **Forecast shape across horizons** | A local level has no drift term, so every h-step forecast equals the current level | Returns a constant array | Constant **by construction**. Measured 0.000145 from the last actual. | **CORRECT — not a defect** (see below) |
+| **Alternative donor** | `pykalman` | not used | `pykalman` is **absent** from the environment (measured). statsmodels is present, is the documented donor in the ledger, and its NaN support is precisely the feature we want. | **OUT OF SCOPE — do not add a dependency** |
+
+**What the comparison changed about the plan.** Two of my own hypotheses died at this
+step rather than becoming code changes, which is exactly what the rule is for:
+
+1. *"The flat h-step forecast means it is not forecasting."* Wrong. The donor's local
+   level has no drift, so a constant path is the model's specification. Measured gap from
+   the last actual: **0.000145**. Had this gone into the listing, I would have
+   "fixed" a correct model.
+2. *"The fit is not converging, so raise `maxiter`."* Wrong. `converged=True`, 13
+   iterations, `warnflag=0`.
+
+So the comparison left exactly **one** defect (NaN handling) with three consequences
+(the compaction, the unreachable docstring, the shifted split boundary) and seven
+aspects confirmed correct or deliberately kept. The listing below follows from that.
+
 ## PART 1 — Measured state of `fit_kalman`
 
 ### 1.1 Model quality: CORRECT `[V]`

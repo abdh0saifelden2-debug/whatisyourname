@@ -59,6 +59,14 @@ CI:     see tests.yml runs on the branch head
    third-party donor (arch, statsforecast, mapie, lifelines, copulae, hmmlearn,
    filterpy, SALib, Optuna, networkx ...). Cite the donor file and function in the
    plan. A model with no cited expert donor is a rule violation.
+8. **Comparison before listing (user-mandated, added after M6):** when a model is judged
+   to be in the wrong shape and needs editing, the research step must end with an
+   explicit **side-by-side comparison** of the expert donor and *our code as it stands
+   immediately before the edit*. Columns: what the donor does / what ours does / the
+   difference / classification (defect, deliberate, or out of scope). Written **before**
+   the listing and planning sections, so the plan is authored against the real
+   difference rather than an assumed one. Proceeding to list/plan without it is a rule
+   violation.
 
 ---
 
