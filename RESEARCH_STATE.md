@@ -75,7 +75,7 @@ CI:     see tests.yml runs on the branch head
 | F22 | `cache_handler` fsync claim | I claimed a dir fsync at `:3003` — **does not exist** | grep | **CORRECTED** | S5 withdrawn from the plan |
 | F23 | `src/` version of this file | `github-research-batch-a-...md` is **0 bytes in every commit since `03ed590`** | git log | **PASS** | nothing lost; no reconstruction needed |
 | F24 | `monte_carlo.py:719,735,968` | tf-quant draws seam is **built but not connected**: both generators exist and are correct, called by nothing in production; `simulate_return_paths`' else-branch calls `rng.normal` directly instead of `generate_normal_draws` | grep + read | **FAIL (open)** | `generate_qmc_normal_draws` used only by `tests/test_qmc_draws.py` |
-| F25 | `forecasting.py` `_fit_global_lightgbm` | `global_lightgbm` forecasts are wrong by **orders of magnitude on small-magnitude targets**: `close` 5d `-198413` vs actual 83.88 (**2365x**), `fcf_yield` 22195 vs 0.040 (**554890x**), while accurate on `revenue` (ratio 0.988). `rmse=nan` hides it from every weighting path | execution | **FAIL (open)** | signature is scale-inverse; not blanket garbage (a clean fixture gave 83.49 vs 83.88) |
+| F25 | `forecasting.py` `_fit_global_lightgbm` | pooled ONE regression across targets spanning 10 orders of magnitude; `rmse=nan` hid it | execution | **FAIL→FIXED** (`455e0fb`) | ratios were **-2365.4** / **554890.4**; now **1.047 / 0.978 / 0.966**. RMSE now finite: close 2.49, revenue 9.41e6, fcf_yield 4.71e-4. 10 tests |
 | F26 | `models/hierarchical_reconciliation.py` | I earlier reported this **ABSENT** — **wrong**. It is 310 lines and **wired** at `stage7_integration.py:589` | ls + grep | **CORRECTED** | my earlier absence claim came from a partial `find` |
 | F27 | `models/monte_carlo.py` phases 2-6 | Claimed-but-unverified borrowings are **real**: `np.cumsum` barrier (`:1012`), regime path advanced across paths (`:933`), adaptive `run_monte_carlo_adaptive` (`:2477`) | read | **PASS** | see `plans/monte-carlo-adoption-review.md` |
 
@@ -104,7 +104,7 @@ CI:     see tests.yml runs on the branch head
 | 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
 | 3 | **F15** — `lstm_enabled` dead key | Either read it or remove it; small |
 | 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
-| 5 | **M2 (`global_lightgbm` scale bug)** | Plan written: `plans/m2-global-lightgbm-fix-plan.md`. Root cause ISOLATED: one pooled regression across 10 orders of magnitude (fcf_yield 3.6e-2 .. revenue 1.1e9); squared loss dominated by revenue, so it extrapolates absurdly for small-scale targets |
+| 5 | ~~**M2 (`global_lightgbm` scale bug)**~~ **DONE** (`455e0fb`) | Per-series `SeriesScale` normalisation + a real holdout RMSE. Plan: `plans/m2-global-lightgbm-fix-plan.md`. Before: ratios -2365 / 554890. After: 1.047 / 0.978 / 0.966 |
 | 5b | **M5 (draws seam unwired)** | `plans/monte-carlo-adoption-review.md` has the plan; small fix, existing distribution gate |
 | 6 | Tier 3 dead code (25 documented + 103 docstring'd) | **Deliberately excluded.** `timed` false positive proves the scan is unsafe to drive deletion |
 | 6 | `insider_filings`, `effective_coverage`, `n_residuals`, `_emit_done` | Kept deliberately: family members / property surfaces. Reasoning in `0d82822` |
