@@ -65,7 +65,7 @@ CI:     see tests.yml runs on the branch head
 | F12 | `models/segment_plan.py` | window `train_days` counted **calendar** days (662d for ~450 rows); `SlidingPlan` train length drifted 352→354 | execution | **FAIL→FIXED** | now exact: sliding 252, expanding 516→579, test 21 |
 | F13 | `backtest_runner.py --walk-forward` | `--walk-forward 999` silently **succeeded with 85 windows** | execution | **FAIL→FIXED** | `_anchors` stops at index end; now refuses with the shortfall named |
 | F14 | `features/` 21 `compute_*` | **7 of 14** frame-transformers **mutate their input** — contradicts the natural assumption | measurement | **PASS (measured)** | registry flags from measurement; test re-runs it per function |
-| F15 | `config/global_config.yml` | `forecasting.lstm_enabled` exists, **referenced 0 times** — dead config key | grep | **FAIL (open)** | LSTM gated on `mode` alone; operator setting it would see no effect |
+| F15 | `config/global_config.yml` | `forecasting.lstm_enabled` was **referenced 0 times** — dead config key sitting beside keys that ARE read | grep | **FAIL→FIXED** (`96744e2`) | now a **veto** (default true = no-op, so no behaviour moves); logs when it fires. 10 tests |
 | F16 | `steps.py:FnStep` (mine) | `__positional__` kwarg sentinel passed as a **keyword** → wrapped function never got its 2nd arg | execution | **FAIL→FIXED** | `TypeError: missing 1 required positional argument: 'ticker'` |
 | F17 | `plans/` scan | my "138 dead functions" scan had **material false positives**: flagged `timed` (documented public API, 6 doc refs) and both `_distribute_flow`/`_interpolate_stock` (docstring mentions counted as usage) | cross-check | **REFUTED** | drove the tiered-not-bulk deletion decision |
 | F18 | 152 config leaves | 152 unreferenced config keys, but **5+ are data-driven** (`whale_competitors` sectors, `frequency_separator` values are iterated, not named) | family inspection | **UNVERIFIABLE** | needs per-key reading; not safe to bulk-delete |
@@ -102,7 +102,7 @@ CI:     see tests.yml runs on the branch head
 |---|---|---|
 | 1 | ~~**F02 + F03** — make the ensemble real~~ **DONE** (`f920fd8`) | Plan: `plans/ensemble-real-f02-f03-plan.md`. Opt-in default is byte-identical; RMSE-finiteness filter proven load-bearing by the step-1 gate. Remaining: measure the before/after on a real run to quantify the widening |
 | 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
-| 3 | **F15** — `lstm_enabled` dead key | Either read it or remove it; small |
+| 3 | ~~**F15** — `lstm_enabled` dead key~~ **DONE** (`96744e2`) | Wired as a veto over the batched-LSTM path. Scope stated in the log line: transformer and per-variable LSTM fallbacks are unaffected |
 | 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
 | 5 | ~~**M2 (`global_lightgbm` scale bug)**~~ **DONE** (`455e0fb`) | Per-series `SeriesScale` normalisation + a real holdout RMSE. Plan: `plans/m2-global-lightgbm-fix-plan.md`. Before: ratios -2365 / 554890. After: 1.047 / 0.978 / 0.966 |
 | 5b | **M5 (draws seam unwired)** | `plans/monte-carlo-adoption-review.md` has the plan; small fix, existing distribution gate |
