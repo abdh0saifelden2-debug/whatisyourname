@@ -14,8 +14,8 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: running — rung 3 complete, tier 2 dead-code pass complete
-BRANCH: feature/qlib-contracts-r1  (13 commits, all CI-green)
+STATUS: running — F09 closed; F24/F15/F25/F02/F03 done; M3-M25 pending
+BRANCH: feature/qlib-contracts-r1  (25 commits ahead of main)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
 CI:     see tests.yml runs on the branch head
@@ -59,7 +59,7 @@ CI:     see tests.yml runs on the branch head
 | F06 | `model_run_log.py` | wrote bare `NaN` tokens (`default=str` alone) → invalid JSON for any strict parser | execution | **FAIL→FIXED** | `{"v": NaN}` before; `{"v": null}` after |
 | F07 | `financial_health.py:105,114,123` | Altman thresholds wired **backwards**: config-reading functions referenced by nothing, hardcoded constants used at both zone sites, comment said "use" the dead function | execution | **FAIL→FIXED** | override 3.5/2.0 now returns `(3.5, 2.0)`; previously ignored |
 | F08 | `entity_discovery.py:231` | normalised `target_industry` computed and **discarded** (bare expression) → registry industry dimension dead | static + execution | **FAIL→FIXED** | NVDA now ranks semiconductors 85 above software 60 |
-| F09 | `survival_regime_controller.py:70` | triage classifies frozen/active; **nothing acts on it**. `get_frozen_variables` has 2 call sites, both `len(...)` in a log line | AST count | **FAIL (open)** | TODO in code confirmed accurate; recorded in `tests/test_survival_triage_gap.py` |
+| F09 | `survival_regime_controller.py:70` | triage classified frozen/active; **nothing acted on it**. `get_frozen_variables` had 2 call sites, both `len(...)` in a log line | AST count + execution | **FAIL→FIXED** (`862fd51`) | frozen variables now carried forward via `fit_baseline(method="last")`; opt-in `forecasting.survival_triage` (default off, byte-identical). 31 tests, 2 of which pin the ordering bug the first implementation had. Plan: `plans/f09-frozen-variable-enforcement-plan.md` |
 | F10 | `main.py` vs `backtest_runner.py` | same 17 steps applied in **different order**: positions 9-10 swapped (`peer_ranking`/`news_sentiment`) | AST extract | **SUSPECT→INVARIANT** | harmless (steps independent) but now a declared-and-tested invariant |
 | F11 | `segment_plan.py` (mine) | built, correct, tested, **zero consumers** — declared but unreachable | git grep | **FAIL→FIXED** | wired to `--walk-forward`; dry run by default |
 | F12 | `models/segment_plan.py` | window `train_days` counted **calendar** days (662d for ~450 rows); `SlidingPlan` train length drifted 352→354 | execution | **FAIL→FIXED** | now exact: sliding 252, expanding 516→579, test 21 |
@@ -101,7 +101,7 @@ CI:     see tests.yml runs on the branch head
 | # | Item | Blocker / next action |
 |---|---|---|
 | 1 | ~~**F02 + F03** — make the ensemble real~~ **DONE** (`f920fd8`) | Plan: `plans/ensemble-real-f02-f03-plan.md`. Opt-in default is byte-identical; RMSE-finiteness filter proven load-bearing by the step-1 gate. Remaining: measure the before/after on a real run to quantify the widening |
-| 2 | **F09** — make `frozen` actually skip models | Changes which variables get forecasts → own plan + gate |
+| 2 | ~~**F09** — make `frozen` actually skip models~~ **DONE** (`862fd51`) | Design needed no new decision: the docstring already defined frozen as carry-forward. Opt-in, so nothing moves until a deliberate decision. Tier-3 reduced subset is still open and separately recorded |
 | 3 | ~~**F15** — `lstm_enabled` dead key~~ **DONE** (`96744e2`) | Wired as a veto over the batched-LSTM path. Scope stated in the log line: transformer and per-variable LSTM fallbacks are unaffected |
 | 4 | **F18** — 152 config leaves | Per-key reading required; do NOT bulk-delete |
 | 5 | ~~**M2 (`global_lightgbm` scale bug)**~~ **DONE** (`455e0fb`) | Per-series `SeriesScale` normalisation + a real holdout RMSE. Plan: `plans/m2-global-lightgbm-fix-plan.md`. Before: ratios -2365 / 554890. After: 1.047 / 0.978 / 0.966 |
