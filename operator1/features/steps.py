@@ -54,10 +54,17 @@ _MUTATING_STEPS: tuple[tuple[str, str], ...] = (
 
 #: Cache transformers that need a second argument before they can run. Registered
 #: so the registry stays complete; ``FnStep`` takes the value through ``kwargs``.
-_NEEDS_INPUT_STEPS: tuple[tuple[str, str], ...] = (
-    ("compute_options_signals", "operator1.features.options_signals"),
-    ("compute_product_metrics", "operator1.features.product_metrics"),
-    ("compute_six_proxies", "operator1.features.six_derived_proxies"),
+#: Steps that need a second argument, as ``(name, module_path, required_param)``.
+#:
+#: The third element is the sign inside the wrapped function, so the registry can DECLARE
+#: what it needs instead of discovering it at call time. Measured: driving the 17 registered
+#: steps through ``apply()`` gave 14 OK / 3 ``TypeError`` -- these three -- plus 11 that
+#: "succeeded" with silently absent inputs
+#: (``plans/rung3-adoption-measured-plan.md``).
+_NEEDS_INPUT_STEPS: tuple[tuple[str, str, str], ...] = (
+    ("compute_options_signals", "operator1.features.options_signals", "ticker"),
+    ("compute_product_metrics", "operator1.features.product_metrics", "segment_data"),
+    ("compute_six_proxies", "operator1.features.six_derived_proxies", "profile"),
 )
 
 #: Functions whose ``compute_*`` name exists but which are **not** cache
@@ -110,12 +117,16 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
             kwargs={},
         )
 
-    for name, module_path in _NEEDS_INPUT_STEPS:
+    for name, module_path, required_param in _NEEDS_INPUT_STEPS:
         steps[name] = proc.FnStep(
             fn=_load(module_path, name),
             name=name,
             is_readonly=False,
             kwargs={},
+            # DECLARE the requirement. Without this the registry asserts "cache only" for a
+            # step that raises TypeError without it, and `apply()` cannot tell the
+            # difference between "runnable" and "about to fail".
+            required_args=(required_param,),
         )
 
     for name, value in overrides.items():
@@ -125,6 +136,9 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
             # cache, ticker)``), so forwarding it as a keyword would only work for
             # the ones whose parameter happens to be named. A tuple keeps the call
             # faithful to the function it wraps.
+            #
+            # ``FnStep.missing_required`` counts positional extras against the leading
+            # required parameter names, so a step supplied this way is runnable again.
             steps[name].extra_args = (value,)
         else:  # pragma: no cover - a typo should be loud
             raise KeyError(f"unknown step override: {name}")
@@ -134,7 +148,7 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
 
 #: Every registered step name, in definition order.
 STEP_NAMES: tuple[str, ...] = tuple(
-    name for name, _ in (*_READONLY_STEPS, *_MUTATING_STEPS, *_NEEDS_INPUT_STEPS)
+    entry[0] for entry in (*_READONLY_STEPS, *_MUTATING_STEPS, *_NEEDS_INPUT_STEPS)
 )
 
 #: Names declared read-only, for tests and for callers that want to avoid a copy.

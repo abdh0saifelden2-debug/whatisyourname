@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Protocol, runtime_checkable
 
 import pandas as pd
@@ -140,8 +140,57 @@ class FnStep:
     extra_args: tuple[Any, ...] = ()
     kwargs: dict[str, Any] = field(default_factory=dict)
 
+    #: Names of parameters this step CANNOT run without, beyond ``cache``.
+    #:
+    #: This exists because ``kwargs={}`` was an unverified claim. Measured on the real
+    #: registry: 3 of 17 steps raise ``TypeError`` when driven through ``apply()``
+    #: (``compute_options_signals`` needs ``ticker``, ``compute_six_proxies`` needs
+    #: ``profile``, ``compute_product_metrics`` needs ``segment_data``), and 11 more
+    #: "succeed" with silently absent inputs -- ``compute_news_sentiment`` skipped its news
+    #: fetch, ``compute_peer_ranking`` ran with no caches. See
+    #: ``plans/rung3-adoption-measured-plan.md``.
+    #:
+    #: Declaring the names turns that into a contract: :meth:`apply` refuses at construction
+    #: time rather than failing at call time or, worse, computing without the data.
+    required_args: tuple[str, ...] = ()
+
+    def missing_required(self) -> list[str]:
+        """Required parameter names this step was NOT given. Empty when runnable."""
+        supplied = set(self.kwargs)
+        # Positional extras bind to the leading required parameters in signature order, so
+        # they satisfy that many names.
+        if self.extra_args:
+            try:
+                import inspect
+
+                positional = [
+                    p.name
+                    for p in list(inspect.signature(self.fn).parameters.values())[1:]
+                    if p.kind
+                    in (
+                        inspect.Parameter.POSITIONAL_ONLY,
+                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    )
+                ]
+                supplied.update(positional[: len(self.extra_args)])
+            except (TypeError, ValueError):
+                pass
+        return [n for n in self.required_args if n not in supplied]
+
     def apply(self, cache: pd.DataFrame) -> pd.DataFrame:
-        """Run the wrapped function and normalise its three possible shapes."""
+        """Run the wrapped function and normalise its three possible shapes.
+
+        Refuses when a declared ``required_args`` name was not supplied. Deliberately NOT a
+        silent skip: a step that cannot run must say so, because the alternative measured
+        here was 11 steps computing without their inputs and reporting success.
+        """
+        _missing = self.missing_required()
+        if _missing:
+            raise TypeError(
+                f"step {self.name!r} requires {list(self.required_args)} but was not given "
+                f"{_missing}; pass them via kwargs= or run_steps(provide=...). Running without "
+                "them would compute on absent inputs and report success."
+            )
         out = self.fn(cache, *self.extra_args, **self.kwargs)
         if out is None:
             return cache
@@ -199,16 +248,38 @@ def is_cache_transformer(fn: Callable[..., Any]) -> bool:
 def run_steps(
     cache: pd.DataFrame,
     steps: Iterable[Processor],
+    *,
+    provide: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Apply *steps* in order, returning the frame and any side results.
 
     Order is semantic, not cosmetic: ``compute_derived_variables`` must run before
     the modules that read its columns. The caller supplies the order; this
     function does not sort, because a wrong order is a bug, not a preference.
+
+    Parameters
+    ----------
+    provide:
+        Per-step arguments, ``{step_name: {param: value}}``. Ported from Qlib's
+        ``init_instance_by_config``, which resolves ``cls_kwargs`` from config and calls
+        ``klass(**cls_kwargs, **kwargs)`` (``qlib/utils/mod.py:235-238``). Any declared
+        parameter a step is missing and that appears here is bound by keyword; a step still
+        missing a declared ``required_args`` name raises, and the message says which.
+
+        Supplying values here rather than at registration matters: the real values are
+        per-run Python locals (``target_profile``, ``llm_client``, ``_peer_caches``), not
+        constants, so they cannot live in the step registry.
     """
     frame = cache
     results: dict[str, Any] = {}
+    provided = provide or {}
     for step in steps:
+        supplied = provided.get(getattr(step, "name", ""), None)
+        if supplied and hasattr(step, "kwargs"):
+            # Bind per-run values onto this step's kwargs without mutating the registry
+            # entry, so a second run with different inputs cannot inherit the first's.
+            merged = {**getattr(step, "kwargs", {}), **supplied}
+            step = replace(step, kwargs=merged) if is_dataclass(step) else step
         frame = step.apply(frame)
         for captured in getattr(step, "_captured", ()):  # pragma: no cover
             results[step.name] = captured

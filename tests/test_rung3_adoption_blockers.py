@@ -30,13 +30,18 @@ import pathlib
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from operator1.features.steps import MAIN_PIPELINE_ORDER, ordered_steps
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-#: Steps whose real call sites pass a REQUIRED positional argument that `FnStep(kwargs={})`
-#: cannot supply. Measured, not assumed: each raises TypeError through the registry path.
+#: Steps that need a second argument the registry cannot invent. Measured, not assumed: each
+#: raises TypeError through the registry path when run without it.
+#:
+#: As of the `required_args` change, these steps DECLARE the parameter, so `FnStep.apply`
+#: refuses with a named reason instead of failing with a bare TypeError -- and
+#: `run_steps(provide=...)` can supply it per run.
 #:
 #: This list is the blocker for rung-3 adoption. Shrinking it (by giving the registry a
 #: `required_args` declaration and threading values through `run_steps(provide=...)`) is what
@@ -77,15 +82,13 @@ def test_registry_cannot_supply_exactly_the_measured_steps() -> None:
     for step in ordered_steps():
         try:
             step.apply(cache)
-        except TypeError as exc:
-            msg = str(exc)
-            # Extract the missing parameter name for a precise message.
-            missing = (
-                msg.split("required positional argument: ")[-1].strip("'\"")
-                if "required positional argument" in msg
-                else msg[:40]
-            )
-            actually_broken[step.name] = missing
+        except TypeError:
+            # Read the parameter from the step's own DECLARATION, not by parsing the error
+            # message. The message changed when `required_args` was added (it now names the
+            # requirement), and a parser tied to the old wording reported the whole sentence
+            # as the parameter name. The declaration is the stable source.
+            declared = list(getattr(step, "required_args", ()) or ())
+            actually_broken[step.name] = declared[0] if declared else "<undeclared>"
         except Exception:  # data-shape failures are not this test's concern
             continue
 
@@ -164,3 +167,96 @@ def test_order_is_explicit_and_not_sorted_by_the_runner() -> None:
         "run_steps no longer states that it is order-explicit; the ordering contract may have "
         "changed and MAIN_PIPELINE_ORDER would no longer be the sole declaration"
     )
+
+
+# ---------------------------------------------------------------------------
+# The `required_args` contract (what makes adoption possible later)
+# ---------------------------------------------------------------------------
+
+
+def test_required_args_is_declared_for_every_input_needing_step() -> None:
+    """A step that cannot run on the frame alone must SAY so.
+
+    Before this change the registry asserted `kwargs={}` for all 17 steps, so `apply()`
+    could not distinguish "runnable" from "about to raise". Measured consequence: 3 steps
+    raised TypeError and 11 ran with silently absent inputs.
+    """
+    steps = {s.name: s for s in ordered_steps()}
+    for name, param in _REGISTRY_CANNOT_SUPPLY.items():
+        assert name in steps, f"{name} is not registered"
+        assert param in steps[name].required_args, (
+            f"{name} requires {param!r} but does not declare it; the registry would again "
+            f"claim it is cache-only"
+        )
+
+
+def test_apply_refuses_with_a_named_reason_not_a_bare_typeerror() -> None:
+    """The failure must name the missing parameter and say how to supply it.
+
+    Falsified if the error is the wrapped function's own bare TypeError -- that is the state
+    this change exists to replace, because it cannot distinguish a missing input from any
+    other argument problem.
+    """
+    steps = {s.name: s for s in ordered_steps()}
+    for name, param in _REGISTRY_CANNOT_SUPPLY.items():
+        with pytest.raises(TypeError) as exc:
+            steps[name].apply(_minimal_cache())
+        msg = str(exc.value)
+        assert "requires" in msg and param in msg, f"{name}: unhelpful error {msg!r}"
+        assert "provide" in msg or "kwargs" in msg, (
+            f"{name}: the error does not say how to supply the value: {msg!r}"
+        )
+
+
+def test_supplying_the_requirement_makes_the_step_runnable() -> None:
+    """`build_steps(**{name: value})` binds positionally and clears the requirement."""
+    from operator1.features.steps import build_steps
+
+    supplied = {
+        "compute_options_signals": "AAPL",
+        "compute_product_metrics": {"segments": []},
+        "compute_six_proxies": {"name": "X", "sector": "Tech"},
+    }
+    steps = build_steps(**supplied)
+    for name in supplied:
+        assert steps[name].missing_required() == [], (
+            f"{name} still reports a missing requirement after being supplied"
+        )
+
+
+def test_run_steps_provide_binds_per_run_without_leaking() -> None:
+    """`provide=` mirrors Qlib's `cls_kwargs`, and must not mutate the registry.
+
+    A leak would mean a second run inherits the first run's inputs -- the kind of shared
+    mutable state the FnStep extraction was designed to avoid.
+    """
+    from operator1.features.processor import run_steps
+    from operator1.features.steps import build_steps
+
+    steps = build_steps()
+    one = [steps["compute_six_proxies"]]
+
+    with pytest.raises(TypeError):
+        run_steps(_minimal_cache(), one)
+
+    frame, _results = run_steps(
+        _minimal_cache(), one, provide={"compute_six_proxies": {"profile": {"name": "X"}}}
+    )
+    assert isinstance(frame, pd.DataFrame)
+    # The registry entry must be unchanged: still requires profile.
+    assert steps["compute_six_proxies"].missing_required() == ["profile"], (
+        "provide= leaked into the registry entry"
+    )
+
+
+def test_self_contained_steps_declare_nothing() -> None:
+    """Steps that genuinely need only the frame must not over-declare.
+
+    Over-declaring would make adoption impossible for no reason -- the inverse error.
+    """
+    for step in ordered_steps():
+        if step.name in _REGISTRY_CANNOT_SUPPLY:
+            continue
+        assert step.required_args == (), (
+            f"{step.name} declares {step.required_args} but is measured as frame-only"
+        )
