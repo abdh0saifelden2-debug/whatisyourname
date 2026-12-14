@@ -134,14 +134,23 @@ CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "s
 *Rewritten 2026-12-14 after an audit found this table contradicting itself: row 14 still read
 "O8 … open" while rows 26-27 recorded O8 as DONE, and rows 29-30 sat out of sequence between 19
 and 20. This file exists so a fresh session can resume, so a contradiction in it is a defect, not
-a cosmetic issue. **Only two items below are genuinely open.***
+a cosmetic issue. Revised again 2026-12-15: the rung 3 blocker was removed after that
+rewrite, so the table below distinguishes what is closed, what was unblocked, and the
+one step still deliberately not taken.**
 
-### Genuinely OPEN (2)
+### Status of the last two items
+
+Both are closed as *findings*, and the rung 3 blocker has since been removed in work that
+followed the rewrite. No item below is open:
 
 | # | Item | Blocker / next action |
 |---|---|---|
 | 1 | ~~**F18** — config leaves~~ **DONE** (`643cc65`) | The "152" was wrong: re-measured 77 UNREAD (mostly structural). Removed `country_survival_rules.yml` (never loaded, header lied) after rescuing 4 thresholds that existed only there. `canonical_fields.yml` recorded as **known-dead, not deleted** — unreferenced but not redundant. Plan: `plans/f18-config-leaf-triage.md` |
 | 2 | ~~**Rung 3**~~ **DONE — and the framing was WRONG** | Measured before adopting: driving all 17 steps through `ordered_steps` gives **14 OK, 3 TypeError**, and the 11 "successes" ran with **silently absent inputs** (`compute_news_sentiment` skipped its news fetch; `compute_peer_ranking` had no caches). The registry registers every step `FnStep(kwargs={})` while real call sites pass 1–4 per-run locals. So adoption would BREAK 3 steps and under-feed 11 — blocked on **argument plumbing, not order**. The order half was already solved (`MAIN_PIPELINE_ORDER` + 4 passing parity tests + one declared inversion). Plan: `plans/rung3-adoption-measured-plan.md`; guard: `tests/test_rung3_adoption_blockers.py` |
+| 3 | ~~**Rung 3 unblocking**~~ **DONE** (`cd8d30b`, `2af5481`) | The blocker is removed. `FnStep.required_args` declares what a step cannot run without, so `apply()` refuses with a *named* reason instead of the wrapped function's bare TypeError. `FnStep.degrades_without` declares the optional inputs whose absence **silently skips work** -- measured as 12 steps with defaulted params, 7 of which genuinely skip (news fetch, peer ranking, macro quadrant, buying power, institutional flow, event calendar, geographic metrics). `run_steps(provide=)` ports Qlib's `cls_kwargs` and binds per run via `dataclasses.replace`, so a second run cannot inherit the first's inputs |
+| 4 | **Rung 3 step 4 -- switching the 35 call sites over** | **Not done, deliberately.** The gate now EXISTS: `test_run_steps_is_byte_identical_to_manual_sequencing` proves `run_steps` output equals manual sequencing exactly (17 steps, `DataFrame.equals`, not a tolerance). What it does NOT prove is that production output is unchanged for every real input -- that needs a full pipeline run against real data, which no local cache supports (`cache/mf/M_cache.parquet` is 14 monthly rows; the daily caches are gone). So step 4 remains a decision for someone with runnable data |
+
+**One claim I got wrong and corrected:** I said the byte-identical gate "needs a real run this session cannot produce". The gate needs the *property*, not the production data -- so it is now a passing test. The stronger claim (production output unchanged) does still need real data, and that is what remains open.
 
 ### Deliberately NOT work (decisions already taken, recorded so they are not reopened)
 
