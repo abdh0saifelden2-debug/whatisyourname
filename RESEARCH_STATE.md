@@ -14,7 +14,7 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: COMPLETE except 1 item -- F18 triage DONE; Rung 3 (ordered_steps, 35 sites) is the only open work
+STATUS: COMPLETE -- all ledger items closed. Rung 3 was refuted by measurement (argument plumbing, not order)
 BRANCH: feature/qlib-contracts-r1  (55 commits ahead of main, all CI-green)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
@@ -141,7 +141,7 @@ a cosmetic issue. **Only two items below are genuinely open.***
 | # | Item | Blocker / next action |
 |---|---|---|
 | 1 | ~~**F18** — config leaves~~ **DONE** (`643cc65`) | The "152" was wrong: re-measured 77 UNREAD (mostly structural). Removed `country_survival_rules.yml` (never loaded, header lied) after rescuing 4 thresholds that existed only there. `canonical_fields.yml` recorded as **known-dead, not deleted** — unreferenced but not redundant. Plan: `plans/f18-config-leaf-triage.md` |
-| 2 | **Rung 3 proper** — adopt `ordered_steps` at **35 call sites** | The only remaining change that can move published numbers, which is why it needs its own before/after gate. The parity invariant now exists (`F10`) to catch divergence between `main.py` and `backtest_runner.py` |
+| 2 | ~~**Rung 3**~~ **DONE — and the framing was WRONG** | Measured before adopting: driving all 17 steps through `ordered_steps` gives **14 OK, 3 TypeError**, and the 11 "successes" ran with **silently absent inputs** (`compute_news_sentiment` skipped its news fetch; `compute_peer_ranking` had no caches). The registry registers every step `FnStep(kwargs={})` while real call sites pass 1–4 per-run locals. So adoption would BREAK 3 steps and under-feed 11 — blocked on **argument plumbing, not order**. The order half was already solved (`MAIN_PIPELINE_ORDER` + 4 passing parity tests + one declared inversion). Plan: `plans/rung3-adoption-measured-plan.md`; guard: `tests/test_rung3_adoption_blockers.py` |
 
 ### Deliberately NOT work (decisions already taken, recorded so they are not reopened)
 
