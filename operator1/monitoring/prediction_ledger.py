@@ -999,6 +999,9 @@ def cross_sectional_ic(
         "quantile_spreads": {},
         "long_short": float("nan"),
         "long_average": float("nan"),
+        "quantile_spreads_by_date": {},
+        "long_short_by_date": {},
+        "long_average_by_date": {},
         "monotonic": None,
         "horizon": horizon,
         "n_instruments_total": 0,
@@ -1016,6 +1019,13 @@ def cross_sectional_ic(
 
     rank_ics: dict[str, float] = {}
     bucket_values: dict[int, list[float]] = {}
+    # Per-date bucket means. Qlib's `_group_return` builds a date x Group matrix and plots its
+    # `cumsum()`; a cumulative chart needs one row per period, which the POOLED
+    # `quantile_spreads` cannot provide (measured: the pooled dict has no date axis at all).
+    # Keeping the per-date series here is what makes that chart and the spread histogram
+    # possible. It also matches this module's existing `rank_ic_by_date`, which already keeps
+    # a per-date series rather than only its mean.
+    bucket_by_date: dict[str, dict[int, float]] = {}
     for d, instruments in sorted(by_date.items()):
         if len(instruments) < min_instruments:
             continue
@@ -1034,8 +1044,13 @@ def cross_sectional_ic(
         # Quantile spread over realised returns.
         try:
             buckets = pd.qcut(points.rank(method="first"), n_buckets, labels=False)
+            _per_date: dict[int, list[float]] = {}
             for b, v in zip(buckets, realised, strict=True):
                 bucket_values.setdefault(int(b), []).append(float(v))
+                _per_date.setdefault(int(b), []).append(float(v))
+            # Inside the same try: a date whose qcut raises contributes NOTHING, rather than a
+            # partial bucket set that would distort a later cumulative sum.
+            bucket_by_date[d] = {b: sum(vs) / len(vs) for b, vs in _per_date.items()}
         except ValueError:
             pass  # too few distinct values to cut
 
@@ -1076,6 +1091,25 @@ def cross_sectional_ic(
         if _all_vals:
             long_average = _top - (sum(_all_vals) / len(_all_vals))
 
+    # Per-date spreads, from Qlib's two formulas applied per date (`_group_return`). These are
+    # the SAMPLE a distribution chart needs; the scalars above are its mean.
+    _by_date_named: dict[str, dict[str, float]] = {}
+    _ls_by_date: dict[str, float] = {}
+    _la_by_date: dict[str, float] = {}
+    # Hoisted out of the loop: `all_vals` is the pooled sample, so recomputing it per date
+    # would be O(dates x rows) for a value that never changes.
+    _all_vals = [v for vals in bucket_values.values() for v in vals]
+    _all_mean = (sum(_all_vals) / len(_all_vals)) if _all_vals else None
+    for d, bk in bucket_by_date.items():
+        if len(bk) < 2:
+            continue
+        keys = sorted(bk)
+        top, bottom = bk[keys[-1]], bk[keys[0]]
+        _by_date_named[d] = {f"q{k + 1}": round(bk[k], 6) for k in keys}
+        _ls_by_date[d] = round(top - bottom, 6)
+        if _all_mean is not None:
+            _la_by_date[d] = round(top - _all_mean, 6)
+
     return {
         "n_cross_sections": len(rank_ics),
         "mean_rank_ic": sum(ics) / len(ics),
@@ -1085,6 +1119,9 @@ def cross_sectional_ic(
         "long_short": round(long_short, 6) if not math.isnan(long_short) else float("nan"),
         "long_average": round(long_average, 6) if not math.isnan(long_average) else float("nan"),
         "monotonic": monotonic,
+        "quantile_spreads_by_date": _by_date_named,
+        "long_short_by_date": _ls_by_date,
+        "long_average_by_date": _la_by_date,
         "horizon": horizon,
         "n_instruments_total": sum(len(v) for v in by_date.values()),
     }

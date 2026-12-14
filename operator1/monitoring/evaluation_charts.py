@@ -553,6 +553,121 @@ def quantile_spread(report: dict[str, Any], horizon: str | None = None) -> go.Fi
     return fig
 
 
+def _bucket_sort_key(name: str) -> tuple[int, str]:
+    """Sort ``q1..qN`` numerically, so ``q10`` follows ``q2`` rather than ``q1``."""
+    digits = "".join(ch for ch in str(name) if ch.isdigit())
+    return (int(digits) if digits else 10**6, str(name))
+
+
+def cumulative_group_returns(
+    report: dict[str, Any], horizon: str | None = None
+) -> go.Figure | None:
+    """Cumulative mean realised return per quantile bucket, over time.
+
+    Ported from Qlib's ``_group_return`` (`analysis_model_performance.py:22`), which builds a
+    date x Group matrix and plots ``t_df.cumsum()``.
+
+    **This needs the PER-DATE series**, which is exactly what O8 did not have: a pooled mean
+    cannot be cumulated, because a running sum needs one value per period. So the chart returns
+    ``None`` for an aggregate-only block (including any report written before
+    ``quantile_spreads_by_date`` existed) rather than drawing a flat line that would imply
+    "nothing changed over time".
+    """
+    picked = _ic_block(report, horizon)
+    if picked is None:
+        return None
+    h, block = picked
+    by_date = block.get("quantile_spreads_by_date") or {}
+    if not isinstance(by_date, dict) or not by_date:
+        return None
+
+    bucket_keys: set[str] = set()
+    for row in by_date.values():
+        if isinstance(row, dict):
+            bucket_keys.update(str(k) for k in row)
+    if not bucket_keys:
+        return None
+    ordered = sorted(bucket_keys, key=_bucket_sort_key)
+
+    dates = sorted(by_date)
+    fig = go.Figure()
+    for bucket in ordered:
+        running = 0.0
+        xs: list[str] = []
+        cum: list[float] = []
+        for d in dates:
+            row = by_date.get(d) or {}
+            v = _finite(row.get(bucket)) if isinstance(row, dict) else None
+            if v is None:
+                continue
+            running += v
+            cum.append(running)
+            xs.append(d)
+        if cum:
+            fig.add_trace(
+                go.Scatter(
+                    x=xs,
+                    y=cum,
+                    mode="lines",
+                    name=bucket,
+                )
+            )
+    if not fig.data:
+        return None
+    fig.update_layout(
+        _layout(
+            f"Cumulative group returns ({h})",
+            xaxis={"title": "date", "type": "category"},
+            yaxis={"title": "cumulative mean realised"},
+        )
+    )
+    return fig
+
+
+def group_spread_distribution(
+    report: dict[str, Any], horizon: str | None = None
+) -> go.Figure | None:
+    """Distribution of the per-date ``long-short`` / ``long-average`` spreads.
+
+    Ported from Qlib's second figure in ``_group_return``, which histograms
+    ``t_df[["long-short", "long-average"]]``.
+
+    The scalar ``long_short`` / ``long_average`` are the MEANS of these samples. The histogram
+    shows whether the spread is consistent or comes from a few dates -- a distinction a single
+    scalar cannot make, which is why Qlib plots the distribution beside it.
+    """
+    picked = _ic_block(report, horizon)
+    if picked is None:
+        return None
+    h, block = picked
+    ls = block.get("long_short_by_date") or {}
+    la = block.get("long_average_by_date") or {}
+    if not isinstance(ls, dict) and not isinstance(la, dict):
+        return None
+
+    fig = go.Figure()
+    drew = False
+    for label, series in (("long-short", ls), ("long-average", la)):
+        if not isinstance(series, dict):
+            continue
+        vals = [v for v in (_finite(series.get(d)) for d in sorted(series)) if v is not None]
+        if not vals:
+            continue
+        drew = True
+        fig.add_trace(go.Histogram(x=vals, name=label, opacity=0.6))
+    if not drew:
+        return None
+    fig.update_layout(
+        _layout(
+            f"Group spread distribution ({h})",
+            barmode="overlay",
+            xaxis={"title": "per-date spread"},
+            yaxis={"title": "dates"},
+        )
+    )
+    return fig
+
+
 def coverage_history(history: list[dict[str, Any]]) -> go.Figure | None:
     """Coverage per horizon across successive scoring runs.
 
@@ -631,6 +746,17 @@ CHART_FUNCTIONS: dict[str, tuple[Callable[..., go.Figure | None], str]] = {
     "hit_rate_series": (hit_rate_series, "Directional hit rate per horizon"),
     "rank_ic_series": (rank_ic_series, "Cross-sectional rank IC over time"),
     "quantile_spread": (quantile_spread, "Mean realised return per quantile bucket"),
+    # Qlib's two `_group_return` figures. Both need the PER-DATE series, so they render only
+    # on reports written after `quantile_spreads_by_date` existed and are skipped (not
+    # blanked) otherwise -- same contract as every chart here.
+    "cumulative_group_returns": (
+        cumulative_group_returns,
+        "Cumulative mean realised return per quantile bucket over time",
+    ),
+    "group_spread_distribution": (
+        group_spread_distribution,
+        "Distribution of the per-date long-short / long-average spreads",
+    ),
 }
 
 # Charts shown by default. ``coverage_history`` is deliberately absent: it needs
@@ -645,6 +771,8 @@ DEFAULT_CHARTS: tuple[str, ...] = (
     "hit_rate_series",
     "rank_ic_series",
     "quantile_spread",
+    "cumulative_group_returns",
+    "group_spread_distribution",
 )
 
 
