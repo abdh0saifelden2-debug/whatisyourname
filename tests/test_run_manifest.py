@@ -238,29 +238,72 @@ def test_failed_run_still_produces_a_summary() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_run_done_payload_carries_artifact_counts() -> None:
-    """The measured gap: `run_done` carried only `message="exit 0"`."""
-    src = (pathlib.Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
-    start = src.index('"run_done"')
-    # Slice to the END of the payload, not a fixed 200 chars: the first version cut the block
-    # before its later fields and reported a false absence.
-    block = src[start : src.index("\n            )", start)]
-    for field in ("n_artifacts", "artifacts_missing", "artifacts_missing_required", "stage_count"):
-        assert field in block, f"run_done does not carry {field}"
+def test_report_run_outcome_executes_and_writes_the_summary(tmp_path: pathlib.Path) -> None:
+    """EXECUTES the wiring rather than grepping main.py for strings.
+
+    My first version asserted substrings in the source. That proves a string exists; it does not
+    prove the path runs. The audit skill names the error: "an artifact test is not a generator
+    test". The block was also inline under `if __name__ == "__main__":`, i.e. unreachable from a
+    test at all -- so it was extracted into `_report_run_outcome` for exactly this reason.
+    """
+    from main import _report_run_outcome
+
+    (tmp_path / "company_profile.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "report.html").write_text("<html>", encoding="utf-8")
+
+    summary = _report_run_outcome(0, "", "2024-01-01T00:00:00Z", out_dir=tmp_path)
+
+    assert summary.get("status") == "done"
+    assert summary["artifacts"]["n_produced"] == 2
+    # `triage` and `run_log` are required stages and were not populated.
+    assert summary["artifacts"]["n_missing_required"] >= 1
+    written = tmp_path / "run_summary.md"
+    assert written.exists(), "the summary file was not written"
+    text = written.read_text(encoding="utf-8")
+    assert "# Run Summary" in text
+    assert "Produced **2**" in text
 
 
-def test_summary_is_written_on_both_paths() -> None:
-    """Written in `finally`, so a failed run still reports what it produced."""
-    src = (pathlib.Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
-    tail = src[src.index('if __name__ == "__main__":') :]
-    assert "run_summary.md" in tail
-    # The write must precede the branch that distinguishes done from failed.
-    assert tail.index("run_summary.md") < tail.index('_emit_telemetry(\n                "run_done"')
+def test_report_run_outcome_marks_a_failed_run(tmp_path: pathlib.Path) -> None:
+    """A partial run still reports -- that is when the manifest matters most."""
+    from main import _report_run_outcome
+
+    (tmp_path / "company_profile.json").write_text("{}", encoding="utf-8")
+    summary = _report_run_outcome(1, "Boom: exploded", "2024-01-01T00:00:00Z", out_dir=tmp_path)
+
+    assert summary.get("status") == "failed"
+    text = (tmp_path / "run_summary.md").read_text(encoding="utf-8")
+    assert "**Status**: failed" in text
+    assert "company_profile.json" in text
 
 
-def test_summary_failure_cannot_mask_the_exit_reason() -> None:
-    """A manifest exception must be logged and swallowed, not replace the real failure."""
-    src = (pathlib.Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
-    tail = src[src.index('if __name__ == "__main__":') :]
-    assert "Post-run summary failed" in tail
-    assert "except Exception as _summary_exc" in tail
+def test_report_run_outcome_never_raises_when_reporting_breaks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reporting failure must not mask the run's real exit reason.
+
+    Simulated by making the manifest builder raise: the function must log, return what it has,
+    and still emit telemetry.
+    """
+    import operator1.report.run_manifest as rm
+    from main import _report_run_outcome
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("manifest unavailable")
+
+    monkeypatch.setattr(rm, "build_run_manifest", _boom)
+    summary = _report_run_outcome(0, "", "2024-01-01T00:00:00Z", out_dir=tmp_path)
+    assert summary == {}, "a failed summary should come back empty, not raise"
+
+
+def test_report_run_outcome_is_callable_not_inline() -> None:
+    """The completion block must be reachable from a test at all.
+
+    Guarding the structural fix: if someone inlines it back under `__main__`, the execution tests
+    above would stop covering it and this fails first.
+    """
+    import main as main_module
+
+    assert callable(getattr(main_module, "_report_run_outcome", None)), (
+        "the post-run reporting is not exposed as a function; it cannot be executed by a test"
+    )

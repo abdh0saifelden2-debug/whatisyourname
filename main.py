@@ -4183,6 +4183,87 @@ def _generate_report_only(args: argparse.Namespace, secrets: dict) -> int:
     return 0
 
 
+def _report_run_outcome(
+    exit_code: int,
+    exit_message: str,
+    started_at: str,
+    out_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Post-run reporting, ported from Qlib's record shape.
+
+    The run declares its artifacts and the completion event carries the inventory (see
+    ``operator1/report/run_manifest.py``).
+
+    Extracted from the ``__main__`` block so a test can **execute** it. The first version of this
+    wiring was covered only by asserting substrings in ``main.py``'s source, which proves a string
+    exists rather than that the path runs -- the audit skill's "an artifact test is not a generator
+    test".
+
+    Called on BOTH paths on purpose. A partial run is exactly when a reader most needs to know what
+    was produced before it stopped, and previously ``run_done`` carried only ``message="exit 0"``
+    -- no counts, no per-stage timing, none of the 27 artifacts.
+
+    Returns the summary dict, empty when reporting itself failed (which must never mask the
+    original exit reason).
+    """
+    run_summary: dict[str, Any] = {}
+    try:
+        from operator1.constants import CACHE_DIR
+        from operator1.monitoring.stage_events import read_events
+        from operator1.report.run_manifest import (
+            build_run_manifest,
+            build_run_summary,
+            render_run_summary_markdown,
+        )
+
+        # `args` is local to main(), so it is not in scope here. The pipeline's own default is
+        # the CACHE_DIR constant, which is what --output-dir overrides.
+        target = Path(out_dir) if out_dir is not None else Path(CACHE_DIR)
+        manifest = build_run_manifest(target)
+        try:
+            events = read_events(limit=400)
+        except Exception:  # telemetry must never break reporting
+            events = []
+        run_summary = build_run_summary(
+            manifest,
+            status="done" if (exit_code == 0 and not exit_message) else "failed",
+            events=events,
+            started_at=started_at,
+        )
+        summary_path = target / "run_summary.md"
+        summary_path.write_text(render_run_summary_markdown(run_summary), encoding="utf-8")
+        logger.info(
+            "Run summary: %d artifact(s) produced, %d missing (%d required); %s",
+            run_summary["artifacts"]["n_produced"],
+            run_summary["artifacts"]["n_missing"],
+            run_summary["artifacts"]["n_missing_required"],
+            summary_path,
+        )
+    except Exception as summary_exc:  # never mask the original exit reason
+        logger.warning("Post-run summary failed: %s", summary_exc)
+
+    artifacts = (run_summary.get("artifacts") or {}) if run_summary else {}
+    if exit_code == 0 and not exit_message:
+        _emit_telemetry(
+            "run_done",
+            message="exit 0",
+            n_artifacts=artifacts.get("n_produced"),
+            artifacts_missing=artifacts.get("n_missing"),
+            artifacts_missing_required=artifacts.get("n_missing_required"),
+            stage_count=run_summary.get("n_stages_completed"),
+            stage_elapsed_s=run_summary.get("stage_elapsed_s"),
+        )
+    else:
+        _emit_telemetry(
+            "run_failed",
+            message=exit_message or f"exit {exit_code}",
+            n_artifacts=artifacts.get("n_produced"),
+            artifacts_missing=artifacts.get("n_missing"),
+        )
+    _finalize_log()
+    return run_summary
+
+
 if __name__ == "__main__":
     _exit_code = 1
     _exit_message = ""
@@ -4196,66 +4277,5 @@ if __name__ == "__main__":
         _exit_message = f"{type(_exc).__name__}: {_exc}"
         raise
     finally:
-        # Post-run reporting, ported from Qlib's record shape: the run declares its artifacts
-        # and the completion event carries the inventory (see report/run_manifest.py).
-        #
-        # Written on BOTH paths on purpose. A partial run is exactly when a reader most needs
-        # to know what was produced before it stopped, and previously `run_done` carried only
-        # `message="exit 0"` -- no counts, no per-stage timing, none of the 27 artifacts.
-        _run_summary: dict[str, Any] = {}
-        try:
-            # `args` is local to main(), so it is not in scope here. The pipeline's own
-            # default is the CACHE_DIR constant, which is what --output-dir overrides.
-            from operator1.constants import CACHE_DIR
-            from operator1.monitoring.stage_events import read_events
-            from operator1.report.run_manifest import (
-                build_run_manifest,
-                build_run_summary,
-                render_run_summary_markdown,
-            )
-
-            _out_dir = Path(CACHE_DIR)
-            _manifest = build_run_manifest(_out_dir)
-            try:
-                _events = read_events(limit=400)
-            except Exception:  # telemetry must never break reporting
-                _events = []
-            _run_summary = build_run_summary(
-                _manifest,
-                status="done" if (_exit_code == 0 and not _exit_message) else "failed",
-                events=_events,
-                started_at=_run_started_at,
-            )
-            _summary_path = _out_dir / "run_summary.md"
-            _summary_path.write_text(render_run_summary_markdown(_run_summary), encoding="utf-8")
-            logger.info(
-                "Run summary: %d artifact(s) produced, %d missing (%d required); %s",
-                _run_summary["artifacts"]["n_produced"],
-                _run_summary["artifacts"]["n_missing"],
-                _run_summary["artifacts"]["n_missing_required"],
-                _summary_path,
-            )
-        except Exception as _summary_exc:  # never mask the original exit reason
-            logger.warning("Post-run summary failed: %s", _summary_exc)
-
-        if _exit_code == 0 and not _exit_message:
-            _emit_telemetry(
-                "run_done",
-                message="exit 0",
-                n_artifacts=_run_summary.get("artifacts", {}).get("n_produced"),
-                artifacts_missing=_run_summary.get("artifacts", {}).get("n_missing"),
-                artifacts_missing_required=_run_summary.get("artifacts", {}).get(
-                    "n_missing_required"
-                ),
-                stage_count=_run_summary.get("n_stages_completed"),
-                stage_elapsed_s=_run_summary.get("stage_elapsed_s"),
-            )
-        else:
-            _emit_telemetry(
-                "run_failed",
-                message=_exit_message or f"exit {_exit_code}",
-                n_artifacts=_run_summary.get("artifacts", {}).get("n_produced"),
-                artifacts_missing=_run_summary.get("artifacts", {}).get("n_missing"),
-            )
-        _finalize_log()
+        _report_run_outcome(_exit_code, _exit_message, _run_started_at)
     sys.exit(_exit_code)
