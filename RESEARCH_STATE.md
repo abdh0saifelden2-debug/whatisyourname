@@ -149,7 +149,9 @@ CI:     see tests.yml runs on the branch head
 | 19 | ~~**M10 (LSTM/Transformer)**~~ **DONE (contract locally, internals in CI)** | `torch` ABSENT locally but **PRESENT in CI** (`requirements.txt:57`) — my "unverifiable" claim was wrong and CI caught it. Fixed: fallback discarded its reason; `_ar_models` listed two names nothing emits. Retracted: `fit_transformer`'s `ForecastResult` is the tested contract |
 | 20 | ~~**M11 (particle filter)**~~ **DONE** | Estimator correct (beats drift 0.732x); the **reported error measured a drift predictor** — identical to 10 dp and invariant to `n_particles` 10→5000. Now a real error surface |
 | 21 | ~~**M12 (conformal)**~~ **REFUTED** | All calibrators measurably correct (coverage conservative; adaptive converges; QRC feature responds). **3 of my diagnoses retracted**; a zero-effect fix reverted; M12b withdrawn |
-| 22 | M13-M25 (the rest of the model list) | Each needs research+comparison+list+plan per `plans/model-quality-ledger.md`; not yet measured |
+| 22 | ~~**M13–M25 triage**~~ **DONE** | `tests/test_model_triage.py`: **10/10 pass, 0 skip**. Nine of my first ten tests were my own API/field errors. Two skips were real preconditions, not passes. Plan: `plans/m13-m25-triage-plan.md` |
+| 23 | **M14 (regime detector)** — the one real defect triage found | `detect_regimes_and_breaks` **silently disables the HMM when `volatility_21d` is absent**: an all-NaN volatility column zeroes the conjunction mask, so it reports "Insufficient observations for HMM (0 < 60)" when 400 valid returns exist. Needs the full procedure with `hmmlearn` |
+| 24 | M13, M15–M21, M23 | **Triage PASS — leave alone.** They do their stated job |
 
 ## Execution boundary
 
