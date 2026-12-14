@@ -971,8 +971,16 @@ def cross_sectional_ic(
     dict with:
         ``n_cross_sections``, ``mean_rank_ic``, ``median_rank_ic``,
         ``rank_ic_by_date`` (date -> ic), ``quantile_spreads``
-        (bucket -> mean realised), ``monotonic`` (buckets rise with rank), and
-        ``horizon`` / ``n_instruments_total``.
+        (bucket -> mean realised), ``long_short`` / ``long_average`` (Qlib's
+        ``_group_return`` spreads: top bucket minus bottom / minus the cross-sectional
+        mean), ``monotonic`` (buckets rise with rank), and ``horizon`` /
+        ``n_instruments_total``.
+
+        Both spreads are ``nan`` -- never 0 -- when fewer than two buckets exist or a bucket
+        mean is unavailable, because "0" would read as "measured and flat". Note the sign
+        convention: our buckets are ``q1`` lowest .. ``qN`` highest, so ``long_short`` is
+        ``qN - q1``; Qlib sorts descending and writes ``Group1 - GroupN``. The two are the
+        same quantity with opposite label order.
     """
     rows = [
         r
@@ -989,6 +997,8 @@ def cross_sectional_ic(
         "median_rank_ic": float("nan"),
         "rank_ic_by_date": {},
         "quantile_spreads": {},
+        "long_short": float("nan"),
+        "long_average": float("nan"),
         "monotonic": None,
         "horizon": horizon,
         "n_instruments_total": 0,
@@ -1042,12 +1052,38 @@ def cross_sectional_ic(
     if len(ordered) >= 2 and not any(math.isnan(x) for x in ordered):
         monotonic = all(ordered[i] <= ordered[i + 1] for i in range(len(ordered) - 1))
 
+    # --- Qlib's two group spreads (`_group_return`, analysis_model_performance.py:22) ---
+    #
+    # Qlib forms `long-short = Group1 - GroupN` and `long-average = Group1 - mean(label)`,
+    # where Group1 is the TOP score bucket. Our buckets are labelled q1 (lowest) .. qN
+    # (highest) because they are built from `sorted(bucket_values.items())`, so the sign
+    # convention FLIPS relative to Qlib: top-minus-bottom is `qN - q1` here.
+    #
+    # Getting that backwards would invert every reported spread while still looking
+    # plausible, so the sign is asserted in tests/test_group_returns.py rather than left to
+    # the reader.
+    #
+    # `long_average` subtracts the mean over the same cross-sections the buckets came from,
+    # and it must be the mean REALISED outcome (not the mean forecast) -- mixing the two
+    # would compare a spread of outcomes against a level of forecasts.
+    long_short = float("nan")
+    long_average = float("nan")
+    if len(ordered) >= 2 and not any(math.isnan(x) for x in ordered):
+        _bottom = ordered[0]
+        _top = ordered[-1]
+        long_short = _top - _bottom
+        _all_vals = [v for vals in bucket_values.values() for v in vals]
+        if _all_vals:
+            long_average = _top - (sum(_all_vals) / len(_all_vals))
+
     return {
         "n_cross_sections": len(rank_ics),
         "mean_rank_ic": sum(ics) / len(ics),
         "median_rank_ic": sorted(ics)[len(ics) // 2],
         "rank_ic_by_date": {d: round(v, 4) for d, v in rank_ics.items()},
         "quantile_spreads": {k: round(v, 4) for k, v in spreads.items()},
+        "long_short": round(long_short, 6) if not math.isnan(long_short) else float("nan"),
+        "long_average": round(long_average, 6) if not math.isnan(long_average) else float("nan"),
         "monotonic": monotonic,
         "horizon": horizon,
         "n_instruments_total": sum(len(v) for v in by_date.values()),
@@ -1236,5 +1272,12 @@ def render_report_markdown(report: dict[str, Any]) -> str:
                 lines.append("")
                 lines += ["| " + " | ".join(spreads) + " |", "|" + "---|" * len(spreads)]
                 lines.append("| " + " | ".join(_fmt(x) for x in spreads.values()) + " |")
+                # Qlib's two group spreads (`_group_return`), so the headline number is in
+                # the report rather than left for a reader to subtract mentally.
+                lines.append("")
+                lines.append(
+                    f"Long-short (top quintile - bottom): **{_fmt(v.get('long_short'))}**  "
+                    f"|  Long-average (top quintile - mean): **{_fmt(v.get('long_average'))}**"
+                )
                 lines.append("")
     return "\n".join(lines)

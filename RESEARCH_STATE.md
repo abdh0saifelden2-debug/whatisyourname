@@ -160,7 +160,8 @@ CI:     see tests.yml runs on the branch head
 | 23 | ~~**M14 (regime detector)**~~ **DONE** | Fixed: degrades to a returns-only HMM instead of disabling detection; `min_covar` from the donor; refusal message names the short input. A SECOND defect (two sites recomputing the 2-feature mask) surfaced only after the first fix. Plan: `plans/m14-regime-detector-plan.md` |
 | 24 | M13, M15–M21, M23 | **Triage PASS — leave alone.** They do their stated job |
 | 25 | ~~**Test instrumentation**~~ **DONE** | Replaced my invented skip-audit registry with **Qlib's actual structure** (`plans/test-instrumentation-qlib-port-plan.md`): Qlib has NO skip gatekeeping — it uses `tests/pytest.ini` markers + **two CI passes** (`-m "not slow"` / `-m "slow"`, both required) + `collect_ignore`. Ported those, plus `call_try_kwargs` from `qlib/utils/mod.py:237-243`. **Removed 4 masking skips** ("unavailable" → failing assertion). Verified split: 2748 fast + 4 slow = 2752 total |
-| 26 | **Standing rule 9 — no masking skips** | A skip that converts "the model produced nothing" into green is forbidden. Skips are only for environment limits (live network, absent optional dep), and the fix for an avoidable one is to delete it, not to register it |
+| 26 | ~~**O8 (group returns)**~~ **DONE** | Qlib `_group_return`: added `long_short` (top−bottom quintile) and `long_average` (top−mean) to `cross_sectional_ic`, surfaced in the report. **Sign convention is the trap** — ours labels ascending so it is `qN−q1`, Qlib sorts descending and writes `Group1−GroupN`; both directions asserted. Not ported: Qlib's positional slicing (ours handles ties) |
+| 27 | **Standing rule 9 — no masking skips** | A skip that converts "the model produced nothing" into green is forbidden. Skips are only for environment limits (live network, absent optional dep), and the fix for an avoidable one is to delete it, not to register it |
 
 ## Execution boundary
 

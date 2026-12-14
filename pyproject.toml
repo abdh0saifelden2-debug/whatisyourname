@@ -44,6 +44,13 @@ extend-exclude = [
     "cache",
     "Pipeline runs",
     ".ruff_cache",
+    # `plans/` holds 145 design documents, many containing Python snippets quoted from a
+    # DONOR (`qlib/contrib/...`) to show what was ported. `ruff format --check` treats
+    # Markdown as formattable by default, so it tried to reformat those quoted snippets --
+    # which are evidence, not code, and must stay verbatim to be checkable against the
+    # original. Observed: `unformatted: plans/o8-group-returns-plan.md`. Excluding the docs
+    # keeps `ruff format --check .` meaningful for the code it is meant to police.
+    "plans",
 ]
 
 [tool.ruff.lint]
