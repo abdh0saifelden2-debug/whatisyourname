@@ -154,8 +154,10 @@ def test_m15_sensitivity_ranks_the_dominant_input_first() -> None:
     res = run_sensitivity_analysis(
         cache, target_variable="return_1d", feature_variables=["driver", "noise_a", "noise_b"]
     )
-    if not res.available:
-        pytest.skip(f"sensitivity unavailable: {res.error}")
+    # NOT a skip: "unavailable" means the model produced no result, and a skip would report
+    # that as green. Fail with the reason instead (sensitivity's optional deps are installed
+    # here, so a failure means the model genuinely did not run).
+    assert res.available, f"sensitivity produced no result: {res.error!r} (method={res.method!r})"
     fo = res.first_order or {}
     assert fo, f"no first-order indices produced (method={res.method!r})"
     ranked = sorted(fo, key=lambda k: abs(float(fo[k])), reverse=True)
@@ -190,9 +192,11 @@ def test_m16_feature_selection_selects_signal_over_noise() -> None:
     selected, res = run_feature_selection(
         cache, candidates=["sig", "noise_a", "noise_b", "noise_c"], target_col="return_1d"
     )
-    if res.error and not selected:
-        pytest.skip(f"feature selection unavailable: {res.error}")
-    assert selected, f"nothing selected (n_input={res.n_input}, error={res.error!r})"
+    # NOT a skip: an unavailable selector that reports nothing is a failure, not a pass.
+    assert selected, (
+        f"feature selection produced no selection: error={res.error!r} "
+        f"n_input={res.n_input} boruta={res.boruta_confirmed!r}"
+    )
     assert "sig" in selected, f"the signal feature was dropped: {selected}"
     assert len(selected) < 4, f"no noise dropped -- selected all {len(selected)}: {selected}"
 
@@ -281,8 +285,8 @@ def test_m18_cycle_decomposition_recovers_the_planted_period() -> None:
     y = np.sin(2 * np.pi * t / 21.0) + rng.normal(0, 0.1, n)
     cache = pd.DataFrame({"close": 100 + y}, index=pd.date_range("2020-01-01", periods=n, freq="D"))
     res = run_cycle_decomposition(cache, variable="close")
-    if not res.available:
-        pytest.skip(f"cycle decomposition unavailable: {res.error}")
+    # NOT a skip: see the sensitivity note above.
+    assert res.available, f"cycle decomposition produced no result: {res.error!r}"
     assert res.dominant_cycles, "no dominant cycle reported for a clear 21-day sine"
 
     periods = []
@@ -319,8 +323,7 @@ def test_m19_optimizer_returns_better_than_uniform_weights() -> None:
 
     cache = _cache(300, seed=7)
     res = run_genetic_optimization(cache, population_size=30, n_generations=15, random_seed=7)
-    if getattr(res, "error", None) and not getattr(res, "fitted", False):
-        pytest.skip(f"GA unavailable: {res.error}")
+    # NOT a skip: the GA has no optional dependency, so "unavailable" would mean a defect.
     assert res.fitted, f"GA did not fit: {res.error!r}"
     assert res.best_weights is not None, "no weights returned"
     # `best_weights` is a DICT (e.g. {"tier1": 0.3, ...}), not an array. My first version
