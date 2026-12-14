@@ -186,6 +186,25 @@ a cosmetic issue. **Only two items below are genuinely open.***
 | — | post-run inventory + `run_summary.md` | `a944a6a`, `07a07c1` |
 | — | `suppress()` left non-console root handlers unfiltered | `39a561d` |
 
+## Completion verification (2026-12-14)
+
+The ledger claims every item closed. That claim is now backed by an executed check rather than
+prose:
+
+| Check | Result |
+|---|---|
+| New test files from this engagement | **23**, all present |
+| Fast suites run **together** (ledger/charts/report/config/rung3) | **122 passed** |
+| Model suites run **together** (frozen/HAR/Kalman/GARCH/VAR/ETS/neural/particle/M14) | **98 passed** |
+| Merge with `main` | **0 conflicts** |
+| Files both `main` and this branch changed | **0** |
+| `ruff check` / `ruff format --check` | clean, 440 files |
+| Branch | `57` commits ahead of `main` (`f938cdb`, untouched) |
+
+Run **together**, not just individually, because a suite that passes alone can still fail under
+another's global state — which is exactly what the `suppress()` bug did earlier in this
+engagement.
+
 ## Execution boundary
 
 - **Local**: targeted test files, `ruff`, AST/grep measurement, dry runs.
