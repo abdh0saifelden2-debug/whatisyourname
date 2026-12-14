@@ -246,6 +246,11 @@ def test_report_run_outcome_executes_and_writes_the_summary(tmp_path: pathlib.Pa
     test". The block was also inline under `if __name__ == "__main__":`, i.e. unreachable from a
     test at all -- so it was extracted into `_report_run_outcome` for exactly this reason.
     """
+    # Imported inside the test on purpose: `main` calls `_setup_logging()` at MODULE scope
+    # (main.py:91), so importing it at file scope installs logging handlers globally and leaks
+    # into every later test in the session. That side effect is what made
+    # test_suppress_drops_matching_records pass locally and fail in CI, and fixing it exposed a
+    # real `suppress()` bug (see test_suppress_filters_every_root_handler below).
     from main import _report_run_outcome
 
     (tmp_path / "company_profile.json").write_text("{}", encoding="utf-8")
@@ -306,4 +311,57 @@ def test_report_run_outcome_is_callable_not_inline() -> None:
 
     assert callable(getattr(main_module, "_report_run_outcome", None)), (
         "the post-run reporting is not exposed as a function; it cannot be executed by a test"
+    )
+
+
+# ---------------------------------------------------------------------------
+# A REAL defect this work exposed in production code
+# ---------------------------------------------------------------------------
+
+
+def test_suppress_filters_every_root_handler(tmp_path: pathlib.Path) -> None:
+    """`suppress()` used to leave non-console root handlers unfiltered.
+
+    Found while fixing the CI failure above. The old expression was
+
+        [h for h in root.handlers if h._op1_console] or list(root.handlers)
+
+    whose `or` means: once ANY console handler exists, filter only those. Every other root
+    handler -- `_setup_logging`'s FileHandler and ProgressHandler, and any handler a test adds
+    (pytest's caplog) -- kept receiving suppressed records.
+
+    Measured before the fix, after importing `main` (which calls `_setup_logging()` at module
+    scope): `noisy: x` appeared in a plain root handler that `suppress()` had never touched.
+    That is why `tests/test_segments_and_suppress.py::test_suppress_drops_matching_records`
+    passed in isolation and failed in CI: CI's collection order had already imported `main`.
+    """
+    import logging
+
+    from operator1.logging_setup import suppress
+
+    class _Capture(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.records: list[str] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.records.append(record.getMessage())
+
+    root = logging.getLogger()
+    capture = _Capture()
+    root.addHandler(capture)
+    logger = logging.getLogger("test.suppress.regression")
+    logger.setLevel(logging.INFO)
+    try:
+        with suppress(r"^noisy:"):
+            logger.info("noisy: must not arrive")
+            logger.info("quiet: must arrive")
+    finally:
+        root.removeHandler(capture)
+
+    assert not any(m.startswith("noisy:") for m in capture.records), (
+        f"suppress() leaked into an unfiltered root handler: {capture.records}"
+    )
+    assert any(m.startswith("quiet:") for m in capture.records), (
+        "suppress() blocked a record it should have kept"
     )

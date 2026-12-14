@@ -258,12 +258,22 @@ def suppress(
     compiled = [re.compile(p) for p in raw]
 
     target = logger or logging.getLogger()
-    # Apply to console handlers when we have them, matching `log_level`, so a
-    # record filtered at the root still cannot slip through another handler.
+    # Apply the filter to EVERY root handler, plus the named logger.
+    #
+    # The previous expression was
+    #     [h for h in root.handlers if h._op1_console] or list(root.handlers)
+    # whose `or` is the bug: once ANY console handler existed it filtered only those, leaving
+    # every other root handler unfiltered forever. Measured: after `main`'s import-time
+    # `_setup_logging()` added FileHandler + ProgressHandler, a suppressed record still reached
+    # them -- `noisy: x` appeared in a root handler that `suppress()` had never touched. The
+    # same applies to a handler added by a test (pytest's caplog), which is why
+    # test_suppress_drops_matching_records passed in isolation and failed in CI: CI's collection
+    # order had already imported `main`.
+    #
+    # `_op1_console` is kept for the ordering hint below only; it no longer decides *whether* a
+    # handler is filtered.
     root = logging.getLogger()
-    handlers = [h for h in root.handlers if getattr(h, "_op1_console", False)] or list(
-        root.handlers
-    )
+    handlers = list(root.handlers)
     targets = [target, *handlers]
 
     installed: list[tuple[logging.Filter, Any]] = []
