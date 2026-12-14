@@ -14,12 +14,11 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: COMPLETE on all closed items. 2 genuinely open (F18 config leaves, Rung 3 ordered_steps)
-BRANCH: feature/qlib-contracts-r1  (53 commits ahead of main, all CI-green)
+STATUS: COMPLETE except 1 item -- F18 triage DONE; Rung 3 (ordered_steps, 35 sites) is the only open work
+BRANCH: feature/qlib-contracts-r1  (55 commits ahead of main, all CI-green)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
 CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "slow"
-        last green: 2705 fast + 4 slow
 ```
 
 ## Provenance
@@ -102,7 +101,7 @@ CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "s
 | F15 | `config/global_config.yml` | `forecasting.lstm_enabled` was **referenced 0 times** — dead config key sitting beside keys that ARE read | grep | **FAIL→FIXED** (`96744e2`) | now a **veto** (default true = no-op, so no behaviour moves); logs when it fires. 10 tests |
 | F16 | `steps.py:FnStep` (mine) | `__positional__` kwarg sentinel passed as a **keyword** → wrapped function never got its 2nd arg | execution | **FAIL→FIXED** | `TypeError: missing 1 required positional argument: 'ticker'` |
 | F17 | `plans/` scan | my "138 dead functions" scan had **material false positives**: flagged `timed` (documented public API, 6 doc refs) and both `_distribute_flow`/`_interpolate_stock` (docstring mentions counted as usage) | cross-check | **REFUTED** | drove the tiered-not-bulk deletion decision |
-| F18 | 152 config leaves | 152 unreferenced config keys, but **5+ are data-driven** (`whale_competitors` sectors, `frequency_separator` values are iterated, not named) | family inspection | **UNVERIFIABLE** | needs per-key reading; not safe to bulk-delete |
+| F18 | config leaves | **"152" REFUTED by re-measurement** (F17 lesson: my scans carry false positives). AST scan over 15 files: 2779 leaves = 2412 NAMED + 290 DATA-DRIVEN + **77 UNREAD**, and most UNREAD are structural artifacts (list items, nested sub-keys consumed as whole structures), so 77 is an UPPER BOUND. Real finding: `country_survival_rules.yml` was **never loaded** and its header falsely claimed `survival_mode.py` read it — deleted after rescuing 4 thresholds that existed only there. A second dead file (`canonical_fields.yml`, 677 lines / 99 entries) is recorded as **known-dead, not deleted** (unreferenced but not redundant) | AST scan + per-key diff | **DONE** (`643cc65`) | Plan: `plans/f18-config-leaf-triage.md`; guard: `tests/test_config_reachability.py` |
 | F19 | `cache_handler.py:1241-1383` | `_interpolate_stock`/`_distribute_flow` superseded by `*_to_index` variants, originals never removed | execution | **PASS→DELETED** | byte-identical verified on a 260-day index before deletion |
 | F20 | `types.py:241` | claimed "leaf module" — **wrong**, has a function-local `config_loader` import | grep | **CORRECTED** | no cycle results; the conclusion survived, the reason changed |
 | F21 | `PipelineState` | claimed "~93 fields" — **wrong**, it is 6 params / 12 assignments | inspection | **CORRECTED** | the false number came from an old scan doc; it hid candidate C1 (parquet re-read in `__init__`) |
@@ -141,7 +140,7 @@ a cosmetic issue. **Only two items below are genuinely open.***
 
 | # | Item | Blocker / next action |
 |---|---|---|
-| 1 | **F18** — 152 config leaves referenced by nothing | **Per-key reading required; do NOT bulk-delete.** 5+ are data-driven (`whale_competitors` sectors, `frequency_separator` values are iterated not named), so a bulk pass would delete live config. Triage per key: data-driven → keep, genuinely dead → delete with the reading recorded |
+| 1 | ~~**F18** — config leaves~~ **DONE** (`643cc65`) | The "152" was wrong: re-measured 77 UNREAD (mostly structural). Removed `country_survival_rules.yml` (never loaded, header lied) after rescuing 4 thresholds that existed only there. `canonical_fields.yml` recorded as **known-dead, not deleted** — unreferenced but not redundant. Plan: `plans/f18-config-leaf-triage.md` |
 | 2 | **Rung 3 proper** — adopt `ordered_steps` at **35 call sites** | The only remaining change that can move published numbers, which is why it needs its own before/after gate. The parity invariant now exists (`F10`) to catch divergence between `main.py` and `backtest_runner.py` |
 
 ### Deliberately NOT work (decisions already taken, recorded so they are not reopened)
