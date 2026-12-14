@@ -14,8 +14,8 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: running — F02/F03/F09/F15/F24/F25 + M3 fixed; M4 refuted; O1-O7 done; O8 + M5-M25 pending
-BRANCH: feature/qlib-contracts-r1  (31 commits ahead of main, all CI-green)
+STATUS: running — F02/F03/F09/F15/F24/F25 + M2/M3/M6-M11 fixed; M4/M9/M12 refuted; M13-M25 triaged (only M14 has a defect); O1-O7 done; test instrumentation ported from Qlib
+BRANCH: feature/qlib-contracts-r1  (44 commits ahead of main, all CI-green)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
 CI:     see tests.yml runs on the branch head
@@ -67,6 +67,13 @@ CI:     see tests.yml runs on the branch head
    the listing and planning sections, so the plan is authored against the real
    difference rather than an assumed one. Proceeding to list/plan without it is a rule
    violation.
+9. **No masking skips (user-mandated, after the Qlib instrumentation port):** a skip that turns
+   "the model produced no result" (or any other avoidable condition) into green is forbidden.
+   Skips are permitted ONLY for genuine environment limits: a live endpoint that cannot be
+   reached, an optional dependency that is absent. If a skip *could* be replaced by an
+   assertion, replace it. **A skip is a hole and holes look identical to passes.** Discovered
+   by auditing 94 CI skips: 90 were legitimate live-network limits, 4 were mine and each one
+   could have hidden a completely broken model.
 
 ---
 
@@ -152,6 +159,8 @@ CI:     see tests.yml runs on the branch head
 | 22 | ~~**M13–M25 triage**~~ **DONE** | `tests/test_model_triage.py`: **10/10 pass, 0 skip**. Nine of my first ten tests were my own API/field errors. Two skips were real preconditions, not passes. Plan: `plans/m13-m25-triage-plan.md` |
 | 23 | **M14 (regime detector)** — the one real defect triage found | `detect_regimes_and_breaks` **silently disables the HMM when `volatility_21d` is absent**: an all-NaN volatility column zeroes the conjunction mask, so it reports "Insufficient observations for HMM (0 < 60)" when 400 valid returns exist. Needs the full procedure with `hmmlearn` |
 | 24 | M13, M15–M21, M23 | **Triage PASS — leave alone.** They do their stated job |
+| 25 | ~~**Test instrumentation**~~ **DONE** | Replaced my invented skip-audit registry with **Qlib's actual structure** (`plans/test-instrumentation-qlib-port-plan.md`): Qlib has NO skip gatekeeping — it uses `tests/pytest.ini` markers + **two CI passes** (`-m "not slow"` / `-m "slow"`, both required) + `collect_ignore`. Ported those, plus `call_try_kwargs` from `qlib/utils/mod.py:237-243`. **Removed 4 masking skips** ("unavailable" → failing assertion). Verified split: 2748 fast + 4 slow = 2752 total |
+| 26 | **Standing rule 9 — no masking skips** | A skip that converts "the model produced nothing" into green is forbidden. Skips are only for environment limits (live network, absent optional dep), and the fix for an avoidable one is to delete it, not to register it |
 
 ## Execution boundary
 
