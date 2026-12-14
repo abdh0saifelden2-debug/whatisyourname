@@ -260,3 +260,132 @@ def test_self_contained_steps_declare_nothing() -> None:
         assert step.required_args == (), (
             f"{step.name} declares {step.required_args} but is measured as frame-only"
         )
+
+
+# ---------------------------------------------------------------------------
+# The OTHER half of the 3/11 split: silent degradation, not TypeError
+# ---------------------------------------------------------------------------
+
+
+def test_steps_that_degrade_silently_declare_what_they_need() -> None:
+    """`required_args` catches the 3 that raise. It cannot catch the ones that DON'T.
+
+    Measured: 12 steps have defaulted parameters, so they run, return a frame, and quietly
+    skip work. Two observed examples from a real pipeline run:
+
+        compute_news_sentiment -> "No symbol for sentiment -- skipping news fetch"
+        compute_peer_ranking   -> "No linked entity caches available for peer ranking"
+
+    A green run could not distinguish those from "computed". `degrades_without` makes the
+    absence reportable.
+    """
+    declaring = {s.name: s for s in ordered_steps() if s.degrades_without}
+    assert declaring, "no step declares degrades_without; the silent half is undeclared again"
+
+    # The two measured examples must be declared.
+    assert "compute_news_sentiment" in declaring
+    assert "compute_peer_ranking" in declaring
+    assert "llm_client" in declaring["compute_news_sentiment"].degrades_without
+    assert "linked_caches" in declaring["compute_peer_ranking"].degrades_without
+
+
+def test_degrades_without_names_a_real_optional_parameter() -> None:
+    """A declaration naming a nonexistent or required parameter is misinformation.
+
+    Checked against the real signature, so the table cannot drift from the code.
+    """
+    import inspect
+
+    for step in ordered_steps():
+        if not step.degrades_without:
+            continue
+        params = inspect.signature(step.fn).parameters
+        for name in step.degrades_without:
+            assert name in params, (
+                f"{step.name}.degrades_without names {name!r}, which is not a parameter"
+            )
+            assert params[name].default is not inspect.Parameter.empty, (
+                f"{step.name}.degrades_without names {name!r}, but it is a REQUIRED parameter "
+                "-- that belongs in required_args, where it raises"
+            )
+
+
+def test_degraded_fields_reports_what_is_missing_and_clears_when_supplied() -> None:
+    """The report must be accurate in both directions."""
+    from operator1.features.steps import build_steps
+
+    steps = build_steps()
+    news = steps["compute_news_sentiment"]
+    assert news.degraded_fields(), "an unsupplied step reports nothing missing"
+
+    supplied = build_steps()
+    from dataclasses import replace
+
+    filled = replace(news, kwargs={"llm_client": object(), "symbol": "AAPL", "market_id": "us"})
+    assert filled.degraded_fields() == [], f"supplied step still reports {filled.degraded_fields()}"
+    assert supplied is not None
+
+
+def test_a_step_with_no_optional_inputs_declares_no_degradation() -> None:
+    """Over-declaring would make every run look degraded, and the signal worthless."""
+    for step in ordered_steps():
+        if step.name in _REGISTRY_CANNOT_SUPPLY:
+            continue
+        if step.degrades_without:
+            continue
+        assert step.degraded_fields() == []
+
+
+# ---------------------------------------------------------------------------
+# The byte-identical gate that step 4 depends on
+# ---------------------------------------------------------------------------
+
+
+def test_run_steps_is_byte_identical_to_manual_sequencing() -> None:
+    """The gate for adopting `run_steps` at the real call sites (rung 3 step 4).
+
+    Drives all 17 steps twice -- once by hand in a loop the way `main.py` does it today, once
+    through `run_steps(provide=...)` -- and requires the resulting frames to be EXACTLY equal
+    (`DataFrame.equals`, not a tolerance). Without this, switching the call sites would be an
+    unverified change to the pipeline's output; with it, the switch is provably inert for the
+    supplied inputs.
+
+    This is what makes step 4 possible. It does not perform step 4.
+    """
+    from dataclasses import replace
+
+    from operator1.features.processor import run_steps
+    from operator1.features.steps import build_steps
+
+    n = 90
+    rng = np.random.default_rng(3)
+    cache = pd.DataFrame(
+        {
+            "close": 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n))),
+            "return_1d": rng.normal(0, 0.01, n),
+            "volatility_21d": pd.Series(rng.normal(0, 0.01, n)).rolling(21).std().bfill().values,
+            "volume": rng.integers(1_000_000, 5_000_000, n).astype(float),
+        },
+        index=pd.date_range("2022-01-01", periods=n, freq="D"),
+    )
+    provide = {
+        "compute_options_signals": {"ticker": "AAPL"},
+        "compute_six_proxies": {"profile": {"name": "A", "sector": "Tech"}},
+        "compute_product_metrics": {"segment_data": {}},
+        "compute_peer_ranking": {"linked_caches": {}},
+    }
+    steps = build_steps()
+    order = [s.name for s in ordered_steps()]
+
+    manual = cache
+    for name in order:
+        step = replace(steps[name], kwargs={**steps[name].kwargs, **provide.get(name, {})})
+        manual = step.apply(manual)
+
+    driven, _results = run_steps(cache, [steps[nm] for nm in order], provide=provide)
+
+    assert manual.shape == driven.shape, f"shape differs: {manual.shape} vs {driven.shape}"
+    assert manual.equals(driven), (
+        "run_steps produced a different frame from manual sequencing -- the adoption is NOT "
+        "safe and step 4 must not proceed"
+    )

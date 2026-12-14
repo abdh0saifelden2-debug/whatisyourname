@@ -52,6 +52,29 @@ _MUTATING_STEPS: tuple[tuple[str, str], ...] = (
     ("compute_peer_ranking", "operator1.features.peer_ranking"),
 )
 
+#: Optional inputs whose ABSENCE silently degrades a step rather than raising.
+#:
+#: This is the other half of the measured 3/11 split. `required_args` covers the steps that
+#: raise; these run, return a frame, and quietly skip real work because their parameter
+#: defaults to None/empty. Measured by driving the pipeline without them:
+#:
+#:     compute_news_sentiment  -> "No symbol for sentiment -- skipping news fetch"
+#:     compute_peer_ranking    -> "No linked entity caches available for peer ranking"
+#:
+#: Only inputs whose absence SKIPS work are listed. Defaulted parameters that merely change a
+#: setting (`freq`, `window`, `years`, `inflation_target`) are not degradations and are omitted,
+#: because listing them would make every run look degraded and the signal worthless.
+_DEGRADES_WITHOUT: dict[str, tuple[str, ...]] = {
+    "compute_news_sentiment": ("llm_client", "symbol", "market_id"),
+    "compute_peer_ranking": ("linked_caches",),
+    "compute_macro_quadrant": ("macro_data",),
+    "compute_market_buying_power": ("macro_data",),
+    "compute_institutional_flow": ("insider_transactions",),
+    "compute_event_calendar_features": ("ticker", "filing_calendar_result"),
+    "compute_geographic_metrics": ("geo_segments", "subsidiaries"),
+    "compute_cross_asset_signals": ("sector",),
+}
+
 #: Cache transformers that need a second argument before they can run. Registered
 #: so the registry stays complete; ``FnStep`` takes the value through ``kwargs``.
 #: Steps that need a second argument, as ``(name, module_path, required_param)``.
@@ -115,6 +138,11 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
             name=name,
             is_readonly=False,
             kwargs={},
+            # Declared because absence does not raise -- it silently skips real work. Measured
+            # by running the pipeline without them: `compute_news_sentiment` printed "No symbol
+            # for sentiment -- skipping news fetch", `compute_peer_ranking` printed "No linked
+            # entity caches available". A green run could not tell those from "computed".
+            degrades_without=_DEGRADES_WITHOUT.get(name, ()),
         )
 
     for name, module_path, required_param in _NEEDS_INPUT_STEPS:

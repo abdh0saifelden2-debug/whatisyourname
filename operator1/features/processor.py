@@ -154,6 +154,20 @@ class FnStep:
     #: time rather than failing at call time or, worse, computing without the data.
     required_args: tuple[str, ...] = ()
 
+    #: Optional parameters whose ABSENCE does not raise but silently degrades the result.
+    #:
+    #: `required_args` catches the 3 steps that raise TypeError without input. It cannot catch
+    #: the other half of the measured problem: 12 steps have defaulted parameters, so they run,
+    #: return a frame, and quietly skip real work --
+    #:
+    #:     compute_news_sentiment  llm_client=None  -> "No symbol for sentiment -- skipping news fetch"
+    #:     compute_peer_ranking    linked_caches=None -> "No linked entity caches available"
+    #:
+    #: A green run therefore cannot distinguish "computed" from "skipped". Declaring the names
+    #: lets a caller assert it supplied them (see :meth:`assert_fully_supplied`), so a pipeline
+    #: run can be checked for silent degradation rather than trusted.
+    degrades_without: tuple[str, ...] = ()
+
     def missing_required(self) -> list[str]:
         """Required parameter names this step was NOT given. Empty when runnable."""
         supplied = set(self.kwargs)
@@ -176,6 +190,32 @@ class FnStep:
             except (TypeError, ValueError):
                 pass
         return [n for n in self.required_args if n not in supplied]
+
+    def degraded_fields(self) -> list[str]:
+        """Declared `degrades_without` names that were NOT supplied.
+
+        These do not raise on `apply()` -- the wrapped function defaults them and silently
+        skips work. A non-empty list means this step produced a result with less than its full
+        input, which a caller may legitimately accept but should never assume away.
+        """
+        supplied = set(self.kwargs)
+        if self.extra_args:
+            try:
+                import inspect
+
+                positional = [
+                    p.name
+                    for p in list(inspect.signature(self.fn).parameters.values())[1:]
+                    if p.kind
+                    in (
+                        inspect.Parameter.POSITIONAL_ONLY,
+                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    )
+                ]
+                supplied.update(positional[: len(self.extra_args)])
+            except (TypeError, ValueError):
+                pass
+        return [n for n in self.degrades_without if n not in supplied]
 
     def apply(self, cache: pd.DataFrame) -> pd.DataFrame:
         """Run the wrapped function and normalise its three possible shapes.
