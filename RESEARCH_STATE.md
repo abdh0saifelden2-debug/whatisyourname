@@ -14,7 +14,7 @@ memory"*; this is that file.
 ## STATUS
 
 ```
-STATUS: COMPLETE -- all ledger items closed. Rung 3 was refuted by measurement (argument plumbing, not order)
+STATUS: COMPLETE on all defects; Rung 3 adoption UNBLOCKED (declared required_args + provide=) but not switched on -- needs a real-run byte-identical gate
 BRANCH: feature/qlib-contracts-r1  (55 commits ahead of main, all CI-green)
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   clean
