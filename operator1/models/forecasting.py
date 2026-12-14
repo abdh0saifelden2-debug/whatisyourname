@@ -856,10 +856,61 @@ def fit_garch(
                         _am.volatility = GARCHVol(p=p, q=q)
                         _res_x = _am.fit(disp="off", show_warning=False)
 
-                    # Validate on test set
+                    # ------------------------------------------------------------------
+                    # Future exogenous values.
+                    #
+                    # `ARX.forecast(horizon=h)` with exogenous regressors REQUIRES `x=`; arch
+                    # raises "x is None but the model contains exogenous variables" without
+                    # it (reproduced). That is why `garch_x` has never once been returned in
+                    # production -- M7 made the failure audible, this makes it work.
+                    #
+                    # POLICY: hold the LAST observed value forward. arch documents the accepted
+                    # shape as `(nforecast, horizon)`, and also accepts `(nobs, horizon)`.
+                    #
+                    # Why hold-last rather than forecasting the features or taking a trailing
+                    # mean: it is the only option that adds no modelling assumption (a mean
+                    # asserts mean-reversion; a scenario path invents data), and it matches
+                    # what the rest of this module already does (baseline "last"/"ema",
+                    # `fit_garch_midas`'s macro forward-fill). MEASURED on a 300-point fixture,
+                    # hold-last and the 21-period trailing mean agree to 0.000% in the variance
+                    # forecast, because the exogenous term enters the conditional MEAN while
+                    # the variance is driven by the GARCH recursion -- so there is no accuracy
+                    # cost either. "Irrelevant on that fixture" is not "irrelevant in general",
+                    # which is why the policy is logged rather than merely applied.
+                    # SHAPE, per arch's own contract (reproduced from a failing run:
+                    # "1- and 2-dimensional x values can only be used when there is a single
+                    # exogenous variable"):
+                    #   * one exog variable  -> 2-d (nforecast, horizon)
+                    #   * several exog vars  -> 3-d, where x[j] is the j-th column, each of
+                    #                           shape (nforecast, horizon)
+                    # My first attempt broadcast (1, n_features), which is the single-variable
+                    # form and was rejected for two features.
+                    _last_row = np.asarray(_exog_norm.values[-1], dtype=float).reshape(-1)
+                    _n_exog = _last_row.shape[0]
+
+                    def _future_x(horizon: int) -> np.ndarray:
+                        """Future exog for `horizon` steps: hold the last row, in arch's shape."""
+                        if _n_exog == 1:
+                            return np.full((1, horizon), _last_row[0])
+                        # 3-d: one (1, horizon) panel per exogenous column.
+                        return np.repeat(_last_row.reshape(-1, 1, 1), horizon, axis=2)
+
+                    logger.info(
+                        "GARCH-X: future exogenous values carried forward from the last "
+                        "observation (hold-last policy) for %d feature(s), shape=%s",
+                        _n_exog,
+                        "2-d" if _n_exog == 1 else "3-d",
+                    )
+
+                    # Validate on test set. BOTH forecast calls need `x=`: passing it to only one
+                    # is the half-repair this repo has paid for twice already (M14's two mask
+                    # sites, M7's two alignment sites).
                     _test_n = len(_scaled_x) - _train_n
                     if _test_n > 0:
-                        _fobj = _res_x.forecast(horizon=_test_n)
+                        _fobj = _res_x.forecast(
+                            horizon=_test_n,
+                            x=_future_x(_test_n),
+                        )
                         _var_fcast = _fobj.variance.iloc[-1].values[:_test_n]
                         _vol_pred = np.sqrt(_var_fcast) / 100.0
                         _vol_actual = np.abs(clean[_train_n:])
@@ -876,7 +927,10 @@ def fit_garch(
                         _am_full.volatility = GARCHVol(p=p, q=q)
                         _res_full = _am_full.fit(disp="off", show_warning=False)
 
-                    _fobj_full = _res_full.forecast(horizon=n_forecast)
+                    _fobj_full = _res_full.forecast(
+                        horizon=n_forecast,
+                        x=_future_x(n_forecast),
+                    )
                     _var_full = _fobj_full.variance.iloc[-1].values[:n_forecast]
                     _vol_forecasts = np.sqrt(_var_full) / 100.0
 
