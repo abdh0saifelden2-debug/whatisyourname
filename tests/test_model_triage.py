@@ -52,6 +52,7 @@ def _cache(n: int = 400, seed: int = 0) -> pd.DataFrame:
 # ===========================================================================
 
 
+@pytest.mark.slow
 def test_m13_copula_orders_dependence() -> None:
     """`CopulaResult.copula_correlation` must be clearly higher for correlated
     inputs than for independent ones. Falsified if the two are indistinguishable.
@@ -166,6 +167,7 @@ def test_m15_sensitivity_ranks_the_dominant_input_first() -> None:
 # ===========================================================================
 
 
+@pytest.mark.slow
 def test_m16_feature_selection_selects_signal_over_noise() -> None:
     """`final_selected` must contain the signal feature and drop at least one of
     three pure-noise features. Falsified if it selects everything or nothing.
@@ -268,6 +270,7 @@ def test_m17_dtw_ranks_a_planted_pattern_high() -> None:
 # ===========================================================================
 
 
+@pytest.mark.slow
 def test_m18_cycle_decomposition_recovers_the_planted_period() -> None:
     """A 21-period sine dominates. `dominant_cycles` must report a period near 21."""
     from operator1.models.cycle_decomposition import run_cycle_decomposition

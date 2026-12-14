@@ -64,9 +64,22 @@ jobs:
       - name: Install dependencies (the union of all four stages)
         run: pip install --timeout 300 -r requirements.txt
 
-      - name: Run tests
+      # Two marker passes, BOTH required -- ported from microsoft/qlib, which runs
+      # `pytest . -m "not slow"` (.github/workflows/test_qlib_from_source.yml:153) and
+      # `pytest . -m "slow"` (test_qlib_from_source_slow.yml:101) as separate jobs.
+      #
+      # The point is not speed: an exclusion is always paired with a run. Anything
+      # deselected from the first pass is collected by the second, so a test can never be
+      # quietly absent from CI altogether. Neither pass may be made non-blocking; a
+      # `continue-on-error` or `|| true` here would reintroduce exactly the hole this
+      # structure removes.
+      - name: Run tests (fast pass)
         run: |
-          python -m pytest tests/ -q --junitxml=junit.xml
+          python -m pytest tests/ -q -m "not slow" --junitxml=junit-fast.xml
+
+      - name: Run tests (slow pass)
+        run: |
+          python -m pytest tests/ -q -m "slow" --junitxml=junit-slow.xml
 
       - name: Upload test results
         # Keep the report even when tests fail -- that is when it matters.
@@ -74,5 +87,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: junit
-          path: junit.xml
+          path: |
+            junit-fast.xml
+            junit-slow.xml
           if-no-files-found: ignore
