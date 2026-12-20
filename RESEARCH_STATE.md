@@ -104,6 +104,10 @@ TESTS:  the LOCAL full suite does not fit this laptop (timed out at 40 min / 34%
 MAIN:   f938cdb (untouched; nothing merged)
 TREE:   modified (F28 + F29 work not yet committed)
 CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "slow"
+        **GREEN on 3bec9f4** (run 50636826100, push event, 2026-12-20): fast pass
+        `3226 passed, 99 skipped, 0 failed` in 29m12s, slow pass `4 passed`. The PR-event
+        run 50636832099 for the same commit is success too. First green run since
+        2af54814, and the first that covers R1-R168.
 ```
 
 ## Provenance
