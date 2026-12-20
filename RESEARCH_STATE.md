@@ -16,14 +16,14 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **155 rows,
-        R1-R155, contiguous** (recounted 2026-12-20). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **164 rows,
+        R1-R164, contiguous** (recounted 2026-12-20). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 155 rows, ids contiguous 1-155, and the 12 rows whose verdict names a behaviour change
+        derived: 164 rows, ids contiguous 1-164, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -88,10 +88,11 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         toast_*), 3 in cache_handler.py, 2 in monte_carlo.py, 2 in logging_setup.py, 2 in in_bse.py
         (docstrings corrected, wiring is a plan item), 2 in kaggle_registry.py, 2 in
         fuzzy_protection.py, and ~45 single items. Do NOT bulk-delete (clause 15).
-BRANCH: feature/qlib-contracts-r1  (HEAD 7f68dc3, pushed; remote branch head matches local)
-COMMIT: 133 modified + 63 untracked files are UNCOMMITTED (nothing since 7f68dc3). CI therefore has
-        ZERO runs for the current tree -- the newest Tests run (49415046466, success) is for 2af54814,
-        two commits behind. Committing/pushing needs explicit user authorization.
+BRANCH: feature/qlib-contracts-r1  (HEAD 751d46d, pushed; PR #3 opened 2026-12-20)
+COMMIT: **committed and pushed** (user authorized 2026-12-20: "Commit everything to the PR"):
+        b365e7b = the R1-R163 review + four-tool gate; 751d46d = R164 AI-slop cleanup +
+        clauses 21/22/23. Working tree clean. CI now HAS runs for this tree (push + PR);
+        the earlier 50625011592 run was CANCELLED by the newer push, not failed.
 TESTS:  the LOCAL full suite does not fit this laptop (timed out at 40 min / 34%). Per standing rule it
         runs on CI. Verified locally instead: 191 passed across every file touched this session, plus
         the gate (421 files, ruff + format + skill review all clean).
