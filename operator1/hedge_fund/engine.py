@@ -132,7 +132,27 @@ def _compute_dividend_burn(
             else 50
         )
         wc_score = 70 if result.working_capital_drain else 30
-        vol_score = 50  # placeholder
+
+        # Earnings volatility: the fourth weighted term was a hardcoded 50 whose comment
+        # read "# placeholder" -- 10% of the composite risk score computed from nothing.
+        # Measured: whatever the earnings pattern, the term contributed the same 5.0 points
+        # (0.10 * 50), so `risk_score` could never reflect earnings instability.
+        #
+        # `risk_score` is 0-100 where HIGHER IS WORSE (`_risk_label`: >=70 high_risk), so the
+        # mapping must RISE with the coefficient of variation -- the opposite of
+        # `fcf_quality.py`'s capex term, where lower volatility is the good answer. That
+        # inversion was the first thing measured here: a stable earner scored 37.5 against a
+        # wildly uneven one at 27.9, i.e. the fix would have said volatility is safer.
+        # CV >= 1 (std as large as the mean) is the top of the scale.
+        vol_score = 50.0
+        ni_series = extract_quarterly_series(income_df, "net_income", n)
+        if len(ni_series) >= 4:
+            ni_abs = ni_series.abs()
+            mean_ni = float(ni_abs.mean())
+            if mean_ni > 1e-6:
+                cv = float(ni_abs.std() / mean_ni)
+                result.earnings_volatility = cv
+                vol_score = min(1.0, cv) * 100.0
 
         result.risk_score = normalize_score(
             w.get("div_fcf_weight", 0.4) * div_score
