@@ -102,7 +102,8 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         R181 (the last orphans: a @runtime_checkable Protocol nothing isinstance-checks, an
         uncalled MC-Dropout pair on the LIVE LSTMWrapper, and the five methods of the class
         R90 recorded as never instantiated). **Every one of the 122 vulture callables is now
-        classified** except 2 in kaggle modules, deliberately out of scope by clause 21.        CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
+        classified** except 2 in kaggle modules, deliberately out of scope by clause 21.
+        CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
         wrappers), filing_discoverer HKEX parsers (R131 removed), in_bse docstrings (R132),
         scoring_weights accessors 8 of 9 wired (R119/R121/R123/R124), test-file findings (R117).
         ALSO CLOSED: freq_constants (R135 wired the one duplicate, R136 classified the remaining five).
