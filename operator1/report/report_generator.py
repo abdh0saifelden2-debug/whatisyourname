@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -2371,18 +2372,25 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
 
     mc = uss.get("model_config", {})
     if mc and is_survival:
+        # Ledger R155: of the nine values this table used to print, ONE reaches a
+        # model. Printing the rest as "Model Reconfiguration" told the reader the
+        # pipeline had changed something it never changed. The block now separates
+        # what is in force from what is only recorded, using the profile's own
+        # `model_config_applied` (derived from the measured consumer table).
+        applied = uss.get("model_config_applied", {})
+        wired = set(applied.get("fields", []))
         lines.append("\n**Model Reconfiguration:**\n")
-        lines.append(
-            f"- Kalman noise: {mc.get('kalman_process_noise_mult', 1.0):.1f}x process, "
-            f"{mc.get('kalman_obs_noise_mult', 1.0):.1f}x observation"
-        )
-        cap = mc.get("nn_lookback_cap")
-        if cap:
-            lines.append(f"- NN lookback capped at {cap} days")
-        lines.append(
-            f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths, "
-            f"P{mc.get('mc_stress_percentile', 0.95) * 100:.0f} stress"
-        )
+        if "mc_n_paths" in wired or not wired:
+            lines.append(f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths")
+        unwired = applied.get("unwired_fields", [])
+        if unwired:
+            lines.append(
+                f"- Recorded but NOT applied by any model ({len(unwired)} of "
+                f"{len(unwired) + len(wired)} fields): regime multipliers and caps "
+                "are computed, interpolated across regime switches and stored in the "
+                "profile, but no consumer reads them -- see "
+                "`survival_regime_controller.MODEL_CONFIG_CONSUMERS`"
+            )
 
     return "\n".join(lines) + "\n"
 
@@ -2527,6 +2535,8 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
                         "Diversification benefits hold up reasonably well in crises.*"
                     )
             except (TypeError, ValueError):
+                # INTENTIONAL: the tail-dependence interpretation is advisory prose; a non-numeric
+                # coefficient only omits the commentary.
                 pass
         lines.append(f"- **Best-fit distribution model**: {copula_type}")
         lines.append("")
@@ -2992,6 +3002,79 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
             "capital allocation risk that may impair long-term shareholder value.*"
         )
         lines.append("")
+
+    # --- Advanced hedge-fund methods (R38) ---------------------------------
+    # These are computed on every HF run and serialized into `hf["advanced"]` by `asdict()`, but
+    # a hand-check found 12 of the 27 outputs had NO reader anywhere in the repo: real analysis,
+    # sized and stored, then discarded. This section is titled "Advanced Quantitative Insights",
+    # so it is where a reader looks for them. Each block is guarded on its own `available` flag,
+    # so a method whose inputs were absent prints nothing rather than a row of defaults.
+    _hf = profile.get("hedge_fund", {})
+    _adv = _hf.get("advanced", {}) if isinstance(_hf, dict) else {}
+    if _adv.get("available"):
+        _adv_lines: list[str] = []
+
+        moat = _adv.get("moat", {})
+        if moat.get("available") and moat.get("moat_score") is not None:
+            _adv_lines.append(
+                f"**Economic Moat:** {moat['moat_score']:.0f}/100 "
+                f"({moat.get('moat_type', 'none')}, {moat.get('moat_trend', 'stable')})"
+            )
+            _dur = moat.get("moat_durability_years")
+            if isinstance(_dur, (int, float)):
+                _adv_lines.append(f"  - Estimated durability: ~{_dur:.0f} years")
+
+        alloc = _adv.get("capital_allocation", {})
+        if alloc.get("available") and alloc.get("capital_allocation_score") is not None:
+            _adv_lines.append(
+                f"**Capital Allocation Quality:** {alloc['capital_allocation_score']:.0f}/100"
+            )
+            _rs = alloc.get("reinvestment_spread")
+            if isinstance(_rs, (int, float)):
+                _adv_lines.append(
+                    f"  - Reinvestment spread (ROIC - WACC): {_rs:+.1%}"
+                    if abs(_rs) < 1
+                    else f"  - Reinvestment spread: {_rs:+.3f}"
+                )
+
+        ins = _adv.get("insider_alignment", {})
+        if ins.get("available") and ins.get("score") is not None:
+            _adv_lines.append(
+                f"**Insider Alignment:** {ins['score']:.0f}/100 ({ins.get('label', 'n/a')})"
+            )
+
+        eqd = _adv.get("equity_duration", {})
+        if eqd.get("available") and eqd.get("equity_duration") is not None:
+            _shock = eqd.get("rate_shock_impact_pct")
+            _shock_txt = f" ({_shock:+.1f}% per 100bps)" if isinstance(_shock, (int, float)) else ""
+            _adv_lines.append(
+                f"**Equity Duration:** {eqd['equity_duration']:.1f}y "
+                f"({eqd.get('rate_sensitivity_label', 'n/a')}){_shock_txt}"
+            )
+
+        fe = _adv.get("factor_exposure", {})
+        if fe.get("available") and fe.get("dominant_factor"):
+            _adv_lines.append(
+                f"**Dominant Factor Exposure:** {fe['dominant_factor']} "
+                f"(R²={fe.get('factor_r_squared', 0):.2f})"
+            )
+            _mv = fe.get("macro_vulnerability_score")
+            if isinstance(_mv, (int, float)) and _mv > 0:
+                _adv_lines.append(f"  - Macro vulnerability score: {_mv:.3f}")
+
+        mert = _adv.get("merton_term_structure", {})
+        if mert.get("default_probability") is not None:
+            _pd = mert.get("default_probability")
+            _dd = mert.get("distance_to_default")
+            _dd_txt = f", DD={_dd:.2f}" if isinstance(_dd, (int, float)) else ""
+            _adv_lines.append(f"**Merton Default Probability:** {_pd:.2%}{_dd_txt}")
+
+        if _adv_lines:
+            if lines:
+                lines.append("")
+            lines.append("### Advanced Hedge Fund Methods")
+            lines.append("")
+            lines.extend(_adv_lines)
 
     if not lines:
         return "*No advanced quantitative models were run for this analysis.*"
@@ -4572,6 +4655,7 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
         cc = adv.get("capital_cycle", {})
         if cc.get("available"):
             lines.append(f"**Capital Cycle Position:** {cc.get('cycle_position', 'unknown')}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -4639,14 +4723,45 @@ def _build_hf_scorecard(profile: dict[str, Any]) -> str:
     lines.append(
         f"**Investment Grade: {sc.get('investment_grade', 'N/A')}** | Conviction: {sc.get('conviction', 0)}/10\n"
     )
-    lines.append("| Tier | Score | Label |")
-    lines.append("|------|-------|-------|")
+    # Catalyst-aware tier weighting is opt-in; when it ran, say so and show the weights that
+    # were actually used, because they are not the ones in the config and the tier table below
+    # would otherwise look inconsistent with the grade. `catalyst_regime` is "" when the opt-in
+    # never ran and "normal" when it ran and found no re-weighting to do -- different facts.
+    #
+    # When no weights were applied (the default, and also the `normal` case) the table is left
+    # EXACTLY as it was, so a profile from a default run renders byte-identically to before.
+    _applied = sc.get("catalyst_tier_weights") or {}
+    _regime = sc.get("catalyst_regime", "")
+    if _applied:
+        _parts = ", ".join(
+            f"{k.replace('_', ' ').title()} {v:.0%}" for k, v in sorted(_applied.items())
+        )
+        lines.append(f"**Catalyst regime**: {_regime} -- tier weights re-balanced to {_parts}\n")
+    elif _regime:
+        lines.append(f"**Catalyst regime**: {_regime} (no re-weighting applied)\n")
+
+    if _applied:
+        lines.append("| Tier | Score | Label | Weight |")
+        lines.append("|------|-------|-------|--------|")
+    else:
+        lines.append("| Tier | Score | Label |")
+        lines.append("|------|-------|-------|")
     for tier_key in ("earnings_quality", "cash_flow", "balance_sheet", "inflection", "valuation"):
         t = sc.get(tier_key, {})
         name = tier_key.replace("_", " ").title()
         score = t.get("score", 50)
         label = t.get("label", "fair")
-        lines.append(f"| {name} | {score:.0f}/100 | {label} |")
+        if _applied:
+            # the weight actually used, which is the applied one, not the configured base weight.
+            # A tier missing from the applied dict still gets a cell, so the table stays
+            # well-formed (a 3-cell row under a 4-column header renders as broken Markdown).
+            _w = _applied.get(tier_key)
+            lines.append(
+                f"| {name} | {score:.0f}/100 | {label} | "
+                f"{f'{_w:.0%}' if _w is not None else '--'} |"
+            )
+        else:
+            lines.append(f"| {name} | {score:.0f}/100 | {label} |")
     return "\n".join(lines) + "\n"
 
 
@@ -5390,6 +5505,28 @@ _REQUIRED_SECTIONS: list[str] = [
     "appendix",
 ]
 
+#: Matches a Markdown heading line (any level) and captures its text.
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+
+
+def _has_section(markdown: str, section_name: str) -> bool:
+    """True when *section_name* appears as a Markdown HEADING.
+
+    Deliberately not `section_name in markdown.lower()`. That substring test passes when the
+    phrase merely occurs in prose -- a report that says "our analysis has several limitations"
+    satisfied the LIMITATIONS check while containing no LIMITATIONS section, and the
+    "all 16 required sections present" check could likewise pass on a report missing them.
+    A section must be a heading to count as present.
+    """
+    needle = section_name.strip().lower()
+    for heading in _HEADING_RE.findall(markdown):
+        text = heading.strip().lower()
+        # allow numbered headings like "20. Risk Factors & Limitations"
+        text = re.sub(r"^[\d.\s]+", "", text)
+        if text == needle or text.startswith(needle):
+            return True
+    return False
+
 
 def validate_gemini_report(
     markdown: str,
@@ -5423,7 +5560,7 @@ def validate_gemini_report(
     issues.extend(
         f"Missing section: '{section_name}'"
         for section_name in _REQUIRED_SECTIONS
-        if section_name.lower() not in md_lower
+        if not _has_section(markdown, section_name)
     )
 
     # Check 2: Investment recommendation keyword
@@ -5432,8 +5569,8 @@ def validate_gemini_report(
     if not has_recommendation:
         issues.append("No investment recommendation keyword (BUY/HOLD/SELL) found")
 
-    # Check 3: LIMITATIONS section specifically
-    if "limitations" not in md_lower:
+    # Check 3: LIMITATIONS section specifically (heading, not the word)
+    if not _has_section(markdown, "limitations"):
         issues.append("LIMITATIONS section is missing")
 
     # Check 4: Spot-check key metrics against profile data
@@ -5447,23 +5584,21 @@ def validate_gemini_report(
     if ticker and ticker.upper() not in markdown.upper():
         issues.append(f"Ticker '{ticker}' not found in report")
 
-    # Check survival mode is mentioned if active
+    # Check survival mode is MENTIONED if active. Deliberately a substring test, NOT
+    # `_has_section`: the requirement is that the narrative says something about the company
+    # being in survival mode, anywhere. Do not "fix" this into a heading check -- that would
+    # report a genuine mention as missing. (The heading check is for section presence, which
+    # is a different question.)
     survival = profile.get("survival", {})
     if survival.get("company_survival_mode_flag") and "survival" not in md_lower:
         issues.append("Company is in survival mode but report does not mention survival")
 
-    # Check debt-to-equity if available (spot-check for hallucination)
-    # Profile stores hierarchy_weights in survival section, not tier2_solvency
-    d2e = None
-    if d2e is not None and not isinstance(d2e, str):
-        d2e_str = f"{d2e:.1f}"
-        # Allow some flexibility in formatting
-        if d2e_str not in markdown and f"{d2e:.2f}" not in markdown:
-            # Not a hard failure, just a warning
-            issues.append(
-                f"Debt-to-equity ({d2e_str}) not found verbatim in report "
-                "(possible formatting difference, not necessarily an error)"
-            )
+    # REMOVED: a debt-to-equity spot-check that could never run. It read
+    # `d2e = None` and then tested `if d2e is not None`, so the branch was dead for its whole
+    # life -- the profile stores hierarchy weights under `survival`, not `tier2_solvency`, and
+    # nobody wired the value. `is_valid` even filtered its message out, so it could not have
+    # failed the validation either. Reinstating it means naming the real profile path first;
+    # leaving a dead check that LOOKS like a hallucination guard is the F15/F09 defect class.
 
     is_valid = len([i for i in issues if "not necessarily" not in i]) == 0
 
@@ -5525,6 +5660,8 @@ def generate_charts(
                     logger.debug("Chart: converted '%s' column to DatetimeIndex", _date_col)
                     break
                 except Exception:
+                    # INTENTIONAL: tries each candidate date column in turn, with an explicit `else:`
+                    # clause that logs a WARNING when none converts.
                     continue
         else:
             try:
@@ -6509,8 +6646,10 @@ def generate_report(
         markdown = _build_fallback_report(profile, tier=tier, mode=mode)
         logger.info("%s (%s mode) generated using local template.", tier.label, mode.label)
 
-    # Ensure LIMITATIONS section exists (append if LLM missed it)
-    if "LIMITATIONS" not in markdown.upper():
+    # Ensure LIMITATIONS section exists (append if LLM missed it).
+    # Heading-aware: the old `"LIMITATIONS" not in markdown.upper()` matched the WORD, so an
+    # LLM report that merely mentioned limitations in prose suppressed the real section.
+    if not _has_section(markdown, "limitations"):
         limitations = _build_limitations(profile)
         markdown += "\n\n---\n\n## LIMITATIONS\n\n" + limitations
         logger.info("Appended LIMITATIONS section to report.")

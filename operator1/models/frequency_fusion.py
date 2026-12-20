@@ -103,7 +103,9 @@ def _get_horizon_weights() -> dict[str, dict[str, float]]:
             if isinstance(freq_weights, dict):
                 merged[horizon] = {k: float(v) for k, v in freq_weights.items() if v}
         return merged
-    return _DEFAULT_HORIZON_WEIGHTS
+    # dict(...) for the same reason as the configured branch: a caller must not be able to
+    # mutate the shared default through the return value.
+    return dict(_DEFAULT_HORIZON_WEIGHTS)
 
 
 # ---------------------------------------------------------------------------
@@ -356,8 +358,8 @@ def _m1_break_alignment(results: dict[str, Any]) -> list[BreakConfirmation]:
                         if diff <= tolerance:
                             n_confirming += 1
                             break
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Frequency confirmation date diff failed (optional): %s", exc)
 
             conf = "high" if n_confirming >= 2 else "medium" if n_confirming == 1 else "low"
             confirmed.append(
@@ -1363,8 +1365,8 @@ def fuse_multi_frequency_results(
                             break
         if _n_constrained > 0:
             methods_applied.append(f"F2:constrained={_n_constrained}")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("F2 constraint pass skipped for this method (optional): %s", exc)
 
     # ---------------------------------------------------------------
     # Build frequency summary + collect degraded frequencies

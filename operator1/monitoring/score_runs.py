@@ -269,6 +269,8 @@ def score_due(
             if date.fromisoformat(str(target)) > today:
                 continue
         except (TypeError, ValueError):
+            # INTENTIONAL: a due date that will not parse cannot be compared to today, so the row is
+            # not skipped as future-dated.
             continue
         attempts = int(r.get("score_attempts") or 0)
         if attempts >= max_attempts:

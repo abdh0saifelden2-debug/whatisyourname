@@ -35,8 +35,9 @@ protocol without a sink would silently drop half of what those functions return.
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Protocol, runtime_checkable
 
@@ -110,7 +111,7 @@ class StepResult:
 
 
 @dataclass
-class FnStep:
+class FnStep(BaseStep):
     """Adapt an existing ``compute_*`` function to the :class:`Processor` shape.
 
     Handles all three measured return shapes:
@@ -150,8 +151,8 @@ class FnStep:
     #: fetch, ``compute_peer_ranking`` ran with no caches. See
     #: ``plans/rung3-adoption-measured-plan.md``.
     #:
-    #: Declaring the names turns that into a contract: :meth:`apply` refuses at construction
-    #: time rather than failing at call time or, worse, computing without the data.
+    #: Declaring the names turns that into a contract: :meth:`apply` raises a *named* refusal
+    #: rather than the wrapped function's bare ``TypeError`` or, worse, computing without the data.
     required_args: tuple[str, ...] = ()
 
     #: Optional parameters whose ABSENCE does not raise but silently degrades the result.
@@ -160,16 +161,54 @@ class FnStep:
     #: the other half of the measured problem: 12 steps have defaulted parameters, so they run,
     #: return a frame, and quietly skip real work --
     #:
-    #:     compute_news_sentiment  llm_client=None  -> "No symbol for sentiment -- skipping news fetch"
+    #:     compute_news_sentiment  symbol=""        -> "No symbol for sentiment -- skipping news fetch"
     #:     compute_peer_ranking    linked_caches=None -> "No linked entity caches available"
     #:
+    #: (Note the first line names `symbol`, not `llm_client`. `llm_client` is also declared,
+    #: but it does NOT gate the fetch: a call with `symbol="AAPL"` and no `llm_client` still
+    #: fetched 13 live articles. Declaring a parameter here says "absence degrades the result",
+    #: not "absence prevents I/O" -- that is `io_args` below.)
+    #:
     #: A green run therefore cannot distinguish "computed" from "skipped". Declaring the names
-    #: lets a caller assert it supplied them (see :meth:`assert_fully_supplied`), so a pipeline
+    #: lets a caller assert it supplied them (see :meth:`degraded_fields`), so a pipeline
     #: run can be checked for silent degradation rather than trusted.
     degrades_without: tuple[str, ...] = ()
 
-    def missing_required(self) -> list[str]:
-        """Required parameter names this step was NOT given. Empty when runnable."""
+    #: Optional parameters whose absence makes this step **reach the network**.
+    #:
+    #: A third category, distinct from the two above:
+    #:
+    #:     required_args     absent -> raises (cannot run at all)
+    #:     degrades_without  absent -> runs, silently skips work
+    #:     io_args           absent -> runs, and FETCHES
+    #:
+    #: Measured: **5** of 17 steps fetch, each once per run --
+    #:
+    #:     compute_cross_asset_signals      yf.download   (SPY + sector ETFs + cross-asset)
+    #:     compute_options_signals          yf.Ticker     (chain, VIX/VIX3M, SKEW)
+    #:     compute_event_calendar_features  yf.Ticker     (next earnings date)
+    #:     compute_six_proxies              requests.get  (SIX management transactions)
+    #:     compute_news_sentiment           feedparser    (Google News RSS)
+    #:
+    #: Because they fetch inside themselves, their output depends on fetch timing, so the same
+    #: input does not produce the same frame twice: measured, only 1 of 4 repeated trial pairs
+    #: agreed, the deciding column being ``cross_asset_stress``.
+    #:
+    #: Supplying these parameters removes the network call. It does not by itself make every
+    #: step deterministic -- a step may also read the wall clock (``event_calendar`` reads
+    #: ``date.today()`` unless ``reference_date`` is supplied) -- so a fully reproducible run
+    #: supplies those too.
+    io_args: tuple[str, ...] = ()
+
+    def _supplied_names(self) -> set[str]:
+        """Names this step was given, by keyword or positionally.
+
+        One implementation for the three declaration checkers below. They had a copy each
+        while this was being built; three copies of a rule is three places for it to drift,
+        and the whole point of the declarations is that they cannot drift from the code.
+
+        Defined before its callers so the class reads top-down.
+        """
         supplied = set(self.kwargs)
         # Positional extras bind to the leading required parameters in signature order, so
         # they satisfy that many names.
@@ -188,7 +227,25 @@ class FnStep:
                 ]
                 supplied.update(positional[: len(self.extra_args)])
             except (TypeError, ValueError):
+                # INTENTIONAL: reflection over a step function's extra_args failed, so no extra names
+                # are marked as supplied -- the conservative direction.
                 pass
+        return supplied
+
+    def missing_io(self) -> list[str]:
+        """Declared ``io_args`` names this step was NOT given -- i.e. it will fetch.
+
+        Empty means this run supplies everything the step would otherwise fetch. A caller that
+        needs reproducibility (a test, or a replayable run) must supply every name here; a
+        caller that wants today's live behaviour supplies none, which is the default and
+        leaves production unchanged.
+        """
+        supplied = self._supplied_names()
+        return [n for n in self.io_args if n not in supplied]
+
+    def missing_required(self) -> list[str]:
+        """Required parameter names this step was NOT given. Empty when runnable."""
+        supplied = self._supplied_names()
         return [n for n in self.required_args if n not in supplied]
 
     def degraded_fields(self) -> list[str]:
@@ -198,23 +255,7 @@ class FnStep:
         skips work. A non-empty list means this step produced a result with less than its full
         input, which a caller may legitimately accept but should never assume away.
         """
-        supplied = set(self.kwargs)
-        if self.extra_args:
-            try:
-                import inspect
-
-                positional = [
-                    p.name
-                    for p in list(inspect.signature(self.fn).parameters.values())[1:]
-                    if p.kind
-                    in (
-                        inspect.Parameter.POSITIONAL_ONLY,
-                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                    )
-                ]
-                supplied.update(positional[: len(self.extra_args)])
-            except (TypeError, ValueError):
-                pass
+        supplied = self._supplied_names()
         return [n for n in self.degrades_without if n not in supplied]
 
     def apply(self, cache: pd.DataFrame) -> pd.DataFrame:
@@ -290,6 +331,8 @@ def run_steps(
     steps: Iterable[Processor],
     *,
     provide: dict[str, dict[str, Any]] | None = None,
+    tolerate: Container[str] | None = None,
+    monitor: Any = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Apply *steps* in order, returning the frame and any side results.
 
@@ -309,18 +352,89 @@ def run_steps(
         Supplying values here rather than at registration matters: the real values are
         per-run Python locals (``target_profile``, ``llm_client``, ``_peer_caches``), not
         constants, so they cannot live in the step registry.
+
+    tolerate:
+        Step names whose failure is EXPECTED and may be skipped. **A failure not named here
+        raises.** Default ``None`` means nothing is tolerated.
+
+        This is the arrangement, not a convenience. Before it existed, production called the
+        steps by hand at 18 sites and each site decided on its own whether to swallow a
+        failure -- which is how `backtest_runner.py` came to have 34 broad silent
+        ``except ...: pass`` while `main.py` had none, and why the two entry points could
+        diverge without anyone noticing (R27). Here a caller can only tolerate a failure by
+        **naming the step**, which is greppable and countable by a test.
+
+    monitor:
+        An object with the `monitoring.step_monitor.StepMonitor` shape, or ``None``. Every step
+        gets a record: name, duration, ok/tolerated, subsystem, exception type, and whether it
+        ran degraded or fetched. Surviving `results["monitor"]` is what makes "step 7 failed and
+        steps 8-12 still ran" answerable after the fact, instead of a single log line.
     """
+    from operator1.monitoring.step_monitor import (
+        NullMonitor,
+        StepRecord,
+        error_type_of,
+        log_failure,
+        subsystem_of,
+    )
+
     frame = cache
     results: dict[str, Any] = {}
     provided = provide or {}
+    tolerated = set(tolerate or ())
+    mon = monitor if monitor is not None else NullMonitor()
+    mon.start()
+
+    #: ``{step_name: [unsupplied declared inputs]}``, surfaced under
+    #: ``results["degraded_steps"]`` when non-empty. Empty is the normal case: a fully
+    #: supplied pipeline reports nothing, which is what makes a non-empty value meaningful.
+    _degradation: dict[str, list[str]] = {}
+
     for step in steps:
-        supplied = provided.get(getattr(step, "name", ""), None)
+        name = getattr(step, "name", "")
+        supplied = provided.get(name, None)
         if supplied and hasattr(step, "kwargs"):
             # Bind per-run values onto this step's kwargs without mutating the registry
             # entry, so a second run with different inputs cannot inherit the first's.
             merged = {**getattr(step, "kwargs", {}), **supplied}
             step = replace(step, kwargs=merged) if is_dataclass(step) else step
-        frame = step.apply(frame)
-        for captured in getattr(step, "_captured", ()):  # pragma: no cover
-            results[step.name] = captured
+        _supplied = set(getattr(step, "kwargs", {}) or {})
+
+        # Record what the step WILL do without, BEFORE it runs. A step declared
+        # `degrades_without` that was not fully supplied still runs -- it just does less work --
+        # so the only way to know is to ask first and keep the answer (F09/F11/F24).
+        _degraded = [n for n in getattr(step, "degrades_without", ()) if n not in _supplied]
+        if _degraded:
+            _degradation.setdefault(name, []).extend(_degraded)
+
+        record = StepRecord(
+            name=name,
+            degraded=list(_degraded),
+            fetched=list(getattr(step, "missing_io", list)()),
+        )
+        started = time.perf_counter()
+        try:
+            frame = step.apply(frame)
+        except Exception as exc:
+            record.duration = time.perf_counter() - started
+            record.ok = False
+            record.error_type = error_type_of(exc)
+            record.subsystem = subsystem_of(exc)
+            record.tolerated = name in tolerated
+            mon.record(record)
+            log_failure(record)
+            if not record.tolerated:
+                mon.finish()
+                results["monitor"] = mon.as_dict()
+                raise
+        else:
+            record.duration = time.perf_counter() - started
+            mon.record(record)
+            for captured in getattr(step, "_captured", ()):  # pragma: no cover
+                results[name] = captured
+
+    mon.finish()
+    if _degradation:
+        results["degraded_steps"] = _degradation
+    results["monitor"] = mon.as_dict()
     return frame, results

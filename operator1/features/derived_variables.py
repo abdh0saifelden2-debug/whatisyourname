@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from operator1.constants import EPSILON
+from operator1.freq_constants import ANNUALIZE_MULT, get_periods_per_year
 
 logger = logging.getLogger(__name__)
 
@@ -57,14 +58,12 @@ _PERIOD_DAYS: dict[str, int] = {
 # variables at MIXED scales (some daily rates from interpolator, some raw
 # quarterly values from CompanyFacts).  Correct ratios come from Q/A
 # pipeline results forward-filled by Stage 2.F fusion.
-_ANNUALIZE_MULT: dict[str, float] = {
-    "D": 1.0,  # no annualization -- mixed scale on daily cache
-    "W": 1.0,  # no annualization -- interpolated from Q/A
-    "M": 1.0,  # no annualization -- interpolated from Q/A
-    "Q": 4.0,  # quarterly -> annual
-    "S": 2.0,  # semi-annual -> annual
-    "A": 1.0,  # already annual
-}
+# Delegates to the canonical annualisation table (ledger R104). This module used to carry its
+# own copy of {"Q": 4.0, "S": 2.0, ...} while `models/financial_health.py` carried a second,
+# byte-identical copy. They agreed when measured, but that agreement was coincidence rather
+# than structure -- the exact precondition behind R103, where two copies of one formula drifted
+# and their models disagreed silently. Drift is now impossible rather than unlikely.
+_ANNUALIZE_MULT: dict[str, float] = ANNUALIZE_MULT
 
 # Frequencies where flow/stock and market/flow ratios are VALID
 # (the input data is at native filing scale, not interpolated daily rates)
@@ -789,7 +788,12 @@ def _compute_ttm_and_growth(df: pd.DataFrame) -> pd.DataFrame:
 
     # --- YoY growth (frequency-dependent shift) ---
     # At Q: shift 4 periods back.  At A: shift 1.  At D: shift 252 days.
-    _yoy_shift = {"A": 1, "S": 2, "Q": 4, "M": 12, "W": 52, "D": 252}.get(freq, 252)
+    # R135: this was a literal `{"A": 1, "S": 2, "Q": 4, "M": 12, "W": 52, "D": 252}`
+    # — an exact copy of `freq_constants.PERIODS_PER_YEAR` (verified equal for all six
+    # frequencies and for an unknown one, where both give 252). A year back IS
+    # periods-per-year, so the canonical accessor is the single source now; two copies of
+    # one table is the drift vector of clause 14 (R103/R105/R110/R104 all were this).
+    _yoy_shift = get_periods_per_year(freq)
 
     rev_ttm = df["revenue_ttm_asof"]
     rev_prev = rev_ttm.shift(_yoy_shift)
@@ -957,6 +961,8 @@ def _compute_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
                 _new["obv"] = ta.volume.OnBalanceVolumeIndicator(close, volume).on_balance_volume()
                 _new["is_missing_obv"] = _new["obv"].isna().astype(int)
     except ImportError:
+        # INTENTIONAL: the `ta` library is optional; without it ADX/OBV are simply not added and their
+        # is_missing_* flags stay at their prior value.
         pass  # ta library not installed, skip ADX/OBV
     except Exception as _exc:
         logger.debug("ta library indicators failed: %s", _exc)
@@ -1642,6 +1648,8 @@ def _compute_credit_signals(df: pd.DataFrame) -> pd.DataFrame:
             ),
         ]
     except Exception:
+        # INTENTIONAL: survival thresholds are read from config with documented defaults; a malformed
+        # config block falls back to those defaults.
         pass  # use defaults
 
     proximity_parts = []

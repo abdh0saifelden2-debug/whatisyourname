@@ -118,9 +118,17 @@ class MarketHealth:
     probes: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d.pop("probes", None)
-        return d
+        # R134: `probes` used to be POPPED here. It is the only field the dashboard's
+        # market table reads for its Pattern / Deep Probe / Drift columns
+        # (`dashboard.py::_render_market_table` -> `data.get("probes", [])`), and the
+        # deep-probe step detail is rendered ONLY by `_health_card`, so stripping the
+        # field at serialisation made every one of those columns permanently blank —
+        # measured: a saved report's market dicts held 10 keys, none of them `probes`.
+        #
+        # Cost of keeping it, measured for the real 25-market shape with a full L4 probe
+        # (6 steps each): 5,767 -> 28,392 bytes. That is why the pop was not a size
+        # decision worth defending — it is a local file.
+        return asdict(self)
 
 
 @dataclass
@@ -790,8 +798,8 @@ def run_health_check(
                         mh.degraded_reason = msg
                         report.healthy -= 1
                         report.degraded += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Market degradation update failed (optional): %s", exc)
 
     # Run Kaggle-specific tests if requested
     if run_kaggle_tests:
@@ -1027,8 +1035,8 @@ def preflight_check(
             try:
                 last = datetime.fromisoformat(report.last_check)
                 age_hours = (datetime.now(UTC) - last).total_seconds() / 3600
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped last (optional): %s", exc)
 
             if age_hours < 24:
                 if health.status == "healthy":

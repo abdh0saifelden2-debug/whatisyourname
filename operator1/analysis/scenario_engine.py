@@ -452,7 +452,12 @@ def compute_reverse_stress_test(
 
     latest_revenue = _get_latest("revenue", 0)
     latest_margin = _get_latest("operating_margin", 0)
-    _get_latest("operating_cash_flow", 0)
+    # NOTE: a call to `_get_latest("operating_cash_flow", 0)` used to sit here and its
+    # result was discarded -- `_get_latest` is pure, so it was a no-op. It is removed rather
+    # than left as a decoy. The objective below still FABRICATES its cash flow as
+    # `revenue * margin` and never reads the real column; switching it to the reported value
+    # would change every reverse-stress result, so it is a MODEL change and is recorded as
+    # such in `plans/repo-wide-review-ledger.md` rather than made silently here.
     latest_capex = abs(_get_latest("capex", 0))
     latest_mcap = _get_latest("market_cap", 1)
     latest_cr = _get_latest("current_ratio", 2.0)

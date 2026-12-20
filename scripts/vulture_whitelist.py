@@ -1,0 +1,68 @@
+"""Vulture whitelist: the four 100%-confidence findings that are deliberate.
+
+How vulture uses this file: the names/attributes referenced below are treated as USED,
+so vulture stops reporting them. A whitelist entry is a CLAIM that the finding is
+intentional -- so each one carries its reason, and `scripts/gate.sh` passes this file to
+vulture so the reasons travel with the suppression rather than being typed nowhere.
+
+Do not add an entry to silence a finding you have not read. Every entry here was read
+and is recorded in plans/repo-wide-review-ledger.md.
+"""
+
+# --- main.py:374 `interactive` -------------------------------------------------
+# `_run_personal_data_checks(..., interactive=not args.company)` passes it, and the
+# function body is `pass` -- so the argument is unused because the WHOLE GUARD is a
+# no-op placeholder, not because the argument is dead. Ledger R116: the docstring now
+# says "NO-OP PLACEHOLDER" instead of the false "API keys ... prompted at startup".
+# Kept in the signature because the call site documents the intent of a future guard.
+interactive  # noqa: B018, F821  (vulture reads this as a USE)
+
+# --- operator1/steps/verify_identifiers.py:37 `fmp_client` ----------------------
+# Documented "Legacy parameter, kept for backward compatibility. Ignored in the new
+# PIT architecture", and tests/test_phase2_ingestion.py:35 passes it positionally.
+# Removing it would break a documented compatibility seam (ledger R114).
+fmp_client  # noqa: B018, F821  (vulture reads this as a USE)
+
+# --- NOT suppressible here (vulture cannot whitelist these by name) ------------
+# operator1/models/monte_carlo.py:2714 `assert best is not None` -- reported as
+#   "unreachable code after 'while'". The `while True` has no `break` (its two returns
+#   are inside the loop), so the assert IS unreachable; its own comment says it exists
+#   to "keep the type checker honest". MEASURED that it is load-bearing: deleting it
+#   makes `best` an unused variable (vulture 60% on `best`), and mypy's error count for
+#   the file is 8 with or without it. So it stays. Ledger R114.
+# dashboard.py:1863 `if False:` -- reported as "unsatisfiable 'if'". The 59-line block
+#   is the ONLY Kaggle dispatch path, kept behind the flag because Kaggle mode is
+#   switched off above (upstream Kaggle/kaggle-cli#1169 never dispatches the queue).
+#   Rule-6 outcome is written at the site. Ledger R109.
+
+# --- tests: four names vulture cannot know are API-required --------------------
+# These are FALSE POSITIVES: the parameter is unused IN THE BODY because the caller
+# supplies it by protocol, not because it is dead.
+
+# tests/test_health_check.py:126 -- `mock_pit_registry` is a @pytest.fixture; pytest
+# injects it by NAME. Unused in the body because the fixture's side effect (monkeypatching
+# pit_registry.MARKETS) is what the test wants.
+mock_pit_registry  # noqa: B018, F821
+
+# tests/test_walk_forward_cli.py:64 -- `cli_available` is a module-scoped @pytest.fixture
+# that asserts the CLI imports at all; it is a guard, not a value.
+cli_available  # noqa: B018, F821
+
+# tests/test_wrapper_smoke.py:443 -- `signum` is the first argument of a `signal.signal`
+# handler; the handler is installed with `signal.signal(signal.SIGALRM, _timeout)`, so the
+# signature `(signum, frame)` is the API's, not ours.
+signum  # noqa: B018, F821
+
+# tests/test_kaggle_runner.py:509 -- `file_pattern` is part of the signature of
+# `api.kernels_output`, which this function monkeypatches.
+file_pattern  # noqa: B018, F821
+
+# tests/test_horizon_vocabulary.py -- `_restore_freq` is an autouse @pytest.fixture that
+# puts freq_constants' thread-local back; it takes no argument, so the only reason it
+# looks unused is that pytest injects it by NAME.
+_restore_freq  # noqa: B018, F821
+
+# --- decorator-registered: vulture cannot see the registration ------------------
+# `main_page` is the NiceGUI route handler registered by `@ui.page("/")` in
+# dashboard.py:4174. The decorator IS the caller; nothing else names it.
+main_page  # noqa: B018, F821

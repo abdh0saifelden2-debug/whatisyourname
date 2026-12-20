@@ -36,6 +36,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.monitoring.analysis_record import MissingArtifactError
+
 logger = logging.getLogger(__name__)
 
 
@@ -94,6 +96,16 @@ class RunManifest:
     missing: list[dict[str, str]] = field(default_factory=list)
     unknown_files: list[str] = field(default_factory=list)
 
+    #: Step-level health from the pipeline spine, ``{"steps": [...], "counters": {...}}``.
+    #:
+    #: Measured before adding this: `failed_steps`, `degraded_steps` and the whole
+    #: `monitoring.step_monitor` module had **0 references** in `operator1/report/` and
+    #: `operator1/stages/`. The spine recorded every step failure and nothing read it -- the
+    #: same "declared but unread" defect (F09) the spine exists to prevent, one level up. A run
+    #: manifest is where an operator looks to ask "what did this run actually do", so the answer
+    #: belongs here rather than in a log file nobody greps.
+    step_health: dict[str, Any] = field(default_factory=dict)
+
     @property
     def missing_required(self) -> list[dict[str, str]]:
         """Missing artifacts on stages that are NOT optional."""
@@ -118,6 +130,35 @@ class RunManifest:
             else:
                 out[stage] = "missing" if stage in OPTIONAL_STAGES else "missing-required"
         return out
+
+    @property
+    def failed_steps(self) -> list[dict[str, Any]]:
+        """Spine records for steps that FAILED (tolerated or not).
+
+        Coarse on purpose: a report should say *which* steps failed and in which subsystem, not
+        reproduce the monitor's internals. Empty means every step ran.
+        """
+        steps = self.step_health.get("steps", []) if self.step_health else []
+        return [s for s in steps if isinstance(s, dict) and s.get("ok") is False]
+
+    @property
+    def degraded_steps(self) -> list[dict[str, Any]]:
+        """Spine records for steps that ran with less than their declared full input."""
+        steps = self.step_health.get("steps", []) if self.step_health else []
+        return [s for s in steps if isinstance(s, dict) and s.get("degraded")]
+
+    def step_health_summary(self) -> str:
+        """One line for the run report: what ran, what failed, what degraded."""
+        counters = (self.step_health or {}).get("counters", {})
+        if not counters:
+            return "step health: not recorded (no monitor was passed to run_steps)"
+        return (
+            f"step health: {counters.get('steps_run', 0)} ran, "
+            f"{counters.get('steps_failed', 0)} failed "
+            f"({counters.get('steps_tolerated', 0)} tolerated), "
+            f"{counters.get('steps_degraded', 0)} degraded, "
+            f"{counters.get('steps_fetched', 0)} fetched"
+        )
 
     def check(self) -> None:
         """Qlib's ``check()``: raise when a DECLARED, non-optional artifact is absent.
@@ -147,8 +188,9 @@ class RunManifest:
         }
 
 
-class MissingArtifactError(FileNotFoundError):
-    """A declared artifact was not produced. Subclasses ``FileNotFoundError`` for Qlib parity."""
+# `MissingArtifactError` is imported above, from its single canonical definition. This module
+# used to define a second, byte-identical class of the same name (the F05 duplicate-registry
+# defect in the error layer): two classes with one name are two different `except` targets.
 
 
 def _scan_dirs(root: Path) -> dict[str, Path]:
@@ -265,6 +307,7 @@ def build_run_summary(
         try:
             total_elapsed += float(s.get("elapsed_s") or 0.0)
         except (TypeError, ValueError):
+            # INTENTIONAL: a substage elapsed value that is not numeric contributes 0 to the total.
             continue
 
     return {
@@ -276,6 +319,14 @@ def build_run_summary(
         "n_stages_completed": len(completed),
         "n_stages_failed": len(failed),
         "stage_elapsed_s": round(total_elapsed, 3),
+        # Carried through so the RENDERED report can show it. Without this line the manifest
+        # held the step health and the markdown never mentioned it -- verified: the renderer
+        # had no reference to `step_health` before this change, so the operator still could not
+        # see which steps failed.
+        "step_health": manifest.step_health,
+        "step_health_summary": manifest.step_health_summary(),
+        "failed_steps": manifest.failed_steps,
+        "degraded_steps": manifest.degraded_steps,
     }
 
 
@@ -293,6 +344,39 @@ def render_run_summary_markdown(summary: dict[str, Any]) -> str:
         lines.append(f"- **Stages failed**: {summary['n_stages_failed']}")
     lines.append(f"- **Stage time (sum of sub-stages)**: {summary.get('stage_elapsed_s', 0)}s")
     lines.append("")
+
+    step_health = summary.get("step_health") or {}
+    if step_health:
+        lines.append("## Step health")
+        lines.append("")
+        lines.append(summary.get("step_health_summary") or "")
+        lines.append("")
+        failed_steps = summary.get("failed_steps") or []
+        if failed_steps:
+            lines.append("| Step | Subsystem | Error | Tolerated |")
+            lines.append("|:-----|:----------|:------|:----------|")
+            lines.extend(
+                f"| {rec.get('name', '?')} | {rec.get('subsystem') or '-'} "
+                f"| {rec.get('error_type') or '-'} | {rec.get('tolerated')} |"
+                for rec in failed_steps
+            )
+            lines.append("")
+        degraded_steps = summary.get("degraded_steps") or []
+        if degraded_steps:
+            lines.append(
+                "Steps that ran with less than their declared input: "
+                + ", ".join(f"`{r.get('name', '?')}`" for r in degraded_steps)
+            )
+            lines.append("")
+    else:
+        # Say so rather than omit the section: silence would read as "no problems".
+        lines.append("## Step health")
+        lines.append("")
+        lines.append(
+            "_Not recorded — no step monitor was passed to `run_steps`, so this run cannot "
+            "report which steps failed._"
+        )
+        lines.append("")
 
     lines.append("## Artifacts")
     lines.append("")

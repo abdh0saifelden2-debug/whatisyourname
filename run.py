@@ -159,6 +159,8 @@ def check_internet() -> bool:
             _ok(f"Internet connection active (reached {host})")
             return True
         except (TimeoutError, OSError):
+            # INTENTIONAL: tries each connectivity host in turn; if all fail the function returns
+            # False and the caller prints "No internet connection detected" plus guidance.
             continue
     _err("No internet connection detected")
     _info("This pipeline requires internet to fetch financial data.")
@@ -424,8 +426,10 @@ def _save_key_to_env(env_path: Path, key_name: str, value: str) -> None:
     try:
         with open(env_path, "a", encoding="utf-8") as f:
             f.write(f"\n{key_name}={value}\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        # A silently failed .env write means the key the user just entered is NOT
+        # persisted, so the next run asks again and reports no reason. Surfaced, not swallowed.
+        _warn(f"Could not write {key_name} to {env_path}: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -621,13 +625,20 @@ def _llm_resolve_company(
 
 
 def _check_user_input_pii(company: str, country: str, keys: dict[str, str]) -> None:
-    """Use LLM + regex to check if user input contains personal data."""
-    # PII guard removed -- user inputs API keys and emails at startup
+    """NO-OP PLACEHOLDER: no personal-data guard is implemented (ledger R116).
+
+    The old comment said "PII guard removed -- user inputs API keys and emails at
+    startup". Neither half holds: the body was never anything but a comment, and the
+    CLI reads keys from `.env`/env vars rather than prompting.
+    """
 
 
 def _check_market_pii(market_id: str, market) -> None:
-    """Warn the user if the resolved market's API registration requires personal data."""
-    # PII guard removed -- API key prompts happen at startup
+    """NO-OP PLACEHOLDER: no market PII warning is implemented (ledger R116).
+
+    `personal_data_level` exists on MarketInfo and is set on 5 markets, but nothing
+    reads it -- this function was the intended consumer.
+    """
 
 
 def estimate_runtime(skip_linked: bool, skip_models: bool) -> str:

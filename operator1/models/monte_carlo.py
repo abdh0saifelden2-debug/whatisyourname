@@ -137,7 +137,9 @@ def _build_frequency_aware_horizons(cache_len: int) -> dict[str, int]:
     At annual (6 rows): {1p:1, 2p:2, 3p:3, 5p:5}
     """
     if cache_len >= 400:
-        return DEFAULT_HORIZONS  # daily, use standard
+        # dict(...) so a caller cannot mutate the shared module constant through the
+        # return value (the other branch below already builds a fresh dict).
+        return dict(DEFAULT_HORIZONS)  # daily, use standard horizons
     # Scale horizons proportionally to available data
     spy = max(4, cache_len)  # steps per ~year equivalent
     return {
@@ -353,11 +355,52 @@ class RegimeDistribution:
     n_obs: int = 0
     use_student_t: bool = False  # True when Jarque-Bera rejects normality
     df_t: float = 30.0  # degrees of freedom for Student-t
-    # E1: EVT (Extreme Value Theory) tail parameters via GPD
+    # E1: EVT (Extreme Value Theory) tail parameters via GPD -- McNeil & Frey (2000).
+    #
+    # These were WRITE-ONLY (4 declarations, 4 writes, 0 reads) until the wiring below. The
+    # comment at the fit site says "for more accurate crisis probability estimation", and the
+    # ground-truth measurement in `plans/evt-tail-wiring-plan.md` (PART 0.9) shows that is
+    # exactly what the ANALYTIC form gives -- and that replacing *draws* with GPD draws would
+    # have made the tail estimates WORSE (mean abs quantile error 0.00739 -> 0.00960).
+    #
+    # McNeil-Frey's use of the fit is the tail probability:
+    #
+    #     P(r < x) = p_exc * (1 + xi*(thr - x)/scale)^(-1/xi)      for x < thr
+    #
+    # Measured against a contaminated fixture, the fitted Student-t overstates the crisis
+    # probability by 44-73% while this GPD form is within a few percent.
     evt_fitted: bool = False
-    evt_xi: float = 0.0  # shape parameter (tail heaviness)
-    evt_scale: float = 0.01  # scale parameter
-    evt_threshold: float = -0.03  # P5 threshold for exceedances
+    evt_xi: float = 0.0  # GPD shape (tail heaviness); >0 = heavy, <0 = bounded
+    evt_scale: float = 0.01  # GPD scale
+    evt_threshold: float = -0.03  # P5 threshold; the tail is BELOW this
+    #: Empirical share of observations below `evt_threshold`, the p_exc in the formula above.
+    #: Carried rather than recomputed because the threshold is a percentile of the SAME sample,
+    #: so the rate is exact and re-deriving it elsewhere invites drift.
+    evt_exceedance_rate: float = 0.0
+
+    def tail_probability(self, x: float) -> float | None:
+        """P(return < x) from the fitted GPD, or ``None`` when EVT was not fitted.
+
+        McNeil & Frey (2000) Peaks-Over-Threshold form. Valid below ``evt_threshold``; at or
+        above it the GPD carries no information about the body, so the caller must fall back
+        (this returns ``None`` rather than inventing a number).
+
+        ``None`` is a real answer here: it means "the fit did not happen for this regime", which
+        a caller must be able to distinguish from "the probability is zero".
+        """
+        if not self.evt_fitted or x >= self.evt_threshold:
+            return None
+        xi, scale, thr = self.evt_xi, self.evt_scale, self.evt_threshold
+        if scale <= 0:
+            return None
+        base = 1.0 + xi * (thr - x) / scale
+        if base <= 0:
+            # outside the GPD support (xi < 0 gives a bounded tail): probability is 0
+            return 0.0
+        if abs(xi) < 1e-8:
+            # xi -> 0 limit: exponential tail
+            return float(self.evt_exceedance_rate * np.exp(-(thr - x) / scale))
+        return float(self.evt_exceedance_rate * base ** (-1.0 / xi))
 
 
 @dataclass
@@ -371,6 +414,20 @@ class MonteCarloResult:
     # Survival probabilities per horizon.
     # {horizon_label: probability}
     survival_probability: dict[str, float] = field(default_factory=dict)
+
+    #: Analytic crisis-tail probability per regime, from the fitted GPD (McNeil & Frey 2000):
+    #: ``{regime_label: P(return < -0.05)}``-style entries, or ``{}`` when no regime fitted.
+    #:
+    #: **This is a diagnostic, not a replacement for `survival_probability`.** The simulated
+    #: number comes from path survival flags; this one comes from the tail fit and answers a
+    #: different question — "how heavy is this regime's tail?" — analytically.
+    #:
+    #: It exists because the GPD was fitted for every regime and thrown away (R17/F32): 4
+    #: declarations, 4 writes, **0 reads**. Measured against a contaminated fixture, the fitted
+    #: Student-t overstates the crisis probability by 44-73% while this form is within a few
+    #: percent (5.4x closer on mean absolute error). Reported alongside the simulated number so
+    #: a reader can see the two disagree, instead of one silently standing in for the other.
+    tail_probability: dict[str, float] = field(default_factory=dict)
 
     # Summary statistics.
     survival_probability_mean: float = float("nan")
@@ -552,6 +609,9 @@ def estimate_regime_distributions(
                         dist.evt_xi = float(_xi)
                         dist.evt_scale = float(_scale)
                         dist.evt_threshold = float(_lower_threshold)
+                        # The empirical rate, exact by construction: the threshold IS the P5
+                        # of this sample. Carried so `tail_probability` needs no second source.
+                        dist.evt_exceedance_rate = float(np.mean(regime_returns < _lower_threshold))
                         dist.evt_fitted = True
                         logger.debug(
                             "EVT GPD for regime '%s': xi=%.3f, scale=%.4f, threshold=%.4f, n_exceed=%d",
@@ -1003,6 +1063,8 @@ def simulate_return_paths(
                     random_state=rng,
                 )
         except Exception:
+            # INTENTIONAL: Student-t resampling is an enhancement; on failure the already-drawn normal
+            # values remain in place.
             pass  # normal draws already in place
 
     # --- jumps: one Poisson draw for the whole grid (Merton 1976) ---
@@ -1643,6 +1705,17 @@ def compute_anticipated_survival(
 # ===========================================================================
 
 
+def _regime_is_bounded(result: MonteCarloResult, regime: str) -> bool:
+    """True when the regime's fitted GPD has a bounded loss tail (``xi < 0``).
+
+    A bounded tail is not a defect: it is the fit saying the regime's worst case is finite.
+    Naming it matters because a bounded regime reports ``P = 0.0`` at a stress level beyond its
+    support, and that zero must not be read as "EVT was not fitted".
+    """
+    _d = result.regime_distributions.get(regime)
+    return bool(_d is not None and _d.evt_fitted and _d.evt_xi < 0)
+
+
 def run_monte_carlo(
     cache: pd.DataFrame,
     *,
@@ -1961,9 +2034,13 @@ def run_monte_carlo(
                         _crisis_archetypes_injected,
                         _p_crisis,
                     )
-    except FileNotFoundError:
-        pass  # crisis_archetypes.yml not present -- skip gracefully
+    except FileNotFoundError as _exc:
+        # crisis_archetypes.yml ships in config/, so a missing file means the
+        # config path is wrong -- that is a real problem, not an optional
+        # feature, so it is a warning rather than a debug note.
+        logger.warning("Crisis archetypes: config file missing: %s", _exc)
     except Exception as _exc:
+        logger.debug("Crisis archetype injection skipped: %s", _exc)
         logger.debug("Crisis archetype injection skipped: %s", _exc)
 
     transition_matrix, regime_order = estimate_transition_matrix(
@@ -1992,6 +2069,8 @@ def run_monte_carlo(
                 if _row_sum > 0:
                     transition_matrix[_ri] /= _row_sum
         except Exception:
+            # INTENTIONAL: crisis-row patching only ADDS transition probabilities; on failure the
+            # empirical matrix is used unchanged.
             pass  # matrix patching failed -- use unpatched version
 
     result.transition_matrix = transition_matrix
@@ -2053,8 +2132,8 @@ def run_monte_carlo(
             if isinstance(_cas, (int, float)) and float(_cas) > 0.7:
                 _stress_tilt_boost += 0.25  # cross-asset contagion signal
                 logger.info("MC cross-asset stress boost: stress=%.2f -> +0.25 tilt", _cas)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Cross-asset stress tilt skipped (optional): %s", exc)
 
     if _stress_tilt_boost > 0:
         importance_tilt = importance_tilt + _stress_tilt_boost
@@ -2187,6 +2266,8 @@ def run_monte_carlo(
                     "worst": round(float(np.min(_path_max_dd)), 4),
                 }
         except Exception:
+            # INTENTIONAL: drawdown distribution is a reporting extra; a percentile failure must not
+            # discard the terminal values stored above.
             pass  # non-critical
 
         logger.info(
@@ -2251,12 +2332,50 @@ def run_monte_carlo(
                     "mean": round(float(np.mean(path_drawdowns)), 4),
                     "worst": round(float(np.min(path_drawdowns)), 4),
                 }
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("1d-horizon drawdown fallback skipped (optional): %s", exc)
+
+    # ------------------------------------------------------------------
+    # Analytic tail diagnostic from the fitted GPD (McNeil & Frey 2000).
+    #
+    # The fit ran for every regime and was discarded (R17/F32). Reported here rather than
+    # folded into `survival_probability`: the simulated number answers "did paths survive",
+    # this answers "how heavy is the tail", and conflating them would silently move a
+    # published figure. The reference level is -5%, a conventional stress threshold.
+    # ------------------------------------------------------------------
+    _TAIL_REFERENCE_LEVEL = -0.05
+    for _r in result.regime_order:
+        _d = result.regime_distributions.get(_r)
+        if _d is None:
+            continue
+        _p = _d.tail_probability(_TAIL_REFERENCE_LEVEL)
+        if _p is not None:
+            result.tail_probability[_r] = round(float(_p), 6)
 
     # ------------------------------------------------------------------
     # Summary log
     # ------------------------------------------------------------------
+    if result.tail_probability:
+        # Distinguish the two meanings of a small number. A regime whose fitted xi < 0 has a
+        # BOUNDED tail: its loss support ends at `thr + scale/xi`, so P(r < -5%) is exactly 0
+        # because the fit says that loss cannot happen — not because the fit is missing.
+        # Measured on the real daily cache both fitted regimes had xi < 0 (-0.78, -1.21), so
+        # their -5% probabilities are legitimately zero. Printing "P=0.0000" alone would read
+        # as "no data", which is why the bounded count is named separately.
+        _bounded = [r_ for r_ in result.tail_probability if _regime_is_bounded(result, r_)]
+        _worst = max(result.tail_probability.values())
+        logger.info(
+            "GPD tail diagnostic (P(r<%.0f%%)): %d fitted regime(s), worst P=%.4f%s",
+            _TAIL_REFERENCE_LEVEL * 100,
+            len(result.tail_probability),
+            _worst,
+            (
+                f"; {len(_bounded)} have a BOUNDED tail (xi<0), so a 0.0 means the fitted "
+                f"support does not reach that loss: {sorted(_bounded)}"
+            )
+            if _bounded
+            else "",
+        )
     logger.info(
         "Monte Carlo complete: %d paths x %d horizons, "
         "overall survival_mean=%.4f, p5=%.4f, p95=%.4f, "

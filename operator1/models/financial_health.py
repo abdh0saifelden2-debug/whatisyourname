@@ -43,7 +43,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from operator1.freq_constants import get_vol_annualization
+from operator1.freq_constants import ANNUALIZE_MULT, get_vol_annualization
 from operator1.scoring_weights import get_weight
 
 logger = logging.getLogger(__name__)
@@ -229,8 +229,8 @@ def _compute_adaptive_valuation_cap(
             z_score = float(_norm.ppf(percentile))
             lognormal_cap = float(np.exp(mu_ln + z_score * sigma_ln))
             candidates.append(lognormal_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped log_vals (optional): %s", exc)
 
     # --- Method 2: Tukey Extreme Fence (Tukey 1977) ---
     # Upper fence = Q3 + k * IQR, with k=3 for extreme outliers.
@@ -241,8 +241,8 @@ def _compute_adaptive_valuation_cap(
         if iqr > 1e-8:
             tukey_cap = q3 + 3.0 * iqr
             candidates.append(tukey_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped q1 (optional): %s", exc)
 
     # --- Method 3: MAD-Based Cap (Iglewicz & Hoaglin 1993) ---
     # Cap = median + 3.5 * MAD * 1.4826 (scaled MAD approximates std
@@ -253,8 +253,8 @@ def _compute_adaptive_valuation_cap(
         if mad > 1e-8:
             mad_cap = median_val + 3.5 * mad
             candidates.append(mad_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped median_val (optional): %s", exc)
 
     if not candidates:
         return min(max(textbook_default, floor), ceiling)
@@ -476,6 +476,7 @@ def _normalize_series(
     upper: float | None = None,
     invert: bool = False,
     halflife: int | None = None,
+    min_periods: int = 1,
 ) -> pd.Series:
     """Normalize a series to 0-100 using rolling percentile rank.
 
@@ -495,6 +496,11 @@ def _normalize_series(
         This prevents long healthy periods from diluting recent deterioration.
         Typical values: 63 (quarterly filer), 126 (semi-annual), 252 (annual).
         When None (default), uses the original expanding percentile rank.
+    min_periods : int
+        Minimum observations before the expanding rank starts (default 1 = rank
+        from the first point). Added in R147 so this one function covers what
+        `adaptive_model_params.percentile_rank_score` did with `min_periods=10`
+        -- that duplicate was removed rather than kept beside this one.
 
     Returns
     -------
@@ -514,7 +520,7 @@ def _normalize_series(
         ranked = _ewm_percentile_rank(work, halflife=halflife) * 100.0
     else:
         # Original expanding percentile rank (stable, equal-weight)
-        ranked = work.expanding(min_periods=1).rank(pct=True) * 100.0
+        ranked = work.expanding(min_periods=min_periods).rank(pct=True) * 100.0
 
     if invert:
         ranked = 100.0 - ranked
@@ -772,7 +778,9 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
     freq = freq.upper() if freq else "D"
     # D/W/M = 1.0 (no annualization -- mixed scale on daily cache).
     # Q/A/S = annualize to annual scale for correct Altman Z.
-    _annualize = {"D": 1.0, "W": 1.0, "M": 1.0, "Q": 4.0, "S": 2.0, "A": 1.0}
+    # Delegates to the canonical table (ledger R104) instead of carrying a second
+    # byte-identical copy of the same rule -- see the note in `freq_constants`.
+    _annualize = ANNUALIZE_MULT
     _mult = _annualize.get(freq, 1.0)
 
     result = AltmanZResult()

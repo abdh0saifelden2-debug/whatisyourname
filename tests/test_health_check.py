@@ -5,6 +5,8 @@ Tests use mocked probes to avoid hitting real APIs.
 
 from __future__ import annotations
 
+import ast
+import pathlib
 from datetime import UTC
 from unittest.mock import MagicMock, patch
 
@@ -101,7 +103,27 @@ class TestDataClasses:
         d = mh.to_dict()
         assert d["market_id"] == "test"
         assert d["status"] == "healthy"
-        assert "probes" not in d  # probes stripped from dict
+        # R134: `probes` used to be popped here ("probes stripped from dict"), which made
+        # the dashboard's Pattern / Deep Probe / Drift columns permanently blank because
+        # they read exactly this key. It is kept now.
+        assert d["probes"] == []
+
+    def test_probes_survive_serialisation(self):
+        """The dashboard's market table reads `data["probes"]`; a stripped field is 3 dead columns."""
+        mh = MarketHealth(market_id="test", status="healthy")
+        mh.probes.append(
+            {
+                "level": "L4_deep",
+                "status": "working",
+                "pattern": "free_api",
+                "schema_drift": False,
+                "steps": [{"step_name": "fetch", "passed": True}],
+            }
+        )
+        d = mh.to_dict()
+        assert d["probes"], "probes were stripped, so the dashboard columns cannot render"
+        assert d["probes"][0]["pattern"] == "free_api"
+        assert d["probes"][0]["steps"][0]["step_name"] == "fetch"
 
     def test_health_report_summary(self):
         report = HealthReport(
@@ -393,3 +415,24 @@ class TestCanaryCoverage:
         ]
         for market_id in tier2:
             assert market_id in CANARY_COMPANIES, f"Missing canary for {market_id}"
+
+
+def test_the_dashboard_still_reads_the_probes_key():
+    """The pairing that makes stripping `probes` a defect, asserted from both ends.
+
+    `_render_market_table` builds its Pattern / Deep Probe / Drift columns from
+    `data.get("probes", [])`. If someone renamed the key on either side, the columns
+    would go blank again silently — so the consumer is pinned here too.
+    """
+    src = pathlib.Path("dashboard.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef) and n.name == "_render_market_table"
+    )
+    body = ast.get_source_segment(src, fn) or ""
+    assert 'data.get("probes"' in body, (
+        "_render_market_table no longer reads the probes key; R134's pairing broke"
+    )
+    assert '"pattern"' in body and '"deep_status"' in body and '"drift"' in body

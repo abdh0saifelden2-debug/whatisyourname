@@ -41,6 +41,9 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 _CVM_BASE = "https://dados.cvm.gov.br/api/v1"
@@ -72,7 +75,7 @@ _zip_cache_time: dict[str, float] = {}
 _ZIP_CACHE_TTL = 3600  # 1 hour
 
 
-class BRCvmError(Exception):
+class BRCvmError(ClientError):
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -871,7 +874,8 @@ class BRCvmClient:
                 "BR segment: trying filing discoverer fallback for %s",
                 identifier,
             )
-        except ImportError:
+        except ImportError:  # INTENTIONAL: filing_discoverer is an optional fallback path; without
+            # it the caller gets None and tries the next strategy.
             pass
         return None
 
@@ -950,7 +954,13 @@ class BRCvmClient:
                                 dtype=str,
                                 on_bad_lines="skip",
                             )
-                        except Exception:
+                        except Exception as exc:
+                            # A CSV that cannot be read is skipped, but the skip
+                            # must be visible or it reads as "no holders".
+                            logger.debug(
+                                "BR CVM holders: CSV read failed: %s",
+                                exc,
+                            )
                             continue
 
                     # Filter for this company by CNPJ or company name.
@@ -995,6 +1005,7 @@ class BRCvmClient:
                                     pct = float(str(val).replace(",", "."))
                                     break
                                 except (ValueError, TypeError):
+                                    # INTENTIONAL: an unparseable cell is skipped so a valid candidate can be used
                                     pass
 
                         shares = 0
@@ -1008,6 +1019,7 @@ class BRCvmClient:
                                     shares = int(float(str(val).replace(",", "")))
                                     break
                                 except (ValueError, TypeError):
+                                    # INTENTIONAL: unparseable share count is skipped rather than becoming 0
                                     pass
 
                         date_str = str(row.get("Data_Referencia", ""))
@@ -1044,29 +1056,14 @@ class BRCvmClient:
         except Exception as exc:
             logger.debug("CVM FRE holder extraction failed for %s: %s", identifier, exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -1137,7 +1134,12 @@ class BRCvmClient:
                                         dtype=str,
                                         on_bad_lines="skip",
                                     )
-                                except Exception:
+                                except Exception as exc:
+                                    # Same as the holders path: name the skip.
+                                    logger.debug(
+                                        "BR CVM insider transactions: CSV read failed: %s",
+                                        exc,
+                                    )
                                     continue
                                 cvm_col = None
                                 for c in ("CD_CVM", "cd_cvm"):

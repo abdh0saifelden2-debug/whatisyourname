@@ -35,6 +35,8 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.errors import ClientError
 from operator1.http_utils import HTTPError, cached_get
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,7 @@ _CACHE_DIR = Path("cache/uk_companies_house")
 _OAUTH_TOKEN_CACHE = Path("cache/uk_companies_house/.oauth_token.json")
 
 
-class UKCompaniesHouseError(Exception):
+class UKCompaniesHouseError(ClientError):
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -319,8 +321,8 @@ class CHOAuth2Manager:
             else:
                 # Token expired but we may have a refresh token.
                 self._refresh_token = data.get("refresh_token", "")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped data (optional): %s", exc)
 
 
 class UKCompaniesHouseClient:
@@ -592,8 +594,8 @@ class UKCompaniesHouseClient:
                     f"/company/{identifier}/filing-history/{transaction_id}",
                 )
                 meta_url = filing_data.get("links", {}).get("document_metadata", "")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped filing_data (optional): %s", exc)
 
             html_content = ""
 
@@ -684,6 +686,8 @@ class UKCompaniesHouseClient:
                         try:
                             values[canonical] = float(raw_value)
                         except (ValueError, TypeError):
+                            # INTENTIONAL: same for the plain-value path: a non-numeric tagged value
+                            # is skipped rather than coerced.
                             continue
 
             if values:
@@ -727,6 +731,8 @@ class UKCompaniesHouseClient:
                         val = float(raw_value.replace("(", "-").replace(")", ""))
                         values[canonical] = val
                     except (ValueError, TypeError):
+                        # INTENTIONAL: iXBRL value not numeric after sign normalisation; the tag is
+                        # skipped so a bogus figure is not published.
                         continue
 
             if values:
@@ -864,8 +870,8 @@ class UKCompaniesHouseClient:
                         # LSE tickers end in .L, AIM in .IL
                         if sym.endswith((".L", ".IL")) or "LSE" in exchange:
                             yf_symbols.append(sym)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped search_results (optional): %s", exc)
 
             # Also try appending .L to the company number as last resort
             if not yf_symbols:
@@ -899,33 +905,20 @@ class UKCompaniesHouseClient:
                             )
                             return holders
                 except Exception:
+                    # INTENTIONAL: tries each yfinance symbol variant for the UK listing; one variant
+                    # failing falls through to the next.
                     continue
         except Exception as exc:
             logger.debug("yfinance UK holder fallback failed for %s: %s", identifier, exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 

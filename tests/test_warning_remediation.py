@@ -46,6 +46,7 @@ def _pct_change_calls() -> list[tuple[pathlib.Path, int, bool]]:
     for p in _python_files():
         try:
             tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        # INTENTIONAL:  repo-wide scan for `pct_change` calls: unparseable files are skipped, not
         except SyntaxError:
             continue
         for node in ast.walk(tree):

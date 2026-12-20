@@ -245,7 +245,7 @@ class TestPITNoKey:
             logger.info(f"tw_mops/2330 profile: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"tw_mops/2330: {e}")
-            pytest.skip(f"TW MOPS: {e}")
+            pytest.skip(f"TW MOPS live endpoint unavailable in this environment: {e}")
 
     def test_br_cvm_petrobras(self):
         """Brazil CVM: fetch Petrobras profile (no key needed).
@@ -263,7 +263,7 @@ class TestPITNoKey:
             logger.info(f"br_cvm/PETR4 profile: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"br_cvm/PETR4: {e}")
-            pytest.skip(f"BR CVM unreachable: {e}")
+            pytest.skip(f"BR CVM unreachable from this network/environment: {e}")
 
     def test_cl_cmf_sqm(self):
         """Chile CMF: fetch SQM profile (yfinance fallback since CMF API is down)."""
@@ -382,7 +382,7 @@ class TestRegionalPIT:
             logger.info(f"au_asx/BHP: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"au_asx/BHP: {e}")
-            pytest.skip(f"AU ASX: {e}")
+            pytest.skip(f"AU ASX live endpoint unavailable in this environment: {e}")
 
     def test_ca_sedar_shopify(self):
         """Canada SEDAR: fetch Shopify profile."""
@@ -395,7 +395,7 @@ class TestRegionalPIT:
             logger.info(f"ca_sedar/SHOP: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"ca_sedar/SHOP: {e}")
-            pytest.skip(f"CA SEDAR: {e}")
+            pytest.skip(f"CA SEDAR live endpoint unavailable in this environment: {e}")
 
     def test_ch_six_nestle(self):
         """Switzerland SIX: fetch Nestle profile."""
@@ -408,7 +408,7 @@ class TestRegionalPIT:
             logger.info(f"ch_six/NESN: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"ch_six/NESN: {e}")
-            pytest.skip(f"CH SIX: {e}")
+            pytest.skip(f"CH SIX live endpoint unavailable in this environment: {e}")
 
     def test_cn_sse_kweichow(self):
         """China SSE: fetch Kweichow Moutai profile."""
@@ -421,7 +421,7 @@ class TestRegionalPIT:
             logger.info(f"cn_sse/600519: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"cn_sse/600519: {e}")
-            pytest.skip(f"CN SSE: {e}")
+            pytest.skip(f"CN SSE live endpoint unavailable in this environment: {e}")
 
     def test_hk_hkex_tencent(self):
         """Hong Kong HKEX: fetch Tencent profile."""
@@ -434,7 +434,7 @@ class TestRegionalPIT:
             logger.info(f"hk_hkex/0700: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"hk_hkex/0700: {e}")
-            pytest.skip(f"HK HKEX: {e}")
+            pytest.skip(f"HK HKEX live endpoint unavailable in this environment: {e}")
 
     def test_in_bse_reliance(self):
         """India BSE: fetch Reliance Industries profile (may hang from non-IN IPs)."""
@@ -457,7 +457,7 @@ class TestRegionalPIT:
             pytest.skip("IN BSE: geo-blocked (non-Indian IP)")
         except Exception as e:
             logger.warning(f"in_bse/RELIANCE: {e}")
-            pytest.skip(f"IN BSE: {e}")
+            pytest.skip(f"IN BSE live endpoint unavailable in this environment: {e}")
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, old)
@@ -473,7 +473,7 @@ class TestRegionalPIT:
             logger.info(f"mx_bmv/WALMEX: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"mx_bmv/WALMEX: {e}")
-            pytest.skip(f"MX BMV: {e}")
+            pytest.skip(f"MX BMV live endpoint unavailable in this environment: {e}")
 
     def test_sa_tadawul_aramco(self):
         """Saudi Tadawul: fetch Saudi Aramco profile."""
@@ -486,7 +486,7 @@ class TestRegionalPIT:
             logger.info(f"sa_tadawul/2222: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"sa_tadawul/2222: {e}")
-            pytest.skip(f"SA Tadawul: {e}")
+            pytest.skip(f"SA Tadawul live endpoint unavailable in this environment: {e}")
 
     def test_sg_sgx_dbs(self):
         """Singapore SGX: fetch DBS Group profile."""
@@ -499,7 +499,7 @@ class TestRegionalPIT:
             logger.info(f"sg_sgx/D05: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"sg_sgx/D05: {e}")
-            pytest.skip(f"SG SGX: {e}")
+            pytest.skip(f"SG SGX live endpoint unavailable in this environment: {e}")
 
     def test_ae_dfm_emaar(self):
         """UAE DFM: fetch Emaar Properties profile."""
@@ -512,7 +512,7 @@ class TestRegionalPIT:
             logger.info(f"ae_dfm/EMAAR: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"ae_dfm/EMAAR: {e}")
-            pytest.skip(f"AE DFM: {e}")
+            pytest.skip(f"AE DFM live endpoint unavailable in this environment: {e}")
 
     def test_za_jse_naspers(self):
         """South Africa JSE: fetch Naspers profile."""
@@ -525,7 +525,7 @@ class TestRegionalPIT:
             logger.info(f"za_jse/NPN: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"za_jse/NPN: {e}")
-            pytest.skip(f"ZA JSE: {e}")
+            pytest.skip(f"ZA JSE live endpoint unavailable in this environment: {e}")
 
 
 # ===========================================================================
@@ -610,7 +610,7 @@ class TestOtherFreeWrappers:
             logger.info(f"openfigi/AAPL: {len(results)} results")
         except Exception as e:
             logger.warning(f"openfigi: {e}")
-            pytest.skip(f"OpenFIGI: {e}")
+            pytest.skip(f"OpenFIGI live endpoint unavailable in this environment: {e}")
 
     def test_supplement_jpx_enrich(self):
         """supplement: JPX enrich for Toyota 7203 (free, no key)."""
@@ -622,7 +622,7 @@ class TestOtherFreeWrappers:
             logger.info(f"jpx_enrich/7203: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"jpx_enrich: {e}")
-            pytest.skip(f"JPX: {e}")
+            pytest.skip(f"JPX live endpoint unavailable in this environment: {e}")
 
     def test_supplement_twse_enrich(self):
         """supplement: TWSE enrich for TSMC 2330 (free, no key)."""
@@ -634,7 +634,7 @@ class TestOtherFreeWrappers:
             logger.info(f"twse_enrich/2330: keys={list(result.keys())[:8]}")
         except Exception as e:
             logger.warning(f"twse_enrich: {e}")
-            pytest.skip(f"TWSE: {e}")
+            pytest.skip(f"TWSE live endpoint unavailable in this environment: {e}")
 
     def test_equity_provider_au(self):
         """equity_provider: create AU ASX PIT client (free, no key)."""

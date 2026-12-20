@@ -682,8 +682,8 @@ def run_7_5_2_hf_advanced(state: PipelineState) -> None:
                     _merton_pd = _mpd.get("pd_1yr")
         anchor_mc_survival(state.mc_result, market_cap=_mcap, merton_pd=_merton_pd)
         logger.info("  MC survival anchored with Merton PD")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "monte_carlo", exc)
 
     n_adv = len(state.hf_result.advanced) if isinstance(state.hf_result.advanced, dict) else 0
     logger.info("  HF Advanced: %d methods computed", n_adv)

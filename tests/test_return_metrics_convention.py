@@ -37,8 +37,9 @@ import pytest
 from operator1.freq_constants import (
     get_periods_per_year,
     get_vol_annualization,
-    set_freq,
+    use_freq,
 )
+from operator1.json_safe import SAFE_FLOAT_DECIMALS
 from operator1.report.profile_builder import _build_historical_section
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -75,8 +76,12 @@ def test_product_mode_reproduces_the_previous_formulas() -> None:
     old_return = (1 + total_return) ** (1 / years) - 1
     old_vol = float(daily.std()) * (252**0.5)
 
-    assert section["return_annualized"] == pytest.approx(old_return, rel=0, abs=1e-15)
-    assert section["volatility_annualized"] == pytest.approx(old_vol, rel=0, abs=1e-15)
+    # EXACT equality against the ROUNDED expectation, not a tolerance: R106 made
+    # `safe_float` round to `SAFE_FLOAT_DECIMALS` (6) so the shipped profile JSON
+    # stops carrying float repr, and this section's values go through it. The
+    # convention check is still exact -- only the precision is the documented one.
+    assert section["return_annualized"] == round(old_return, SAFE_FLOAT_DECIMALS)
+    assert section["volatility_annualized"] == round(old_vol, SAFE_FLOAT_DECIMALS)
 
 
 def test_sharpe_legs_come_from_the_same_convention() -> None:
@@ -90,11 +95,16 @@ def test_sharpe_legs_come_from_the_same_convention() -> None:
     daily = cache["close"].pct_change(fill_method=None).dropna()
 
     section = _build_historical_section(cache, "sum")
-    expected = float(daily.mean()) * 252.0 / (float(daily.std(ddof=1)) * np.sqrt(252))
-    assert section["sharpe_ratio"] == pytest.approx(expected, rel=1e-12)
+    # The Sharpe is computed from the two values the section PUBLISHES, so both
+    # legs are `safe_float`-rounded first (R106) and the ratio inherits that. Assert
+    # exactly against the same chain -- a tolerance here would hide a changed
+    # convention, which is the whole point of this test.
+    rounded_ret = round(float(daily.mean()) * 252.0, SAFE_FLOAT_DECIMALS)
+    rounded_vol = round(float(daily.std(ddof=1)) * np.sqrt(252), SAFE_FLOAT_DECIMALS)
+    assert section["sharpe_ratio"] == round(rounded_ret / rounded_vol, SAFE_FLOAT_DECIMALS)
 
     # And the arithmetic return is the linear annualisation, not the geometric one.
-    assert section["return_annualized"] == pytest.approx(float(daily.mean()) * 252.0, rel=1e-12)
+    assert section["return_annualized"] == round(float(daily.mean()) * 252.0, SAFE_FLOAT_DECIMALS)
 
 
 def test_the_two_modes_actually_differ() -> None:
@@ -132,19 +142,19 @@ def test_weekly_run_annualises_by_52_not_252() -> None:
     """
     cache = _cache()
 
-    try:
-        set_freq("D")
+    # `use_freq` owns the save/restore; the previous value is restored on exit.
+    with use_freq("D"):
         vol_d = _build_historical_section(cache, "product")["volatility_annualized"]
-
-        set_freq("W")
+    with use_freq("W"):
         vol_w = _build_historical_section(cache, "product")["volatility_annualized"]
-    finally:
-        set_freq("D")
 
     # Same raw std, different scaler: the ratio IS the scaler ratio.
+    # Both legs are `safe_float` values, so they are rounded to 6 decimals (R106);
+    # the ratio therefore carries ~1e-5 of rounding, not 1e-9. The 2.2x signal this
+    # test exists for is a factor of two -- rel=1e-4 cannot hide a bypass.
     ratio = vol_d / vol_w
     expected = np.sqrt(252) / np.sqrt(52)
-    assert ratio == pytest.approx(expected, rel=1e-9), (
+    assert ratio == pytest.approx(expected, rel=1e-4), (
         f"weekly annualisation did not use sqrt(52): ratio {ratio:.4f} vs {expected:.4f}"
     )
     # Pin the size of the error the old code made, so the impact is on the record.

@@ -29,6 +29,8 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.errors import ClientError
 from operator1.http_utils import cached_get
 
 logger = logging.getLogger(__name__)
@@ -184,7 +186,7 @@ def _yf_label_to_canonical(label: str, statement_type: str) -> str:
     return ""
 
 
-class CLCmfError(Exception):
+class CLCmfError(ClientError):
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -246,8 +248,8 @@ class CLCmfClient:
                 if isinstance(data, dict)
                 else []
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped data (optional): %s", exc)
 
         # Fallback to old path (may still work in some cases)
         if not items:
@@ -410,7 +412,10 @@ class CLCmfClient:
                             )
                             if fecu_data:
                                 break
-                        except Exception:
+                        except Exception as exc:
+                            # INTENTIONAL: one FECU submission-year fetch failed and is skipped, so
+                            # the result set may be missing a period.
+                            logger.debug("CL CMF: FECU fetch failed for year %s: %s", year, exc)
                             continue
                     data = fecu_data
 
@@ -443,8 +448,13 @@ class CLCmfClient:
                                 }
                             )
                         except (ValueError, TypeError):
+                            # INTENTIONAL: a row whose year/month cannot be parsed has no usable
+                            # report_date, so it cannot be placed on the timeline.
                             continue
-                except Exception:
+                except Exception as exc:
+                    # INTENTIONAL: a row failed to build; if ALL rows fail the method returns an EMPTY
+                    # DataFrame, which is indistinguishable from "no filings".
+                    logger.debug("CL CMF: FECU row skipped: %s", exc)
                     continue
 
         if not rows:
@@ -488,8 +498,8 @@ class CLCmfClient:
                         if col in df.columns:
                             df[col] = pd.to_datetime(df[col], errors="coerce")
                     return df
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped df (optional): %s", exc)
 
         logger.info(
             "CL CMF: using US ADR fallback for '%s' -> SEC EDGAR '%s'",
@@ -667,29 +677,14 @@ class CLCmfClient:
                     exc,
                 )
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 

@@ -170,6 +170,8 @@ def _keyword_score(text: str) -> float:
         analyzer = SentimentIntensityAnalyzer()
         return analyzer.polarity_scores(text)["compound"]
     except ImportError:
+        # INTENTIONAL: vaderSentiment is optional; without it the keyword-scoring fallback in this
+        # same class is used.
         pass
 
     # Fallback: simple keyword matching
@@ -596,7 +598,10 @@ def _fetch_news_rss(symbol: str, market_id: str = "", company_name: str = "") ->
             if not df.empty:
                 logger.info("RSS fetched %d articles for %s from %s", len(df), symbol, url[:60])
                 return df
-        except Exception:
+        except Exception as exc:
+            # One RSS source failed. If EVERY source fails, this function
+            # returns an empty DataFrame -- indistinguishable from "no news".
+            logger.debug("RSS source failed for %s (%s): %s", symbol, url[:60], exc)
             continue
 
     logger.debug("No RSS articles found for %s across %d sources", symbol, len(urls_to_try))

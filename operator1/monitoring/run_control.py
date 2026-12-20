@@ -167,6 +167,8 @@ def stop_run(grace_s: float = 5.0) -> dict[str, Any]:
                 os.killpg(pid_int, sig)
                 return
             except OSError:
+                # INTENTIONAL: the leader process is already gone, which is the goal of a stop
+                # request.
                 pass
         os.kill(pid_int, sig)
 

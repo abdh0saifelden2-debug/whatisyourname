@@ -64,6 +64,12 @@ _MUTATING_STEPS: tuple[tuple[str, str], ...] = (
 #: Only inputs whose absence SKIPS work are listed. Defaulted parameters that merely change a
 #: setting (`freq`, `window`, `years`, `inflation_target`) are not degradations and are omitted,
 #: because listing them would make every run look degraded and the signal worthless.
+#:
+#: A name can appear here AND as an I/O seam, and that is not a contradiction -- the two tables
+#: answer different questions. `compute_event_calendar_features`'s `ticker` is the example:
+#: absent, it skips the earnings lookup (degradation) *and* avoids the yfinance call (I/O),
+#: because the fetch is inside `if ticker:`. `compute_news_sentiment` is the same for
+#: `symbol`. Both effects are real; neither table alone describes the parameter.
 _DEGRADES_WITHOUT: dict[str, tuple[str, ...]] = {
     "compute_news_sentiment": ("llm_client", "symbol", "market_id"),
     "compute_peer_ranking": ("linked_caches",),
@@ -73,6 +79,40 @@ _DEGRADES_WITHOUT: dict[str, tuple[str, ...]] = {
     "compute_event_calendar_features": ("ticker", "filing_calendar_result"),
     "compute_geographic_metrics": ("geo_segments", "subsidiaries"),
     "compute_cross_asset_signals": ("sector",),
+}
+
+#: Optional inputs whose ABSENCE makes a step **reach the network**.
+#:
+#: A third category, separate from the two above: the step neither raises nor silently skips
+#: work -- it fetches live data. That breaks reproducibility, because two runs on the same
+#: frame then get different answers. Measured on the byte-identical gate: it was **flaky**
+#: (`[True, False, False, False]` over four trial pairs, so only one agreed), the deciding
+#: column being `cross_asset_stress` (`0.218181` vs `0.218246`).
+#:
+#: **5 steps fetch**, once each per run. Verified by counting at `socket.socket.connect`,
+#: which is the only oracle that sees every client (a `yfinance`/`requests` stub does not
+#: see `feedparser`, and that is exactly how one was missed at first):
+#:
+#:     compute_cross_asset_signals      -> yf.download   (SPY + ETFs + cross-asset)
+#:     compute_options_signals          -> yf.Ticker     (chain, VIX/VIX3M, SKEW)
+#:     compute_event_calendar_features  -> yf.Ticker     (next earnings date)
+#:     compute_six_proxies              -> requests.get  (SIX management transactions)
+#:     compute_news_sentiment           -> feedparser    (Google News RSS)
+#:
+#: Two of these are gated by *content* rather than by absence, so they are easy to miss:
+#: `event_calendar` fetches only when `ticker` is truthy, and `six_proxies` only when
+#: `profile["market_id"] == "ch_six"` **and** the profile carries an `isin`.
+#:
+#: `compute_news_sentiment` is listed here even though it is also in `_DEGRADES_WITHOUT`.
+#: Those are different claims and both are true: `llm_client`/`symbol` absence *degrades* the
+#: result, while `news_df` absence makes it *fetch*. Its `news_df` seam already existed
+#: ("Pre-fetched news DataFrame (for testing)") and was referenced by nothing.
+_IO_ARGS: dict[str, tuple[str, ...]] = {
+    "compute_cross_asset_signals": ("close_df",),
+    "compute_options_signals": ("options_data",),
+    "compute_event_calendar_features": ("earnings_date_override",),
+    "compute_six_proxies": ("insider_source",),
+    "compute_news_sentiment": ("news_df",),
 }
 
 #: Cache transformers that need a second argument before they can run. Registered
@@ -143,6 +183,11 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
             # for sentiment -- skipping news fetch", `compute_peer_ranking` printed "No linked
             # entity caches available". A green run could not tell those from "computed".
             degrades_without=_DEGRADES_WITHOUT.get(name, ()),
+            # Declared because absence neither raises nor merely skips -- it FETCHES, which is
+            # why the byte-identical gate was flaky rather than wrong (`[True, False, False,
+            # False]`). Supplying the value removes the network call; a step that also reads
+            # the wall clock needs its clock argument supplied too (see `_IO_ARGS`).
+            io_args=_IO_ARGS.get(name, ()),
         )
 
     for name, module_path, required_param in _NEEDS_INPUT_STEPS:
@@ -155,6 +200,9 @@ def build_steps(**overrides: Any) -> dict[str, proc.FnStep]:
             # step that raises TypeError without it, and `apply()` cannot tell the
             # difference between "runnable" and "about to fail".
             required_args=(required_param,),
+            # `compute_options_signals` needs BOTH a ticker (raising, above) and an injection
+            # seam: without `options_data` it fetches the chain, VIX and SKEW itself.
+            io_args=_IO_ARGS.get(name, ()),
         )
 
     for name, value in overrides.items():
@@ -212,6 +260,24 @@ MAIN_PIPELINE_ORDER: tuple[str, ...] = (
     "compute_complexity_signals",
     "compute_feature_normalization",
 )
+
+#: Steps whose failure the pipeline TOLERATES: it logs, records, and continues.
+#:
+#: Measured from `main.py`'s 18 call sites before this existed: **every one of them already
+#: tolerated** — not one aborted the run. So this tuple states the policy that was previously
+#: written out 18 times by hand, in two different ways (10 sites logged at DEBUG, 8 at WARNING,
+#: with no rule for which).
+#:
+#: Declaring it here rather than inline means:
+#:
+#:   * a caller can pass it straight to ``run_steps(tolerate=...)``;
+#:   * a test can assert the set, so a new step cannot silently become non-tolerable;
+#:   * the *reason* a failure is survivable lives in one place instead of being implied by
+#:     whichever `except` clause happens to be nearest.
+#:
+#: It is NOT "swallow everything": the spine still records every failure with its subsystem and
+#: logs a WARNING (or DEBUG for a tolerated step), and any step NOT in this tuple raises.
+PIPELINE_TOLERATED: tuple[str, ...] = MAIN_PIPELINE_ORDER
 
 
 def ordered_steps(**overrides: Any) -> list[proc.FnStep]:

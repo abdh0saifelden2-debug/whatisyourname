@@ -122,6 +122,9 @@ def compute_accruals_forensics(
                             # High |discretionary| = manipulation risk
                             jones_score = min(100, abs(discretionary) / 0.1 * 100)
                         except np.linalg.LinAlgError:
+                            # INTENTIONAL: the modified-Jones regression is singular (too few
+                            # observations or collinear terms), so the discretionary-accrual estimate
+                            # is left unset rather than reported from a degenerate fit.
                             pass
             except Exception as exc:
                 logger.debug("Modified Jones failed: %s", exc)
@@ -311,10 +314,30 @@ def _compute_dechow_f_score(
     inv_c = inv.reindex(common).fillna(0)
     d_inv = float(inv_c.diff().iloc[-1]) / avg_ta if len(inv_c) >= 2 and avg_ta > 1e-6 else 0.0
 
-    # Soft assets ratio: (TA - cash - PP&E) / TA
+    # Soft assets ratio: (TA - cash - PP&E) / TA  [Dechow et al. 2011, Table 7]
+    #
+    # FIXED 2026-12-17 (ledger R81). This line used to read (TA - cash) / TA while the comment
+    # above it promised the PP&E term, so the ratio was overstated for every asset-heavy company
+    # and, with a +1.979 probit coefficient, biased F toward flagging misstatement:
+    #   measured on the real AAPL balance sheet, soft 0.9103 (coded) vs 0.7815 (Dechow) -> dF = +0.255
+    # `ppe_net` is a canonical field (canonical_translator.py:79, us_edgar.py:91) and is present in
+    # every row of the real cache; it was missing from field_registry.yml, which is why nothing read
+    # it. The term is applied ONLY when available -- an absent PP&E must not silently become 0,
+    # because 0 would restore exactly the overstatement this fixes, so the fallback is to leave the
+    # ratio as (TA - cash)/TA AND say so, rather than fabricate a zero.
     cash_s = extract_quarterly_series(balance_df, "cash_and_equivalents", n)
     cash_val = float(cash_s.iloc[-1]) if len(cash_s) > 0 else 0.0
-    soft = (ta_last - cash_val) / ta_last if ta_last > 1e-6 else 0.5
+    ppe_s = extract_quarterly_series(balance_df, "ppe_net", n)
+    if len(ppe_s) > 0:
+        ppe_val = float(ppe_s.iloc[-1])
+    else:
+        ppe_val = None
+        logger.debug(
+            "Dechow: ppe_net absent, soft-assets ratio omits PP&E and is overstated "
+            "(asset-heavy companies are biased toward 'flag')"
+        )
+    soft_num = ta_last - cash_val - (ppe_val if ppe_val is not None else 0.0)
+    soft = soft_num / ta_last if ta_last > 1e-6 else 0.5
 
     # Change in cash sales: proxy as change in (revenue - d_receivables)
     rev = extract_quarterly_series(income_df, "revenue", n)
@@ -390,7 +413,11 @@ def _compute_real_activities_manipulation(
 
     # Avoid division by zero
     ta_safe = ta_c.where(ta_c.abs() > 1e-6, 1e-6)
-    inv_ta = ta_safe.reciprocal()
+    # `Series.reciprocal()` does not exist in pandas 2.x (checked on 2.3.3: `AttributeError`),
+    # so this line raised on EVERY call and the caller's `except Exception: logger.debug` hid it.
+    # Net effect: `_compute_real_activities_manipulation` had never produced a value, which is why
+    # `real_manipulation_score` sits in the dead-field baseline as write-only. Fixed 2026-12-17 (R82).
+    inv_ta = 1.0 / ta_safe
     sales_ta = rev_c / ta_safe
     d_sales = rev_c.diff().fillna(0) / ta_safe
     d_sales_lag = d_sales.shift(1).fillna(0)
@@ -401,12 +428,16 @@ def _compute_real_activities_manipulation(
         y = (ocf_c / ta_safe).values.reshape(-1, 1)
         X = np.column_stack([inv_ta.values, sales_ta.values, d_sales.values])
         mask = np.isfinite(X).all(axis=1) & np.isfinite(y.ravel())
-        if mask.sum() >= 4:
+        # df >= 2, not merely "enough rows" (regression 1 has 3 regressors). With n = k+1 the OLS
+        # interpolates exactly and the residual is machine-epsilon on ANY data.
+        if mask.sum() >= 3 + 1 + 2:  # df = n - k - 1 >= 2
             lr = LinearRegression().fit(X[mask], y[mask])
             residuals = y[mask] - lr.predict(X[mask])
-            abnormal_cfo = float(residuals[-1])
-    except Exception:
-        pass
+            # `y` was reshaped to (n, 1), so `residuals` is 2-D and `float(residuals[-1])`
+            # raises TypeError ("only 0-dimensional arrays..."). The index must be [row, col].
+            abnormal_cfo = float(residuals[-1, 0])
+    except Exception as exc:
+        logger.debug("Skipped y (optional): %s", exc)
 
     # Regression 2: Abnormal production costs
     abnormal_prod = None
@@ -417,12 +448,16 @@ def _compute_real_activities_manipulation(
         y = (prod / ta_safe).values.reshape(-1, 1)
         X = np.column_stack([inv_ta.values, sales_ta.values, d_sales.values, d_sales_lag.values])
         mask = np.isfinite(X).all(axis=1) & np.isfinite(y.ravel())
-        if mask.sum() >= 4:
+        # df >= 2, not merely "enough rows" (regression 2 has 4 regressors). With n = k+1 the OLS
+        # interpolates exactly and the residual is machine-epsilon on ANY data.
+        if mask.sum() >= 4 + 1 + 2:  # df = n - k - 1 >= 2
             lr = LinearRegression().fit(X[mask], y[mask])
             residuals = y[mask] - lr.predict(X[mask])
-            abnormal_prod = float(residuals[-1])
-    except Exception:
-        pass
+            # `y` was reshaped to (n, 1), so `residuals` is 2-D and `float(residuals[-1])`
+            # raises TypeError ("only 0-dimensional arrays..."). The index must be [row, col].
+            abnormal_prod = float(residuals[-1, 0])
+    except Exception as exc:
+        logger.debug("Skipped cogs_c (optional): %s", exc)
 
     # Regression 3: Abnormal discretionary expenses
     abnormal_disc = None
@@ -435,12 +470,16 @@ def _compute_real_activities_manipulation(
         y = (disc / ta_safe).values.reshape(-1, 1)
         X = np.column_stack([inv_ta.values, sales_lag_ta.values])
         mask = np.isfinite(X).all(axis=1) & np.isfinite(y.ravel())
-        if mask.sum() >= 4:
+        # df >= 2, not merely "enough rows" (regression 3 has 2 regressors). With n = k+1 the OLS
+        # interpolates exactly and the residual is machine-epsilon on ANY data.
+        if mask.sum() >= 2 + 1 + 2:  # df = n - k - 1 >= 2
             lr = LinearRegression().fit(X[mask], y[mask])
             residuals = y[mask] - lr.predict(X[mask])
-            abnormal_disc = float(residuals[-1])
-    except Exception:
-        pass
+            # `y` was reshaped to (n, 1), so `residuals` is 2-D and `float(residuals[-1])`
+            # raises TypeError ("only 0-dimensional arrays..."). The index must be [row, col].
+            abnormal_disc = float(residuals[-1, 0])
+    except Exception as exc:
+        logger.debug("Skipped disc (optional): %s", exc)
 
     # Classification
     scores = []

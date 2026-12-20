@@ -112,6 +112,29 @@ def get_weight(dotted_path: str, default: Any = None) -> Any:
     return current
 
 
+def get_weight_block(dotted_path: str, defaults: dict[str, Any]) -> dict[str, Any]:
+    """Get a config BLOCK, with per-key defaults merged underneath the configured values.
+
+    ``get_weight(path, defaults)`` only falls back when the whole block is ABSENT: a block that
+    is present but missing one key returns a dict that silently lacks it, and the typed
+    accessors then raise ``KeyError`` on the missing key (measured: with
+    ``survival_thresholds: {current_ratio: 1.5}`` in the config,
+    ``get_survival_thresholds()["drawdown_252d"]`` raised). That is why the accessors below
+    could not be wired into the live consumers -- doing so would have been a behaviour change,
+    which is the precondition this function removes. Ledger R119.
+
+    Configured values still win for every key they define, so this is a strict superset of
+    ``get_weight(path, defaults)`` wherever the block is complete.
+    """
+    configured = get_weight(dotted_path, None)
+    if not isinstance(configured, dict):
+        # `dict(...)` so a caller cannot mutate the shared default through the return value.
+        return dict(defaults)
+    merged = dict(defaults)
+    merged.update(configured)
+    return merged
+
+
 def save_scoring_weights(data: dict[str, Any]) -> None:
     """Save modified scoring weights back to disk.
 
@@ -145,7 +168,7 @@ def get_scoring_weights_json() -> str:
 
 def get_survival_thresholds() -> dict[str, float]:
     """Return survival trigger thresholds."""
-    return get_weight(
+    return get_weight_block(
         "survival_thresholds",
         {
             "current_ratio": 1.0,
@@ -176,7 +199,7 @@ def get_plane_weights(plane: str) -> dict[str, float]:
 
 def get_graph_edge_weights() -> dict[str, float]:
     """Return edge weights for graph risk analysis."""
-    return get_weight(
+    return get_weight_block(
         "graph_edge_weights",
         {
             "parent_companies": 2.8,
@@ -193,7 +216,7 @@ def get_graph_edge_weights() -> dict[str, float]:
 
 def get_ensemble_params() -> dict[str, Any]:
     """Return ensemble aggregation parameters."""
-    return get_weight(
+    return get_weight_block(
         "ensemble",
         {
             "min_rmse_for_weighting": 1e-10,
@@ -227,7 +250,7 @@ def get_monte_carlo_params(regime: str = "normal") -> dict[str, Any]:
 
 def get_conformal_params() -> dict[str, float]:
     """Return conformal prediction PID parameters."""
-    return get_weight(
+    return get_weight_block(
         "conformal",
         {
             "target_coverage": 0.90,
@@ -241,7 +264,7 @@ def get_conformal_params() -> dict[str, float]:
 
 def get_conflict_weights() -> dict[str, float]:
     """Return conflict risk component weights."""
-    return get_weight(
+    return get_weight_block(
         "conflict_weights",
         {
             "event_score": 0.40,
@@ -254,7 +277,7 @@ def get_conflict_weights() -> dict[str, float]:
 
 def get_vanity_weights() -> dict[str, float]:
     """Return vanity component weights."""
-    return get_weight(
+    return get_weight_block(
         "vanity_weights",
         {
             "rnd_mismatch": 0.15,
@@ -268,7 +291,7 @@ def get_vanity_weights() -> dict[str, float]:
 
 def get_frequency_fusion_weights() -> dict[str, dict[str, float]]:
     """Return horizon-to-frequency contribution weights."""
-    return get_weight(
+    return get_weight_block(
         "frequency_fusion",
         {
             "1d": {"D": 1.0},
@@ -280,7 +303,7 @@ def get_frequency_fusion_weights() -> dict[str, dict[str, float]]:
 
 def get_uss_params(regime: str) -> dict[str, Any]:
     """Return USS dimension parameters for a regime."""
-    return get_weight(f"uss_model_switching.{regime}", {})
+    return get_weight_block(f"uss_model_switching.{regime}", {})
 
 
 def get_hedge_fund_weights() -> dict[str, Any]:

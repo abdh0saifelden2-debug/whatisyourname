@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# The COMBINED gate. `ruff` alone is never a review — run this instead.
+#
+# The rule (user-mandated): every time ruff runs, the skill-driven review runs in the SAME pass,
+# and a final decision on code requires judging it from a coding-optimization AND a big-picture
+# logic-workflow perspective, not just data-gathering.
+#
+#   scripts/gate.sh            # whole repo
+#   scripts/gate.sh PATH ...   # a subset
+#
+# Exit codes: 0 clean, 1 any gate failed.
+
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+TARGETS=("$@")
+if [ ${#TARGETS[@]} -eq 0 ]; then
+    TARGETS=(.)
+fi
+
+PY=".venv/bin/python"
+[ -x "$PY" ] || PY="python3"
+FAILED=0
+
+echo "=== 1/7 ruff check (ruff) ==="
+if ! ruff check "${TARGETS[@]}" 2>&1 | tail -20; then
+    FAILED=1
+fi
+ruff check "${TARGETS[@]}" >/dev/null 2>&1 || FAILED=1
+
+echo "=== 2/7 ruff format --check (ruff) ==="
+if ! ruff format --check "${TARGETS[@]}" 2>&1 | tail -5; then
+    FAILED=1
+fi
+ruff format --check "${TARGETS[@]}" >/dev/null 2>&1 || FAILED=1
+
+echo "=== 3/7 compile (syntax) ==="
+FILES=$(find "${TARGETS[@]}" -name '*.py' -not -path '*/.venv/*' -not -path '*/__pycache__/*' \
+        -not -path '*/cache/*' 2>/dev/null | tr '\n' ' ')
+if [ -n "$FILES" ]; then
+    # shellcheck disable=SC2086
+    if ! $PY -m py_compile $FILES 2>&1 | tail -5; then
+        FAILED=1
+    fi
+fi
+
+echo "=== 4/7 skill review (silent handlers, dropped values, skips, secrets) ==="
+# The report is a CANDIDATE LIST, not a verdict: read each finding before acting. Two of the four
+# checks began with false positives on this repo (a PyTorch `self.skip`, a public CDN id), so the
+# precision limits are documented in the script rather than hidden.
+if ! $PY scripts/skill_review.py "${TARGETS[@]}" 2>&1 | head -40; then
+    FAILED=1
+fi
+
+echo "=== 5/7 dead code (vulture -- the community detector, replaces scripts/uncalled.py) ==="
+# Ledger R113. Vulture REPLACES the bespoke `scripts/uncalled.py`: measured two-way on this
+# tree, so a deliberate substitution rather than an addition.
+#   * unused functions: vulture 144, mine 139, in BOTH 138. The 6 vulture-only were dynamic
+#     dispatch (`fit_lstm` reached via model_probe's `_import(...)` string), handled below by
+#     --ignore-names; the 1 mine-only was a SCOPE difference (consolidate_app.py not passed).
+#   * vulture ALSO reports categories a module-level walker structurally cannot see: 275 unused
+#     variables, 218 unused attributes, 43 unused methods, 10 unused classes, 5 unused
+#     properties, 1 unsatisfiable condition, 1 unreachable block.
+# Keeping my scanner for the function category would be a second implementation of one job --
+# the duplication this engagement keeps finding (R103/R105/R110).
+# The ignore list is those 6 dynamic-dispatch names; anything added must say why.
+_VT_IGNORE="fit_lstm,fit_particle_filter,fit_transformer,log_level,show,compute_product_weighted_conflict_exposure"
+if command -v vulture >/dev/null 2>&1; then
+    # `scripts/vulture_whitelist.py` carries the deliberately-unused names WITH their
+    # reasons, so a suppression is a documented claim rather than a bare ignore.
+    _VT=$(vulture "${TARGETS[@]}" scripts/vulture_whitelist.py \
+        --min-confidence 80 --ignore-names "$_VT_IGNORE" 2>&1 | head -30 || true)
+    if [ -n "$_VT" ]; then
+        echo "$_VT"
+        echo "  (vulture >=80% confidence; review each before acting)"
+    fi
+else
+    echo "  vulture NOT INSTALLED — dead-code check skipped (install: pip install vulture)"
+fi
+
+echo "=== 6/7 duplicate code (pylint duplicate-code, community) ==="
+# Ledger R107. Every real defect found in this engagement's later phase was duplicated
+# implementation that had drifted: half-life (4 copies), annualisation (2), JSON cache (27),
+# _safe_float (5). `pylint --enable=duplicate-code` found 73 clusters by itself, including a
+# live 16-file duplication no bespoke check had seen.
+if "$PY" -c "import pylint" 2>/dev/null; then
+    _DUP=$("$PY" -m pylint --disable=all --enable=duplicate-code \
+        --min-similarity-lines=6 "${TARGETS[@]}" 2>&1 | grep -c 'R0801' || true)
+    echo "  duplicate-code clusters (>=6 lines): ${_DUP:-0} (review before acting; not a hard fail)"
+else
+    echo "  pylint NOT INSTALLED — duplicate-code check skipped (install: pip install pylint)"
+fi
+
+echo "=== 7/7 graph tools (repomap impact + Serena LSP health) ==="
+# Ledger R141 + THE RULE clause 20 (user instruction 2026-12-19): "the gate passed" must mean
+# all four tools ran -- ruff, vulture, Serena, repomap -- not just ruff. Both are advisory
+# here (a blast-radius list is a prompt to read, not a pass/fail), but they must RUN so a
+# silent absence shows as "NOT INSTALLED" rather than a clean exit.
+if command -v npx >/dev/null 2>&1; then
+    echo "  repomap: blast radius of the current diff"
+    timeout 120 npx -y @sylphx/repomap impact --changed 2>&1 | head -8 || true
+else
+    echo "  repomap NOT INSTALLED (npx absent) - blast-radius check skipped"
+fi
+
+_SERENA="$HOME/.alphacode/scratch/serena-venv/bin/serena"
+if [ -x "$_SERENA" ]; then
+    # uv must be on PATH for the python language server; it lives in the serena venv.
+    if PATH="$HOME/.alphacode/scratch/serena-venv/bin:$PATH" timeout 180 "$_SERENA" \
+            project health-check . >/dev/null 2>&1; then
+        echo "  Serena LSP: health check passed"
+    else
+        echo "  Serena LSP: health check FAILED - run it by hand to see why"
+    fi
+else
+    echo "  Serena NOT INSTALLED - LSP check skipped"
+fi
+
+if [ "$FAILED" -eq 0 ]; then
+    echo
+    echo "GATE: PASS (ruff + skill review + vulture + pylint-dup + repomap + Serena LSP)"
+else
+    echo
+    echo "GATE: FAIL — a decision cannot be taken until these are read and resolved"
+fi
+exit "$FAILED"

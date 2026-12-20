@@ -74,6 +74,65 @@ def _defined_compute_names() -> set[str]:
     return found
 
 
+def _injected_io() -> dict[str, dict[str, object]]:
+    """Fixed, network-free substitutes for the steps that would otherwise fetch (F28).
+
+    Kept minimal on purpose: this test is about *order and runnability*, not about the
+    correctness of the cross-asset or options maths (those have their own tests). Empty/plain
+    inputs are enough to keep the chain offline and deterministic.
+    """
+    import datetime as _dt
+
+    import numpy as _np
+
+    from operator1.features.options_signals import OptionsInputs
+
+    idx = pd.date_range("2023-01-02", periods=260, freq="B")
+    rng = _np.random.default_rng(11)
+    tickers = [
+        "SPY",
+        "XLK",
+        "XLE",
+        "XLF",
+        "XLV",
+        "XLI",
+        "XLP",
+        "XLY",
+        "XLU",
+        "XLB",
+        "XLRE",
+        "XLC",
+        "^TNX",
+        "^IRX",
+        "GC=F",
+        "DX-Y.NYB",
+    ]
+    etf = pd.DataFrame(
+        {t: 100 * _np.exp(_np.cumsum(rng.normal(0, 0.008, 260))) for t in tickers}, index=idx
+    )
+    return {
+        "compute_cross_asset_signals": {"close_df": etf},
+        "compute_options_signals": {
+            "options_data": OptionsInputs(nearest_expiry="2023-12-15", time_to_expiry=0.05)
+        },
+        "compute_event_calendar_features": {
+            "earnings_date_override": _dt.date(2023, 2, 1),
+            "reference_date": _dt.date(2023, 1, 15),
+        },
+        "compute_six_proxies": {"insider_source": []},
+        "compute_news_sentiment": {
+            "news_df": pd.DataFrame(
+                {
+                    "title": ["results beat"],
+                    "date": ["2023-01-20"],
+                    "source": ["wire"],
+                    "url": ["https://example.invalid/a"],
+                }
+            )
+        },
+    }
+
+
 def _fixture_frame(rows: int = 300) -> pd.DataFrame:
     """A cache-shaped frame wide enough for the sentinel-based steps to run."""
     index = pd.date_range("2023-01-02", periods=rows, freq="B")
@@ -280,7 +339,12 @@ def test_ordered_steps_returns_the_order_and_is_runnable() -> None:
         assert isinstance(step, proc.Processor)
 
     frame = _fixture_frame()
-    out, _results = proc.run_steps(frame, steps)
+    # Supply the five I/O steps' inputs (F28). Without them this test ran the real fetchers:
+    # it reached the network and, once DNS/connect stalled, HUNG instead of failing -- a unit
+    # test whose result depended on the network. Measured: with the pre-change
+    # `processor.py` restored the same test also timed out, so the hang predates the
+    # inheritance change and is a defect in the test, not in the code under test.
+    out, _results = proc.run_steps(frame, steps, provide=_injected_io())
     assert isinstance(out, pd.DataFrame)
     assert len(out.columns) > len(frame.columns), "the chain added no columns"
 

@@ -36,6 +36,7 @@ import pandas as pd
 
 from operator1.constants import CACHE_DIR, DATE_END, DATE_START
 from operator1.freq_constants import get_periods_per_year, get_vol_annualization
+from operator1.json_safe import safe_float
 
 logger = logging.getLogger(__name__)
 
@@ -45,17 +46,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _safe_float(val: Any) -> float | None:
-    """Convert a value to a JSON-safe float (None for NaN/Inf)."""
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return f
-    except (TypeError, ValueError):
-        return None
+# Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies existed
+# and disagreed on precision: this one did NOT round. One rule now.
+_safe_float = safe_float
 
 
 def _safe_str(val: Any) -> str | None:
@@ -1367,8 +1360,10 @@ def build_company_profile(
                 f"should note that similarly named metrics (e.g., EBIT, "
                 f"operating income) may be defined differently across standards."
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "%s step %r failed and was skipped: %s", __name__, "canonical_translator", exc
+        )
 
     # ------------------------------------------------------------------
     # Estimation transparency: mark which fields are estimated vs observed

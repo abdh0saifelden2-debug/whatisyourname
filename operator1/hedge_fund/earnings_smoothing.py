@@ -90,6 +90,8 @@ def compute_earnings_smoothing(
     cashflow_df: pd.DataFrame,
     cache: pd.DataFrame | None = None,
     fh_result: object | None = None,
+    *,
+    balance_df: pd.DataFrame | None = None,
 ) -> SmoothingResult:
     """Compute earnings smoothing index from raw quarterly filings.
 
@@ -250,7 +252,15 @@ def compute_earnings_smoothing(
 
                 if len(rev_series) >= 2 and len(ni_series) >= 2:
                     rev_arr = rev_series.values
-                    rec_s = extract_quarterly_series(income_df, "receivables", n_periods)
+                    # Receivables are a BALANCE-SHEET item. This used to read `income_df`, where the
+                    # column does not exist (measured: len 0 from income_df vs len 8 from
+                    # balance_df on the real AAPL fixtures), so `_dsri` was always None and the
+                    # guard below (`if _dsri is not None and _sgi is not None`) was never true --
+                    # meaning the M5 score had NEVER been computed. Fixed 2026-12-17 (R83).
+                    rec_src = balance_df if balance_df is not None else income_df
+                    rec_s = extract_quarterly_series(rec_src, "receivables", n_periods)
+                    if len(rec_s) == 0 and balance_df is not None:
+                        rec_s = extract_quarterly_series(income_df, "receivables", n_periods)
                     # DSRI: (Receivables_t / Revenue_t) / (Receivables_t-1 / Revenue_t-1)
                     if len(rec_s) >= 2 and len(rev_arr) >= 2:
                         r0 = safe_divide(float(rec_s.iloc[-1]), float(rev_arr[-1]))
@@ -292,10 +302,18 @@ def compute_earnings_smoothing(
                     prob_m5 = 1.0 / (1.0 + math.exp(-m5))
                     result.beneish_m5_probability = round(prob_m5, 4)
 
-                    # Agreement: both M5 and M8 flag (or both clear)
+                    # Agreement: do the two models agree on the SAME decision?
+                    #
+                    # FIXED 2026-12-17 (R83). The M5 leg used M8's raw cut-off (-2.22) on the M5 raw
+                    # score. The two scales are not comparable: M5 has -6.065 as its intercept and
+                    # is published as a probability via 1/(1+exp(-M5)), so judging it at -2.22 places
+                    # the bar at p ~= 0.098 -- i.e. almost every company counts as a manipulator, and
+                    # "agreement" therefore measured how often M8 happened to clear a ~10% bar.
+                    # M8 keeps its own -2.22 (that IS its calibration); M5 is judged on its
+                    # probability at the conventional 0.5.
                     if m8 is not None:
                         m8_flag = m8 > -2.22
-                        m5_flag = m5 > -2.22
+                        m5_flag = prob_m5 > 0.5
                         result.beneish_m5_m8_agreement = m8_flag == m5_flag
 
                     if result.beneish_m5_probability > 0.5:

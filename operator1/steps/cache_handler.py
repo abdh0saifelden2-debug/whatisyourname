@@ -125,13 +125,32 @@ def resolve_public_date(
             continue
         nulls = int((~usable).sum())
         if nulls:
-            logger.debug(
-                "%s: %d row(s) dropped for an unparseable %s in %s",
-                stmt_name,
-                nulls,
-                col,
-                entity_id,
-            )
+            # Proportional, and never silent for a material loss. These are FILING rows: each
+            # one is a period in the time series, so dropping them distorts trend, momentum and
+            # growth calculations -- and at DEBUG a caller at INFO saw a shorter series with no
+            # explanation. The all-null branch immediately above already warns, so a blanket
+            # DEBUG here was also inconsistent with its own neighbourhood.
+            _pct = 100.0 * nulls / max(len(stmt_df), 1)
+            if _pct >= 5.0:
+                logger.warning(
+                    "%s: %d of %d row(s) (%.0f%%) DROPPED for an unparseable %s in %s -- "
+                    "these periods are missing from the series",
+                    stmt_name,
+                    nulls,
+                    len(stmt_df),
+                    _pct,
+                    col,
+                    entity_id,
+                )
+            else:
+                logger.debug(
+                    "%s: %d of %d row(s) dropped for an unparseable %s in %s",
+                    stmt_name,
+                    nulls,
+                    len(stmt_df),
+                    col,
+                    entity_id,
+                )
         if col == "report_date":
             logger.warning(
                 "Aligning %s for %s on report_date (period end) because no "
@@ -929,6 +948,8 @@ def enrich_cache_with_indicators(
                 lambda s: _sector_membership(s) if isinstance(s, str) else 0.1,
             )
         except ImportError:
+            # INTENTIONAL: fuzzy_protection is optional; without it the sector strategicness column is
+            # simply not added.
             pass
 
     # Refresh missing-data flags for newly added columns
@@ -3318,6 +3339,8 @@ def build_daily(
                     cache["shares_outstanding"] = shares_val
                     logger.info("Injected shares_outstanding from profile: %.0f", shares_val)
             except (TypeError, ValueError):
+                # INTENTIONAL: profile shares_outstanding is an optional injection; a non-numeric
+                # value leaves it unset and market_cap is derived from available data below.
                 pass
 
     # --- market_cap = close * shares_outstanding, only when absent ---
@@ -3455,7 +3478,11 @@ class CacheHandler:
                 raise ValueError("CacheHandler has no data; call build() or pass daily=")
             return self._raw
         self._materialise()
-        assert self._infer is not None
+        # A real check, not an assert: `python -O` strips asserts, and this guards the
+        # return value of a public accessor. _materialise() always assigns _infer, so this
+        # should never fire -- but if it ever does, returning None silently would be worse.
+        if self._infer is None:  # pragma: no cover - defensive
+            raise RuntimeError("CacheHandler._materialise() did not produce an infer layer")
         return self._infer if data_key == "infer" else self._learn  # type: ignore[return-value]
 
     @property

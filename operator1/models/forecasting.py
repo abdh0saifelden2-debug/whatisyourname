@@ -55,8 +55,30 @@ HORIZONS: dict[str, int] = {
     "1d": 1,
     "5d": 5,
     "21d": 21,
-    "252d": 252,  # NOTE: at non-daily freq, overridden by freq_constants.get_horizons()
+    "252d": 252,
 }
+# ^ NOT overridden at other frequencies, and this comment used to CLAIM it was
+# ("NOTE: at non-daily freq, overridden by freq_constants.get_horizons()").
+# `freq_constants.get_horizons()` has ZERO callers anywhere in the tree (ledger R118),
+# so the claim was false: at frequency "A" this table still yields 252 PERIODS, i.e.
+# 252 annual steps = ~5 years, under the label "252d".
+#
+# The consequence is measured, not assumed: `multi_frequency_runner` publishes
+# `forecast_summary["close_252d"]` for EVERY frequency, so a daily 1-year forecast
+# (252 days) and an annual 5-year forecast (252 annual periods) land in the SAME
+# bucket, and `frequency_fusion._HORIZON_OWNER["252d"] == "A"` then declares the
+# annual value the owner of the "1 year" horizon. Verified: feeding
+# {"D": {"close_252d": 37.33}, "A": {"close_252d": 78.70}} to
+# `_m10_horizon_ownership` returns one prediction, value 78.70, owner "A",
+# contributors ["A", "D"] -- the daily 1-year forecast is discarded, not blended.
+#
+# Making this table frequency-aware (via `freq_constants.get_horizons()`) is a NO-OP
+# at "D" -- verified identical, keys and order -- so the default path is unaffected;
+# it changes the label vocabulary ONLY at non-daily frequencies (to 1p/short/medium/
+# long, which is what `HORIZON_PERIODS` defines). That change was NOT made here
+# because 47 sites hardcode the daily label vocabulary ("1d"/"5d"/"21d"/"252d") and
+# several read the key literally (`ohlc_predictor.py:203`, `stage6_ensemble.py:54`).
+# It is recorded as the next executable step rather than applied blind.
 
 # Reserved "variable" name for models that produce a series which is NOT a cache
 # column -- HAR-RV's volatility forecast is the current case.
@@ -1245,7 +1267,7 @@ def fit_var(
         metrics.error = f"Insufficient observations for VAR ({len(clean)} < {_MIN_OBS_VAR})"
         logger.warning(metrics.error)
         # Try AR(1) fallback, carrying the reason so the returned record says why.
-        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics, reason=metrics.error)
+        return _fit_ar1_fallback(clean, target_col, n_forecast, reason=metrics.error)
 
     if target_col not in clean.columns:
         metrics.error = f"Target column '{target_col}' not in data"
@@ -1312,14 +1334,13 @@ def fit_var(
         msg = f"VAR fitting failed: {exc}"
         logger.warning(msg + " -- falling back to AR(1)")
         metrics.error = msg
-        return _fit_ar1_fallback(clean, target_col, n_forecast, metrics, reason=msg)
+        return _fit_ar1_fallback(clean, target_col, n_forecast, reason=msg)
 
 
 def _fit_ar1_fallback(
     data: pd.DataFrame,
     target_col: str,
     n_forecast: int,
-    parent_metrics: ModelMetrics,
     reason: str | None = None,
 ) -> tuple[np.ndarray | None, ModelMetrics]:
     """Univariate AR(1) fallback for VAR.
@@ -1894,8 +1915,19 @@ def fit_particle_filter(
                 particles = particles[indices]
                 weights = np.ones(n_particles) / n_particles
 
-        # Forecast: propagate particles forward
+        # Forecast: propagate particles forward.
+        #
+        # FIXED 2026-12-17 (ledger R96). This loop used to collapse the swarm to a
+        # single weighted mean (`forecasts[step] = np.average(...)`) and discard the
+        # spread, even though the docstring above says the model "Uses a swarm of
+        # particles to represent the state distribution" and `ForecastResult` already
+        # carries a `quantile_forecasts` slot ({0.05,0.25,0.50,0.75,0.95}) for exactly
+        # this. `particle_filter.predict_next_step` implements the band properly but is
+        # called by nothing, so the ONE model whose output is a distribution was
+        # publishing a point estimate. The swarm is now retained per step and reduced
+        # to weighted percentiles.
         forecasts = np.zeros(n_forecast)
+        _band_frames: list[np.ndarray] = []
         current_particles = particles.copy()
         last_drift = clean[-1] - clean[-2] if len(clean) >= 2 else 0.0
 
@@ -1910,6 +1942,7 @@ def fit_particle_filter(
                 )
             )
             forecasts[step] = np.average(current_particles, weights=weights)
+            _band_frames.append(current_particles.copy())
 
         # ------------------------------------------------------------------
         # Validation: a ROLLING-ORIGIN PARTICLE-FILTER backtest.
@@ -1986,6 +2019,41 @@ def fit_particle_filter(
         _horizon_map = {
             label: float(_path[min(h - 1, len(_path) - 1)]) for label, h in HORIZONS.items()
         }
+
+        # Publish the swarm's spread as quantile forecasts (ledger R96). The particle
+        # filter is the one model whose output IS a distribution, `ForecastResult` already
+        # has a `quantile_forecasts` slot, and until now both were disconnected: the loop
+        # above collapsed the swarm to a weighted mean and the percentile information was
+        # discarded. The band is taken over the FINAL step's particles -- the same swarm
+        # the point forecast is averaged from -- so the point always lies inside it.
+        _quantiles: dict[float, float] | None = None
+        if _band_frames:
+            _last = np.asarray(_band_frames[-1], dtype=float).ravel()
+            if _last.size and np.isfinite(_last).any():
+                _last = _last[np.isfinite(_last)]
+                _qs = {
+                    q: float(np.percentile(_last, q * 100.0))
+                    for q in (0.05, 0.25, 0.50, 0.75, 0.95)
+                }
+                # A band that excludes its own point estimate would be the R39 defect in
+                # a new place, so it is checked rather than assumed.
+                _pt = float(_path[min(HORIZONS.get("1d", 1) - 1, len(_path) - 1)])
+                if _qs[0.05] <= _pt <= _qs[0.95]:
+                    _quantiles = _qs
+                else:
+                    logger.debug(
+                        "Particle filter: quantile band [%.4f, %.4f] excludes its point %.4f; "
+                        "band dropped rather than published inverted",
+                        _qs[0.05],
+                        _qs[0.95],
+                        _pt,
+                    )
+
+        # Attach to ModelMetrics, which is where the field actually lives (it is the
+        # per-model record the aggregator reads at prediction_aggregator.py:3635).
+        # My first attempt put it on ForecastResult and raised TypeError -- verified.
+        metrics.quantile_forecasts = _quantiles
+
         return ForecastResult(
             forecasts={variable: _horizon_map},
             metrics=[metrics],
@@ -2350,6 +2418,9 @@ def _try_load_tree_model(
             verbosity=0,
         )
     except ImportError:
+        # INTENTIONAL: an OPTIONAL model library (xgboost / torch) is absent. Its
+        # absence is a supported state -- the caller falls back to another model --
+        # so there is no error to report.
         pass
 
     try:
@@ -2362,6 +2433,9 @@ def _try_load_tree_model(
             random_state=random_state,
         )
     except ImportError:
+        # INTENTIONAL: an OPTIONAL model library (xgboost / torch) is absent. Its
+        # absence is a supported state -- the caller falls back to another model --
+        # so there is no error to report.
         pass
 
     try:
@@ -2374,6 +2448,9 @@ def _try_load_tree_model(
             random_state=random_state,
         )
     except ImportError:
+        # INTENTIONAL: an OPTIONAL model library (xgboost / torch) is absent. Its
+        # absence is a supported state -- the caller falls back to another model --
+        # so there is no error to report.
         pass
 
     metrics.error = "No tree ensemble library available (xgboost/sklearn)"
@@ -2776,8 +2853,13 @@ def _fit_fast_ensemble(
         fcast_ets, _met_ets = fit_ets(valid, n_forecast=n_forecast)
         if fcast_ets is not None and len(fcast_ets) > 0:
             forecasts.append(fcast_ets[:n_forecast])
-    except Exception:
-        pass
+    except Exception as exc:
+        # NOT a silent drop. The docstring promises a 4-model ensemble; if ETS fails this
+        # becomes a 3-model ensemble and still reports success, so the only way a caller can
+        # tell is if the failure is recorded. This is the F04 mechanism -- a swallowed
+        # exception disabled HAR-RV on every run and nothing said so.
+        logger.warning("Fast ensemble: ETS model failed for this variable: %s", exc)
+        met.error = f"ETS model failed: {exc}"
 
     # Model 2: Naive (last value carry-forward)
     forecasts.append(np.full(n_forecast, valid[-1]))
@@ -3490,7 +3572,8 @@ def run_forecasting(
         List of variable names to forecast.  If ``None``, all tier
         variables from the survival hierarchy are used.
     model_feature_sets:
-        Per-model-type feature sets from :class:`FeatureClassifier`.
+        Per-model-type feature sets from
+        :class:`operator1.features.feature_classifier.FeatureClassifier`.
         Keys: ``"lstm"``, ``"tree"``, ``"var"``, ``"kalman"``, ``"all"``.
         When provided, each model type receives only features matching
         its temporal resolution (tick-level for LSTM/VAR, tick+normalized
@@ -3723,12 +3806,20 @@ def run_forecasting(
         all_cols = [c for c in all_cols if c in cache.columns]
         return cache[all_cols].copy()
 
+    # Longest horizon the cascade must produce. Bound UNCONDITIONALLY: it is used by the ETS
+    # path further down (see `fit_ets(n_forecast=max_horizon)`), which runs for every variable
+    # regardless of whether the GARCH block below ran. Assigning it only inside `if has_returns`
+    # made it a latent `UnboundLocalError`: measured with a frame lacking `return_1d`,
+    # `run_forecasting` raised "cannot access local variable 'max_horizon'" at that ETS call --
+    # a crash, not a degradation, on any input where returns had not been computed yet.
+    # (`HORIZONS` is imported at module scope, so this is a constant expression.)
+    max_horizon = max(HORIZONS.values())
+
     # ------------------------------------------------------------------
     # GARCH on volatility (special case -- uses return_1d from cache)
     # ------------------------------------------------------------------
     if has_returns:
         returns = _extract_series("return_1d")
-        max_horizon = max(HORIZONS.values())
         garch_fcast, garch_met = fit_garch(
             returns,
             n_forecast=max_horizon,
@@ -3889,7 +3980,10 @@ def run_forecasting(
                             _f1 = _har_conditional_var(_har_scaled.iloc[:_t], 1)
                             _preds.append(float(np.sqrt(max(_f1[0], 0.0) / _HAR_SCALE)))
                             _actuals.append(float(np.sqrt(max(float(_rv.iloc[_t]), 0.0))))
-                        except Exception:
+                        except Exception as exc:
+                            logger.debug(
+                                "HAR conditional-variance step failed (degrading): %s", exc
+                            )
                             continue
                     if len(_preds) >= 20:
                         _p = np.asarray(_preds)
@@ -4079,8 +4173,12 @@ def run_forecasting(
             _fdd = _extract_features(var_name, model_type="tree")
             if not _fdd.empty and len(_fdd.dropna()) >= _MIN_OBS_TREE:
                 _feat_df_dist = _fdd.copy()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(
+                "Feature extraction failed for %s (distributional model skipped): %s",
+                var_name,
+                exc,
+            )
         _multivariate_df = None
         if len(available_vars) >= 2:
             with contextlib.suppress(Exception):
@@ -4246,8 +4344,8 @@ def run_forecasting(
                                                 _regime_dampen *= max(0.3, _h_v / 0.45)
                                     _rshift *= _regime_dampen
                                     _horizon_forecasts[_rl] *= 1 + _rshift
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _last_probs (optional): %s", exc)
 
             # P1 fix: Momentum overlay for close predictions.
             # The Kalman/baseline models anchor near the last price, missing
@@ -4299,8 +4397,8 @@ def run_forecasting(
                             _horizon_forecasts[_ml] = (1.0 - _mom_weight) * _horizon_forecasts[
                                 _ml
                             ] + _mom_weight * _mom_pred
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _ret (optional): %s", exc)
 
             # Step 2: Residual feature adjustment -- augment univariate model
             # forecasts with feature-based residual regression (Prophet/Greykite
@@ -4328,8 +4426,9 @@ def run_forecasting(
                             fitted_values=_fitted_vals,
                         )
                         _horizon_forecasts[_rfa_label] = _rfa_adj
-                except Exception:
-                    pass  # graceful fallback: use unadjusted forecasts
+                except Exception as exc:
+                    logger.debug("RFA adjustment unavailable (degrading): %s", exc)
+                    # graceful fallback: use unadjusted forecasts
 
             # For long horizons (21d, 252d): try tree ensemble as alternative
             # if the cascade winner was an autoregressive model (Kalman, GARCH, VAR, LSTM).
@@ -4752,8 +4851,12 @@ class KalmanWrapper(BaseModelWrapper):
                     res = model.fit(disp=False, maxiter=200)
                 self._state = float(res.filtered_state[0, -1])
                 self._P = float(res.filtered_state_cov[0, 0, -1])
-            except Exception:
-                pass  # fall back to simple values
+            except Exception as exc:
+                # The statsmodels fit failed, so `_state`/`_P` keep whatever they had. That IS a
+                # supported degradation (the local-level update below still runs), but a Kalman
+                # filter silently reporting a stale state estimate as a fitted one is the
+                # wrong-but-plausible class: log it so the estimate is attributable.
+                logger.debug("Kalman statsmodels fit failed; keeping the previous state: %s", exc)
 
     def predict(self, state_t: np.ndarray) -> np.ndarray:
         # Local-level model: prediction = current state estimate
@@ -4848,8 +4951,8 @@ class GARCHWrapper(BaseModelWrapper):
                 self._alpha = float(res.params.get("alpha[1]", self._alpha))
                 self._beta = float(res.params.get("beta[1]", self._beta))
                 self._sigma2 = float(res.conditional_volatility.iloc[-1] ** 2) / 10000.0
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("%s step %r failed and was skipped: %s", __name__, "arch", exc)
 
     def _fit_regime_switching(
         self,
@@ -4955,8 +5058,8 @@ class GARCHWrapper(BaseModelWrapper):
                     self._current_regime,
                     {r: f"{p['sigma2']:.6f}" for r, p in self._regime_params.items()},
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "arch", exc)
 
     def predict(self, state_t: np.ndarray) -> np.ndarray:
         if self._regime_switching and self._current_regime in self._transition_probs:
@@ -5022,9 +5125,8 @@ class VARWrapper(BaseModelWrapper):
         self._steps_since_refit = 0
         self._buffer = data.dropna().copy()
         self._fitted = False
-        self._result: Any = None
+        self._last_batch_forecast: np.ndarray = np.zeros(0)
         self._cols = list(data.columns)
-        self._last_pred = np.zeros(len(self._cols))
         self._refit()
 
     def _refit(self) -> None:
@@ -5077,6 +5179,132 @@ class VARWrapper(BaseModelWrapper):
             new_row = pd.DataFrame([actual_t_plus_1[: len(self._cols)]], columns=self._cols)
             self._buffer = pd.concat([self._buffer, new_row], ignore_index=True)
             # Keep buffer bounded
+            if len(self._buffer) > 600:
+                self._buffer = self._buffer.iloc[-500:]
+            self._steps_since_refit += 1
+            if self._steps_since_refit >= self._refit_interval:
+                self._refit()
+            self.failed_update = False
+        except Exception as exc:
+            self.failed_update = True
+            self._update_error = str(exc)
+
+
+#: Steps requested from the batch DFM at each refit; the wrapper consumes step 0.
+_DFM_REFIT_HORIZON: int = 5
+
+
+class DFMWrapper(BaseModelWrapper):
+    """Rolling-window Dynamic Factor Model with periodic refit (ledger R98).
+
+    WHY THIS CLASS EXISTS
+    ---------------------
+    `fit_dynamic_factor` (this module, ~132 LOC) is a working multi-variable DFM -- measured on a
+    synthetic 3-variable frame it returns `fitted=True`, RMSE 15.77 and real forecasts. It was
+    called by nothing, and it cannot be dropped into the forward pass as-is: the forward pass
+    consumes `BaseModelWrapper` objects that answer `predict(state_t)` one step at a time, while
+    `fit_dynamic_factor` performs a BATCH fit over a whole frame and returns a whole horizon.
+    Its constructor signature is however identical in shape to `VARWrapper.__init__`, so this
+    wrapper mirrors that class's proven discipline: hold a bounded buffer, refit periodically,
+    and answer one step at a time.
+
+    DFM vs the VAR it sits beside: VAR models the observed variables' own lags; the DFM posits
+    a small number of LATENT factors driving all observed series, which is what lets it borrow
+    strength across variables when an individual series is noisy. That is the capability the
+    two-variable model cannot provide, and the reason this is not a duplicate of `VARWrapper`.
+    """
+
+    name = "dfm"
+
+    def __init__(
+        self,
+        data: pd.DataFrame,
+        target_col: str,
+        *,
+        n_factors: int = 2,
+        refit_interval: int = 50,
+    ) -> None:
+        self._target_col = target_col
+        self._n_factors = max(1, int(n_factors))
+        self._refit_interval = refit_interval
+        self._steps_since_refit = 0
+        self._buffer = data.dropna().copy()
+        self._fitted = False
+        self._last_batch_forecast: np.ndarray = np.zeros(0)
+        self._cols = list(data.columns)
+        self._refit()
+
+    def _refit(self) -> None:
+        """Refit through `fit_dynamic_factor` rather than duplicating its fitting.
+
+        The first version of this class called `DynamicFactor` directly, which made it a
+        SECOND implementation of the same model sitting beside the one that already existed
+        -- the duplication this review keeps flagging. It now delegates to
+        `fit_dynamic_factor`, so there is one DFM code path. The batch function needs a
+        short horizon to return a fit, so it is asked for `_DFM_REFIT_HORIZON` steps and the
+        wrapper keeps only the first.
+        """
+        self._result = None
+        self._fitted = False
+        if len(self._buffer) < _MIN_OBS_VAR or self._target_col not in self._buffer.columns:
+            return
+        try:
+            _fc, _metrics = fit_dynamic_factor(
+                self._buffer,
+                self._target_col,
+                n_forecast=_DFM_REFIT_HORIZON,
+                n_factors=self._n_factors,
+            )
+            if _fc is None or len(_fc) == 0:
+                logger.debug(
+                    "DFM wrapper refit produced no forecast for %s: %s",
+                    self._target_col,
+                    _metrics.error,
+                )
+                return
+            self._last_batch_forecast = np.asarray(_fc, dtype=float)
+            self._fitted = True
+            self._steps_since_refit = 0
+        except Exception as exc:
+            logger.debug("DFM wrapper refit failed for %s: %s", self._target_col, exc)
+
+    def predict(self, state_t: np.ndarray) -> np.ndarray:
+        # `_result` was the statsmodels fit before this class delegated to
+        # `fit_dynamic_factor`; the batch forecast array is now the source of truth.
+        # Keeping the old `self._result is None` test made this ALWAYS take the fallback,
+        # so the wrapper reported the last close and looked like a flat-but-working model --
+        # caught by comparing its prediction to the batch forecast it was given.
+        if not self._fitted or len(self._last_batch_forecast) == 0:
+            # Fall back to the last observation, exactly as VARWrapper does.
+            return (
+                np.array([float(self._buffer[self._target_col].iloc[-1])])
+                if self._target_col in self._buffer.columns and len(self._buffer)
+                else np.zeros(1)
+            )
+        try:
+            # The batch refit produced `_DFM_REFIT_HORIZON` steps; step 0 is the one-step
+            # forecast the forward pass asks for.
+            value = float(self._last_batch_forecast[0])
+            if not np.isfinite(value):
+                raise ValueError(f"non-finite DFM forecast: {value}")
+            return np.array([value])
+        except Exception as exc:
+            logger.debug("DFM wrapper predict failed for %s: %s", self._target_col, exc)
+            return (
+                np.array([float(self._buffer[self._target_col].iloc[-1])])
+                if self._target_col in self._buffer.columns and len(self._buffer)
+                else np.zeros(1)
+            )
+
+    def update(
+        self,
+        state_t: np.ndarray,
+        actual_t_plus_1: np.ndarray,
+        hierarchy_weights: dict[str, float],
+    ) -> None:
+        try:
+            new_row = pd.DataFrame([actual_t_plus_1[: len(self._cols)]], columns=self._cols)
+            self._buffer = pd.concat([self._buffer, new_row], ignore_index=True)
             if len(self._buffer) > 600:
                 self._buffer = self._buffer.iloc[-500:]
             self._steps_since_refit += 1
@@ -5207,9 +5435,12 @@ class LSTMWrapper(BaseModelWrapper):
 
             self._fitted = True
         except ImportError:
+            # INTENTIONAL: an OPTIONAL model library (xgboost / torch) is absent. Its
+            # absence is a supported state -- the caller falls back to another model --
+            # so there is no error to report.
             pass
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "torch", exc)
 
     def _prepare_input(self) -> Any:
         """Prepare the input tensor from recent history."""
@@ -5485,8 +5716,9 @@ class TFTWrapper(BaseModelWrapper):
         Full daily cache with all features.
     target_col:
         Name of the target variable to predict.
-    static_features:
-        Dict of static metadata (e.g. sector, country).
+    (No ``static_features``: the class is a simplified self-attention model with no static-
+    covariate path, and no caller ever passed the argument -- ledger R114. The TFT paper's
+    static-covariate encoder is not implemented here; that is a model change with its own plan.)
     lookback:
         Number of historical days to use as encoder input.
     """
@@ -5498,7 +5730,6 @@ class TFTWrapper(BaseModelWrapper):
         cache: pd.DataFrame,
         target_col: str,
         *,
-        static_features: dict[str, str] | None = None,
         lookback: int = 60,
         hidden_size: int = 16,
         n_heads: int = 2,
@@ -5720,6 +5951,16 @@ def compute_regime_sample_weights(
 
     ``w(tau) proportional to exp(-delta_t / half_life) * similarity(regime(tau), regime(t))``
 
+    R133 note -- not the path that runs. The live burn-out weighting is an inline block
+    anchored at ``_BURNOUT_HALF_LIFE_DAYS`` in ``run_forecasting`` (search for it; a line
+    number here would rot), and this helper has **test callers only**. The two are
+    NOT copies: the decay is the same (``exp(-ln2 * d / H)``) but the similarity differs --
+    here it is a discrete label match (``regime_labels.iloc[i] == current_regime``), there
+    it is a Gaussian kernel on the HMM probability vectors. So this is the label-based
+    variant, which is why it takes ``regime_labels: pd.Series`` rather than probabilities.
+    Kept as a designed alternative rather than deleted; a caller reaching for it should
+    know it is not what produces the production weights.
+
     Parameters
     ----------
     regime_labels:
@@ -5748,7 +5989,12 @@ def compute_regime_sample_weights(
     deltas = np.arange(n, dtype=np.float64)[::-1]  # [current_day_idx, ..., 0]
     # Reverse so deltas[i] = current_day_idx - i (time since day i)
     deltas = np.arange(current_day_idx, -1, -1, dtype=np.float64)
-    decay = np.exp(-deltas / max(half_life_days, 1))
+    # A HALF-LIFE means the weight halves every `half_life_days`, i.e. decay rate
+    # ln(2)/H. The original `exp(-d/H)` is a TIME CONSTANT whose true half-life is
+    # 0.693*H, so this disagreed with `regime_mixer.compute_regime_training_weights`
+    # (which used ln(2)) on identical inputs -- measured max abs difference 1.7e-3 and a
+    # 1.6x ratio at the oldest day. Fixed 2026-12-17 (ledger R103).
+    decay = np.exp(-np.log(2.0) * deltas / max(half_life_days, 1))
 
     # Regime similarity
     similarity = np.ones(n, dtype=np.float64)
@@ -5814,14 +6060,18 @@ def _init_model_wrappers(
     cache: pd.DataFrame,
     variable: str,
     tier: str,
-    tier_map: dict[str, list[str]],
-    available_vars: list[str],
-    random_state: int = 42,
 ) -> list[BaseModelWrapper]:
     """Initialise model wrappers for a single variable.
 
     Returns a list of successfully initialised wrappers (may be empty
     except for baseline which always succeeds).
+
+    Takes only what it uses. It previously accepted ``tier_map``,
+    ``available_vars`` and ``random_state`` and read none of them -- three
+    parameters that advertised capability the function does not have.
+    ``random_state`` was the worst of the three: it looks like a seed, so a caller
+    reasonably assumes the wrappers below it are reproducible, and no seeding
+    happens here at all.
     """
     series = cache[variable].values
     wrappers: list[BaseModelWrapper] = []
@@ -5857,6 +6107,20 @@ def _init_model_wrappers(
             wrappers.append(w)
     except Exception as exc:
         logger.debug("TFT init failed for %s: %s", variable, exc)
+
+    # Dynamic Factor Model (multi-variable latent factors).
+    #
+    # Wired 2026-12-17 (ledger R98). `fit_dynamic_factor` existed and worked but could not be
+    # used by the forward pass, which consumes one-step `BaseModelWrapper` objects; `DFMWrapper`
+    # is the adapter that makes it usable. It is appended only when the frame carries at least
+    # two series -- a single-column DFM is unidentified and would fit nothing.
+    if cache is not None and cache.shape[1] >= 2:
+        try:
+            _w = DFMWrapper(cache, variable, n_factors=2)
+            if _w._fitted:
+                wrappers.append(_w)
+        except Exception as exc:
+            logger.debug("DFM wrapper init failed for %s: %s", variable, exc)
 
     # Baseline (always succeeds)
     wrappers.append(BaselineWrapper(series))
@@ -6030,15 +6294,7 @@ def run_forward_pass(
         logger.info("PID bank initialised for %d variables", len(all_vars))
     for var_name in all_vars:
         tier_key = f"tier{var_to_tier[var_name]}"
-        tier_map = tier_variables
-        wrappers = _init_model_wrappers(
-            warmup_cache,
-            var_name,
-            tier_key,
-            tier_map,
-            all_vars,
-            random_state,
-        )
+        wrappers = _init_model_wrappers(warmup_cache, var_name, tier_key)
         model_bank[var_name] = wrappers
 
     n_days = len(cache)
@@ -6075,17 +6331,13 @@ def run_forward_pass(
                     tier_key = f"tier{var_to_tier[var_name_reset]}"
                     try:
                         new_wrappers = _init_model_wrappers(
-                            post_break_cache,
-                            var_name_reset,
-                            tier_key,
-                            tier_variables,
-                            all_vars,
-                            random_state,
+                            post_break_cache, var_name_reset, tier_key
                         )
                         if new_wrappers:
                             model_bank[var_name_reset] = new_wrappers
-                    except Exception:
-                        pass  # keep existing wrappers on failure
+                    except Exception as exc:
+                        logger.debug("topology re-fit failed (degrading): %s", exc)
+                        # keep existing wrappers on failure
                 _n_break_resets += 1
                 logger.info(
                     "Structural break at day %d: re-initialised %d model banks "
@@ -6116,8 +6368,14 @@ def run_forward_pass(
                         pval = float(pred[0])
                         predictions.append(pval)
                         per_model_preds[wrapper.name] = pval
-                except Exception:
-                    pass
+                except Exception as exc:
+                    # A model silently leaving the ensemble is the F04 mechanism: the run
+                    # reports success while the average was computed over fewer models than
+                    # the caller believes. Logged at DEBUG because it is per-step and would
+                    # otherwise flood, but it is no longer invisible.
+                    logger.debug(
+                        "Forward pass: model %r failed for %s: %s", wrapper.name, var_name, exc
+                    )
 
             if not predictions:
                 continue
@@ -6191,8 +6449,9 @@ def run_forward_pass(
                     if hasattr(_was_covered, "lower") and hasattr(_was_covered, "upper"):
                         _covered = _was_covered.lower <= float(actual_t1[0]) <= _was_covered.upper
                         _conformal_calibrator.update_adaptive(var_name, _covered)
-                except Exception:
-                    pass  # calibrator needs enough data before it can produce intervals
+                except Exception as exc:
+                    logger.debug("conformal calibrator not ready (degrading): %s", exc)
+                    # calibrator needs enough data before it can produce intervals
 
             # Log prediction (includes per-model predictions for burn-out calibration)
             result.predictions_log.append(
@@ -6247,8 +6506,9 @@ def run_forward_pass(
                                 "empirical_return_p95": _dtw_r.empirical_return_p95,
                             }
                         )
-            except Exception:
-                pass  # DTW is best-effort
+            except Exception as exc:
+                logger.debug("DTW analogs unavailable (degrading): %s", exc)
+                # DTW is best-effort
 
         if (t - warmup_days) % log_interval == 0:
             logger.info(
@@ -6357,8 +6617,8 @@ def run_forward_pass(
         try:
             result.conformal_diagnostics = _conformal_calibrator.get_diagnostics()
             logger.info("Conformal calibrator: %s", result.conformal_diagnostics)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Conformal diagnostics unavailable (optional): %s", exc)
 
     logger.info(
         "Forward pass complete: %d prediction steps, avg tier errors: %s",
@@ -6703,9 +6963,23 @@ def run_burnout(
                 _regime_matrix = burnout_cache[_regime_cols].fillna(0).values
                 _current_regime = _regime_matrix[-1]  # current day's regime probabilities
                 _n = len(burnout_cache)
-                # Exponential recency decay (half-life = 63 trading days)
+                # Exponential recency decay with a HALF-LIFE of 63 trading days.
+                #
+                # FIXED 2026-12-17 (ledger R103). The comment said "half-life = 63" while the code
+                # computed `exp(-d / 63.0)`. Those are different functions: a half-life H requires
+                # the decay rate ln(2)/H, because "half-life" means the weight HALVES every H days.
+                # `exp(-d/63)` is a TIME CONSTANT of 63 days, whose true half-life is
+                # `63 * ln(2) = 43.7` days, and it leaves 0.368 rather than 0.5 after 63 days.
+                # Measured: the oldest day's weight was 0.206 under the old code vs 0.335 under the
+                # correct one -- a 1.6x difference in how much history the burn-out model trusts.
+                #
+                # This is the R81 class (a name/comment promising one quantity while the code
+                # computes another) in its third occurrence in this module tree; the other two are
+                # `compute_regime_sample_weights` (same error) and `compute_regime_training_weights`
+                # (correct), which is why the two disagreed on identical inputs.
+                _BURNOUT_HALF_LIFE_DAYS = 63.0
                 _days_ago = np.arange(_n, 0, -1)
-                _recency = np.exp(-_days_ago / 63.0)
+                _recency = np.exp(-np.log(2.0) * _days_ago / _BURNOUT_HALF_LIFE_DAYS)
                 # Regime similarity: Gaussian kernel on probability vectors
                 _diff = _regime_matrix - _current_regime
                 _similarity = np.exp(-np.sum(_diff**2, axis=1) / 0.5)

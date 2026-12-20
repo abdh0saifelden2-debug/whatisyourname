@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -40,6 +41,8 @@ from pathlib import Path
 from typing import Any
 
 from operator1.monitoring import stage_events as telemetry
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KAGGLE_DIR = Path("cache") / "kaggle"
@@ -1030,8 +1033,10 @@ def _poll_kernel(api: Any, kernel_ref: str, *, emit_done: bool) -> int:
                         if parsed:
                             event_type, fields = parsed
                             telemetry.emit(event_type, **fields)
-                except Exception:
-                    pass  # Best effort
+                except Exception as exc:
+                    # Best-effort log forwarding: the dashboard loses these lines,
+                    # which is invisible without naming the failure.
+                    logger.debug("kaggle_runner: log tail read/parse failed: %s", exc)
 
         # ── TERMINAL CHECK ──────────────────────────────────────
         if kernel_finished:

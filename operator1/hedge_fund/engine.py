@@ -17,6 +17,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.hedge_fund.fusion import (
+    catalyst_tier_weighting_enabled,
+    derive_catalyst_regime,
+    get_catalyst_tier_weights,
+)
 from operator1.hedge_fund.helpers import (
     compute_rolling_slope,
     extract_latest_value,
@@ -721,8 +726,10 @@ def _compute_dcf(
             if isinstance(_sw_dcf, dict) and _sw_dcf:
                 for _k, _v in _sw_dcf.items():
                     cfg.setdefault(_k, _v)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc
+            )
         # Compute annualized FCF for DCF valuation.
         # CompanyFacts API returns OCF and capex on DIFFERENT filing dates
         # (each XBRL concept has its own period), so they rarely share a row.
@@ -770,8 +777,8 @@ def _compute_dcf(
                     annual_capex,
                     fcf_latest,
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped n_q (optional): %s", exc)
 
         # Fallback: single latest values, annualized
         if fcf_latest is None:
@@ -820,8 +827,8 @@ def _compute_dcf(
                         growth_std = max(0.01, min(abs(growth_mean) * 0.3, 0.08))
                         _used_cagr = True
                         logger.debug("DCF growth from 3yr CAGR: %.1f%%", growth_mean * 100)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped rev_series (optional): %s", exc)
 
         # Fallback to MC regime distributions only if CAGR unavailable
         if not _used_cagr and mc_result is not None and hasattr(mc_result, "regime_distributions"):
@@ -930,8 +937,8 @@ def _compute_dcf(
                             else:
                                 hi = mid
                         result.implied_growth_rate = round((lo + hi) / 2, 4)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped target_ev (optional): %s", exc)
 
             # --- Fix 5: Sanity gate ---
             if close and close > 0:
@@ -1379,8 +1386,13 @@ def _compute_sgr(
 # ---------------------------------------------------------------------------
 
 
-def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
-    """Synthesize all 15 metrics into a 5-tier thesis scorecard."""
+def _build_scorecard(hf: HedgeFundResult, filing_calendar_result: Any = None) -> ThesisScorecard:
+    """Synthesize all 15 metrics into a 5-tier thesis scorecard.
+
+    ``filing_calendar_result`` is optional and used **only** for the opt-in catalyst tier
+    weighting below; with the flag off it is untouched and the grade is computed from the
+    configured weights exactly as before.
+    """
     sc = ThesisScorecard()
     w = get_hf_weight("thesis_scorecard.tier_weights", {})
     grades = get_hf_weight("thesis_scorecard.grade_thresholds", {})
@@ -1465,13 +1477,38 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         label=_score_label(val_score),
     )
 
-    # Overall grade
+    # Overall grade.
+    #
+    # Catalyst-aware tier weighting is **opt-in and off by default**
+    # (``OP1_CATALYST_TIER_WEIGHTING=1``). Why opt-in: it moves `overall`, and therefore
+    # `investment_grade`, `conviction` and position sizing -- a model change that needs its own
+    # before/after gate (standing rules 6-8). With the flag off, `tier_w` IS `w` and the
+    # arithmetic below is byte-identical to what it was before this change.
+    #
+    # The regime is derived HERE, not read from fusion, because fusion runs *after* this
+    # function (engine.py call order: scorecard, then run_fusion). `derive_catalyst_regime` is
+    # the single shared derivation, so the two cannot disagree.
+    tier_w = w
+    if catalyst_tier_weighting_enabled():
+        _days_to, _days_since, sc.catalyst_regime = derive_catalyst_regime(filing_calendar_result)
+        if sc.catalyst_regime != "normal":
+            _catalyst_w = get_catalyst_tier_weights(sc.catalyst_regime)
+            if _catalyst_w:
+                tier_w = {**w, **_catalyst_w}
+                sc.catalyst_tier_weights = dict(_catalyst_w)
+                logger.info(
+                    "Catalyst regime %r: tier weights %s (opt-in; was %s)",
+                    sc.catalyst_regime,
+                    sc.catalyst_tier_weights,
+                    {k: w.get(k) for k in _catalyst_w},
+                )
+
     overall = (
-        w.get("earnings_quality", 0.25) * sc.earnings_quality.score
-        + w.get("cash_flow", 0.20) * sc.cash_flow.score
-        + w.get("balance_sheet", 0.20) * sc.balance_sheet.score
-        + w.get("inflection", 0.20) * sc.inflection.score
-        + w.get("valuation", 0.15) * sc.valuation.score
+        tier_w.get("earnings_quality", 0.25) * sc.earnings_quality.score
+        + tier_w.get("cash_flow", 0.20) * sc.cash_flow.score
+        + tier_w.get("balance_sheet", 0.20) * sc.balance_sheet.score
+        + tier_w.get("inflection", 0.20) * sc.inflection.score
+        + tier_w.get("valuation", 0.15) * sc.valuation.score
     )
 
     # Grade letter
@@ -1725,8 +1762,10 @@ def _compute_position_signal(
                             result.kelly_fraction = float(_np.clip(kelly, -1.0, 1.0))
                             result.half_kelly_size = float(_np.clip(kelly / 2, -0.5, 0.5))
                             result.kelly_edge = float(p_win * b - q)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "kelly sizing", exc
+                )
 
         result.available = True
     except Exception as exc:
@@ -1838,7 +1877,9 @@ def run_hedge_fund_analysis(
         )
     else:
         hf.accruals_forensic = compute_accruals_forensics(income_df, balance_df, cashflow_df, cache)
-    hf.smoothing = compute_earnings_smoothing(income_df, cashflow_df, cache, fh_result)
+    hf.smoothing = compute_earnings_smoothing(
+        income_df, cashflow_df, cache, fh_result, balance_df=balance_df
+    )
 
     logger.info(
         "  Tier 1 (Earnings): FCF=%d, Accruals=%d, Smoothing=%d",
@@ -2003,7 +2044,7 @@ def run_hedge_fund_analysis(
         logger.debug("SGR failed: %s", _exc)
 
     # --- Scorecard + Position Signal ---
-    hf.scorecard = _build_scorecard(hf)
+    hf.scorecard = _build_scorecard(hf, filing_calendar_result)
     hf.position = _compute_position_signal(
         hf,
         cache,

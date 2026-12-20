@@ -1,5 +1,20 @@
 # Plan: IV Blend Weight Calibration for Confidence Bands
 
+> **STATUS 2026-12-17 — read this before the checklist.** The boxes below mix three different things
+> and must not be read as a uniform backlog:
+> * **Done (verify before redoing):** the interval-inversion fix itself. The P2 clamp now re-centres
+>   instead of intersecting a possibly-disjoint range, and a **commit-point invariant** enforces
+>   `lower <= point <= upper` after every phase (`prediction_aggregator.py:3861-3870`), so the
+>   property no longer depends on phase order. Measured on the real 502x354 cache: violations
+>   **4 -> 0**. `tests/test_interval_invariants.py` passes (17 tests).
+> * **Genuine, unstarted design work:** ensemble-disagreement width, IV-anchored blending, a minimum
+>   half-width floor, ATH vol-of-vol scaling, and (in `plan-iv-blend-...`) horizon-decaying IV blend
+>   weights, the MC range cap, and the absolute 50% cap. Each is absent under every name variant
+>   checked. Implementing them moves published interval widths (standing rules 6-8), so each needs
+>   donor research at source first — not a quiet patch.
+> * **Blocked on the user, not on engineering:** the final "create branch / commit / push / open PR"
+>   box. Nothing since `7f68dc3` is committed, so CI has no run for this tree.
+
 ## Problem
 
 The current IV blend weight is fixed at 60% IV / 40% model. This produces bands that are too wide at longer horizons:
@@ -102,6 +117,23 @@ if _cur_hw > _abs_max:
 | 21d | $92-$414 (130%) | ~$200-$295 (38%) |
 
 ## Execution Checklist
+
+> **Status verified 2026-12: all three items are present** (grep, not the boxes).
+>
+> | item | where | state |
+> |---|---|---|
+> | horizon-decaying IV weights | `prediction_aggregator.py:3431` — `_IV_BLEND = {1: 0.50, 5: 0.35, 21: 0.15, 252: 0.05}`, applied at L3433 | present |
+> | MC range cap after the guard | same file, the `+mc_cap` block (caps half-width to the MC P5/P95 spread) | present |
+> | absolute 50% cap as final net | same file, `_interval_width_cap` returning `abs(point) * 0.50` (L1352) | present |
+>
+> **Note on the "final safety net" claim.** The 50% cap is a per-variable width cap, not a
+> last-in-line invariant guard: the invariant it is meant to backstop is enforced at the commit
+> point added for R39. Reading these two as the same thing is what allowed `close/1d` to keep an
+> inverted interval (`point=33.021 [33.021, 2.135]`) while a cap existed — a cap bounds WIDTH, it
+> does not assert the point is inside.
+>
+> Coverage: `tests/test_interval_invariants.py` (17 tests, one of which asserts an interval keeps
+> containing its point after the clamp).
 
 - [ ] Change Phase 3.7 IV blend to horizon-decaying weights
 - [ ] Add MC range cap after Phase 3.9

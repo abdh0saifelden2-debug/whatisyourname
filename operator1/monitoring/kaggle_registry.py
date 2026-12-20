@@ -46,7 +46,13 @@ def record(event: dict[str, Any], *, path: Path | None = None) -> Path:
     target = path or EVENTS_PATH
     entry = {"at": _now(), **event}
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        # Ledger R163: `ensure_dir()` owns the owner-only rule, and NOTHING CALLED IT,
+        # so `mkdir` here created the directory with the default umask. Measured on
+        # this machine: `record()` produced mode 0o775 while `ensure_dir()` produces
+        # 0o700 -- and the real `~/.kaggle/kernel-registry` is 0o775. The contents are
+        # only kernel refs (no secrets), so this is a hardening gap, not an exposure;
+        # the rule now actually runs instead of sitting behind an uncalled function.
+        _ensure_parent(target.parent)
         with target.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, default=str) + "\n")
     except OSError as exc:
@@ -98,7 +104,9 @@ def read_events(path: Path | None = None) -> list[dict[str, Any]]:
             continue
         try:
             out.append(json.loads(line))
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            # INTENTIONAL: a torn JSONL line is skipped from the registry read.
+            logger.debug("kaggle_registry: skipping malformed line: %s", exc)
             continue
     return out
 
@@ -137,21 +145,48 @@ def open_refs() -> list[str]:
 
 
 def show(ref: str) -> list[dict[str, Any]]:
-    """Full history of one kernel, oldest first."""
+    """Full history of one kernel, oldest first.
+
+    Ledger R163: **0 callers.** A debug/CLI convenience over :func:`read_events`,
+    which IS read (11 sites) -- accurate but unused, so it is left in place rather
+    than deleted (clause 15: never bulk-delete a documented stub).
+    """
     return [e for e in read_events() if str(e.get("ref", "")) == ref]
 
 
 def last_push_version(ref: str) -> int | str | None:
-    """The version of the most recent push of *ref*, if recorded."""
+    """The version of the most recent push of *ref*, if recorded.
+
+    Ledger R163: **0 callers.** `record_push` stores ``version`` and nothing reads it
+    back; a re-push guard would be the natural consumer, but adding one changes push
+    behaviour (rules 6-8), so the reader is recorded as unused rather than wired.
+    """
     for event in reversed(read_events()):
         if event.get("kind") == "push" and str(event.get("ref", "")) == ref:
             return event.get("version")
     return None
 
 
-def ensure_dir() -> Path:
-    """Create the registry directory (owner-only) and return it."""
-    REGISTRY_DIR.mkdir(parents=True, mode=0o700, exist_ok=True)
+def _ensure_parent(directory: Path) -> None:
+    """Create *directory* owner-only. The rule `record()` and :func:`ensure_dir` share.
+
+    Ledger R163: this logic was reachable ONLY through `ensure_dir()`, which nothing
+    called, so every real write created the directory with the default umask. Taking
+    *directory* as a parameter is also what makes the ``path=`` override in
+    :func:`record` correct -- the old form always touched ``REGISTRY_DIR`` whatever
+    path the caller asked for.
+    """
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     with contextlib.suppress(OSError):  # platform without chmod semantics
-        os.chmod(REGISTRY_DIR, 0o700)
+        os.chmod(directory, 0o700)
+
+
+def ensure_dir() -> Path:
+    """Create the registry directory (owner-only) and return it.
+
+    Ledger R163: **0 callers.** The behaviour it owns is now applied by
+    :func:`record` through the shared :func:`_ensure_parent`, so the rule runs
+    whether or not anyone calls this. Kept as the explicit-creation entry point.
+    """
+    _ensure_parent(REGISTRY_DIR)
     return REGISTRY_DIR

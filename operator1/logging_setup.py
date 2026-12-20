@@ -160,6 +160,13 @@ def timed(
     an individual model fit, which is why the Kaggle model probe had to hardcode
     its own per-model seconds.
 
+    **Status: 0 real callers (ledger R162).** The only two textual matches in the
+    tree are docstring examples (here and `model_run_log.py:29`); an AST scan finds
+    no call. The round-3 plan lists this as "exists but is barely used" (item S4) --
+    measured, it is not used at all. Wiring it to the sub-stages is S4's job and
+    changes what `model_runs.jsonl` records, so it is a plan item (rules 6-8), not a
+    cleanup. Verified working, including on the failure path, which is its point.
+
     Measured on exit whether the block succeeded or raised, so a failing model
     still reports its cost -- the failure path is exactly when timing matters.
 
@@ -186,6 +193,13 @@ def log_level(level: int | str, *, logger: logging.Logger | None = None) -> Iter
     Adapted from Qlib's ``set_global_logger_level_cm``. Without this, changing
     verbosity for one section means editing ``global_config.yml`` and restarting
     -- which is why debugging a single noisy model meant a full run.
+
+    **Status: 0 references of any kind (ledger R162).** An AST scan of `operator1/`,
+    the four entry points, `tests/` and `scripts/` finds no call; the five textual
+    `log_level` hits in the tree are the CONFIG KEY in `global_config.yml` or this
+    module's own docstrings. Verified correct by execution: the level is restored on
+    normal exit AND on exception. (R107's list said this one had "real production
+    references" -- it does not; R162 corrects that.)
 
     Applies to the logger's own level and to the console handler
     :func:`setup_logging` installed, so it takes effect even when the root
@@ -292,10 +306,22 @@ def suppress(
 
 
 def install_traceback_hook() -> None:
-    """Log uncaught exceptions through the logging system.
+    """Log uncaught exceptions through the logging system. **No entry point calls this.**
 
-    Kept separate from :func:`setup_logging` so a library import never changes
-    interpreter-level behaviour. Entry points call it explicitly.
+    Ledger R162: this docstring used to end "Entry points call it explicitly", and
+    that is false -- an AST scan of `operator1/`, `main.py`, `dashboard.py`,
+    `backtest_runner.py`, `run.py`, `tests/` and `scripts/` finds **0 callers**.
+
+    Ledger R129 measured WHY installing it would not have fixed the problem it was
+    written for: it fires at interpreter exit, while `finalize_log()` runs in the
+    driver's `finally` and closes the markdown fence first, so a stack logged here
+    would land *outside* the fenced block. The crash traceback was instead logged
+    with `exc_info=` inside the handler, which is the only placement that lands it
+    inside the block (measured 0 -> 1 `Traceback` in `cache/pipeline_run.md`).
+
+    Kept because it is correct and separate from :func:`setup_logging` by design, so
+    a library import never changes interpreter-level behaviour. Calling it remains a
+    deliberate decision for an entry point, and none has taken it.
     """
     previous = sys.excepthook
 

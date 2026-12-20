@@ -140,8 +140,13 @@ def _economic_significance(
 
     ratio = market_cap / gdp
 
-    # Sigmoid centered at 0.001 (0.1% of GDP) with a smooth ramp
-    # to 1.0 for very large companies (>0.5% of GDP)
+    # TWO PIECEWISE-LINEAR ramps, not a sigmoid (ledger R157). The comment used to
+    # say "Sigmoid centered at 0.001 with a smooth ramp"; measured, the function is
+    # piecewise linear and takes 0.0 at 0.0001, 0.1778 at 0.0005, 0.4 at 0.001,
+    # 0.55 at 0.002 and 1.0 from 0.005 up, while a sigmoid with center 0.001 and
+    # steepness 10 gives 0.4978..0.5225 over the same range (it would have been
+    # ~0.5 everywhere). The linear shape is the intended one -- it is deliberate and
+    # monotone (measured non-decreasing over a 2001-point grid, range 0..1).
     if ratio >= 0.005:
         return 1.0
     if ratio >= 0.001:
@@ -287,6 +292,19 @@ def compute_fuzzy_protection(
 
     # Aggregation: prefer scikit-fuzzy Mamdani rule engine (captures
     # dimension interactions), fall back to fuzzy OR (max) if unavailable.
+    #
+    # LEDGER R158 -- THE TWO ENGINES DO NOT AGREE, and which one runs is decided by
+    # an UNDECLARED dependency. Measured on one 200-day frame (sector "zzz",
+    # market_cap/GDP = 0.0005, a rate cut of 5pp), same inputs both times:
+    #   Mamdani (networkx present):  0.114  -> "unprotected"          flag 0
+    #   fuzzy OR fallback (as shipped): 0.591 -> "moderately_protected" flag 1
+    # and for "utilities": 0.413 vs 0.700 (flag 0 vs 1). scikit-fuzzy 0.5.0's
+    # METADATA has ZERO Requires-Dist entries, its `control` submodule imports
+    # `networkx`, and no requirements file pins it -- so the laptop (no networkx)
+    # always runs the fallback while any env that happens to have networkx runs
+    # Mamdani. This is NOT fixed here because choosing the engine changes published
+    # numbers (rules 6-8); it is recorded and pinned by
+    # tests/test_fuzzy_protection_engine.py.
     _used_skfuzzy = False
     try:
         import skfuzzy as fuzz
@@ -345,8 +363,16 @@ def compute_fuzzy_protection(
         result["fuzzy_protection_degree"] = degrees
         _used_skfuzzy = True
         logger.info("Fuzzy protection: using scikit-fuzzy Mamdani rule engine")
-    except ImportError:
-        logger.debug("scikit-fuzzy not installed, using fuzzy OR fallback")
+    except ImportError as exc:
+        # NOT "scikit-fuzzy not installed": measured 2026-12-20 (ledger R158), the
+        # package IS installed while its `control` submodule fails to import because
+        # scikit-fuzzy 0.5.0 declares no dependencies and needs `networkx`, which no
+        # requirements file pins. The old message hid that. Name the real error.
+        logger.debug(
+            "scikit-fuzzy Mamdani engine unavailable, using fuzzy OR fallback: %s: %s",
+            type(exc).__name__,
+            exc,
+        )
     except Exception as exc:
         logger.debug("scikit-fuzzy rule engine failed, using fallback: %s", exc)
 

@@ -62,6 +62,35 @@ def get_hf_weight(dotted_path: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 
 
+#: Columns whose magnitude scales with the reporting period. A 10-K flow value covers a
+#: full year; a stock (balance-sheet) value is a point-in-time figure and must never be
+#: rescaled by the cadence. Used by `extract_quarterly_series` to normalise annual rows
+#: onto a quarterly basis (ledger R93).
+_FLOW_COLUMNS: frozenset[str] = frozenset(
+    {
+        "revenue",
+        "cost_of_revenue",
+        "gross_profit",
+        "operating_income",
+        "ebit",
+        "ebitda",
+        "net_income",
+        "interest_expense",
+        "taxes",
+        "sga_expenses",
+        "rd_expenses",
+        "operating_cash_flow",
+        "capex",
+        "free_cash_flow",
+        "investing_cf",
+        "financing_cf",
+        "dividends_paid",
+        "stock_buybacks",
+        "depreciation_amortization",
+    }
+)
+
+
 def extract_quarterly_series(
     df: pd.DataFrame,
     column: str,
@@ -86,6 +115,26 @@ def extract_quarterly_series(
     -------
     pd.Series indexed by report_date with the column values.
     Empty Series if column not found or DF is empty.
+
+    Period handling (ledger R93)
+    ----------------------------
+    Despite this function's name, a statement is NOT guaranteed to hold only
+    quarters. The SEC fetch path retrieves 10-K (annual) and 10-Q (quarterly)
+    filings into one frame, and the real AAPL income_statement contains two annual
+    totals (416B, 478B revenue) among eight rows at uniform 91-day spacing -- so
+    the dates look quarterly while two values are yearly.
+
+    When a ``period_type`` column is present it is now honoured: ANNUAL rows are
+    converted to per-quarter equivalents (value / 4 for flows) so a caller summing
+    four periods still gets a trailing-twelve-month figure, and ``semiannual`` rows
+    are divided by 2. Without that conversion a 4-row sum mixes one-year and
+    three-month magnitudes, which is how the DCF reached an intrinsic value 6.5x the
+    market price.
+
+    If the column is ABSENT, the series is returned as-is -- this function cannot
+    invent a periodicity it was not told. That is a deliberate limit, not an
+    oversight: guessing from date spacing was measured to fail on exactly this data
+    (uniform 91-day gaps around annual rows).
     """
     if df is None or df.empty or column not in df.columns:
         return pd.Series(dtype=float)
@@ -103,6 +152,26 @@ def extract_quarterly_series(
         pass
 
     series = work[column].dropna()
+
+    # Normalise annual/semiannual rows to a quarterly basis when the frame says so.
+    if "period_type" in work.columns:
+        pt = work["period_type"].astype(str).str.lower().str.strip()
+        # Flow variables scale with the period; stock (balance-sheet) variables do
+        # NOT -- a total_assets figure is a point-in-time value regardless of the
+        # reporting cadence. Dividing a stock value by 4 would be a new error.
+        is_flow = column in _FLOW_COLUMNS
+        if is_flow:
+            annual_mask = pt.isin(["annual", "10-k", "a", "fy"]).reindex(
+                series.index, fill_value=False
+            )
+            semi_mask = pt.isin(["semiannual", "semi-annual", "h"]).reindex(
+                series.index, fill_value=False
+            )
+            if annual_mask.any() or semi_mask.any():
+                series = series.copy()
+                series[annual_mask] = series[annual_mask] / 4.0
+                series[semi_mask] = series[semi_mask] / 2.0
+
     if len(series) > n_periods:
         series = series.iloc[-n_periods:]
     return series.astype(float)

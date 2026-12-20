@@ -587,6 +587,15 @@ def _build_estimation_columns(
 class EstimationCoverage:
     """Coverage statistics for the estimation process."""
 
+    #: Variables that were NOT estimated, and why: ``{variable: reason}``.
+    #:
+    #: Without this, "0 values filled" is ambiguous: it means both "the variable had no gaps"
+    #: and "the variable was skipped entirely" (no feature columns, too few observations,
+    #: sklearn absent). A coverage report that cannot tell those apart cannot be used to judge
+    #: whether the imputation actually ran -- the same "declared but unread / outcome not
+    #: recorded" class as F09.
+    skipped: dict[str, str] = field(default_factory=dict)
+
     pass1_fills: dict[str, int] = field(default_factory=dict)
     pass2_estimates: dict[str, int] = field(default_factory=dict)
     coverage_before: dict[str, float] = field(default_factory=dict)
@@ -661,6 +670,15 @@ def _run_pass2_bayesian_ridge(
         n_estimated = estimated.notna().sum()
         if n_estimated > 0:
             coverage.pass2_estimates[var] = int(n_estimated)
+        else:
+            # Gaps exist but nothing was estimated. Recording only the positive branch made
+            # "filled" and "skipped" indistinguishable in the coverage report.
+            coverage.skipped[var] = "pass2 produced no estimates"
+            logger.warning(
+                "Variable '%s' has missing values but pass-2 estimation produced NONE -- "
+                "it stays NaN",
+                var,
+            )
 
         _build_estimation_columns(result, var, estimated, confidence)
 
@@ -994,6 +1012,17 @@ def run_estimation(
         p1_result.total_filled,
         len(coverage.pass2_estimates),
     )
+    # Report SKIPS, not just successes. `pass2_estimates` only counts variables that produced
+    # values, so a variable with gaps that was skipped entirely used to vanish from this
+    # summary -- the completion line reported "N estimated" and said nothing about the ones
+    # that stayed NaN. `coverage.skipped` now carries them with a reason; this makes the
+    # bucket readable rather than another write-only field.
+    if coverage.skipped:
+        logger.warning(
+            "%d variable(s) had missing values and were NOT estimated, so they remain NaN: %s",
+            len(coverage.skipped),
+            dict(list(coverage.skipped.items())[:10]),
+        )
 
     # ------------------------------------------------------------------
     # Phase 4: Adjust confidence by filing freshness (if available)
@@ -1152,6 +1181,14 @@ def _run_split_estimation(
         n_estimated = int(estimated.notna().sum())
         if n_estimated > 0:
             coverage.pass2_estimates[var] = n_estimated
+        else:
+            # Same reasoning as the pass-2 site above: a variable with gaps and no estimate
+            # must be recorded as SKIPPED, not left looking like "nothing to fill".
+            coverage.skipped[var] = "estimation produced no values"
+            logger.warning(
+                "Variable '%s' has missing values but estimation produced NONE -- only NaN",
+                var,
+            )
 
         # Get missingness type from classifier
         miss_type = classification.types.get(var)

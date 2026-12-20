@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -402,17 +403,122 @@ def compute_catalyst_weight_regime(
     return "normal"  # fundamentals dominate
 
 
-_CATALYST_TIER_WEIGHTS = {
-    "normal": {"T1": 0.25, "T2": 0.20, "T3": 0.20, "T4": 0.20, "T5": 0.15},
-    "pre_catalyst": {"T1": 0.15, "T2": 0.15, "T3": 0.15, "T4": 0.35, "T5": 0.20},
-    "catalyst_zone": {"T1": 0.10, "T2": 0.10, "T3": 0.10, "T4": 0.30, "T5": 0.40},
-    "post_catalyst": {"T1": 0.10, "T2": 0.15, "T3": 0.10, "T4": 0.45, "T5": 0.20},
+def derive_catalyst_regime(filing_calendar_result: Any) -> tuple[int | None, int | None, str]:
+    """Single source of truth for the catalyst regime, derived from a filing calendar.
+
+    Returns ``(days_to_next_filing, days_since_last_filing, regime)``. Callers that need the
+    regime -- ``run_fusion`` and ``engine._build_scorecard`` -- must use THIS, because the
+    engine builds the scorecard *before* fusion runs, so it cannot read fusion's value; two
+    hand-rolled derivations would silently disagree.
+
+    Absent data now yields ``normal`` (fundamentals dominate), which is a correction. The
+    previous inline derivation passed ``days_since=0`` whenever the calendar was missing and
+    passed ``latest_filing_age_days`` through unguarded, so **an unknown filing age was
+    classified as ``post_catalyst``** -- a regime that re-weights tiers toward the PEAD window
+    on the strength of a value nobody measured. ``filing_calendar.py`` uses ``-1`` for "unknown"
+    (its own default), so a negative age is treated as unknown here too.
+    """
+    days_to: int | None = None
+    days_since: int | None = None
+    if filing_calendar_result is not None:
+        nf = getattr(filing_calendar_result, "next_expected_filing", None)
+        if isinstance(nf, dict) and nf.get("available"):
+            raw = nf.get("days_until")
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                days_to = int(raw)
+        age = getattr(filing_calendar_result, "latest_filing_age_days", None)
+        # -1 (and any negative) means "unknown" in filing_calendar.py, not "filed recently"
+        if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
+            days_since = int(age)
+    return days_to, days_since, compute_catalyst_weight_regime(days_to, days_since)
+
+
+#: Catalyst-regime tier weights, keyed by the engine's own tier names.
+#:
+#: History, because the shapes here are easy to confuse. The table was originally keyed
+#: ``T1..T5`` and read by nothing; ``T1..T5`` appear nowhere else in the package, so no consumer
+#: could ever have applied it. The names below are not a redesign of those numbers -- they are
+#: the SAME numbers under the tier names the engine uses, and the mapping is *proved*, not
+#: assumed, by two independent signals:
+#:
+#: 1. ``engine.py::_build_scorecard`` labels its tiers in order in its own comments:
+#:    ``# Tier 1: Earnings Quality``, ``# Tier 2: Cash Flow``, ``# Tier 3: Balance Sheet``,
+#:    ``# Tier 4: Inflection``, ``# Tier 5: Valuation``.
+#: 2. Translating the original ``normal`` row through that mapping reproduces
+#:    ``config/hedge_fund_weights.yml:thesis_scorecard.tier_weights`` **byte-identically**
+#:    (``{'earnings_quality': 0.25, 'cash_flow': 0.20, 'balance_sheet': 0.20,
+#:    'inflection': 0.20, 'valuation': 0.15}``). A wrong mapping would not land on the config.
+#:
+#: The other three rows keep their original offsets exactly: ``pre_catalyst`` shifts +0.15 to
+#: inflection; ``catalyst_zone`` shifts +0.25 to valuation and +0.10 to inflection;
+#: ``post_catalyst`` shifts +0.25 to inflection. Every row sums to 1.00.
+#:
+#: It remains **opt-in and off by default** (``OP1_CATALYST_TIER_WEIGHTING=1``), because
+#: re-weighting the five tiers moves the composite score and therefore position sizing -- a
+#: model change that needs its own before/after gate (standing rules 6-8). With the flag off
+#: this table is inert, exactly as the old one was, except that it is now correct and reachable.
+_CATALYST_TIER_WEIGHTS: dict[str, dict[str, float]] = {
+    # fundamentals dominate; nothing competes for weight (= the config base weights)
+    "normal": {
+        "earnings_quality": 0.25,
+        "cash_flow": 0.20,
+        "balance_sheet": 0.20,
+        "inflection": 0.20,
+        "valuation": 0.15,
+    },
+    # approaching: inflection evidence starts to matter
+    "pre_catalyst": {
+        "earnings_quality": 0.15,
+        "cash_flow": 0.15,
+        "balance_sheet": 0.15,
+        "inflection": 0.35,
+        "valuation": 0.20,
+    },
+    # imminent: inflection and valuation carry the weight
+    "catalyst_zone": {
+        "earnings_quality": 0.10,
+        "cash_flow": 0.10,
+        "balance_sheet": 0.10,
+        "inflection": 0.30,
+        "valuation": 0.40,
+    },
+    # just after: the surprise-reaction window, so inflection leads
+    "post_catalyst": {
+        "earnings_quality": 0.10,
+        "cash_flow": 0.15,
+        "balance_sheet": 0.10,
+        "inflection": 0.45,
+        "valuation": 0.20,
+    },
 }
 
 
 def get_catalyst_tier_weights(regime: str) -> dict[str, float]:
-    """Return tier weights modulated by catalyst proximity."""
-    return _CATALYST_TIER_WEIGHTS.get(regime, _CATALYST_TIER_WEIGHTS["normal"])
+    """Tier weights modulated by catalyst proximity, keyed by the engine's own tier names.
+
+    Returns the ``normal`` row for an unknown regime, and that row is the identity (it is
+    byte-identical to ``config/hedge_fund_weights.yml``'s base weights), so an unrecognised
+    regime degrades to "no modulation" rather than to an arbitrary re-weighting.
+    """
+    weights = _CATALYST_TIER_WEIGHTS.get(regime, _CATALYST_TIER_WEIGHTS["normal"])
+    # a copy: the table is module state, and a caller must not be able to mutate the default
+    return dict(weights)
+
+
+def catalyst_tier_weighting_enabled() -> bool:
+    """True only when ``OP1_CATALYST_TIER_WEIGHTING`` is set to an affirmative value.
+
+    Opt-in and **off by default**, deliberately: applying these weights moves the five-tier
+    composite, and therefore ``investment_grade``, ``conviction`` and position sizing. That is a
+    model change, so it is switched on explicitly (standing rules 6-8) rather than shipped on.
+    Mirrors the ``OP1_UNSAFE_PICKLE`` affirmation set used elsewhere in the package.
+    """
+    return os.environ.get("OP1_CATALYST_TIER_WEIGHTING", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +528,6 @@ def get_catalyst_tier_weights(regime: str) -> dict[str, float]:
 
 def compute_early_warnings(
     hf_profile: dict,
-    cache_latest: dict | None = None,
 ) -> list[str]:
     """Check fast signals that should override slow assessments.
 
@@ -840,18 +945,28 @@ def run_fusion(
         )
         result.meta_ensemble_agreement = agreement
 
-        # Method 5: Catalyst timing
-        days_to = None
-        days_since = None
-        if filing_calendar_result is not None:
-            nf = getattr(filing_calendar_result, "next_expected_filing", None)
-            if isinstance(nf, dict) and nf.get("available"):
-                days_to = nf.get("days_until")
-            days_since = filing_age  # rough proxy
-
+        # Method 5: Catalyst timing. The derivation lives in `derive_catalyst_regime` so the
+        # engine's scorecard (built BEFORE this function runs) computes the same regime from the
+        # same inputs; previously it passed an unguarded `latest_filing_age_days` (-1 for
+        # "unknown") as `days_since`, which classified unknown filing ages as `post_catalyst`.
+        days_to, _days_since, result.catalyst_weight_regime = derive_catalyst_regime(
+            filing_calendar_result
+        )
         result.catalyst_proximity_days = days_to
-        result.catalyst_weight_regime = compute_catalyst_weight_regime(days_to, days_since)
-        get_catalyst_tier_weights(result.catalyst_weight_regime)
+        # The regime LABEL is what travels on the result. The weights it implies are NOT copied
+        # here: they are a pure function of the regime, `get_catalyst_tier_weights(regime)` is
+        # public, and the one consumer that needs them (`engine._build_scorecard`) cannot read
+        # them from this result anyway -- the scorecard is built *before* fusion runs. An earlier
+        # revision of this fix added a `catalyst_tier_weights` field for them, and measurement
+        # showed it was write-only (its sole load was this log line): the F08 pattern this change
+        # exists to fix, reproduced one line below the fix. It was removed.
+        if result.catalyst_weight_regime != "normal":
+            logger.info(
+                "Catalyst regime %r: tier weights %s (applied by engine only under "
+                "OP1_CATALYST_TIER_WEIGHTING)",
+                result.catalyst_weight_regime,
+                get_catalyst_tier_weights(result.catalyst_weight_regime),
+            )
 
         # Method 6: Early warnings
         result.early_warnings = compute_early_warnings(hf_profile)
@@ -878,8 +993,8 @@ def run_fusion(
                 result.overconfidence_flag,
                 result.calibration_reliability,
             ) = compute_brier_calibration(prediction_log_summary, hf_conviction)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped hf_conviction (optional): %s", exc)
 
         # --- Final signal synthesis ---
 

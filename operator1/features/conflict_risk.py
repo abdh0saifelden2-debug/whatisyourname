@@ -498,6 +498,8 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
         try:
             event_date = date.fromisoformat(event_date_str[:10])
         except (ValueError, TypeError):
+            # INTENTIONAL: political event with an unparseable date cannot be placed on the conflict
+            # timeline, so it is skipped.
             continue
 
         fatalities = int(event.get("best", event.get("best_est", 0)) or 0)
@@ -838,10 +840,19 @@ def _compute_intensity_score(
     # measured peace and drags an active war down to ~0.62. `_power_mean`
     # normalises by the weight total, so dropping the weights is all that is
     # needed. At least one dimension always remains: the static flags need no API.
-    _w_event = float(get_weight("conflict_weights.event_score", 0.40))
-    _w_fatality = float(get_weight("conflict_weights.fatality_score", 0.20))
-    _w_flag = float(get_weight("conflict_weights.flag_score", 0.25))
-    _w_news = float(get_weight("conflict_weights.news_score", 0.15))
+    # R121: these four defaults were also hardcoded here as inline literals while
+    # `scoring_weights.get_conflict_weights()` held the same four -- two copies of one table,
+    # which is the drift class that produced R103/R105/R110. The accessor is now the single
+    # source and was dead until this wiring. Verified equal to the literals it replaces
+    # (0.40 / 0.20 / 0.25 / 0.15) on the live config. `power`, `fatality_saturate_at` and
+    # `tone_influence` live in the same block and are read where they are used.
+    from operator1.scoring_weights import get_conflict_weights
+
+    _cw = get_conflict_weights()
+    _w_event = float(_cw["event_score"])
+    _w_fatality = float(_cw["fatality_score"])
+    _w_flag = float(_cw["flag_score"])
+    _w_news = float(_cw["news_score"])
     _aggregate_power = float(get_weight("conflict_weights.power", 0.5))
 
     components = [flag_score]
@@ -1063,7 +1074,6 @@ def assess_conflict_risk(
 
 def assess_linked_entity_conflict(
     linked_entities: dict[str, list[dict[str, Any]]],
-    target_conflict: ConflictRiskResult,
 ) -> dict[str, Any]:
     """Assess conflict risk propagation from linked entities.
 
@@ -1082,8 +1092,11 @@ def assess_linked_entity_conflict(
     linked_entities:
         Dict from entity discovery: {group_name: [entity_dict, ...]}.
         Each entity dict should have at minimum 'country' (ISO-2).
-    target_conflict:
-        The target company's own ConflictRiskResult.
+    (No target_conflict argument: the target's OWN conflict reaches the cache through
+    `inject_conflict_risk_into_cache(cache, conflict_result)` at main.py:1493, which runs
+    BEFORE this function. The parameter existed, was passed by the caller, and was never
+    read in this 149-line body -- removed 2026-12-18 (ledger R109) so the signature stops
+    claiming an input that does nothing.)
 
     Returns
     -------

@@ -345,6 +345,7 @@ def compute_cross_asset_signals(
     cache: pd.DataFrame,
     sector: str = "",
     years: int = 2,
+    close_df: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, CrossAssetResult]:
     """Compute cross-asset sector rotation signals and inject into cache.
 
@@ -353,6 +354,15 @@ def compute_cross_asset_signals(
     cache : daily cache DataFrame
     sector : company's GICS sector (from target_profile["sector"])
     years : years of ETF history to fetch
+    close_df : optional ETF close-price frame to compute on instead of fetching.
+
+        ``None`` (the default) fetches via :func:`_fetch_etf_data`, which is what production
+        does -- behaviour is unchanged. Supplying a frame makes this step a *pure transform*,
+        with no network call, which is why the byte-identical gate supplies it: a step that
+        fetches inside itself cannot produce the same output twice (measured: only 1 of 4
+        repeated trial pairs agreed, the deciding column being ``cross_asset_stress``). Qlib's
+        ``Processor`` never fetches; the handler supplies the frame. This parameter is that
+        seam.
 
     Returns
     -------
@@ -364,8 +374,9 @@ def compute_cross_asset_signals(
     sector_etf = _resolve_sector_etf(sector)
     result.target_sector_etf = sector_etf
 
-    # Fetch all ETF + cross-asset data
-    close_df = _fetch_etf_data(years=years)
+    # Fetch all ETF + cross-asset data, unless the caller supplied it (the injection seam).
+    if close_df is None:
+        close_df = _fetch_etf_data(years=years)
     if close_df.empty:
         result.error = "ETF data fetch failed"
         return cache, result

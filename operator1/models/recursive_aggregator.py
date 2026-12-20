@@ -422,8 +422,8 @@ def run_recursive_predictions(
             try:
                 slope = float(np.polyfit(x, y, 1)[0])
                 trend_slope = slope
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped slope (optional): %s", exc)
 
     # Pre-allocate synthetic rows list (B4 fix: avoid O(n^2) concat in loop).
     # We collect rows in a list and only concat once at the end of each step

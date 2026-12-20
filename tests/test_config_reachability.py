@@ -34,6 +34,7 @@ _NON_LOAD_CONFIG_READERS: dict[str, str] = {
     "market_benchmarks.yml": "operator1/clients/ohlcv_provider.py builds the path directly",
     "hedge_fund_weights.yml": "operator1/scoring_weights.py::get_hedge_fund_weights",
     "scoring_weights.yml": "operator1/scoring_weights.py reads it via ThresholdRegistry",
+    "ticker_suffixes.yml": ("operator1/clients/ticker_resolver.py builds _CONFIG_PATH directly"),
     # (moved to _KNOWN_DEAD below -- a dead file is not a loader exemption, and my first
     # version conflated the two, which the exemption-validator correctly rejected.)
     #
@@ -81,6 +82,8 @@ def _string_literals() -> set[str]:
     for path in files:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        # INTENTIONAL:  repo-wide scan: a file that does not parse is excluded from the literal set
+        # crashing the scan. A genuinely unparseable file is caught by ruff/compileall, not here.
         except SyntaxError:
             continue
         for node in ast.walk(tree):

@@ -1052,6 +1052,8 @@ def cross_sectional_ic(
             # partial bucket set that would distort a later cumulative sum.
             bucket_by_date[d] = {b: sum(vs) / len(vs) for b, vs in _per_date.items()}
         except ValueError:
+            # INTENTIONAL: a date with too few distinct values to qcut contributes nothing rather than
+            # a partial bucket set that would distort a later cumulative sum.
             pass  # too few distinct values to cut
 
     if not rank_ics:

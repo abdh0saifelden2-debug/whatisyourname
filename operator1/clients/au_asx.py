@@ -12,14 +12,14 @@ The MarkitDigital API is the current ASX data provider.
 
 from __future__ import annotations
 
-import json
 import logging
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import requests
+
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ _MARKIT_HEADERS = {
 _CACHE_DIR = Path("cache/au_asx")
 
 
-class AUAsxClient:
+class AUAsxClient(JsonCacheMixin):
     """PIT client for Australian ASX equities.
 
     Uses the ASX MarkitDigital API for profile and company search.
@@ -41,30 +41,13 @@ class AUAsxClient:
     No yfinance dependency -- all data comes from ASX-native sources.
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:

@@ -58,21 +58,27 @@ def _load_company_thresholds() -> dict[str, float]:
     except Exception:
         # Fallback: direct config read (backward compat for tests/standalone usage)
         try:
-            from operator1.scoring_weights import get_weight
+            # R119: this block used to re-hardcode the six threshold keys with their
+            # defaults inline -- a THIRD copy of the same table (`scoring_weights.
+            # get_survival_thresholds` was the second, and dead; the YAML the first).
+            # Now it reads the one accessor and only renames the keys. Measured
+            # byte-identical to the inline version, keys and order.
+            #
+            # The accessor was NOT safe to wire until `get_weight_block` existed: with
+            # a partially-populated `survival_thresholds` block (e.g. only
+            # `current_ratio`), `get_weight(path, defaults)` returns a dict that lacks
+            # the other keys and the accessor raised KeyError. `get_weight_block`
+            # merges per key, so a missing key now falls back to its default instead.
+            from operator1.scoring_weights import get_survival_thresholds
 
+            t = get_survival_thresholds()
             return {
-                "current_ratio_lt": float(get_weight("survival_thresholds.current_ratio", 1.0)),
-                "debt_to_equity_abs_gt": float(
-                    get_weight("survival_thresholds.debt_to_equity", 3.0)
-                ),
-                "fcf_yield_lt": float(get_weight("survival_thresholds.fcf_yield", 0.0)),
-                "drawdown_252d_lt": float(get_weight("survival_thresholds.drawdown_252d", -0.40)),
-                "conflict_intensity_gt": float(
-                    get_weight("survival_thresholds.conflict_intensity", 0.70)
-                ),
-                "inst_flow_momentum_lt": float(
-                    get_weight("survival_thresholds.inst_flow_momentum", -0.15)
-                ),
+                "current_ratio_lt": float(t["current_ratio"]),
+                "debt_to_equity_abs_gt": float(t["debt_to_equity"]),
+                "fcf_yield_lt": float(t["fcf_yield"]),
+                "drawdown_252d_lt": float(t["drawdown_252d"]),
+                "conflict_intensity_gt": float(t["conflict_intensity"]),
+                "inst_flow_momentum_lt": float(t["inst_flow_momentum"]),
             }
         except Exception:
             return {
@@ -139,8 +145,10 @@ def compute_company_survival_flag(
                         t["fcf_yield_lt"] = float(v)
                 if _overrides:
                     logger.info("Sector override applied for '%s': %s", sector, _overrides)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc
+            )
 
     _native_ratio_freqs = {"Q", "A", "S"}
     _daily_freqs = {"D", "W"}
@@ -303,8 +311,8 @@ def compute_company_survival_flag(
                         _n_before,
                         int(non_liquidity_combined.sum()),
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped _cash (optional): %s", exc)
 
     # Final combined: liquidity (after cash floor) OR non-liquidity (always preserved)
     combined = liquidity_combined | non_liquidity_combined

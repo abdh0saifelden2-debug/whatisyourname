@@ -70,6 +70,8 @@ def run_5_1_forward_pass(state: PipelineState) -> None:
                             "model_type": type(_model).__name__,
                         }
                 except Exception:
+                    # INTENTIONAL: a wrapper that exposes no usable feature_importances_ contributes
+                    # no inline SHAP entry; other variables still do.
                     continue
             if _inline:
                 state.forward_pass_result.shap_inline = _inline
@@ -220,8 +222,10 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
                 from operator1.analysis.adaptive_thresholds import threshold_set_to_mc_dict
 
                 _mc_thresholds = threshold_set_to_mc_dict(state.adaptive_thresholds)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "adaptive_thresholds", exc
+                )
         # Use unified ThresholdRegistry for MC thresholds (sector-aware).
         # Registry was initialized in main.py after adaptive calibration with
         # sector overrides already merged. Falls back to defaults if no registry.
@@ -273,8 +277,8 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
                 )
                 if state.mc_result is not None:
                     state.mc_result.anticipated_survival[_h_label] = _as_prob
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "monte_carlo", exc)
     except Exception as exc:
         logger.warning("Monte Carlo failed: %s", exc)
 
@@ -321,8 +325,8 @@ def run_5_4_monte_carlo(state: PipelineState) -> None:
         if "market_cap" in cache.columns and cache["market_cap"].notna().any():
             _mcap = float(cache["market_cap"].dropna().iloc[-1])
         anchor_mc_survival(state.mc_result, market_cap=_mcap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "monte_carlo", exc)
 
 
 def run_5_5_copula(state: PipelineState) -> None:

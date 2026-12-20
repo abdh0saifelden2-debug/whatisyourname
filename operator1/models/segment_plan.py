@@ -37,6 +37,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from operator1.errors import LeakageRoot
+
 __all__ = [
     "ExpandingPlan",
     "LeakageError",
@@ -49,7 +51,7 @@ __all__ = [
 _MIN_WINDOWS = 1
 
 
-class LeakageError(ValueError):
+class LeakageError(LeakageRoot, ValueError):
     """A generated window could see data from its own test period."""
 
 

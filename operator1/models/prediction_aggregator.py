@@ -66,6 +66,7 @@ import numpy as np
 import pandas as pd
 
 from operator1.constants import CACHE_DIR
+from operator1.json_safe import safe_float
 from operator1.models.forecasting import (
     HORIZONS,
     BaseModelWrapper,
@@ -922,7 +923,13 @@ def train_stacking_meta_learner(
         for entry in forward_pass_predictions:
             if not isinstance(entry, dict):
                 continue
-            _preds = entry.get("predictions", {})
+            # The contract is `per_model`, not `predictions`: `forecasting.py:6244`
+            # writes `"per_model": per_model_preds` into predictions_log, and the
+            # other consumers (:6808, :6836) read `per_model`. Reading the wrong key
+            # made this function return None on EVERY call, which is why it has never
+            # produced a weight. `predictions` is kept as a fallback for any caller
+            # that still passes the older shape. Fixed 2026-12-17 (R95).
+            _preds = entry.get("per_model") or entry.get("predictions") or {}
             for m_name in _preds:
                 if m_name not in model_names:
                     model_names.append(m_name)
@@ -935,7 +942,13 @@ def train_stacking_meta_learner(
             if not isinstance(entry, dict):
                 continue
             _actual = entry.get("actual")
-            _preds = entry.get("predictions", {})
+            # The contract is `per_model`, not `predictions`: `forecasting.py:6244`
+            # writes `"per_model": per_model_preds` into predictions_log, and the
+            # other consumers (:6808, :6836) read `per_model`. Reading the wrong key
+            # made this function return None on EVERY call, which is why it has never
+            # produced a weight. `predictions` is kept as a fallback for any caller
+            # that still passes the older shape. Fixed 2026-12-17 (R95).
+            _preds = entry.get("per_model") or entry.get("predictions") or {}
             if _actual is None or math.isnan(_actual):
                 continue
 
@@ -1120,8 +1133,8 @@ def aggregate_forecasts(
                 pred = wrapper.predict(np.array([0.0]))
                 if len(pred) > 0 and not np.isnan(pred[0]):
                     fp_predictions[var_name] = float(pred[0])
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped fingerprint prediction (optional enrichment): %s", exc)
 
     # Per-variable model forecasts, gathered once so the horizon loop does not
     # rescan every metric record.
@@ -1345,8 +1358,8 @@ def _interval_width_cap(
                 observed_range = float(s.max() - s.min())
                 if math.isfinite(observed_range) and observed_range > 0:
                     return 1.5 * observed_range, "range"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped observed-range estimate (optional enrichment): %s", exc)
 
     if math.isfinite(point) and point != 0:
         return abs(point) * 0.50, "point"
@@ -1649,8 +1662,8 @@ def compute_regime_blended_weights(
                 for col in mrp.columns
                 if not math.isnan(float(last_row[col]))
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped mrp (optional enrichment): %s", exc)
 
     try:
         frp = dual_regime_result.fund_regime_probs
@@ -1661,8 +1674,8 @@ def compute_regime_blended_weights(
                 for col in frp.columns
                 if not math.isnan(float(last_row[col]))
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped frp (optional enrichment): %s", exc)
 
     if not market_probs and not fund_probs:
         return base_weights, False
@@ -2071,7 +2084,10 @@ def compute_recency_weighted_rmse(
     n = len(recent)
     weights = np.array(
         [
-            math.exp(-i / max(decay_halflife, 1))
+            # A HALF-LIFE halves the weight every H days, so the rate is ln(2)/H.
+            # `exp(-i/H)` is a TIME CONSTANT (0.693*H half-life): it gave 0.368 at
+            # i == decay_halflife instead of 0.500. Same defect as ledger R103.
+            math.exp(-math.log(2.0) * i / max(decay_halflife, 1))
             for i in range(n - 1, -1, -1)  # most recent gets highest weight
         ]
     )
@@ -2217,20 +2233,9 @@ def save_predictions(
     return parquet_path, json_path
 
 
-def _safe_float(val: Any) -> float | None:
-    """Convert a value to a JSON-safe float (None for NaN/Inf).
-
-    Handles float, int, numpy scalars, and edge cases gracefully.
-    """
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return f
-    except (TypeError, ValueError):
-        return None
+# Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies existed
+# and disagreed on precision: this one did NOT round. One rule now.
+_safe_float = safe_float
 
 
 # ===========================================================================
@@ -2545,7 +2550,11 @@ def compute_survival_aware_weights(
 
     # Soft blending: exponential ramp from previous mode's weights to
     # current mode's weights.  alpha = 1 - exp(-days / halflife).
-    alpha = 1.0 - math.exp(-days_in_mode / max(transition_halflife, 1))
+    # `transition_halflife` is documented as the number of days for the blend, i.e. a
+    # HALF-LIFE -- so the rate must be ln(2)/H. With a bare `exp(-d/H)` alpha reached
+    # 0.632 at d == H instead of 0.500, blending the previous mode in faster than the
+    # parameter advertises. Same defect as ledger R103.
+    alpha = 1.0 - math.exp(-math.log(2.0) * days_in_mode / max(transition_halflife, 1))
     alpha = max(0.0, min(1.0, alpha))
 
     prev_weights = mode_weights.get(previous_mode, base_weights)
@@ -2713,8 +2722,8 @@ def compute_model_routing_weights(cache: pd.DataFrame) -> dict[str, float]:
                 autocorr = float(ret.autocorr(lag=1))
                 if np.isfinite(autocorr) and abs(autocorr) < 0.1:
                     _is_mean_reverting = True
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped autocorr (optional enrichment): %s", exc)
 
     # Apply config-driven affinity weights
     if _is_trending:
@@ -3041,8 +3050,8 @@ def run_prediction_aggregation(
             if math.isnan(copula_tail_risk):
                 copula_tail_risk = 0.0
             result.copula_tail_risk = copula_tail_risk
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped copula_tail_risk (optional enrichment): %s", exc)
 
     # ------------------------------------------------------------------
     # Phase 4: DTW analog metadata
@@ -3228,6 +3237,8 @@ def run_prediction_aggregation(
                                     1.0 - _scen_weight
                                 ) * point + _scen_weight * _scenario_price
                     except Exception:
+                        # INTENTIONAL: scenario blending is an enhancement; a structure mismatch
+                        # leaves the base point estimate in place.
                         pass  # scenario data structure mismatch -- skip gracefully
 
             # ----------------------------------------------------------
@@ -3321,8 +3332,8 @@ def run_prediction_aggregation(
                                 lower = _mc_p5
                                 upper = _mc_p95
                                 interval_source = "mc_percentile"
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Skipped _mc_tv (optional enrichment): %s", exc)
 
             # Capture the honest base half-width BEFORE any multiplicative
             # widening. The width cap is defined relative to this, so the
@@ -3499,8 +3510,8 @@ def run_prediction_aggregation(
                             lower = point - _mc_max_hw
                             upper = point + _mc_max_hw
                             interval_source += "+mc_cap"
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _mc_tv (optional enrichment): %s", exc)
 
             # Width cap -- safety net only.  Must scale with the variable's own
             # dispersion, never with the point forecast: a fixed fraction of
@@ -3587,9 +3598,23 @@ def run_prediction_aggregation(
                             _max_pct * 100,
                         )
                         point = _clamped
-                        # Also tighten CIs to clamped range
-                        lower = max(_lower_bound, lower) if not math.isnan(lower) else lower
-                        upper = min(_upper_bound, upper) if not math.isnan(upper) else upper
+                        # Tighten the CIs to the allowed range -- but RECENTRE on the clamped
+                        # point, because a plain intersection can produce an EMPTY interval.
+                        #
+                        # Measured (R39) on the real 502x354 cache: `close/1d` had the point
+                        # clamped 1.49 -> 33.02 while the interval, narrowed to ~2 by earlier
+                        # phases, lay entirely below the allowed range. Intersecting then gave
+                        # `lower = 33.02 > upper = 2.12`: the point forecast outside its own
+                        # interval, for a price variable, on every horizon. Widening around the
+                        # clamped point keeps the clamp's intent (stay within max_pct of the
+                        # last observation) while guaranteeing the interval still contains it:
+                        # `max(_lower_bound, p - hw) <= p <= min(_upper_bound, p + hw)` holds for
+                        # any `hw >= 0` whenever `_lower_bound <= p <= _upper_bound`, which the
+                        # clamp above just established.
+                        if not (math.isnan(lower) or math.isnan(upper)):
+                            _hw = max(abs(upper - lower) / 2.0, abs(_clamped) * _MIN_HW_PCT)
+                            lower = max(_lower_bound, _clamped - _hw)
+                            upper = min(_upper_bound, _clamped + _hw)
 
             # ----------------------------------------------------------
             # Beyond Bands: Distributional forecasting integration.
@@ -3842,6 +3867,48 @@ def run_prediction_aggregation(
                 _l.point_forecast = min(_l_now, _c_val, _o_val)
 
     # ------------------------------------------------------------------
+    # Final invariant: lower_ci <= point_forecast <= upper_ci, for EVERY
+    # variable and horizon, at the point the predictions are committed.
+    #
+    # There is already a guard earlier in the per-horizon loop (Phase 3.9), but it runs BEFORE two
+    # blocks that can move the bounds: the P2 clamp and the mean-reversion shrinkage. Measured
+    # (R39): with `close` the P2 clamp lifted the point from 1.49 to 33.02 while the interval had
+    # been narrowed to ~2, producing `[33.02, 2.12]` on the real 502x354 cache -- the point
+    # forecast OUTSIDE its own interval, on all four horizons, with the earlier guard unable to
+    # see it because it had already returned. Enforcing the invariant at the COMMIT point is what
+    # makes the property order-independent: no phase, present or future, can leave an inverted
+    # interval in the result, because this runs last.
+    # ------------------------------------------------------------------
+    _n_rectified = 0
+    for _horizons in aggregated.values():
+        if not isinstance(_horizons, dict):
+            continue
+        for _h_label, _pred in _horizons.items():
+            if _pred is None:
+                continue
+            _p = getattr(_pred, "point_forecast", None)
+            _lo = getattr(_pred, "lower_ci", None)
+            _up = getattr(_pred, "upper_ci", None)
+            if _p is None or _lo is None or _up is None:
+                continue
+            if math.isnan(_p) or math.isnan(_lo) or math.isnan(_up):
+                continue
+            if _lo <= _p <= _up:
+                continue
+            # Symmetric repair around the point, keeping at least the half-width that already
+            # existed (or a small relative floor when the interval was degenerate).
+            _hw = max(abs(_up - _lo) / 2.0, abs(_p) * _MIN_HW_PCT)
+            _pred.lower_ci = _p - _hw
+            _pred.upper_ci = _p + _hw
+            _n_rectified += 1
+    if _n_rectified:
+        logger.warning(
+            "Rectified %d interval(s) that did not contain their point forecast at commit time "
+            "(lower_ci <= point_forecast <= upper_ci is required)",
+            _n_rectified,
+        )
+
+    # ------------------------------------------------------------------
     # Technical Alpha mask
     # ------------------------------------------------------------------
     result.technical_alpha = apply_technical_alpha_mask(cache, aggregated)
@@ -3918,8 +3985,8 @@ def run_prediction_aggregation(
                                 _conf = getattr(_hp, "confidence", float("nan"))
                                 if not math.isnan(_conf):
                                     _hp.confidence = max(0.0, min(1.0, _conf * _rw))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped routing_weights (optional enrichment): %s", exc)
 
     # --- Feature-weighted ensemble confidence ---
     # When Boruta/PIMP/mRMR confirmed features, boost confidence proportionally.
@@ -3945,15 +4012,15 @@ def run_prediction_aggregation(
                 result.metadata = {}
             result.metadata["feature_support_score"] = round(_support, 3)
             result.metadata["feature_confidence_multiplier"] = round(_feat_mult, 3)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped feature_selection_result (optional enrichment): %s", exc)
 
     # --- B4 fix: Apply reject option (reduce confidence for extreme uncertainty) ---
     try:
         if hasattr(result, "predictions") and result.predictions:
             apply_reject_option(result.predictions, cache)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped predictions (optional enrichment): %s", exc)
 
     # --- PEAD: pre-earnings drift adjustment (Method 7) ---
     # When an earnings event is imminent, apply a small directional shift
@@ -3984,7 +4051,7 @@ def run_prediction_aggregation(
                         _ec_days,
                         _ec_prem,
                     )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped event_calendar_result (optional enrichment): %s", exc)
 
     return result

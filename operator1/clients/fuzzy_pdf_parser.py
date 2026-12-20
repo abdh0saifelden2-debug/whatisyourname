@@ -938,6 +938,8 @@ def _fuzzy_match_concept(
             return choices[matched_pattern]
         return None
     except ImportError:
+        # INTENTIONAL: rapidfuzz is an optional dependency; without it the exact-match path still runs
+        # and the function returns None cleanly.
         pass
 
     # Fallback: difflib SequenceMatcher

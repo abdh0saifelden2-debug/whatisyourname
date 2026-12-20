@@ -174,6 +174,8 @@ class AnalysisRecord:
             try:
                 self.check(include_self=True, parents=False)
             except MissingArtifactError:
+                # INTENTIONAL: an incomplete artifact is exactly why this branch regenerates it; the
+                # exception IS the signal.
                 pass  # incomplete -> regenerate
             else:
                 logger.info("%s artifacts already complete; skipping", type(self).__name__)

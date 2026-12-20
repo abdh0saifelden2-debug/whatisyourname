@@ -37,6 +37,8 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+
 logger = logging.getLogger(__name__)
 
 _TADAWUL_BASE = "https://www.saudiexchange.sa"
@@ -549,6 +551,8 @@ def _parse_xbrl_html(
                     )
                     break  # Take first non-NaN value (current period)
                 except (ValueError, TypeError):
+                    # INTENTIONAL: one XBRL cell is not numeric; the loop takes the first numeric
+                    # value of the current period, so skipping is correct.
                     continue
 
         if rows:
@@ -716,6 +720,8 @@ def _extract_segment_revenue_from_xbrl(html_text: str) -> dict[str, float]:
                             if seg_name.lower() not in ("total", "corporate") or abs(num) >= 1.0:
                                 result[seg_name] = num
                         except (ValueError, TypeError):
+                            # INTENTIONAL: segment revenue cell not numeric; the loop keeps scanning
+                            # for a usable value and `if result: break` follows.
                             pass
                 if result:
                     break
@@ -811,6 +817,8 @@ class SATadawulClient:
                 )
                 results = [directory[sym] for _, _, sym in matches]
             except ImportError:
+                # INTENTIONAL: rapidfuzz is an optional dependency used for fuzzy ticker matching;
+                # without it the exact-match results still return.
                 pass
 
         return results
@@ -884,8 +892,8 @@ class SATadawulClient:
                         if col in df.columns:
                             df[col] = pd.to_datetime(df[col], errors="coerce")
                     return df
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped df (optional): %s", exc)
 
         # Primary: XBRL HTML extraction (fast, structured, no LLM)
         try:
@@ -1064,29 +1072,14 @@ class SATadawulClient:
                 max_pct,
             )
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -1248,7 +1241,9 @@ class SATadawulClient:
                             "has_descriptions": False,
                             "source": "tadawul_xbrl",
                         }
-                except Exception:
+                except Exception as exc:
+                    # INTENTIONAL: an unparseable XBRL segment row is dropped from the segment map.
+                    logger.debug("Tadawul XBRL: segment row skipped: %s", exc)
                     continue
 
             return {"n_segments": 0, "segments": {}, "descriptions": {}}

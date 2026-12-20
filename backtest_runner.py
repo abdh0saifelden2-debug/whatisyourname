@@ -40,6 +40,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from operator1.json_safe import safe_float
 from operator1.logging_setup import setup_logging
 
 # State container -- serialized between stages.
@@ -390,13 +391,13 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         try:
             if hasattr(pit_client, "get_holders"):
                 state.target_holders = pit_client.get_holders(identifier) or []
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Target holder fetch failed (optional): %s", exc)
         try:
             if hasattr(pit_client, "get_insider_transactions"):
                 state.target_insiders = pit_client.get_insider_transactions(identifier) or []
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Target insider-transaction fetch failed (optional): %s", exc)
 
         # Product segment extraction
         _seg_result: dict = {}
@@ -455,8 +456,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                         else 0.0
                     )
                     cache["iv_rv_spread"] = _iv_val - float(_rv)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "ohlcv_provider",
+                exc,
+            )
 
         # Fix 10: Sector leading indicators
         try:
@@ -470,8 +475,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     _col_name = f"sector_leader_{_ldr_col}"
                     if _col_name not in cache.columns:
                         cache[_col_name] = _leader_aligned[_ldr_col]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "ohlcv_provider",
+                exc,
+            )
 
         # Cross-asset sector rotation signals (Gap 3)
         try:
@@ -490,8 +499,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     if _ca_result.sector_dispersion
                     else "N/A",
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "cross_asset_signals",
+                exc,
+            )
         # Options-derived forward-looking signals (Gap 1)
         try:
             from operator1.features.options_signals import compute_options_signals
@@ -510,8 +523,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     if _opt_result.risk_reversal_25d is not None
                     else "N/A",
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "options_signals",
+                exc,
+            )
 
         # Merge statements through the single shared point-in-time merge.
         # This block used to hold a third copy of the merge, and it preferred
@@ -777,6 +794,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             _shares_val,
                         )
                 except (TypeError, ValueError):
+                    # INTENTIONAL: profile shares_outstanding is an optional injection; a non-numeric
+                    # value leaves it unset and market_cap is derived from available data below.
                     pass
 
         # Compute market_cap from close * shares_outstanding if not already present
@@ -821,16 +840,24 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 state.macro_dataset = fetch_macro_data(
                     country_iso2=market_info.country_code, macro_raw=state.macro_data
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "macro_mapping",
+                    exc,
+                )
             try:
                 from operator1.features.macro_quadrant import compute_macro_quadrant
 
                 cache, state.macro_quadrant_result = compute_macro_quadrant(
                     cache, macro_data=state.macro_dataset
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "macro_quadrant",
+                    exc,
+                )
 
         # Conflict risk
         try:
@@ -843,8 +870,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 country_iso2=market_info.country_code, company_name=company_name
             )
             cache = inject_conflict_risk_into_cache(cache, state.conflict_result)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "conflict_risk",
+                exc,
+            )
 
         # Market buying power
         try:
@@ -856,8 +887,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 country_iso2=market_info.country_code,
                 macro_data=state.macro_data,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "market_buying_power",
+                exc,
+            )
 
         # Pre-estimation ratios
         try:
@@ -874,8 +909,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 if rn not in cache.columns and nc in cache.columns and dc in cache.columns:
                     _den = cache[dc].astype(float).where(cache[dc].astype(float).abs() > EPSILON)
                     cache[rn] = cache[nc].astype(float) / _den
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "pre_ratio_computation",
+                exc,
+            )
 
         # -- CHECKPOINT 1.4: Cache built + macro + conflict + pre-ratios --
         state.cache = cache
@@ -923,8 +962,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             from operator1.features.filing_calendar import analyze_filing_calendar
 
             state.filing_calendar_result = analyze_filing_calendar(cache, market_id=state.market_id)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "filing_calendar",
+                exc,
+            )
 
         # Event calendar features (Gap 4)
         try:
@@ -941,8 +984,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             )
             if _evt_result and _evt_result.available:
                 state.event_calendar_result = _evt_result
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "event_calendar",
+                exc,
+            )
 
         # Derived variables
         try:
@@ -965,16 +1012,24 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             if state.is_private:
                 cache = compute_private_company_proxies(cache)
                 cache = resolve_proxies(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "private_company_proxies",
+                exc,
+            )
 
         # Institutional flow
         try:
             from operator1.features.institutional_flow import compute_institutional_flow
 
             cache = compute_institutional_flow(cache, insider_transactions=state.target_insiders)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "institutional_flow",
+                exc,
+            )
 
         # (Estimation + features done, continuing to survival...)
 
@@ -999,8 +1054,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     cache["cox_survival_score"] = cox
                     sig = cache["survival_probability"]
                     cache["survival_probability"] = 0.4 * sig + 0.6 * cox.fillna(sig)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "survival_mode",
+                    exc,
+                )
             # Gradient-based early warning: deterioration velocity
             try:
                 from operator1.analysis.survival_mode import compute_survival_velocity
@@ -1008,8 +1067,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 _vel_flag, _vel_rate = compute_survival_velocity(cache)
                 cache["survival_velocity_flag"] = _vel_flag
                 cache["survival_deterioration_rate"] = _vel_rate
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "survival_mode",
+                    exc,
+                )
             # Survival uncertainty bands (bootstrap P10/P90)
             try:
                 from operator1.analysis.survival_mode import compute_survival_uncertainty
@@ -1020,8 +1083,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 cache["survival_probability_p10"] = _p10
                 cache["survival_probability_p90"] = _p90
                 cache["survival_uncertainty"] = _unc
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "survival_mode",
+                    exc,
+                )
             cache = compute_hierarchy_weights(cache)
             for i in range(1, 6):
                 col = f"hierarchy_tier{i}_weight"
@@ -1048,8 +1115,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 "sector_score": float(cache["fuzzy_sector_score"].iloc[0]),
                 "latest_label": cache["fuzzy_protection_label"].iloc[-1],
             }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "fuzzy_protection",
+                exc,
+            )
 
         # Financial health
         try:
@@ -1070,8 +1141,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             from operator1.analysis.vanity import compute_vanity_score
 
             cache = compute_vanity_score(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s", "vanity", exc
+            )
 
         # -- CHECKPOINT 1.5: Derived vars + survival + FH + vanity complete --
         state.cache = cache
@@ -1144,8 +1217,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     ]
                     if subs:
                         state.relationships["subsidiaries"] = subs
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s", "gleif", exc
+                )
 
         # -- CHECKPOINT 1.6a: Entity discovery + GLEIF + initial graph/game --
         state.cache = cache
@@ -1221,6 +1296,9 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
 
                                 _cl = _cpc(_mkt, state._secrets)
                             except Exception:
+                                # INTENTIONAL: constructing a client for the linked entity can fail;
+                                # the fallback of reusing the target's client is applied right below,
+                                # which is the documented behaviour.
                                 pass  # fall back to target's client
                         _qt = _cl.get_quotes(_eid)
                         if not _qt.empty and "date" in _qt.columns:
@@ -1260,8 +1338,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                 _eid, _ec = _f.result()
                                 if not _ec.empty:
                                     state.linked_caches[_eid] = _ec
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                logger.debug(
+                                    "Linked-entity result unpack failed (optional): %s", exc
+                                )
                     logger.info(
                         "Linked data: %d/%d fetched", len(state.linked_caches), len(_all_linked)
                     )
@@ -1284,8 +1364,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     target_cache=cache,
                     linked_caches=state.linked_caches or None,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "linked_entity_conflict",
+                    exc,
+                )
 
             # Game theory
             try:
@@ -1305,8 +1389,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     target_name=state.target_profile.get("name", "target"),
                     competitor_caches=_competitor_caches or None,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "game_theory",
+                    exc,
+                )
 
             # Ownership contagion (parity with main.py lines 2014-2065)
             if state.target_holders and state.linked_caches:
@@ -1320,8 +1408,8 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                             _ch = pit_client.get_holders(_cid)
                             if _ch:
                                 _comp_holders[_cid] = _ch
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            logger.debug("Competitor holder fetch failed (optional): %s", exc)
                     from operator1.models.ownership_contagion import (
                         compute_ownership_contagion,
                         get_ownership_edge_weights,
@@ -1381,8 +1469,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     "latest_sentiment": _sr.latest_sentiment,
                     "latest_label": _sr.latest_label,
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "news_sentiment",
+                exc,
+            )
 
         # Product catalysts (Fix 12: pass news_articles from sentiment step)
         try:
@@ -1398,8 +1490,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                 profile=state.target_profile,
                 news_articles=_news_articles if _news_articles else None,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "product_catalysts",
+                exc,
+            )
 
         # Peer ranking
         if state.linked_caches:
@@ -1424,8 +1520,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     "latest_composite_rank": pr.latest_composite_rank,
                     "latest_label": pr.latest_label,
                 }
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "peer_ranking",
+                    exc,
+                )
 
         # LLM concept resolution: fill missing critical fields via LLM
         # (Tier 3 fallback -- after CompanyFacts + keyword auto-discovery)
@@ -1498,8 +1598,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                                                     _concept,
                                                     _aligned.notna().sum(),
                                                 )
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                logger.debug(
+                                    "SEC XBRL companyfacts fetch failed (optional): %s", exc
+                                )
             except Exception as exc:
                 logger.debug("LLM concept resolution failed: %s", exc)
 
@@ -1542,8 +1644,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     cache, thresholds=adapted
                 )
                 cache = compute_hierarchy_weights(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "adaptive_thresholds",
+                exc,
+            )
         logger.info("  1.7a adaptive_thresholds: %.1fs", time.time() - _t_17a)
 
         # Adaptive model parameters (Tier 2)
@@ -1710,8 +1816,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
                     _cf_scores = compute_online_change_scores(_ret_for_cf.fillna(0).values)
                     if _cf_scores is not None:
                         cache["online_change_score"] = _cf_scores
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "regime_detector",
+                    exc,
+                )
         except Exception as exc:
             logger.warning("Enriched timeline failed: %s", exc)
 
@@ -1728,12 +1838,20 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             try:
                 from operator1.features.conflict_risk import assess_linked_entity_conflict
 
+                # R109 removed the dead `target_conflict` parameter from this function;
+                # main.py was updated with it, this call site was missed and six tests too.
+                # The `except Exception` below swallowed the resulting TypeError into a
+                # warning, so the parity check silently produced no linked_conflict at all --
+                # exactly the "reported success, computed nothing" shape R109 was about.
                 state.linked_conflict = assess_linked_entity_conflict(
                     linked_entities=state.relationships,
-                    target_conflict=state.conflict_result,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "conflict_risk",
+                    exc,
+                )
 
         # Supply chain stress
         try:
@@ -1747,8 +1865,12 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             if _scs and _scs.get("available"):
                 cache["supply_chain_stress_flag"] = int(_scs["supply_chain_stress_flag"])
                 cache["supply_chain_stress_score"] = _scs["supply_chain_stress_score"]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "conflict_risk",
+                exc,
+            )
 
         # Linked aggregates (requires linked_caches from entity fetch above)
         if state.linked_caches:
@@ -1852,32 +1974,48 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             from operator1.features.product_metrics import compute_operational_efficiency
 
             cache = compute_operational_efficiency(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "product_metrics",
+                exc,
+            )
 
         # Behavioral finance signals
         try:
             from operator1.features.behavioral_signals import compute_behavioral_signals
 
             cache = compute_behavioral_signals(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "behavioral_signals",
+                exc,
+            )
 
         # Complexity / entropy signals
         try:
             from operator1.features.complexity_signals import compute_complexity_signals
 
             cache = compute_complexity_signals(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "complexity_signals",
+                exc,
+            )
 
         # Feature normalization (MUST run last before temporal models)
         try:
             from operator1.features.feature_normalization import compute_feature_normalization
 
             cache = compute_feature_normalization(cache)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "backtest step %r failed (parity with main.py, which warns): %s",
+                "feature_normalization",
+                exc,
+            )
 
         # Build USS controller (parity with main.py Step 5-USS)
         try:
@@ -1964,16 +2102,9 @@ def run_stage3(state: PipelineState) -> None:
 
     from operator1.report.profile_builder import build_company_profile
 
-    def _safe_float(val):
-        import math
-
-        if val is None:
-            return None
-        try:
-            f = float(val)
-            return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-        except (TypeError, ValueError):
-            return None
+    # Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies
+    # existed and disagreed on precision: this one ROUNDED to 6 decimals. One rule now.
+    _safe_float = safe_float
 
     def _to_dict(obj):
         if obj is None:
@@ -1983,8 +2114,8 @@ def run_stage3(state: PipelineState) -> None:
         if hasattr(obj, "__dataclass_fields__"):
             try:
                 return asdict(obj)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("asdict fallback failed (optional): %s", exc)
         if hasattr(obj, "__dict__"):
             return obj.__dict__.copy()
         return None
@@ -2006,8 +2137,8 @@ def run_stage3(state: PipelineState) -> None:
                 "pelt_fitted": rd.pelt_fitted,
                 "bcp_fitted": rd.bcp_fitted,
             }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Regime-result serialisation failed (optional): %s", exc)
 
     # Hedge Fund Analysis -- check if already run by mf.fuse (new flow).
     # Only run HF here if mf.fuse did NOT already produce a result (backward compat).
@@ -2249,8 +2380,8 @@ def run_stage3(state: PipelineState) -> None:
                         "momentum_latest": _safe_float(_latest.get("inst_flow_momentum")),
                         "momentum_label": str(_latest.get("inst_flow_momentum_label", "unknown")),
                     }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Contagion-result check failed (optional): %s", exc)
         profile["institutional_ownership_analysis"] = _inst_analysis
 
         # 8. macro_indicators
@@ -2624,8 +2755,12 @@ def run_stage3(state: PipelineState) -> None:
                     else None,
                     cache=cache,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "backtest step %r failed (parity with main.py, which warns): %s",
+                    "prediction_log",
+                    exc,
+                )
     except Exception as exc:
         logger.error("Profile build failed: %s", exc)
         import traceback

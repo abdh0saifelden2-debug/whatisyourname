@@ -1,5 +1,20 @@
 # Full Implementation Plan: Confidence Band Fix + Uncertainty Improvements
 
+> **STATUS 2026-12-17 — read this before the checklist.** The boxes below mix three different things
+> and must not be read as a uniform backlog:
+> * **Done (verify before redoing):** the interval-inversion fix itself. The P2 clamp now re-centres
+>   instead of intersecting a possibly-disjoint range, and a **commit-point invariant** enforces
+>   `lower <= point <= upper` after every phase (`prediction_aggregator.py:3861-3870`), so the
+>   property no longer depends on phase order. Measured on the real 502x354 cache: violations
+>   **4 -> 0**. `tests/test_interval_invariants.py` passes (17 tests).
+> * **Genuine, unstarted design work:** ensemble-disagreement width, IV-anchored blending, a minimum
+>   half-width floor, ATH vol-of-vol scaling, and (in `plan-iv-blend-...`) horizon-decaying IV blend
+>   weights, the MC range cap, and the absolute 50% cap. Each is absent under every name variant
+>   checked. Implementing them moves published interval widths (standing rules 6-8), so each needs
+>   donor research at source first — not a quiet patch.
+> * **Blocked on the user, not on engineering:** the final "create branch / commit / push / open PR"
+>   box. Nothing since `7f68dc3` is committed, so CI has no run for this tree.
+
 ## Scan Results Summary
 
 Debug scan mapped **35 interval construction points**, **30 conformal calibrator references**, **2 IV30 injection points**, **5 anchoring_52w_high consumers**, and **0 vol_of_vol consumers** (feature exists but not used for interval construction). The edit surface is concentrated in 2 files.
@@ -267,6 +282,23 @@ Edits 1-3-6 fix the bug. Edits 2-4-5 improve quality. Edit order matters: floor 
 ---
 
 ## Checklist
+
+> **Status verified 2026-12: all six edits are present** (grep + AST, not the boxes).
+>
+> | edit | where | state |
+> |---|---|---|
+> | Edit 1 min half-width floor | `prediction_aggregator.py`, `_MIN_HW_PCT = 0.01` (L3375, L3473) | present |
+> | Edit 2 ensemble disagreement width | same file, the disagreement phase (7 refs) | present |
+> | Edit 3 IV-anchored blending | same file, `Phase 3.7: IV-anchored interval blending` | present |
+> | Edit 4 ATH volatility scaling | same file, the ATH scale phase | present |
+> | Edit 5 PID anti-windup | `conformal.py:825` (`Anti-windup: clamp integral proportional to target half-width`) | present |
+> | Edit 6 invariant guard | same file, `Phase 3.9: Invariant guard -- lower <= point <= upper` | present |
+>
+> **Edit 6 is the load-bearing one and it was INSUFFICIENT (R39).** It runs before two later blocks
+> that move the bounds, so the invariant it claims to guarantee was violated in production
+> (`close/1d point=33.021 [33.021, 2.135]` on the committed cache). A commit-point invariant was
+> added. The plan's own note above — *"floor and invariant must be last"* — was right, and the code
+> did not honour it. Coverage: `tests/test_interval_invariants.py` (17 tests).
 
 - [ ] Edit 5: PID anti-windup in conformal.py
 - [ ] Edit 1: Minimum half-width floor in prediction_aggregator.py

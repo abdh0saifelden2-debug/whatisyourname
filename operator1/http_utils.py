@@ -1,7 +1,21 @@
 """Shared HTTP utilities with disk caching, retries, and request logging.
 
-Every API client in the pipeline routes requests through this module to get
-consistent retry logic, on-disk caching, and audit logging.
+Ledger R160 -- what is TRUE about the two claims this docstring used to make:
+
+* "**Every** API client in the pipeline routes requests through this module" is
+  false. Measured 2026-12-20: **6 of 59** files in `operator1/clients/` import
+  `operator1.http_utils`, while **26** call `requests.get/post/Session` directly
+  (4 do both). A client that does not route through here gets no retry policy, no
+  disk cache and no log entry.
+* "audit logging" is not delivered. The log is an in-memory list that is appended
+  to at four sites and then **never persisted**: `flush_request_log`,
+  `get_request_log` and `clear_request_log` have **0 production callers** (the only
+  callers are two tests). Nothing reads `cache/request_log.jsonl` because nothing
+  writes it.
+
+The logging API is kept as-is: it is a working capability with no consumer, and
+wiring it into the post-run artifacts changes what a run writes (rules 6-8).
+What is corrected here is the claim, so the next reader is not told the log exists.
 """
 
 from __future__ import annotations
@@ -18,6 +32,7 @@ import requests
 
 from operator1.config_loader import get_global_config
 from operator1.constants import CACHE_DIR
+from operator1.errors import ClientError
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +40,7 @@ logger = logging.getLogger(__name__)
 _request_log: list[dict[str, Any]] = []
 
 
-class HTTPError(Exception):
+class HTTPError(ClientError):
     """Raised when an HTTP request fails after all retries."""
 
     def __init__(self, url: str, status_code: int, detail: str = "") -> None:
@@ -454,7 +469,13 @@ def cached_post(
 
 
 def get_request_log() -> list[dict[str, Any]]:
-    """Return the accumulated request log for metadata.json."""
+    """Return a copy of the accumulated request log.
+
+    Ledger R160: this docstring said "for metadata.json" and there is **no**
+    `metadata.json` producer anywhere in the tree (grep: the only mention of that
+    filename is this line). `flush_request_log` writes JSON-Lines instead, and it
+    has no production caller -- see the module docstring.
+    """
     return list(_request_log)
 
 
@@ -466,9 +487,15 @@ def clear_request_log() -> None:
 def flush_request_log(path: str = "cache/request_log.jsonl") -> None:
     """Persist the in-memory request log to disk as JSON-Lines.
 
-    Per spec Section D.4: store request metadata in ``cache/request_log.jsonl``
-    with fields: endpoint, params hash, timestamp, status, latency, retries,
-    error (if any).
+    Stores request metadata in ``cache/request_log.jsonl``.
+
+    Ledger R160: the docstring used to name "spec Section D.4" with the fields
+    "endpoint, params hash, timestamp, status, latency, retries, error". Measured
+    against the four append sites, the ACTUAL key set is
+    ``url, status, elapsed_s, attempt, cached`` (plus ``method`` for POST and
+    ``error`` on failure). There is no params hash, no timestamp and no retry
+    count -- ``attempt`` is the attempt index, not a total. No "Section D.4" exists
+    in any `plans/` document (grepped).
 
     Parameters
     ----------

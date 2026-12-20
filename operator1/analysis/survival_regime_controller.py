@@ -5,16 +5,36 @@ insights from regime-switching theory, banking stress tests, military OODA,
 medical triage, Knightian uncertainty, and graceful degradation.
 
 Core Principle: Survival mode is a **discrete computational regime change**.
-When activated, the pipeline reconfigures itself across five dimensions:
-
-1. Variable Triage -- active/frozen/priority classification
-2. Model Switching -- regime-aware parameter reconfiguration
-3. Horizon Compression -- shortened forecast horizons
-4. Correlation Switching -- crisis copula replacement
-5. Forecast Bounding -- hard bounds on survival-mode predictions
 
 The controller computes a regime timeline from cache data and provides
 configuration to all downstream modules via a unified interface.
+
+**What is actually WIRED (measured 2026-12-20, ledger R155/R156).** The five
+dimensions below were described here as things the pipeline reconfigures itself
+across; an AST scan over `operator1/`, `main.py`, `dashboard.py`,
+`backtest_runner.py`, `run.py` and `tests/` found that only two reach a model:
+
+1. Variable Triage -- LIVE. `get_frozen_variables()` is read by
+   `run_forecasting`; `apply_enforcement_outcome` is called from `main.py:3981`.
+2. Model Switching -- **only `mc_n_paths` is consumed** (`stage7_integration.py`
+   -> `run_scenario_engine`). The other eight `ModelConfig` fields are computed,
+   interpolated and reported, and read by nothing -- see
+   `MODEL_CONFIG_CONSUMERS`.
+3. Horizon Compression -- **NOT APPLIED.** `get_active_horizons` computes a
+   per-regime subset, but the aggregator sets its horizons from the fixed
+   `forecasting.HORIZONS` table; the controller's `horizons` dict reaches only a
+   log line and the report.
+4. Correlation Switching -- **NOT APPLIED.** `get_crisis_correlation_override`
+   and `get_copula_type_override` are called only by this module's own
+   `from_cache`; the resulting attributes are read only by the report.
+5. Forecast Bounding -- LIVE, via the free functions
+   `bound_survival_forecast` / `bound_forecast_dict`, called directly from
+   stage 6/7. The `bound_forecast`/`bound_all_forecasts` methods have no callers.
+
+Six accessors (`get_regime`, `get_active_variables`, `get_priority_variables`,
+`is_variable_frozen`, `should_forecast_horizon`, `bound_forecast`) have zero
+references anywhere. Wiring any of the above changes model output, so it is a
+model change under the project rules, not a cleanup.
 """
 
 from __future__ import annotations
@@ -164,6 +184,32 @@ class ModelConfig:
 
     # General
     extra_variables_allowed: bool = True  # False in extreme survival
+
+
+#: Which ``ModelConfig`` fields some code actually READS, and the one consumer of
+#: each. Measured 2026-12-20 (ledger R155) with an AST attribute scan over
+#: ``operator1/``, ``main.py``, ``dashboard.py``, ``backtest_runner.py`` and
+#: ``run.py``: of the nine fields, exactly ONE has a consumer. The other eight are
+#: set per regime, interpolated by :func:`get_soft_transition_config`, serialised
+#: into the company profile and rendered into the report -- and read by nothing.
+#:
+#: This table exists so the report can distinguish "we changed the model" from
+#: "we wrote a number that no model consumes". Adding a field here is a claim that
+#: a consumer exists: name it, and wire it, before adding the entry.
+MODEL_CONFIG_CONSUMERS: dict[str, str] = {
+    "mc_n_paths": "operator1/stages/stage7_integration.py -> run_scenario_engine(n_paths=...)",
+}
+
+
+def _model_config_field_names() -> list[str]:
+    """Field names of :class:`ModelConfig`, read from the dataclass (not a copy).
+
+    Derived so a new field cannot be forgotten here: it is reported as unwired
+    until someone adds it to :data:`MODEL_CONFIG_CONSUMERS` with a real consumer.
+    """
+    from dataclasses import fields
+
+    return [f.name for f in fields(ModelConfig)]
 
 
 _MODEL_CONFIGS: dict[str, ModelConfig] = {
@@ -845,6 +891,10 @@ class SurvivalRegimeController:
             "early_warning_latest": self.get_early_warning_latest(),
             "approaching_survival": self.is_approaching_survival(),
             "recovery_signal": self.detect_recovery_signal(),
+            # The values the regime selected, plus WHICH of them a model actually
+            # reads (ledger R155). `model_config_applied` is derived from the
+            # measured MODEL_CONFIG_CONSUMERS table, not hand-maintained here, so
+            # the report cannot drift from the wiring.
             "model_config": {
                 "kalman_process_noise_mult": self.model_config.kalman_process_noise_multiplier,
                 "kalman_obs_noise_mult": self.model_config.kalman_observation_noise_multiplier,
@@ -852,5 +902,11 @@ class SurvivalRegimeController:
                 "nn_lr_mult": self.model_config.nn_learning_rate_multiplier,
                 "mc_n_paths": self.model_config.mc_n_paths,
                 "mc_stress_percentile": self.model_config.mc_stress_percentile,
+            },
+            "model_config_applied": {
+                "fields": sorted(MODEL_CONFIG_CONSUMERS),
+                "unwired_fields": sorted(
+                    set(_model_config_field_names()) - set(MODEL_CONFIG_CONSUMERS)
+                ),
             },
         }

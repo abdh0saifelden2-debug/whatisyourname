@@ -119,8 +119,13 @@ def _load_progress() -> dict[str, Any]:
         try:
             with open(_PROGRESS_PATH, encoding="utf-8") as fh:
                 return json.load(fh)
-        except (json.JSONDecodeError, OSError):
-            pass
+        except (json.JSONDecodeError, OSError) as exc:
+            # INTENTIONAL: a corrupt/unreadable progress file silently resets ALL prior resolution
+            # progress, so the loss must be visible.
+            logger.debug(
+                "Entity discovery: progress file unreadable, starting fresh: %s",
+                exc,
+            )
     return {"resolved": {}, "search_calls": 0}
 
 
@@ -168,8 +173,8 @@ def _resolve_entity(
                 candidates = pit_client.search_company(short_query)
             else:
                 candidates = pit_client.list_companies(short_query)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Short-query company search failed (optional): %s", exc)
 
     if not candidates:
         logger.debug("No search results for '%s'", query)
@@ -377,6 +382,8 @@ def _fallback_sector_peers(
                     )
                 )
             except (PITClientError, Exception):
+                # INTENTIONAL: one peer whose profile lookup failed is skipped; the loop keeps
+                # counting peers until `count` is reached.
                 continue
             if len(peers) >= count:
                 break
@@ -497,7 +504,10 @@ def _resolve_entity_cross_region(
                             for f in futures:
                                 f.cancel()
                             return result
-                    except Exception:
+                    except Exception as exc:
+                        # INTENTIONAL: a resolution future raised; the loop moves to the next one, but
+                        # if every future fails the caller silently gets None.
+                        logger.debug("Entity discovery: resolve attempt failed: %s", exc)
                         continue
 
     return None
@@ -905,8 +915,8 @@ def discover_linked_entities(
             from operator1.clients.pit_registry import get_market_summary_for_llm
 
             _available_markets = get_market_summary_for_llm()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "pit_registry", exc)
 
         # Single-call discovery. The 3-call strategy (international + local +
         # gap-fill) is intentionally NOT used: with free-tier LLM providers the

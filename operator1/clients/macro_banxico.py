@@ -84,6 +84,7 @@ def fetch_macro_banxico(
                     dates.append(pd.to_datetime(d["fecha"], dayfirst=True))
                     values.append(float(d["dato"].replace(",", "")))
                 except (ValueError, KeyError):
+                    # INTENTIONAL: a BANXICO observation with an unparseable date or value is skipped.
                     continue
 
             if dates:

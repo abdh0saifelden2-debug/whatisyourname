@@ -15,14 +15,20 @@ Company search: BSE ListofScripData API (works globally, returns all
 Profile: BSE ComHeadernew API (works globally) for sector, industry,
     ISIN, EPS, PE, market cap. No yfinance dependency for core metadata.
 
-Holder data: yfinance (.NS suffix) + BSE BoardMeetings/CorporateAction APIs
+Holder data: yfinance (.NS suffix) + BSE SAST disclosures
     - yfinance provides major_holders (insiders%, institutions%, count)
       and insider_transactions for NSE-listed Indian companies
-    - BSE BoardMeetings API (works globally) returns board meeting
-      announcements with PDF attachments (shareholding outcomes)
-    - BSE CorporateAction API (works globally) returns dividend data
+    - BSE SAST (Reg. 29/31) via AnnSubCategoryGetData returns substantial
+      shareholder disclosures; PDFs are parsed for SEBI category breakdowns
     - Uses the HKEX scraper pattern: persistent session, paginated
       queries, client-side filtering
+
+    NOTE (R132): the BSE BoardMeetings and CorporateAction endpoints are probed and
+    documented below as working, and `_fetch_bse_board_meetings` /
+    `_fetch_bse_corporate_actions` implement them -- but **neither is called**. The
+    live holder path is yfinance + SAST, so board-meeting shareholding outcomes and
+    BSE dividend data are NOT sourced. Those two endpoints are a real unused
+    capability, not a wired one; see the ledger before relying on either.
 
 OHLCV: handled separately via ohlcv_provider.py (yfinance/nselib).
 
@@ -48,7 +54,6 @@ Coverage: ~4,800+ listed companies on BSE, ~$4T market cap.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import re
 import time
@@ -58,6 +63,9 @@ from typing import Any
 
 import pandas as pd
 import requests
+
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -456,6 +464,8 @@ def _extract_holders_from_sast(
                                 news_dt,
                             )
                     except ImportError:
+                        # INTENTIONAL: pdfplumber is an optional dependency; without it SAST PDF
+                        # parsing is skipped and the structured paths still run.
                         pass
                     except Exception as exc:
                         logger.debug("SAST PDF parse failed: %s", exc)
@@ -463,6 +473,8 @@ def _extract_holders_from_sast(
                     time.sleep(_BSE_REQUEST_DELAY_S)
                     break  # Found the PDF, don't try other base URLs
                 except Exception:
+                    # INTENTIONAL: tries each candidate PDF base URL in turn; one failing URL falling
+                    # through to the next is the retry design.
                     continue
 
     return holders
@@ -508,6 +520,8 @@ def _parse_sast_pdf_text(
                             break
                     break
             except ValueError:
+                # INTENTIONAL: pattern matched but the captured group is not numeric; the holder keeps
+                # its previously parsed percentage rather than being overwritten with a guess.
                 pass
 
     # Also look for number of shares
@@ -526,7 +540,8 @@ def _parse_sast_pdf_text(
                         h["shares"] = shares
                         break
                 break
-            except ValueError:
+            except ValueError:  # INTENTIONAL: same for share counts: an unparseable capture leaves
+                # `shares` untouched instead of writing a false 0.
                 pass
 
     # Parse category-level shareholding patterns if present
@@ -652,10 +667,12 @@ def _parse_shareholding_text(
                         }
                     )
             except ValueError:
+                # INTENTIONAL: category-level shareholding row skipped when its period or percentage
+                # is unparseable; sibling rows still parse.
                 pass
 
 
-class INBseClient:
+class INBseClient(JsonCacheMixin):
     """PIT client for Indian BSE/NSE equities.
 
     Financial statements are extracted via the filing discoverer pipeline:
@@ -673,30 +690,13 @@ class INBseClient:
     logs a clear message about which env var to set).
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -1009,11 +1009,14 @@ class INBseClient:
            empty for most Indian stocks -- the aggregate stats from
            major_holders are the primary value.
 
-        2. **BSE BoardMeetings API**: fetches board meeting outcomes that
-           reference shareholding patterns.  When meetings have PDF
-           attachments, downloads and parses them for SEBI-mandated
-           shareholding category breakdowns (Promoter, Public, FII, DII,
-           Mutual Funds, etc.) using pdfplumber.
+        2. **BSE SAST disclosures**: Reg. 29/31 substantial-shareholder filings
+           parsed for SEBI-mandated category breakdowns (Promoter, Public, FII,
+           DII, Mutual Funds, etc.), with a quarterly-result PDF fallback.
+
+           (R132: this docstring named the BoardMeetings API. The fetchers
+           `_fetch_bse_board_meetings` / `_fetch_bse_corporate_actions` exist but
+           have ZERO callers -- the live path is SAST, so the documented source was
+           not the one in use.)
 
         Uses the HKEX scraper pattern: persistent session for cookie reuse,
         BSE Referer header for API access, rate limiting between requests.
@@ -1123,29 +1126,14 @@ class INBseClient:
         # announcements via AnnSubCategoryGetData + fuzzy PDF extraction are
         # the only working native paths for holder data.
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 

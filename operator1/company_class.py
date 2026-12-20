@@ -206,6 +206,7 @@ def _market_cap(cache: pd.DataFrame | None, profile: dict[str, Any] | None) -> f
             try:
                 value = float(raw)
             except (TypeError, ValueError):
+                # INTENTIONAL: market_cap cell not numeric; skipped rather than stored as 0.
                 continue
             if value > 0:
                 return value

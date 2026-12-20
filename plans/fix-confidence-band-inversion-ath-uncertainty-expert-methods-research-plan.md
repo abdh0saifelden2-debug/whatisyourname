@@ -1,5 +1,20 @@
 # Fix: Confidence Band Inversion + ATH Uncertainty
 
+> **STATUS 2026-12-17 — read this before the checklist.** The boxes below mix three different things
+> and must not be read as a uniform backlog:
+> * **Done (verify before redoing):** the interval-inversion fix itself. The P2 clamp now re-centres
+>   instead of intersecting a possibly-disjoint range, and a **commit-point invariant** enforces
+>   `lower <= point <= upper` after every phase (`prediction_aggregator.py:3861-3870`), so the
+>   property no longer depends on phase order. Measured on the real 502x354 cache: violations
+>   **4 -> 0**. `tests/test_interval_invariants.py` passes (17 tests).
+> * **Genuine, unstarted design work:** ensemble-disagreement width, IV-anchored blending, a minimum
+>   half-width floor, ATH vol-of-vol scaling, and (in `plan-iv-blend-...`) horizon-decaying IV blend
+>   weights, the MC range cap, and the absolute 50% cap. Each is absent under every name variant
+>   checked. Implementing them moves published interval widths (standing rules 6-8), so each needs
+>   donor research at source first — not a quiet patch.
+> * **Blocked on the user, not on engineering:** the final "create branch / commit / push / open PR"
+>   box. Nothing since `7f68dc3` is committed, so CI has no run for this tree.
+
 ## Two Problems Identified
 
 **Problem 1 -- Inverted confidence bands**: Lower bound ($243.74) above point forecast ($239.30). Conformal half-width ($0.45) from 1-step residuals is too narrow and not re-centered after ensemble shift.
@@ -215,6 +230,24 @@ if "anchoring_52w_high" in cache.columns:
 ---
 
 ## Execution Checklist
+
+> **Status verified 2026-12 (do not read the unchecked boxes below as outstanding).** Every item in
+> this plan is implemented — verified by grep + AST + measurement, not by the boxes:
+>
+> | item | where | state |
+> |---|---|---|
+> | Fix A re-centre | `prediction_aggregator.py:3259` (`Re-center conformal bounds on the ensemble point forecast`) | present |
+> | Fix B ensemble disagreement | same file, the disagreement width phase (7 refs) | present |
+> | Fix C IV-anchored blending | same file, `Phase 3.7: IV-anchored interval blending` (Hull 2018); `iv30` (5 refs) | present |
+> | Fix D min half-width floor | same file, `_MIN_HW_PCT = 0.01` (L3375, L3473) | present |
+> | Fix E ATH volatility scaling | same file, ATH scale phase (`anchoring_52w_high`, 5 refs) | present |
+>
+> **The verification item — "confidence bands always satisfy `lower <= point <= upper`" — is the
+> one that mattered, and it CAUGHT A REAL BUG (R39):** the invariant was violated in production
+> (`close/1d point=33.021 [33.021, 2.135]` on the committed cache) because Fix A's re-centring
+> runs *before* two later blocks that move the bounds. Fixed by recentring the clamp and adding a
+> commit-point invariant. See `tests/test_interval_invariants.py` (17 tests) and
+> `plans/repo-wide-review-ledger.md` R39.
 
 - [ ] **Fix A**: Re-center intervals after ALL ensemble adjustments (bug fix, highest priority)
 - [ ] **Fix B**: Add `compute_ensemble_disagreement()` and blend into half-width

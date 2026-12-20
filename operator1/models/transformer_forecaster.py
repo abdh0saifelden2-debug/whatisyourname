@@ -226,6 +226,8 @@ def train_transformer(
         if extra_timing:
             available = available + [c for c in extra_timing if c in cache.columns]
     except Exception:
+        # INTENTIONAL: filing-timing extras are optional; on failure the base feature set is used
+        # unchanged.
         pass  # graceful fallback
 
     data = cache[available].dropna()

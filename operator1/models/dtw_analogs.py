@@ -129,16 +129,16 @@ def _dtw_distance(seq_a: np.ndarray, seq_b: np.ndarray) -> float:
             )
             total_dist += d
         return total_dist
-    except (ImportError, Exception):
-        pass
+    except (ImportError, Exception) as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "dtaidistance", exc)
 
     # Try tslearn
     try:
         from tslearn.metrics import dtw as tslearn_dtw  # type: ignore[import-untyped]
 
         return float(tslearn_dtw(seq_a, seq_b))
-    except (ImportError, Exception):
-        pass
+    except (ImportError, Exception) as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "metrics", exc)
 
     # Fallback: simple Euclidean distance on aligned sequences
     min_len = min(len(seq_a), len(seq_b))

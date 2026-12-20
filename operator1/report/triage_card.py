@@ -247,6 +247,8 @@ def _build_cash_runway_section(
                 runway_days = rm * 30
                 zero_cash_date = date.today() + timedelta(days=int(runway_days))
         except (TypeError, ValueError):
+            # INTENTIONAL: best-effort runway display; the `if runway_days is None` branch right below
+            # computes the intended fallback.
             pass
 
     if runway_days is None and cash is not None and ocf is not None:
@@ -260,6 +262,8 @@ def _build_cash_runway_section(
                 )  # In business days (consistent with scenario_engine)
                 zero_cash_date = date.today() + timedelta(days=int(runway_days))
         except (TypeError, ValueError):
+            # INTENTIONAL: same fallback path; a non-numeric cash/burn leaves runway_days None, which
+            # the caller renders as "n/a".
             pass
 
     data["cash"] = cash
@@ -332,7 +336,13 @@ def _build_debt_maturity_section(
                     "Debt servicing capacity is severely constrained."
                 )
         except (TypeError, ValueError):
-            pass
+            # The card must not silently omit a debt-servicing WARNING, so
+            # name why the coverage test could not be applied.
+            logger.debug(
+                "Triage card: interest coverage %r not numeric; the "
+                "debt-servicing WARNING is omitted",
+                int_cov,
+            )
 
     return {"lines": lines, "data": data}
 
@@ -374,6 +384,8 @@ def _build_liquidity_sources_section(
                 f"| Receivables (factorable at 85%) | ${_safe_fmt(factored)} | 30-60 days |"
             )
         except (TypeError, ValueError):
+            # INTENTIONAL: receivable factoring is an illustrative line item; a non-numeric value
+            # simply omits that one row.
             pass
 
     if inventory is not None:
@@ -384,6 +396,7 @@ def _build_liquidity_sources_section(
                 f"| Inventory (distress liquidation at 50%) | ${_safe_fmt(liquidated)} | 60-90 days |"
             )
         except (TypeError, ValueError):
+            # INTENTIONAL: inventory liquidation, same illustrative fallback.
             pass
 
     lines.append("")

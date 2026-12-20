@@ -357,5 +357,8 @@ def _safe(val: float | None) -> float | None:
         if np.isnan(val) or np.isinf(val):
             return None
     except (TypeError, ValueError):
+        # INTENTIONAL, not a swallow: `np.isnan`/`np.isinf` raise TypeError on a non-numeric
+        # value, and the correct answer for those is to fall through to `float(val)` below. The
+        # exception carries no information the caller needs; suppressing it IS the control flow.
         pass
     return float(val)
