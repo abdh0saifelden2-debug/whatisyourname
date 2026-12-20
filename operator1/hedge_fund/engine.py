@@ -581,7 +581,15 @@ def _compute_momentum(
                 fcf_conv_slope = compute_rolling_slope(conv, window=len(conv))
                 result.fcf_conversion_trend = fcf_conv_slope
 
-        # ROIC trajectory (simplified)
+        # ROIC trajectory: NOT computed here. `roic_trajectory` is declared on
+        # `MomentumCompositeResult` and never assigned, and the 0.05-weighted term below is a
+        # literal 50 because of it. Computing it needs an invested-capital series (total
+        # assets minus current liabilities) that this function is not given -- it takes
+        # `income_df, cashflow_df, cache` only -- and the multi-frequency counterpart
+        # (`multi_freq_metrics.compute_momentum_multi_freq`) does not take a balance frame
+        # either. Wiring it means threading `balance_df` through both paths and their merge
+        # step, which is a signature change with its own plan (ledger R167/R169), not a
+        # one-line repair. Recorded rather than left as a bare `(simplified)` claim.
 
         # Price momentum from cache (Jegadeesh & Titman 1993)
         price_mom_score = 50.0  # neutral default
