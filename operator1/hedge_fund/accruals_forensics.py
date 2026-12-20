@@ -187,7 +187,14 @@ def compute_accruals_forensics(
                             else "stable"
                         )
 
-        # One-time charges placeholder (needs more data than we typically have)
+        # One-time charges: stays at the neutral 50 because there is no field to compute it
+        # from. Ledger R166 grepped for `allowance_for_doubtful`, `impairment`,
+        # `restructuring_charges`, `special_charges` and `one_time_gains` across
+        # `operator1/`: 0 occurrences of any. `one_time_charges_weight` is 0.10 in
+        # `config/hedge_fund_weights.yml`, so the term contributes a fixed 5.0 points and
+        # `red_flag_score` cannot reflect a one-off charge until a line item exists.
+        # Deriving it from quarter-to-quarter outliers would be a NEW model, not a repair
+        # (rule 7), so it is recorded rather than invented.
         otc_score = 50.0
 
         # --- Composite (higher = more risk) ---

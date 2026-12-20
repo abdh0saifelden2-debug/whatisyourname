@@ -324,7 +324,13 @@ def _compute_obs_risk(balance_df: pd.DataFrame, income_df: pd.DataFrame) -> OBSR
             w.get("goodwill_weight", 0.35) * gw_score
             + w.get("intangibles_weight", 0.25) * int_score
             + w.get("sga_anomaly_weight", 0.20) * sga_score
-            + w.get("keyword_weight", 0.10) * 50  # no filing text
+            # Both terms read FILING TEXT, which this function is never given: its
+            # signature is (income_df, balance_df, cashflow_df) and no text field exists in
+            # any of the three (ledger R166 grepped the whole tree for one-time-charge and
+            # impairment fields and found none; the same holds for filing keywords). They
+            # therefore stay at the neutral 50, which is 20% of `risk_score` that cannot
+            # respond until a text input reaches this function.
+            + w.get("keyword_weight", 0.10) * 50
             + w.get("policy_change_weight", 0.10) * 50
         )
         result.label = _risk_label(result.risk_score)
