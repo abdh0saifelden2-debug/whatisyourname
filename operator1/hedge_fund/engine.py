@@ -377,16 +377,52 @@ def _compute_asset_quality(
                             (result.inventory_days - prev_inv) / abs(prev_inv) * 100
                         )
 
+        # Capitalization ratio: (goodwill + intangibles) / total assets. The field was
+        # DECLARED on AssetQualityResult and NEVER ASSIGNED, and its 0.20-weighted term was
+        # a literal 50 -- so 20% of `deterioration_score` could not respond to anything.
+        # Goodwill and intangibles are available in the balance frame this function is
+        # handed (`extract_quarterly_series` on both), so the term is computed: a company
+        # whose assets are mostly goodwill is the deterioration case the term exists for.
+        gw = extract_quarterly_series(balance_df, "goodwill", n)
+        intang = extract_quarterly_series(balance_df, "intangible_assets", n)
+        ta = extract_quarterly_series(balance_df, "total_assets", n)
+        if len(ta) >= 2 and (len(gw) >= 2 or len(intang) >= 2):
+            intang_common = gw.index.intersection(intang.index)
+            if len(intang_common) >= 1:
+                intang_sum = gw.loc[intang_common].fillna(0) + intang.loc[intang_common].fillna(0)
+            else:
+                intang_sum = gw if len(gw) else intang
+            cap_common = intang_sum.index.intersection(ta.index)
+            if len(cap_common) >= 2:
+                safe_ta = ta.loc[cap_common].where(ta.loc[cap_common].abs() > 1e-6)
+                cap_ratio = (intang_sum.loc[cap_common] / safe_ta).dropna()
+                if len(cap_ratio) >= 2:
+                    result.capitalization_ratio = float(cap_ratio.iloc[-1])
+                    prev_cap = float(cap_ratio.iloc[-2])
+                    if abs(prev_cap) > 1e-6:
+                        result.capitalization_change_pct = (
+                            (result.capitalization_ratio - prev_cap) / abs(prev_cap) * 100
+                        )
+
         # Composite
         w = get_hf_weight("balance_sheet.asset_quality", {})
         dso_score = min(100, max(0, (result.dso_change_pct or 0) * 3 + 50))
         inv_score = min(100, max(0, (result.inventory_days_change_pct or 0) * 3 + 50))
+        # `capitalization_ratio` 0..1 mapped to 0..100; None keeps the neutral 50.
+        cap_score = (
+            min(100, result.capitalization_ratio * 100)
+            if result.capitalization_ratio is not None
+            else 50
+        )
+        # No backing field exists for allowance or impairment in any input frame (grepped:
+        # 0 occurrences), so those two terms stay at the neutral 50 -- stated rather than
+        # left as a silent literal, and named as the capability that is missing.
         result.deterioration_score = normalize_score(
             w.get("dso_change_weight", 0.30) * dso_score
             + w.get("inventory_days_weight", 0.25) * inv_score
-            + w.get("capitalization_weight", 0.20) * 50
-            + w.get("allowance_weight", 0.15) * 50
-            + w.get("impairment_weight", 0.10) * 50
+            + w.get("capitalization_weight", 0.20) * cap_score
+            + w.get("allowance_weight", 0.15) * 50  # no allowance_for_doubtful_* field
+            + w.get("impairment_weight", 0.10) * 50  # no impairment field
         )
         result.label = _risk_label(result.deterioration_score)
         result.available = True
