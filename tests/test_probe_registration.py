@@ -25,9 +25,9 @@ _EXPECTED = {
 #: `_probe_waf` was ALSO found unregistered (R92), and it is not a duplicate: it compares a
 #: plain request against a curl_cffi one and can therefore report "WAF active, bypass working"
 #: vs "no WAF detected" -- information `_probe_waf_curl_cffi` (single-method) cannot produce.
-#: It is registered on the WAF-pattern markets below. My earlier count of "10 registrations"
-#: was a PREFIX-MATCH error: grepping for `"fn": _probe_waf` also matched
-#: `"fn": _probe_waf_curl_cffi`, which is why the gap was invisible in my first pass.
+#: It is registered on the WAF-pattern markets below. Counting it by PREFIX-MATCH is an
+#: error: grepping for `"fn": _probe_waf` also matches `"fn": _probe_waf_curl_cffi`, which
+#: hides the gap.
 
 
 def _registered() -> dict[str, list[str]]:

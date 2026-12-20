@@ -5,8 +5,8 @@
 `config/scoring_weights.yml` holds **273 leaves**. A leaf is *read* if some
 `get_weight(...)` / `get_weight_block(...)` call names it, or names a block that
 contains it (so `get_weight("monte_carlo")` covers `monte_carlo.n_paths`). The
-scan resolves **aliases** (`from ... import get_weight as _gw`) — my first
-version did not, and it inflated the unread count from 79 to 103.
+scan resolves **aliases** (`from ... import get_weight as _gw`); without that it
+inflates the unread count from 79 to 103.
 
 Measured 2026-12-19: **79 of 273 leaves are unread**, clustered in
 `model_regime_affinity` (24), `options_signals` (10), `cross_asset_signals` (10),

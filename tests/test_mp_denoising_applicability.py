@@ -34,7 +34,7 @@ arithmetic. Reachability does not need a Swiss *cache*: `compute_six_proxies` ac
 `insider_source` (its only fetch) and reaches the MP block whenever the frame carries >=3
 `six_proxy_*` float columns with >=10 non-null rows, so a small hand-built frame plus a Swiss
 `market_id` is enough. That distinction matters: a test that re-implements the guard can pass
-while the guard is broken, which is exactly what the first version of this file did.
+while the guard is broken.
 """
 
 from __future__ import annotations
@@ -97,8 +97,8 @@ def test_the_real_feature_set_is_mostly_constant() -> None:
     2x2 correlation matrix cannot be decomposed into a meaningful noise band.
     """
     m = _broadcast_style_matrix()
-    # Count DISTINCT values, not `std > 0`. My first version used `np.nanstd(...) > 0`, which
-    # is fragile: on a 2-D axis reduction a constant column can report a residue of ~1e-17
+    # Count DISTINCT values, not `std > 0`. `np.nanstd(...) > 0` is fragile: on a 2-D axis
+    # reduction a constant column can report a residue of ~1e-17
     # rather than exactly 0, so the predicate counted 11 "varying" columns out of 11. The
     # production check is `nunique(dropna=True) > 1`, an exact integer comparison, and the test
     # must use the same rule it is pinning.

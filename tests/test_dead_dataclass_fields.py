@@ -33,7 +33,7 @@ fitted GPD; sizing positions from ``cdar_95``). Standing rules 6-8 require resea
 explicit donor comparison, a listing and a plan before a model changes, so the defect is
 recorded and the fix is left to a plan.
 
-How my earlier attempts got this wrong (kept, because the method is the lesson)
+How the field-reference scan can get this wrong (the method is the lesson)
 ------------------------------------------------------------------------------
 1. Counting only attribute loads missed **constructor keyword arguments**:
    ``GraphRiskResult(overall_hhi=o_hhi)`` is a read; the first sweep called the field dead.

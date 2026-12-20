@@ -271,6 +271,38 @@ CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "s
     Serena and repomap are queried around any edit (see "Local analysis tools" below for the
     exact commands and the two config gotchas). A finding from any of the four is a claim to
     verify, not a verdict — read it, classify it, act on it.
+21. **NO KAGGLE. That is a rule.** (User instruction, 2026-12-20: "Stop wasting your time on kaggle
+    it's a dead cause just use Github CI" and "NO KAGGLE that's a rule".) Kaggle is a dead cause:
+    upstream Kaggle/kaggle-cli#1169 never dispatches the queue, which is why the dispatch block in
+    `dashboard.py` sits behind `if False` (R109). **The full suite is verified on GitHub Actions and
+    nowhere else.** Concretely: do not read, extend or wire `operator1/monitoring/kaggle_*.py`,
+    the `cache/kaggle/` snapshots or `requirements-kaggle.txt`; do not pursue the stuck-QUEUED
+    workaround; use `gh run list` / `gh run view` to verify a commit. A finding in a kaggle_* module
+    is still recorded in the ledger if it is met in passing (R163 was), but it is never a reason to
+    spend time on the Kaggle path.
+22. **The gate's four tools track the code; the ledger tracks the decisions. Keep both current in
+    the same pass.** (User instruction, 2026-12-20: "update your damn ledger and use Repomap and
+    serene and vulture with ruff to keep track of everything".) A commit that moves code without a
+    ledger row is a hole exactly like a skip. Per pass: ruff check + format, vulture, repomap
+    `impact`, Serena health-check all run (clause 20), AND the affected ledger row(s) plus
+    `RESEARCH_STATE.md` are updated before the commit — not "noted" in a reply.
+    **AND there is a second defect class to hunt, not just dead code: AI slop in the code.** (User:
+    "make sure there is no leftover defects and AI slop notes in MY DAMN code".) The tests for it:
+    * a comment that narrates a PROCESS rather than the code ("I replaced X with Y", "first version
+      had a bug", "this used to ...") — the history belongs in the ledger, not the file;
+    * a claim in a docstring or comment that the code does not do (measured false: R157, R160,
+      R162) — read the code, not the docs;
+    * padding: a try/except that swallows, a helper that only exists to re-state a call;
+    * a test that cannot fail (clause 12) or a skip that hides a failure (clause 8).
+    Every pass greps the touched scope for `first version`, `my first`, `I wrote`, `TODO`, `FIXME`,
+    `XXX`, `HACK` and decides on each. `.alphacode/` is instead the ONE permitted place for my own
+    research notes, so they never pollute the code corpus.
+23. **Regularise every fix with the Qlib structure.** (User instruction, 2026-12-20: "regulize
+    Everything with the Qlib structure".) Clause 15a is the checklist: the rule lives with the state
+    or vocabulary it governs; declarations are verified in both directions (declared->has reader
+    AND has reader->declared); lists are derived from the code (a dataclass, a live `_bucket` call)
+    rather than typed by hand; one implementation, one guard that fails when a private copy
+    returns. A fix is not done until it is regular by that test.
 
 ---
 

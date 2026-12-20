@@ -47,10 +47,10 @@ def main() -> int:
             continue
         # PRODUCTION references only. A test that imports or calls a function proves it
         # is TESTED, not that any production code reaches it -- counting it as a
-        # reference made my own new tests hide their subjects. This is the same flaw
-        # R87 fixed in `tests/test_dead_dataclass_fields.py` (`_py_files(include_tests=False)`),
-        # repeated here; found by diffing this scanner against `vulture`, which reported
-        # 49 functions as unused that this one called referenced.
+        # reference makes a new test hide its own subject. Same flaw R87 fixed in
+        # `tests/test_dead_dataclass_fields.py` (`_py_files(include_tests=False)`); found
+        # by diffing this scanner against `vulture`, which reported 49 functions as
+        # unused that this one called referenced.
         _in_tests = "tests" in p.parts
         for n in ast.walk(tree):
             if _in_tests:

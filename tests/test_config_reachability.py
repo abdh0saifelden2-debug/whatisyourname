@@ -35,8 +35,8 @@ _NON_LOAD_CONFIG_READERS: dict[str, str] = {
     "hedge_fund_weights.yml": "operator1/scoring_weights.py::get_hedge_fund_weights",
     "scoring_weights.yml": "operator1/scoring_weights.py reads it via ThresholdRegistry",
     "ticker_suffixes.yml": ("operator1/clients/ticker_resolver.py builds _CONFIG_PATH directly"),
-    # (moved to _KNOWN_DEAD below -- a dead file is not a loader exemption, and my first
-    # version conflated the two, which the exemption-validator correctly rejected.)
+    # (lives in _KNOWN_DEAD below -- a dead file is not a loader exemption; the
+    # exemption validator rejects conflation of the two.)
     #
     #
     # `canonical_fields.yml` (677 lines, 99 fields with category/source/mode/formula/tier

@@ -120,7 +120,7 @@ def _unguarded_notify_wrappers(tree: ast.Module) -> set[str]:
 
 
 def test_no_async_task_calls_an_unguarded_notify_wrapper():
-    """R138: the hole the first version of this guard had.
+    """R138: the hole a literal-only call check leaves.
 
     The literal-call check above only matches `ui.notify(...)`. A helper that calls
     `ui.notify` internally and is then called from an async task has exactly the same

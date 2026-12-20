@@ -905,8 +905,8 @@ def fit_garch(
                     #   * one exog variable  -> 2-d (nforecast, horizon)
                     #   * several exog vars  -> 3-d, where x[j] is the j-th column, each of
                     #                           shape (nforecast, horizon)
-                    # My first attempt broadcast (1, n_features), which is the single-variable
-                    # form and was rejected for two features.
+                    # Broadcasting (1, n_features) is the single-variable form and arch rejects
+                    # it for two or more features.
                     _last_row = np.asarray(_exog_norm.values[-1], dtype=float).reshape(-1)
                     _n_exog = _last_row.shape[0]
 
@@ -1947,11 +1947,11 @@ def fit_particle_filter(
         # ------------------------------------------------------------------
         # Validation: a ROLLING-ORIGIN PARTICLE-FILTER backtest.
         #
-        # MUST call the pure `_pf_one_step` helper below, not `fit_particle_filter`.
-        # My first version recursed: validation called fit_particle_filter, which ran
-        # its own validation, which called it again -- 20 origins per level, so the run
-        # never finished (measured: both verification scripts hit the 900s timeout with
-        # zero output). A private helper that only filters avoids the recursion entirely.
+        # MUST call the pure `_pf_one_step` helper below, not `fit_particle_filter`:
+        # validation calling `fit_particle_filter` recurses into its own validation, 20
+        # origins per level, and the run never finishes (measured: both verification
+        # scripts hit the 900s timeout with zero output). A private helper that only
+        # filters avoids the recursion entirely.
         #
         # The previous metric never touched the particle filter. It walked the last
         # 20% of the series with
@@ -2051,7 +2051,7 @@ def fit_particle_filter(
 
         # Attach to ModelMetrics, which is where the field actually lives (it is the
         # per-model record the aggregator reads at prediction_aggregator.py:3635).
-        # My first attempt put it on ForecastResult and raised TypeError -- verified.
+        # ForecastResult has no such field: assigning it there raises TypeError (verified).
         metrics.quantile_forecasts = _quantiles
 
         return ForecastResult(
@@ -3217,10 +3217,9 @@ def _fit_global_lightgbm(
         try:
             _pred = np.asarray(model.predict(eval_df.drop("target", axis=1)), dtype=float)
             # Position, not label: ``model.predict`` returns a bare numpy array, so
-            # ``_pred[_group.index]`` raised IndexError and the broad except below
-            # swallowed it -- which is why the first version of this produced an
-            # empty map and left rmse=nan. Walk the eval frame in row order and
-            # slice the prediction array by position.
+            # ``_pred[_group.index]`` raises IndexError and the broad except below
+            # swallows it, leaving an empty map and rmse=nan. Walk the eval frame in
+            # row order and slice the prediction array by position.
             _offset = 0
             for _var, _group in eval_df.groupby("var_id", observed=True):
                 _n = len(_group)
@@ -5237,10 +5236,10 @@ class DFMWrapper(BaseModelWrapper):
     def _refit(self) -> None:
         """Refit through `fit_dynamic_factor` rather than duplicating its fitting.
 
-        The first version of this class called `DynamicFactor` directly, which made it a
-        SECOND implementation of the same model sitting beside the one that already existed
-        -- the duplication this review keeps flagging. It now delegates to
-        `fit_dynamic_factor`, so there is one DFM code path. The batch function needs a
+        Calling `DynamicFactor` directly would make this a SECOND implementation of the same
+        model beside the one that already exists -- the duplication this review keeps
+        flagging. It delegates to `fit_dynamic_factor`, so there is one DFM code path. The
+        batch function needs a
         short horizon to return a fit, so it is asked for `_DFM_REFIT_HORIZON` steps and the
         wrapper keeps only the first.
         """

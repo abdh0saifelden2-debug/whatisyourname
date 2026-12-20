@@ -8,12 +8,11 @@ cancelling it at 37 minutes with **no result at all** — which both contradicte
 replaces that. These tests pin the properties that matter, each of which corresponds to something
 that was actually wrong at some point:
 
-1. **The failure path must be reachable and honest.** A first version printed
-   ``RESULT: failure (exit 0)`` because it read ``$?`` after ``fi`` — the exit status of the ``if``
-   statement, not of ``gh``. A monitor that reports a contradictory status is worse than no
-   monitor.
-2. **``--diagnose`` must target the latest FAILED run.** An earlier version resolved the latest run
-   overall and cheerfully "diagnosed" a success, printing nothing useful.
+1. **The failure path must be reachable and honest.** Reading ``$?`` after ``fi`` printed
+   ``RESULT: failure (exit 0)`` — that is the exit status of the ``if`` statement, not of
+   ``gh``. A monitor that reports a contradictory status is worse than no monitor.
+2. **``--diagnose`` must target the latest FAILED run.** Resolving the latest run overall
+   "diagnoses" a success and prints nothing useful.
 3. **Every documented exit code must exist in the script.** Callers branch on them.
 4. **The workflow it reads must still have the structure the script assumes** (one ``tests`` job,
    a fast and a slow pass). If that changes, the monitor's failure-diagnosis advice goes stale.

@@ -94,9 +94,9 @@ class ConfigError(Operator1Error):
 
 # `LeakageError` is deliberately NOT defined in this module. `operator1/models/segment_plan.py`
 # defines the one the pipeline raises, `backtest_runner` catches and the tests import, and it
-# is re-parented onto a root class declared here. Defining a second copy here (my first attempt)
-# would have repeated the exact duplicate-name defect this file exists to remove -- the guard
-# caught it, which is what the guard is for.
+# is re-parented onto a root class declared here. Defining a second copy here would repeat the
+# exact duplicate-name defect this file exists to remove, and the guard in
+# `tests/test_errors_root.py` fails when a second copy appears.
 #
 # Import order: `segment_plan` imports from this module, so this module must not import from it.
 

@@ -350,8 +350,8 @@ def test_llm_concept_resolver_is_recorded_as_unwired() -> None:
 def test_no_silent_swallow_in_the_frequency_runner() -> None:
     """`multi_frequency_runner` must have no `except ...: pass` left.
 
-    Two were found after R21 was "fixed" -- my first sweep classified this file as clean
-    because the handlers carried no keyword I was searching for. They mattered:
+    Two were found after R21 was "fixed": a sweep that only matches handler keywords
+    classifies this file as clean. They mattered:
 
     * the **discrete-time survival** blend silently failed, so Q/A/S frequencies fell back to
       Cox PH -- the method the surrounding comment says "breaks down with <10 observations";

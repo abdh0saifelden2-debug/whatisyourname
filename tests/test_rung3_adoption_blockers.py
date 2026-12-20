@@ -463,8 +463,8 @@ def test_run_steps_is_byte_identical_to_manual_sequencing() -> None:
 
     This is what makes step 4 possible. It does not perform step 4.
 
-    Every step that would fetch is supplied from `_injected_data`, because the first version
-    of this gate was **flaky** rather than wrong: it reached the network, so it passed only
+    Every step that would fetch is supplied from `_injected_data`, because a gate that
+    reaches the network is **flaky** rather than wrong: it passed only
     when two consecutive fetches returned identical data (`[True, False, False, False]` over
     four trials; the deciding column was `cross_asset_stress`). A gate that passes by luck is
     a hole, so the run is now offline by construction and exercised three times.
@@ -611,8 +611,7 @@ def _with_injections(provide: dict[str, dict[str, object]]) -> dict[str, dict[st
     """Return *provide* plus every step's ``io_args`` from :func:`_injected_data`.
 
     Merged PER STEP -- a plain ``dict.update`` would replace a whole inner dict, dropping the
-    step's other supplied arguments (which is how the gate's first version lost
-    ``compute_options_signals``'s ``ticker``).
+    step's other supplied arguments (``compute_options_signals`` loses its ``ticker``).
 
     Used by every test that drives the pipeline, so no test in this file reaches the network.
     A test that quietly fetches is a test whose result depends on the weather of the market
@@ -1007,8 +1006,8 @@ def test_production_call_sites_supply_every_declared_input() -> None:
     """RETRACTION GUARD for an overstated claim in commit 2af5481.
 
     That commit's message implied the silent degradation was a live production problem. It is
-    not: every real call site in main.py supplies all the declared inputs. The degradation I
-    measured came from MY synthetic pipeline run, where I had not supplied them.
+    not: every real call site in main.py supplies all the declared inputs. The degradation
+    measured came from a synthetic pipeline run that supplied none of them.
 
     This test parses the real call sites and asserts each one supplies what its step declares,
     so the claim stays honest. If a real call site ever stops supplying a declared input, this

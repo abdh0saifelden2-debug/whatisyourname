@@ -32,8 +32,8 @@ def _fn(module, name: str):
 
     vulture counts an attribute access as a use, so `fc.get_horizons` here would make
     this file look like a production caller and HIDE genuinely unreferenced functions
-    from the dead-code scan -- the flaw recorded as ledger R87 against my first scanner,
-    which I then repeated in this file before catching it in the vulture diff. The name
+    from the dead-code scan -- the flaw recorded as ledger R87, which this file repeats
+    whenever it names a symbol it means to test. The name
     is passed as a variable so ruff's B009 (getattr with a constant) stays quiet too.
     """
     return getattr(module, name)
@@ -198,11 +198,11 @@ def test_get_weight_block_is_a_noop_on_a_complete_block():
 
     The accessors are fetched by NAME, not touched as attributes. Six of them have no
     production caller ("get_ensemble_params" and friends), and an attribute reference
-    here counts as a use in vulture's eyes -- which would make my own test hide dead
-    code from the scan. That is exactly the flaw I had already recorded against my
-    first scanner (ledger R87: it counted test references as production references),
-    and I repeated it once in this very file before catching it in the diff. Using
-    `getattr` keeps the check and keeps the tool's report honest.
+    here counts as a use in vulture's eyes -- which would make this test hide dead
+    code from the scan. That is exactly the flaw recorded as ledger R87 (a scanner
+    that counted test references as production references), and this file repeats it
+    whenever it names a symbol it means to test. Using `getattr` keeps the check and
+    keeps the tool's report honest.
     """
     import pathlib
 

@@ -219,10 +219,10 @@ def segment_cumsum(
 
     # Vectorised, not a loop.
     #
-    # The first version of this was a Python loop over rows, which measured
-    # SLOWER than the groupby idiom it replaces (0.4x at n=5000) -- it had the
-    # right semantics and the wrong shape. tf-quant's original is a vectorised
-    # tensor op, so the point of porting it is the vectorisation.
+    # A Python loop over rows was measured SLOWER than the groupby idiom it
+    # replaces (0.4x at n=5000) -- right semantics, wrong shape. tf-quant's
+    # original is a vectorised tensor op, so the point of porting it is the
+    # vectorisation.
     #
     # The identity: a per-segment cumulative sum equals the global cumulative
     # sum minus, for each row, the global cumulative sum immediately *before

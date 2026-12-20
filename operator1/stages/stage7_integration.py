@@ -213,8 +213,8 @@ def run_7_4_0_resample_prep(state: PipelineState) -> None:
     # to the list before its cache is built, and the build is then skipped when
     # only one or two periods are available (`n_periods < 3`). So the list can
     # advertise a frequency with no cache on disk -- which is exactly what
-    # happened for "A" here, and it defeated a first version of this guard that
-    # compared against the list.
+    # happens for "A" here, and it defeats any guard that compares against the
+    # list rather than the marker.
     #
     # The saved-cache marker is therefore authoritative: if every frame a prior
     # pass actually wrote is still on disk, the pass completed.

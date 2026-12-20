@@ -166,9 +166,9 @@ def test_registry_is_the_only_source_of_the_annualisation_factor() -> None:
 
     Only executable code is checked: the section's docstring legitimately *mentions*
     `sqrt(252)` while explaining what was removed, and a check that flagged prose
-    would be pinning the comment rather than the behaviour. (My first version of
-    this test did exactly that and failed on its own docstring — a false positive
-    of the same kind the repo-wide scan produced.)
+    would be pinning the comment rather than the behaviour (a raw-text check fails on
+    the section's own docstring — a false positive of the same kind the repo-wide
+    scan produced).
     """
     import ast
 
@@ -182,9 +182,8 @@ def test_registry_is_the_only_source_of_the_annualisation_factor() -> None:
 
     # Check executable code only: drop docstring nodes, then unparse the rest.
     # A raw-text grep would flag the section's own docstring, which *mentions*
-    # sqrt(252) while explaining what was removed -- that was the first version of
-    # this test and it failed on prose, a false positive of the same kind the
-    # repo-wide scan produced.
+    # sqrt(252) while explaining what was removed -- a false positive of the same
+    # kind the repo-wide scan produced.
     body = [
         n for n in fn.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
     ]
@@ -225,11 +224,11 @@ def test_no_sqrt_252_bypass_remains_in_operator1() -> None:
     is a *new* site appearing in a file nobody was looking at.
 
     The pattern targets volatility annualisation specifically: `sqrt(252)` and the
-    `252**0.5` spelling. My first version also matched any `**0.5` and flagged two
-    things that are not annualisation at all -- `h_steps**0.5` (Brownian-bridge
-    scaling in the drift term) and `3 - 2*(2**0.5)` (the Corwin-Schultz spread
-    constant). Both are correct as written, so narrowing the pattern is the fix;
-    adding them to an allowlist would have been papering over a bad scan.
+    `252**0.5` spelling. Matching any `**0.5` also flags two things that are not
+    annualisation at all -- `h_steps**0.5` (Brownian-bridge scaling in the drift
+    term) and `3 - 2*(2**0.5)` (the Corwin-Schultz spread constant). Both are correct
+    as written, so narrowing the pattern is the fix; adding them to an allowlist
+    would paper over a bad scan.
     """
     pattern = re.compile(r"sqrt\(252\)|252\s*\*\*\s*0\.5")
     offenders: list[str] = []

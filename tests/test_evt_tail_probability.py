@@ -192,8 +192,8 @@ def test_a_bounded_tail_returns_zero_where_its_support_has_ended() -> None:
     zero must be distinguishable from "not fitted".
 
     Two corrections this test itself needed, recorded because they are the trap:
-    the boundary is ``thr + scale/xi``, **not** ``thr - scale/xi`` (I had the sign wrong, and
-    the wrong formula put the boundary above the threshold and made the fixture look invalid);
+    the boundary is ``thr + scale/xi``, **not** ``thr - scale/xi`` (the wrong sign puts the
+    boundary above the threshold and makes the fixture look invalid);
     and ``x >= thr`` returns ``None`` *before* the support check, so a point above the
     threshold is never a zero regardless of where the support ends.
     """
@@ -255,8 +255,8 @@ def test_the_exponential_limit_is_handled() -> None:
     )
     got = d.tail_probability(-0.05)
     assert got is not None and got > 0
-    # `(thr - x) / scale` = (-0.03 - (-0.05)) / 0.01 = +2, so `rate * exp(-2)`; my first version
-    # of this expectation wrote the difference the wrong way round and asserted 0.369.
+    # `(thr - x) / scale` = (-0.03 - (-0.05)) / 0.01 = +2, so `rate * exp(-2)`. Writing the
+    # difference the other way round gives 0.369, which is the wrong expectation.
     expected = 0.05 * float(np.exp(-(d.evt_threshold - (-0.05)) / d.evt_scale))
     assert got == pytest.approx(expected)
 

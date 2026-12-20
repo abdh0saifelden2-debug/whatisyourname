@@ -843,9 +843,9 @@ def generate_qmc_normal_draws(
 
     # Each PATH is one point in `n_steps` dimensions -- this is the whole point.
     #
-    # The first version of this reshaped a 1-D sequence into (paths, steps),
-    # which is wrong and was measured to be WORSE than pseudo-random (mean
-    # absolute error 0.0078 vs 0.0063 at N=250, and it did not improve with N).
+    # Reshaping a 1-D sequence into (paths, steps) is wrong and was measured to be
+    # WORSE than pseudo-random (mean absolute error 0.0078 vs 0.0063 at N=250, and
+    # it did not improve with N).
     # Consecutive 1-D Sobol points are anti-sorted, so each row of the reshape
     # spanned a narrow ordered slice of the sequence and came out biased rather
     # than centred on zero.
@@ -873,10 +873,10 @@ def generate_qmc_normal_draws(
     #
     # scipy warns that "the balance properties of Sobol' points require n to be a
     # power of 2", and the warning is substantive: an unbalanced sample loses the
-    # even-fill property that makes QMC worth using. The first version only
-    # padded the un-scrambled path, so every scrambled call -- the default --
-    # emitted the warning and quietly ran unbalanced. Requesting the next power
-    # of two and truncating keeps the leading (balanced) blocks.
+    # even-fill property that makes QMC worth using. Padding only the un-scrambled
+    # path leaves every scrambled call -- the default -- emitting the warning and
+    # quietly running unbalanced. Requesting the next power of two and truncating
+    # keeps the leading (balanced) blocks.
     power = max(1, int(np.ceil(np.log2(max(n_paths, 2)))))
     if scramble:
         if isinstance(sampler, qmc.Sobol):

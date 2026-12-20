@@ -4375,10 +4375,9 @@ def _report_run_outcome(
     The run declares its artifacts and the completion event carries the inventory (see
     ``operator1/report/run_manifest.py``).
 
-    Extracted from the ``__main__`` block so a test can **execute** it. The first version of this
-    wiring was covered only by asserting substrings in ``main.py``'s source, which proves a string
-    exists rather than that the path runs -- the audit skill's "an artifact test is not a generator
-    test".
+    Extracted from the ``__main__`` block so a test can **execute** it: asserting substrings in
+    ``main.py``'s source proves a string exists, not that the path runs -- the audit skill's
+    "an artifact test is not a generator test".
 
     Called on BOTH paths on purpose. A partial run is exactly when a reader most needs to know what
     was produced before it stopped, and previously ``run_done`` carried only ``message="exit 0"``

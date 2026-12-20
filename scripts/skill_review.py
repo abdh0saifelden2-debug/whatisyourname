@@ -282,9 +282,9 @@ def check_skips(tree: ast.AST, path: str) -> list[Finding]:
             continue
         if not (isinstance(fn.value, ast.Name) and fn.value.id == "pytest"):
             continue
-        # Read the message whether it is a plain literal OR an f-string. The first version of this
-        # check tested `isinstance(arg, ast.Constant)` only, so EVERY `pytest.skip(f"...{exc}")`
-        # produced an empty message and was flagged -- five false positives on this repo
+        # Read the message whether it is a plain literal OR an f-string. Testing
+        # `isinstance(arg, ast.Constant)` alone makes EVERY `pytest.skip(f"...{exc}")`
+        # produce an empty message and be flagged -- five false positives on this repo
         # (`test_live_wrappers.py:70` says "SEC EDGAR unavailable in this environment", which is
         # exactly the disclosure the check exists to require). A JoinedStr's literal segments are
         # constants, so the same reasoning applies to them.
