@@ -63,8 +63,8 @@ def describe(obj: Any, *, name: str | None = None) -> str:
     """
     label = name or getattr(type(obj), "__name__", "object")
     out = [f"{label}: type={type(obj).__name__}"]
-    # A dataclass INSTANCE and a dataclass CLASS both expose `fields`; one branch covers
-    # both (my first version had two identical branches, which ruff correctly flagged).
+    # A dataclass INSTANCE and a dataclass CLASS both expose `fields`, so one branch
+    # covers both -- two identical branches would be a duplicate rule.
     if dataclasses.is_dataclass(obj):
         with contextlib.suppress(TypeError):
             out.append(f"  fields = {[f.name for f in dataclasses.fields(obj)]}")

@@ -27,13 +27,13 @@ So the policy is empirically immaterial here (the exogenous term enters the cond
 the variance is driven by the GARCH recursion). **Hold-last** was chosen because it adds no
 modelling assumption and matches the rest of the module.
 
-## The shape trap I hit on the first attempt
+## The shape trap
 
 arch accepts `(nforecast, horizon)` **only for a single exogenous variable**. With several it
-requires a **3-d** array where `x[j]` is the j-th column. My first fix broadcast
-`(1, n_features)`, which arch rejected with *"1- and 2-dimensional x values can only be used
-when there is a single exogenous variable"* — and the M7 instrumentation reported that reason
-rather than failing silently, which is how it was diagnosed in one step.
+requires a **3-d** array where `x[j]` is the j-th column. Broadcasting `(1, n_features)` is
+rejected with *"1- and 2-dimensional x values can only be used when there is a single exogenous
+variable"* — and the M7 instrumentation reports that reason rather than failing silently, which
+is how the shape is diagnosed in one step.
 """
 
 from __future__ import annotations
