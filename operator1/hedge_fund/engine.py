@@ -144,13 +144,17 @@ def _compute_dividend_burn(
         # inversion was the first thing measured here: a stable earner scored 37.5 against a
         # wildly uneven one at 27.9, i.e. the fix would have said volatility is safer.
         # CV >= 1 (std as large as the mean) is the top of the scale.
+        # The spread is taken on the SIGNED series: `std` of `abs(x)` is blind to a sign
+        # flip, so earnings of +10/-10 alternating measured exactly like a constant 10
+        # (both CV 0) -- the quantity a volatility term exists to detect. Measured on the
+        # two series before this was fixed: both scored 27.5. `mean(abs(x))` stays as the
+        # DENOMINATOR because a signed mean can cancel to zero on that same series.
         vol_score = 50.0
         ni_series = extract_quarterly_series(income_df, "net_income", n)
         if len(ni_series) >= 4:
-            ni_abs = ni_series.abs()
-            mean_ni = float(ni_abs.mean())
+            mean_ni = float(ni_series.abs().mean())
             if mean_ni > 1e-6:
-                cv = float(ni_abs.std() / mean_ni)
+                cv = float(ni_series.std() / mean_ni)
                 vol_score = min(1.0, cv) * 100.0
 
         result.risk_score = normalize_score(

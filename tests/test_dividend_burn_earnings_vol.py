@@ -146,3 +146,21 @@ def test_the_placeholder_comment_is_gone():
     source = inspect.getsource(engine._compute_dividend_burn)
     assert "vol_score = 50  # placeholder" not in source, "the hardcoded placeholder is back"
     assert "vol_score = min(1.0, cv) * 100.0" in source
+
+
+def test_an_oscillating_earnings_series_scores_worse_than_a_flat_one():
+    """The bug the code-review pass found in this very fix.
+
+    The first version took the coefficient of variation of `abs(net_income)`. A series
+    that alternates +10 / -10 is the MOST volatile shape there is, and `std(abs(x))` is
+    0 for it -- so it measured exactly like a constant 10 (both CV 0, both risk 27.5).
+    The spread must be taken on the SIGNED series, with `mean(abs(x))` only as the
+    denominator (a signed mean cancels to zero on that same series).
+    """
+    osc = _compute_dividend_burn(*_frames([10.0, -10.0, 10.0, -10.0, 10.0, -10.0, 10.0, -10.0]))
+    stable = _compute_dividend_burn(*_frames(_STABLE))
+
+    assert osc.risk_score > stable.risk_score, (
+        f"sign-flipping earnings scored {osc.risk_score} vs flat {stable.risk_score} -- "
+        "the CV is being taken on abs() again and is blind to the sign flip"
+    )
