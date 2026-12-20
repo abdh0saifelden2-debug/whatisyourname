@@ -89,3 +89,9 @@ pytest_collection_modifyitems  # noqa: B018, F821
 # (`aapl_cache`, `aapl_statements`, `aapl_profile`) that nothing uses yet; deleting
 # it would remove the working half of an interface rather than dead code.
 aapl_profile  # noqa: B018, F821
+
+# tests/test_resample_prep_idempotence.py:86 -- `@pytest.fixture(autouse=True)`, so
+# pytest calls it for every test in that file and there is no call site (ledger
+# R171). AST-confirmed decorator: `pytest.fixture(autouse=True)`. Not dead code --
+# removing it would stop the log silencing that file depends on.
+_quiet  # noqa: B018, F821
