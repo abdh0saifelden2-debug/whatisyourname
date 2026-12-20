@@ -1652,23 +1652,18 @@ Non-interactive examples:
             len(estimation_coverage.coverage_before) if estimation_coverage else 0,
         )
 
-        # Persist coverage report
+        # Persist coverage report. Ledger R179: this used to be an INLINE 2-key dict that
+        # duplicated `save_estimation_coverage` (0 callers) and DROPPED three computed
+        # fields -- `pass1_fills`, `pass2_estimates` and `coverage_per_tier` -- so the
+        # profile's `estimation` section reported "available" with no numbers behind it.
+        # One implementation now, and it writes `coverage.to_dict()`.
         if estimation_coverage is not None:
-            coverage_path = Path(args.output_dir) / "estimation_coverage.json"
-            coverage_path.parent.mkdir(parents=True, exist_ok=True)
-            import json as _json
+            from operator1.estimation.estimator import save_estimation_coverage
 
-            with open(coverage_path, "w", encoding="utf-8") as _f:
-                _json.dump(
-                    {
-                        "coverage_before": estimation_coverage.coverage_before,
-                        "coverage_after": estimation_coverage.coverage_after,
-                    },
-                    _f,
-                    indent=2,
-                    default=str,
-                )
-            logger.info("Estimation coverage saved: %s", coverage_path)
+            save_estimation_coverage(
+                estimation_coverage,
+                output_path=str(Path(args.output_dir) / "estimation_coverage.json"),
+            )
     except Exception as exc:
         logger.warning("Estimation failed (continuing with raw data): %s", exc)
 
