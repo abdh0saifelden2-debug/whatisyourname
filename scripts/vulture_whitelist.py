@@ -66,3 +66,26 @@ _restore_freq  # noqa: B018, F821
 # `main_page` is the NiceGUI route handler registered by `@ui.page("/")` in
 # dashboard.py:4174. The decorator IS the caller; nothing else names it.
 main_page  # noqa: B018, F821
+
+# --- pytest hooks and an unused-but-working fixture (ledger R170) ---------------
+# These three are conftest-level registrations. pytest calls them by NAME, so
+# there is no call site for vulture to find -- which is why R117 whitelisted four
+# other name-injected fixtures for exactly this reason.
+
+# tests/conftest.py:140 -- pytest calls `pytest_addoption(parser)` itself, before
+# collection. Proven live, not assumed: `pytest --collect-only -q --run-network`
+# succeeds while the control `--definitely-not-a-flag` exits 4 with
+# "unrecognized arguments", so the option is really registered by this function.
+pytest_addoption  # noqa: B018, F821
+
+# tests/conftest.py:149 -- pytest calls `pytest_collection_modifyitems(config, items)`
+# itself to apply the network-test skip markers. Same registration mechanism.
+pytest_collection_modifyitems  # noqa: B018, F821
+
+# tests/conftest.py:119 -- `aapl_profile` is a session-scoped @pytest.fixture with NO
+# consumer today, and it is NOT dead: a probe test taking `aapl_profile` as a
+# parameter passes, so the fixture is injectable and would work the moment a test
+# asked for it (ledger R170). It is the one member of the golden-data trio
+# (`aapl_cache`, `aapl_statements`, `aapl_profile`) that nothing uses yet; deleting
+# it would remove the working half of an interface rather than dead code.
+aapl_profile  # noqa: B018, F821
