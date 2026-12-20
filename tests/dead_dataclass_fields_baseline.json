@@ -26,7 +26,6 @@
     "operator1/hedge_fund/types.py|DividendBurnResult|buyback_funded_by_debt",
     "operator1/hedge_fund/types.py|DividendBurnResult|months_to_cut_estimate",
     "operator1/hedge_fund/types.py|GrowthQualityResult|incremental_roic",
-    "operator1/hedge_fund/types.py|GrowthQualityResult|margin_adjusted_growth",
     "operator1/hedge_fund/types.py|MomentumCompositeResult|momentum_regime_bias",
     "operator1/hedge_fund/types.py|MomentumCompositeResult|price_momentum_divergence",
     "operator1/hedge_fund/types.py|MomentumCompositeResult|regime_adjusted_momentum",

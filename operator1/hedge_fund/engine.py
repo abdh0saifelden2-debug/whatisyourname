@@ -668,12 +668,35 @@ def _compute_growth_quality(
                 result.organic_growth_pct = total_growth * (1 - inorganic_pct)
                 result.organic_fraction = 1 - inorganic_pct
 
-                # Score
+                # Margin-adjusted growth: revenue growth net of the margin change that came
+                # with it. A company growing 20% while its net margin falls 5pp is not growing
+                # in the sense this score cares about. Computed from `income_df`, which this
+                # function already has; the field was DECLARED on GrowthQualityResult and never
+                # assigned, and its 0.25-weighted term was a literal 50 (ledger R169).
+                ni = extract_quarterly_series(income_df, "net_income", n)
+                margin_adj = None
+                if len(ni) >= 5 and len(rev) >= 5:
+                    common_m = ni.index.intersection(rev.index)
+                    if len(common_m) >= 5:
+                        safe_rev_m = rev.loc[common_m].where(rev.loc[common_m].abs() > 1e-6)
+                        margins_m = (ni.loc[common_m] / safe_rev_m).dropna()
+                        if len(margins_m) >= 5:
+                            margin_adj = float(margins_m.iloc[-1] - margins_m.iloc[-5])
+                            result.margin_adjusted_growth = margin_adj
+
+                # Score. 0-100 where HIGHER IS BETTER (`_score_label`: >=80 excellent).
                 w = get_hf_weight("inflection.growth_quality", {})
                 organic_score = normalize_score(result.organic_fraction * 100, 0, 100)
+                # +20% growth maps to 70, flat to 50, -20% to 30.
+                margin_adj_score = (
+                    normalize_score(50 + margin_adj * 100, 0, 100) if margin_adj is not None else 50
+                )
+                # `incremental_roic` and `concentration` keep the neutral 50: incremental
+                # ROIC needs an invested-capital series this function does not receive, and
+                # concentration needs segment revenue, which is in no input frame (R167).
                 result.score = normalize_score(
                     w.get("organic_fraction_weight", 0.50) * organic_score
-                    + w.get("margin_adjusted_weight", 0.25) * 50
+                    + w.get("margin_adjusted_weight", 0.25) * margin_adj_score
                     + w.get("incremental_roic_weight", 0.15) * 50
                     + w.get("concentration_weight", 0.10) * 50
                 )

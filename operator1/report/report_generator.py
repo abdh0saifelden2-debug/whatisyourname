@@ -4636,6 +4636,14 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
         )
         if gq.get("organic_fraction") is not None:
             lines.append(f"  Organic fraction: {gq['organic_fraction']:.0%}")
+        # Ledger R169: `margin_adjusted_growth` is computed by `_compute_growth_quality`
+        # (revenue growth plus the net-margin change over the same window). Rendering it
+        # here is what makes it a real input rather than a write-only field.
+        if gq.get("margin_adjusted_growth") is not None:
+            lines.append(
+                f"  Margin-adjusted growth: {gq['margin_adjusted_growth']:+.1%} "
+                "(growth net of the margin change that came with it)"
+            )
     es = hf.get("earnings_surprise", {})
     if es.get("available"):
         lines.append("\n**Earnings Surprise Probability:**")
