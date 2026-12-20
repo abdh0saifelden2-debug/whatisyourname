@@ -24,6 +24,7 @@ gave a stable earner 37.5 against a wildly uneven one at 27.9.
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from operator1.hedge_fund.engine import _compute_dividend_burn
 
@@ -69,16 +70,26 @@ _STABLE = [10.0] * 8
 _WILD = [1.0, 20.0, 2.0, 18.0, 3.0, 30.0, 1.0, 25.0]
 
 
-def test_earnings_volatility_is_recorded_from_the_net_income_series():
+def test_the_volatility_term_moves_with_the_net_income_series():
+    """The term is computed from `net_income`, not a constant.
+
+    The first version of this fix recorded a `earnings_volatility` field on the result;
+    the dead-dataclass-fields guard showed it was WRITE-ONLY in production (only the
+    tests read it), so the field was removed and the term is observable through the
+    score instead -- which is what the caller actually consumes.
+    """
     stable = _compute_dividend_burn(*_frames(_STABLE))
     wild = _compute_dividend_burn(*_frames(_WILD))
 
-    assert stable.earnings_volatility == 0.0, "a constant series has no variation"
-    assert wild.earnings_volatility is not None
-    # pandas' std() is ddof=1 and the code uses it; numpy's default ddof=0 gives 0.9007
-    # instead of 0.9629 on this series, so the expectation must use the same convention.
+    assert not hasattr(stable, "earnings_volatility"), (
+        "a write-only field was re-added; the dead-field guard will flag it"
+    )
+    assert stable.risk_score != wild.risk_score
+    # The difference IS the 0.10 weight times the score gap, within rounding.
     series = pd.Series(_WILD)
-    assert wild.earnings_volatility == float(series.std() / series.abs().mean())
+    cv = float(series.std() / series.abs().mean())
+    expected_gap = 0.10 * min(1.0, cv) * 100.0
+    assert abs(wild.risk_score - stable.risk_score) == pytest.approx(expected_gap, rel=0.05)
 
 
 def test_higher_earnings_volatility_means_higher_risk():
@@ -111,12 +122,18 @@ def test_the_term_is_no_longer_a_constant_fifty():
 
 
 def test_a_short_series_keeps_the_neutral_term():
-    """Fewer than 4 quarters: no CV, so the term stays at its neutral 50."""
-    short = _frames(_STABLE[:2])
-    result = _compute_dividend_burn(*short)
+    """Fewer than 4 quarters: no CV, so two different short series score the same.
 
-    assert result.earnings_volatility is None, (
-        "a 2-quarter series has no meaningful coefficient of variation"
+    Comparing a 2-quarter frame against an 8-quarter one would not test this -- the
+    other components differ with the history length. Two short frames that differ ONLY
+    in net income must produce the same score, because the volatility term is neutral
+    at that length.
+    """
+    a = _compute_dividend_burn(*_frames([10.0, 10.0]))
+    b = _compute_dividend_burn(*_frames([1.0, 40.0]))
+
+    assert a.risk_score == pytest.approx(b.risk_score), (
+        "a 2-quarter series should fall back to the neutral term, so net income cannot move it"
     )
 
 
@@ -128,4 +145,4 @@ def test_the_placeholder_comment_is_gone():
 
     source = inspect.getsource(engine._compute_dividend_burn)
     assert "vol_score = 50  # placeholder" not in source, "the hardcoded placeholder is back"
-    assert "earnings_volatility" in source
+    assert "vol_score = min(1.0, cv) * 100.0" in source

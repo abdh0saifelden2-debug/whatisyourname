@@ -151,7 +151,6 @@ def _compute_dividend_burn(
             mean_ni = float(ni_abs.mean())
             if mean_ni > 1e-6:
                 cv = float(ni_abs.std() / mean_ni)
-                result.earnings_volatility = cv
                 vol_score = min(1.0, cv) * 100.0
 
         result.risk_score = normalize_score(
@@ -403,12 +402,10 @@ def _compute_asset_quality(
                 safe_ta = ta.loc[cap_common].where(ta.loc[cap_common].abs() > 1e-6)
                 cap_ratio = (intang_sum.loc[cap_common] / safe_ta).dropna()
                 if len(cap_ratio) >= 2:
+                    # Only the RATIO is recorded: `capitalization_change_pct` was assigned
+                    # here too until the dead-field guard showed nothing reads it (the F08
+                    # write-only class), so it stays unset rather than looking like data.
                     result.capitalization_ratio = float(cap_ratio.iloc[-1])
-                    prev_cap = float(cap_ratio.iloc[-2])
-                    if abs(prev_cap) > 1e-6:
-                        result.capitalization_change_pct = (
-                            (result.capitalization_ratio - prev_cap) / abs(prev_cap) * 100
-                        )
 
         # Composite
         w = get_hf_weight("balance_sheet.asset_quality", {})

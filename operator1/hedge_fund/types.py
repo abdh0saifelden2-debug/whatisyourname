@@ -135,10 +135,6 @@ class DividendBurnResult:
     label: str = "moderate"
     dividend_fcf_coverage: float | None = None  # dividends / FCF
     debt_service_coverage: float | None = None
-    # Coefficient of variation of quarterly net income: the input to the composite's
-    # earnings-volatility term. None when fewer than 4 quarters or a degenerate mean,
-    # which is when that term stays at its neutral 50 (ledger R165).
-    earnings_volatility: float | None = None
     working_capital_drain: bool = False
     months_to_cut_estimate: float | None = None
     buyback_funded_by_debt: bool = False

@@ -29,6 +29,7 @@ shape in a subprocess so they measure the artifact, not the source.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -73,12 +74,47 @@ def _run(tmp_path: pathlib.Path) -> str:
     md = tmp_path / "pipeline_run.md"
     driver = tmp_path / "driver.py"
     driver.write_text(_DRIVER, encoding="utf-8")
-    subprocess.run(
+    # The child is a script in tmp_path, so its own directory is on sys.path and the repo
+    # is NOT -- `cwd=` alone does not add it. Put the repo on PYTHONPATH explicitly, and
+    # check the exit status: a child that fails to import silently creates no file, which
+    # is how this test passed locally (PYTHONPATH set by the caller) and failed on CI.
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_REPO_ROOT), env.get("PYTHONPATH", "")]))
+    completed = subprocess.run(
         [sys.executable, str(driver), str(md)],
         capture_output=True,
         text=True,
         cwd=_REPO_ROOT,
+        env=env,
     )
+    assert "ValueError: boom in pipeline" in completed.stderr, (
+        f"the driver did not reach its crash (rc={completed.returncode}): {completed.stderr[-400:]}"
+    )
+    assert md.exists(), f"the driver created no log: {completed.stderr[-400:]}"
+    return md.read_text(encoding="utf-8")
+
+
+def _run_pre(tmp_path: pathlib.Path, driver: pathlib.Path, md: pathlib.Path) -> str:
+    """Run a driver that already exists. Same PYTHONPATH care as :func:`_run`.
+
+    Ledger R168: the child is a script in tmp_path, so the repo is NOT on its sys.path
+    and `cwd=` does not add it. Without PYTHONPATH the child dies on import, creates no
+    file, and the test only fails where the caller had not already exported it -- which
+    is exactly how this passed locally and failed on CI.
+    """
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_REPO_ROOT), env.get("PYTHONPATH", "")]))
+    completed = subprocess.run(
+        [sys.executable, str(driver), str(md)],
+        capture_output=True,
+        text=True,
+        cwd=_REPO_ROOT,
+        env=env,
+    )
+    assert "ValueError: boom in pipeline" in completed.stderr, (
+        f"the driver did not reach its crash (rc={completed.returncode}): {completed.stderr[-400:]}"
+    )
+    assert md.exists(), f"the driver created no log: {completed.stderr[-400:]}"
     return md.read_text(encoding="utf-8")
 
 
@@ -115,13 +151,7 @@ def test_the_repro_without_exc_info_loses_the_stack(tmp_path: pathlib.Path) -> N
     md = tmp_path / "pre.md"
     driver = tmp_path / "pre_driver.py"
     driver.write_text(_DRIVER.replace(", exc_info=exc", ""), encoding="utf-8")
-    subprocess.run(
-        [sys.executable, str(driver), str(md)],
-        capture_output=True,
-        text=True,
-        cwd=_REPO_ROOT,
-    )
-    content = md.read_text(encoding="utf-8")
+    content = _run_pre(tmp_path, driver, md)
     assert "Traceback (most recent call last)" not in content, (
         "the pre-fix shape unexpectedly kept the stack; the guard proves nothing"
     )

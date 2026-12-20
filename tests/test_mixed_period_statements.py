@@ -106,18 +106,36 @@ def test_the_pivot_preserves_period_type() -> None:
 
 
 def test_the_real_fixture_reproduces_the_defect_and_the_fix() -> None:
-    """Measured on the committed AAPL statement, if it is present in this workspace."""
-    p = pd.io.common.stringify_path(_REAL_INCOME)
-    if not pd.io.common.is_url(p) and not __import__("pathlib").Path(_REAL_INCOME).exists():
-        import pytest
+    """Measured on a real AAPL statement IF this workspace has one that is mixed.
 
-        pytest.skip("real AAPL fixture not present in this workspace")
-    inc = pd.read_parquet(_REAL_INCOME).sort_values("report_date")
+    `cache/raw/AAPL/income_statement.parquet` is a git-IGNORED artifact (`.gitignore`
+    `cache/`), not a committed fixture, so its contents differ by workspace: a local
+    pipeline run leaves Apple's fiscal dates and two annual rows, while a CI checkout
+    gets whatever a live test wrote there -- measured on CI, quarter-end dates and NO
+    annual row. The premise of this test is "the mixture is present", so it must be
+    checked rather than assumed: with no annual row the assertion below compares a
+    number against a threshold that describes a defect the data does not contain.
+    """
+    import pathlib
+
+    import pytest
+
+    path = pathlib.Path(_REAL_INCOME)
+    if not path.exists():
+        pytest.skip("no AAPL statement in this workspace (cache/ is git-ignored)")
+
+    inc = pd.read_parquet(path).sort_values("report_date")
     med_rev, med_ni = inc["revenue"].median(), inc["net_income"].median()
     inc["period_type"] = [
         "annual" if (r["revenue"] >= 2 * med_rev and r["net_income"] >= 2 * med_ni) else "quarterly"
         for _, r in inc.iterrows()
     ]
+    if "annual" not in set(inc["period_type"]):
+        pytest.skip(
+            "this workspace's AAPL statement has no annual row mixed in, so there is no "
+            "mixture to reproduce (cache/ is git-ignored; contents vary by machine)"
+        )
+
     raw = extract_quarterly_series(inc.drop(columns=["period_type"]), "revenue", 8)
     fixed = extract_quarterly_series(inc, "revenue", 8)
     assert raw.iloc[-4:].sum() > 8e11, "expected the raw mixture to overshoot badly"

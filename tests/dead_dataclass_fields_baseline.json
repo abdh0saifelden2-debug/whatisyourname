@@ -1,9 +1,4 @@
 {
-  "_notes": {
-    "unreferenced": "52 -> 54 on 2026-12-17 (ledger R87, same root cause as write_only). With tests/ excluded as a source of REFERENCE, two declared-but-never-touched fields became visible: `ForecastResult.lstm_error` (declared at forecasting.py:164, written and read nowhere) and `AdaptiveModelParams.min_obs` (never referenced; note `min_observations` elsewhere is a DIFFERENT, live parameter). Both hand-verified before recording.",
-    "write_only_count": "REPLACES the 2026-12-17 entry that set 91 (ledger R86, which was WRONG). The write-only check had been scanning tests/ as a source of READERS, so a test asserting `field is not None` counted as that field's production consumer. Consequence: adding a regression test silently DELETED its subject from the dead-field baseline, and the guard under-reported production orphans by 14. Fixed in _reading_evidence by scanning `_py_files(include_tests=False)`; with production-only readers the true count is 107, not 93/91. The 14 newly-visible orphans are real and each was hand-confirmed as written-but-never-read, e.g. HedgeFundResult.data_readiness (written at engine.py:1830, read nowhere) and RunManifest.unknown_files (written at run_manifest.py:259, read nowhere). Ledger R87. The earlier 93 -> 91 note below is retained for history because it records a mistake, not a fix.",
-    "write_only_count_r86_superseded": "R86 claimed 93 -> 91 because beneish_m5_score/.beneish_m5_m8_agreement became readable. That reasoning was invalid: the only readers were the NEW TESTS, not production. The two fields are genuinely still write-only in production and are present in this 107-entry baseline."
-  },
   "unreferenced": [
     "operator1/analysis/adaptive_model_params.py|AdaptiveModelParams|conformal_fallback_width",
     "operator1/analysis/adaptive_model_params.py|AdaptiveModelParams|contagion_probs",
@@ -18,7 +13,6 @@
     "operator1/analysis/retroactive_calibration.py|RetroactiveCalibratedParams|plane_model_affinities",
     "operator1/clients/llm_filing_extractor.py|FilingExtractionResult|tokens_used",
     "operator1/hedge_fund/types.py|AssetQualityResult|capitalization_change_pct",
-    "operator1/hedge_fund/types.py|AssetQualityResult|capitalization_ratio",
     "operator1/hedge_fund/types.py|DCFResult|expectations_gap_pct",
     "operator1/hedge_fund/types.py|DCFResult|expectations_label",
     "operator1/hedge_fund/types.py|DCFResult|growth_gap",

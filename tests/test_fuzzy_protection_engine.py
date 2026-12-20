@@ -49,10 +49,19 @@ def _force_fallback(monkeypatch):
     """Make `from skfuzzy import control` raise ImportError in THIS environment.
 
     The engine choice depends on an undeclared transitive dependency, so a test that
-    reads the ambient environment would pass or fail by luck. A `None` entry in
-    `sys.modules` makes the import raise `ModuleNotFoundError` deterministically.
+    reads the ambient environment would pass or fail by luck. Two steps are needed,
+    and the second was learned from a CI failure:
+
+    * `sys.modules["skfuzzy.control"] = None` blocks a fresh import;
+    * but `from skfuzzy import control` FIRST looks for a `control` attribute on the
+      already-imported `skfuzzy` package. On a machine WITH networkx (CI) an earlier
+      test has already imported it, so the attribute exists and the from-import
+      SUCCEEDS despite the None entry. Deleting the attribute closes that path.
     """
+    import skfuzzy
+
     monkeypatch.setitem(sys.modules, "skfuzzy.control", None)
+    monkeypatch.delattr(skfuzzy, "control", raising=False)
 
 
 def test_the_fallback_is_the_element_wise_max_of_the_three_dimensions(monkeypatch):
