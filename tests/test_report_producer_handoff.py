@@ -463,3 +463,59 @@ def test_six_section_is_quiet_without_the_history():
         {"meta": {"market_id": "ch_six"}, "identity": {"name": "Nestle"}}
     )
     assert "PIT-dated" not in out
+
+
+# ---------------------------------------------------------------------------
+# R211 -- amounts must carry the listing currency, not a hardcoded dollar
+
+
+def _snapshot(currency: str | None = None) -> str:
+    from operator1.report.report_generator import _build_current_state_snapshot
+
+    profile: dict[str, object] = {
+        "current_state": {
+            "available": True,
+            "date": "2024-12-31",
+            "tier1_liquidity": {"cash_and_equivalents": 2_500_000_000},
+            "tier2_solvency": {"total_debt": 1_200_000},
+        }
+    }
+    if currency:
+        profile["identity"] = {"currency": currency}
+    return _build_current_state_snapshot(profile)
+
+
+def test_snapshot_amounts_use_the_listing_currency():
+    out = _snapshot("CAD")
+    assert "CAD 2.5B" in out, out
+    assert "CAD 1.2M" in out
+    assert "$" not in out
+
+
+def test_snapshot_amounts_are_unitless_without_a_currency():
+    out = _snapshot()
+    assert "$" not in out
+    assert "2.5B" in out
+
+
+def test_snapshot_small_amount_keeps_the_same_unit():
+    """Previously the <1e6 branch dropped the symbol, mixing units per column."""
+    out = _snapshot("CAD")
+    assert "CAD 1.2M" in out
+
+
+def test_dcf_rows_use_the_listing_currency():
+    from operator1.report.report_generator import _build_hf_valuation
+
+    out = _build_hf_valuation(
+        {
+            "identity": {"currency": "CAD"},
+            "hedge_fund": {
+                "available": True,
+                "dcf": {"available": True, "intrinsic_p50": 42.5, "current_price": 36.69},
+            },
+        }
+    )
+    assert "CAD 42.50" in out, out
+    assert "CAD 36.69" in out
+    assert "$" not in out

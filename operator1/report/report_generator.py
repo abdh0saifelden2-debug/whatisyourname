@@ -1309,6 +1309,10 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
     if not cs.get("available"):
         return "*Current state snapshot unavailable.*"
 
+    # R211: the listing currency, not a hardcoded dollar sign.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
+
     lines: list[str] = []
     lines.append(f"**As of:** {cs.get('date', 'N/A')}")
     if cs.get("market_regime"):
@@ -1398,15 +1402,20 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
                 except (TypeError, ValueError):
                     formatted = str(val)
             else:
-                # Auto-format large numbers
+                # Auto-format large numbers. R211: this used a hardcoded `$`
+                # for the >=1e6 branches only, and the profile already knows the
+                # listing currency (the committed one is CAD), so a CAD listing
+                # was presented in dollars and a small value lost its unit
+                # entirely -- two formats in one column.
                 try:
                     v = float(val)
+                    _p = _ccy
                     if abs(v) >= 1e9:
-                        formatted = f"${v / 1e9:,.1f}B"
+                        formatted = f"{_p}{v / 1e9:,.1f}B"
                     elif abs(v) >= 1e6:
-                        formatted = f"${v / 1e6:,.1f}M"
+                        formatted = f"{_p}{v / 1e6:,.1f}M"
                     else:
-                        formatted = f"{v:,.2f}"
+                        formatted = f"{_p}{v:,.2f}"
                 except (TypeError, ValueError):
                     formatted = str(val)
 
@@ -4751,6 +4760,10 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
     if not hf.get("available"):
         return "*Hedge fund analysis not available.*\n"
     lines = ["DCF Monte Carlo valuation, quality-value matrix, and PEG composite.\n"]
+    # R211: the DCF rows carried a hardcoded `$` while the report states the
+    # listing currency elsewhere (identity.currency). Use the same unit.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
     dcf = hf.get("dcf", {})
     if dcf.get("available"):
         lines.append("**DCF Monte Carlo Intrinsic Value:**\n")
@@ -4765,9 +4778,9 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
         ):
             val = dcf.get(p)
             label = p.replace("intrinsic_", "").upper()
-            lines.append(f"| {label} | {f'${val:.2f}' if val else 'N/A'} |")
+            lines.append(f"| {label} | {f'{_ccy}{val:.2f}' if val else 'N/A'} |")
         if dcf.get("current_price"):
-            lines.append(f"\n**Current Price:** ${dcf['current_price']:.2f}")
+            lines.append(f"\n**Current Price:** {_ccy}{dcf['current_price']:.2f}")
         if dcf.get("upside_pct") is not None:
             lines.append(f"**Upside/Downside:** {dcf['upside_pct']:+.1f}%")
     vq = hf.get("valuation_quality", {})
