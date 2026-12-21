@@ -143,3 +143,30 @@ def test_the_geo_term_is_the_intensity_fallback():
     )
     assert out["supply_chain_stress_score"] == pytest.approx(0.45, abs=0.001)
     assert any("geopolitical_risk" in s for s in out["stress_sources"])
+
+
+# ---------------------------------------------------------------------------
+# R185: the exposure function documented 0-1 and could return 1.8
+# ---------------------------------------------------------------------------
+
+
+def test_the_product_weighted_exposure_stays_in_the_documented_range():
+    """`compute_product_weighted_conflict_exposure` says it returns 0-1; it did not clamp.
+
+    Measured before the clamp: shares summing to 2 with exposure 1.0 returned 1.8, and an
+    exposure of 1.5 returned 1.35. Neither input is validated. Well-formed inputs are
+    unchanged by the clamp (0.54 and 0.9).
+    """
+    from operator1.features.conflict_risk import (
+        ConflictRiskResult,
+    )
+    from operator1.features.conflict_risk import (
+        compute_product_weighted_conflict_exposure as exposure,
+    )
+
+    r = ConflictRiskResult(country_iso2="UA", conflict_intensity_score=0.9)
+    assert exposure(r, {"a": 2.0}, {"a": 1.0}) == 1.0, "overshoot not clamped"
+    assert exposure(r, {"a": 1.0}, {"a": 1.5}) == 1.0, "exposure>1 not clamped"
+    # well-formed inputs unchanged
+    assert exposure(r, {"a": 0.6, "b": 0.4}, {"a": 1.0, "b": 0.0}) == pytest.approx(0.54, abs=1e-9)
+    assert exposure(r, {"a": 0.5, "b": 0.5}, {"a": 1.0, "b": 1.0}) == pytest.approx(0.9, abs=1e-9)

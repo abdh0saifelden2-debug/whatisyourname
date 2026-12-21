@@ -1479,7 +1479,15 @@ def compute_product_weighted_conflict_exposure(
             segment_shares.get(name, 0) * segment_geo_exposure.get(name, 0.5)
             for name in segment_shares
         )
-        return base_intensity * weighted
+        # Clamped to the documented 0-1 range (ledger R185). `weighted` is a sum of
+        # share x exposure, so it stays in [0, 1] only while the shares sum to 1 and each
+        # exposure is in [0, 1] -- neither is validated. Measured before the clamp:
+        # shares summing to 2 with exposure 1.0 returned **1.8**, and an exposure of 1.5
+        # returned **1.35**, both above the docstring's "Product-weighted conflict
+        # intensity (0-1)". Every well-formed input is unchanged (0.54 and 0.9 measured
+        # the same before and after), and the module already clamps the same way at
+        # `_compute_intensity_score` (``round(min(max(intensity, 0.0), 1.0), 3)``).
+        return min(max(base_intensity * weighted, 0.0), 1.0)
 
     # Default: uniform exposure (same as before product analysis)
     return base_intensity
