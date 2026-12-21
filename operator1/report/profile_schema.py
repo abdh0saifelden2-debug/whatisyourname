@@ -79,6 +79,38 @@ OPTIONAL_PROFILE_KEYS: set[str] = {
     "prediction_log",
     "position_signal",
     "hedge_fund",
+    # R192: registered late. `product_segments` is injected by main.py and
+    # backtest_runner.py, defaulted by profile_builder's _DEFAULT_SECTIONS, and
+    # consumed by the report, but it was absent from this list while every
+    # sibling section was present.
+    "product_segments",
+}
+
+
+# Section -> the sub-keys the report renders from it, checked only when the
+# section reports `available: True` (an unavailable section is a legitimate
+# stub, so it carries no contract).
+#
+# R192-R203 were one class of defect: the report read a sub-key the producer
+# never wrote, so a block rendered a placeholder, a blank column, or nothing at
+# all, with no warning. Declaring the contract here turns that silent failure
+# into a logged issue the moment a producer stops emitting a field the report
+# depends on -- the section-level idea of the registry above, applied one level
+# down.
+#
+# A key that legitimately varies by run (e.g. `cross_freq_momentum_score` is 0
+# when no frequency has a direction) does not belong here: this is a contract,
+# not a snapshot of one profile.
+AVAILABLE_SECTION_FIELDS: dict[str, tuple[str, ...]] = {
+    # R192/R197/R200/R202
+    "product_segments": ("n_segments",),
+    "monte_carlo": ("n_paths", "survival_probability_mean"),
+    "signal_ic": ("ic_matrix", "signal_speeds"),
+    # R194/R201
+    "financial_health": ("latest_composite",),
+    "fuzzy_protection": ("mean_degree",),
+    # R196
+    "multi_frequency": ("n_frequencies_used",),
 }
 
 
@@ -118,6 +150,19 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
             issues.append(
                 f"Section '{key}' is missing 'available' flag "
                 f"(should be True/False for optional sections)"
+            )
+
+    # Contract level: an available section must carry the sub-keys the report
+    # renders from it (R192-R203 were all silent misses of this kind).
+    for key, required_fields in AVAILABLE_SECTION_FIELDS.items():
+        section = profile.get(key)
+        if not isinstance(section, dict) or not section.get("available"):
+            continue
+        missing = [f for f in required_fields if f not in section]
+        if missing:
+            issues.append(
+                f"Section '{key}' reports available but is missing "
+                f"{', '.join(repr(m) for m in missing)} that the report renders"
             )
 
     if issues:
