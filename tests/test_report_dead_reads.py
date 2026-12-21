@@ -24,7 +24,7 @@ import pandas as pd
 from operator1.report.profile_builder import (
     _build_current_state_section,
     _build_financial_health_section,
-    _product_segment_metrics,
+    product_segment_metrics,
 )
 from operator1.report.report_generator import (
     _build_investment_thesis_scorecard,
@@ -50,7 +50,7 @@ def test_helper_returns_the_cache_backed_metrics():
         cannibalization_rate=0.15,
         network_effect_score=0.55,
     )
-    assert _product_segment_metrics(cache) == {
+    assert product_segment_metrics(cache) == {
         "segment_hhi": 0.42,
         "growth_runway_quarters": 12.0,
         "cannibalization_rate": 0.15,
@@ -60,12 +60,12 @@ def test_helper_returns_the_cache_backed_metrics():
 
 def test_helper_drops_unproduced_and_missing_columns():
     """Only columns that exist are returned -- no placeholders."""
-    assert _product_segment_metrics(_cache(close=100.0)) == {}
-    assert _product_segment_metrics(None) == {}
+    assert product_segment_metrics(_cache(close=100.0)) == {}
+    assert product_segment_metrics(None) == {}
 
 
 def test_helper_drops_nan_values():
-    assert _product_segment_metrics(_cache(segment_hhi=float("nan"))) == {}
+    assert product_segment_metrics(_cache(segment_hhi=float("nan"))) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -242,3 +242,55 @@ def test_cache_to_scorecard_end_to_end():
     assert "| Balance Sheet | 85/100" in out, out
     assert "| Earnings Quality | 100/100" in out, out
     assert "| Inflection / Catalysts | 80/100" in out, out
+
+
+# ---------------------------------------------------------------------------
+# R205 -- the HHI no-data sentinel must not be published
+
+
+def test_no_segment_company_does_not_publish_the_hhi_sentinel():
+    """`_compute_hhi({})` returns 1.0 ("assume concentrated"), so a company
+    with zero product lines must not be labelled "Very High" concentration."""
+    profile = {
+        "product_segments": {
+            "available": True,
+            "n_segments": 0,
+            "dominant_segment": "",
+            "dominant_segment_pct": 0.0,
+            "segment_hhi": 1.0,
+        }
+    }
+    out = _build_product_segments_section(profile)
+    assert "HHI" not in out, out
+    assert "Very High" not in out, out
+
+
+def test_real_segment_company_still_publishes_the_hhi():
+    profile = {
+        "product_segments": {
+            "available": True,
+            "n_segments": 2,
+            "dominant_segment": "iPhone",
+            "dominant_segment_pct": 0.7,
+            "segment_hhi": 0.58,
+        }
+    }
+    out = _build_product_segments_section(profile)
+    assert "HHI" in out
+    assert "0.580" in out
+
+
+def test_single_segment_company_reports_full_concentration():
+    """The sentinel case must not swallow a genuine 1.0 (one product line)."""
+    profile = {
+        "product_segments": {
+            "available": True,
+            "n_segments": 1,
+            "dominant_segment": "OnlyProduct",
+            "dominant_segment_pct": 1.0,
+            "segment_hhi": 1.0,
+        }
+    }
+    out = _build_product_segments_section(profile)
+    assert "HHI" in out
+    assert "Very High" in out

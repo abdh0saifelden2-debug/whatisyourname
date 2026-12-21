@@ -3623,7 +3623,7 @@ Non-interactive examples:
                 _total_rev = sum(_seg_rev.values()) if _seg_rev else 0
                 _dom_pct = _seg_rev.get(_dominant, 0) / _total_rev if _total_rev > 0 else 0
 
-                from operator1.report.profile_builder import _product_segment_metrics
+                from operator1.report.profile_builder import product_segment_metrics
 
                 profile["product_segments"] = {
                     "available": True,
@@ -3637,7 +3637,7 @@ Non-interactive examples:
                     "source": _seg_result.get("source", "unknown"),
                     # R192: HHI and growth runway live in the cache, not in the
                     # analyzer result, so the report section rendered zeros.
-                    **_product_segment_metrics(cache),
+                    **product_segment_metrics(cache),
                 }
             else:
                 profile["product_segments"] = {"available": False}

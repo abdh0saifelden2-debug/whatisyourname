@@ -4862,7 +4862,11 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
         f"({ps.get('dominant_segment_pct', 0):.0%} of revenue)"
     )
     hhi = ps.get("hhi", ps.get("segment_hhi"))
-    if hhi is not None:
+    # R205: `_compute_hhi` returns 1.0 when there is no segment revenue ("no
+    # data -> assume concentrated"), so a company with 0 product lines was
+    # published as "HHI 1.000 (Very High)". With no segments there is no
+    # concentration to report, so render nothing rather than the sentinel.
+    if hhi is not None and ps.get("n_segments"):
         conc_label = (
             "Low"
             if hhi < 0.25

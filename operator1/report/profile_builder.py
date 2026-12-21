@@ -90,7 +90,7 @@ def _series_summary(s: pd.Series) -> dict[str, Any]:
     }
 
 
-def _product_segment_metrics(cache: pd.DataFrame | None) -> dict[str, Any]:
+def product_segment_metrics(cache: pd.DataFrame | None) -> dict[str, Any]:
     """Return the product-metrics the report's segment section reads.
 
     ``report_generator._build_product_segments_section`` renders a revenue
@@ -105,6 +105,12 @@ def _product_segment_metrics(cache: pd.DataFrame | None) -> dict[str, Any]:
     ``lifecycle_stage`` and ``pricing_power`` have no producer anywhere in
     the tree, so they are deliberately omitted rather than filled with a
     placeholder.
+
+    Caveat on ``segment_hhi``: ``_compute_hhi`` returns ``1.0`` when there is
+    no segment revenue ("no data -> assume concentrated"), which is a
+    sentinel rather than a measurement. The value is copied through unchanged
+    because the cache cannot distinguish the two; the report is what refuses
+    to publish it without segments (R205).
     """
     latest = _latest_row(cache)
     if latest is None:
