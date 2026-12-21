@@ -170,3 +170,33 @@ def test_the_product_weighted_exposure_stays_in_the_documented_range():
     # well-formed inputs unchanged
     assert exposure(r, {"a": 0.6, "b": 0.4}, {"a": 1.0, "b": 0.0}) == pytest.approx(0.54, abs=1e-9)
     assert exposure(r, {"a": 0.5, "b": 0.5}, {"a": 1.0, "b": 1.0}) == pytest.approx(0.9, abs=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# R186: an old event labelled a quiet country "civil_war"
+# ---------------------------------------------------------------------------
+
+
+def test_an_old_state_based_event_does_not_label_a_quiet_country():
+    """violence_types is scoped to the 90-day window the classification keys on.
+
+    Measured before the fix: one state-based event 300 days ago gave events_90d=0 and
+    conflict_type="civil_war", while the intensity score from those same numbers was
+    0.0 -- so the report printed "Civil War" beside an empty conflict.
+    """
+    from datetime import date, timedelta
+
+    from operator1.features.conflict_risk import _analyze_ucdp_events
+
+    old = (date.today() - timedelta(days=300)).isoformat()
+    recent = (date.today() - timedelta(days=10)).isoformat()
+
+    old_only = _analyze_ucdp_events([{"date_start": old, "best": 5, "type_of_violence": 1}])
+    assert old_only["events_90d"] == 0
+    assert old_only["conflict_type"] == "none", (
+        f"an old event labelled the country {old_only['conflict_type']!r} with 0 recent events"
+    )
+
+    # and a recent state-based event still classifies
+    still = _analyze_ucdp_events([{"date_start": recent, "best": 5, "type_of_violence": 1}])
+    assert still["conflict_type"] == "civil_war"

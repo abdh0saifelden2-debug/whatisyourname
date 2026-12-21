@@ -504,7 +504,6 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
 
         fatalities = int(event.get("best", event.get("best_est", 0)) or 0)
         violence_type = event.get("type_of_violence", 0)
-        violence_types.add(violence_type)
 
         if event_date >= cutoff_30:
             events_30d += 1
@@ -512,10 +511,18 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
         if event_date >= cutoff_90:
             events_90d += 1
             fatalities_90d += fatalities
+            # Ledger R186: types are collected ONLY inside the 90-day window the
+            # classification below keys on. Collecting them over the whole 365-day fetch
+            # let an OLD state-based event label a currently quiet country: measured, a
+            # single event 300 days ago gave events_90d=0 with conflict_type="civil_war"
+            # while the intensity score from those same numbers was 0.0 -- so the report
+            # printed "Civil War" beside an empty conflict. Types and counts must come
+            # from the same window.
+            violence_types.add(violence_type)
         elif event_date >= cutoff_prev_90:
             events_prev_90d += 1
 
-    # Classify conflict type based on UCDP violence types:
+    # Classify conflict type based on UCDP violence types IN THE LAST 90 DAYS:
     # 1 = state-based, 2 = non-state, 3 = one-sided
     if 1 in violence_types:
         conflict_type = "interstate_war" if events_90d > 50 else "civil_war"
