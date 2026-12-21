@@ -22,19 +22,19 @@ PY=".venv/bin/python"
 [ -x "$PY" ] || PY="python3"
 FAILED=0
 
-echo "=== 1/7 ruff check (ruff) ==="
+echo "=== 1/8 ruff check (ruff) ==="
 if ! ruff check "${TARGETS[@]}" 2>&1 | tail -20; then
     FAILED=1
 fi
 ruff check "${TARGETS[@]}" >/dev/null 2>&1 || FAILED=1
 
-echo "=== 2/7 ruff format --check (ruff) ==="
+echo "=== 2/8 ruff format --check (ruff) ==="
 if ! ruff format --check "${TARGETS[@]}" 2>&1 | tail -5; then
     FAILED=1
 fi
 ruff format --check "${TARGETS[@]}" >/dev/null 2>&1 || FAILED=1
 
-echo "=== 3/7 compile (syntax) ==="
+echo "=== 3/8 compile (syntax) ==="
 FILES=$(find "${TARGETS[@]}" -name '*.py' -not -path '*/.venv/*' -not -path '*/__pycache__/*' \
         -not -path '*/cache/*' 2>/dev/null | tr '\n' ' ')
 if [ -n "$FILES" ]; then
@@ -44,7 +44,7 @@ if [ -n "$FILES" ]; then
     fi
 fi
 
-echo "=== 4/7 skill review (silent handlers, dropped values, skips, secrets) ==="
+echo "=== 4/8 skill review (silent handlers, dropped values, skips, secrets) ==="
 # The report is a CANDIDATE LIST, not a verdict: read each finding before acting. Two of the four
 # checks began with false positives on this repo (a PyTorch `self.skip`, a public CDN id), so the
 # precision limits are documented in the script rather than hidden.
@@ -52,7 +52,7 @@ if ! $PY scripts/skill_review.py "${TARGETS[@]}" 2>&1 | head -40; then
     FAILED=1
 fi
 
-echo "=== 5/7 dead code (vulture -- the community detector, replaces scripts/uncalled.py) ==="
+echo "=== 5/8 dead code (vulture -- the community detector, replaces scripts/uncalled.py) ==="
 # Ledger R113. Vulture REPLACES the bespoke `scripts/uncalled.py`: measured two-way on this
 # tree, so a deliberate substitution rather than an addition.
 #   * unused functions: vulture 144, mine 139, in BOTH 138. The 6 vulture-only were dynamic
@@ -78,7 +78,7 @@ else
     echo "  vulture NOT INSTALLED — dead-code check skipped (install: pip install vulture)"
 fi
 
-echo "=== 6/7 duplicate code (pylint duplicate-code, community) ==="
+echo "=== 6/8 duplicate code (pylint duplicate-code, community) ==="
 # Ledger R107. Every real defect found in this engagement's later phase was duplicated
 # implementation that had drifted: half-life (4 copies), annualisation (2), JSON cache (27),
 # _safe_float (5). `pylint --enable=duplicate-code` found 73 clusters by itself, including a
@@ -91,7 +91,7 @@ else
     echo "  pylint NOT INSTALLED — duplicate-code check skipped (install: pip install pylint)"
 fi
 
-echo "=== 7/7 graph tools (repomap impact + Serena LSP health) ==="
+echo "=== 7/8 graph tools (repomap impact + Serena LSP health) ==="
 # Ledger R141 + THE RULE clause 20 (user instruction 2026-12-19): "the gate passed" must mean
 # all four tools ran -- ruff, vulture, Serena, repomap -- not just ruff. Both are advisory
 # here (a blast-radius list is a prompt to read, not a pass/fail), but they must RUN so a
@@ -116,9 +116,30 @@ else
     echo "  Serena NOT INSTALLED - LSP check skipped"
 fi
 
+echo "=== 8/8 repo-wide invariant guards (R206) ==="
+# Ledger R206. The gate reported PASS on a tree that CI then failed: the guard
+# that caught it (test_dead_dataclass_fields) is a repo-wide invariant over
+# every annotated dataclass field, so a hand-picked local test selection never
+# runs it. These eight are the guards whose subject is the WHOLE repository
+# rather than one module, so a pass here means a different thing from a unit
+# test pass. Run them in the gate; do not select them by hand.
+_GUARDS="tests/test_dead_dataclass_fields.py tests/test_config_leaves_read.py \
+tests/test_registry.py tests/test_metrics_registry.py \
+tests/test_cache_handler_contract.py tests/test_distributional_contract.py \
+tests/test_interval_invariants.py tests/test_integration_regression_guards.py"
+# shellcheck disable=SC2086
+_GUARD_OUT=$($PY -m pytest $_GUARDS -q 2>&1)
+_GUARD_RC=$?
+# Show the tail, but judge on the exit status of the run itself: `| tail` in
+# the `if` would read tail's status, not pytest's. One run, not two.
+echo "$_GUARD_OUT" | tail -12
+if [ "$_GUARD_RC" -ne 0 ]; then
+    FAILED=1
+fi
+
 if [ "$FAILED" -eq 0 ]; then
     echo
-    echo "GATE: PASS (ruff + skill review + vulture + pylint-dup + repomap + Serena LSP)"
+    echo "GATE: PASS (ruff + skill review + vulture + pylint-dup + repomap + Serena LSP + invariant guards)"
 else
     echo
     echo "GATE: FAIL — a decision cannot be taken until these are read and resolved"
