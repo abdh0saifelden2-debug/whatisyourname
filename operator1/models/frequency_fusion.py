@@ -253,14 +253,19 @@ class FrequencyFusionResult:
             "degraded_frequencies": self.degraded_frequencies,
             "meta_learner_weights": {k: round(v, 4) for k, v in self.meta_learner_weights.items()},
             "cointegrated": self.cointegrated,
-            # R196: these five were on the result but never serialised, so the
+            # R196: these four were on the result but never serialised, so the
             # report's Cross-Frequency Momentum block (gated on the score) and
             # its cointegration ECT read could never render.
+            #
+            # `regime_vote_weights` is NOT serialised: nothing in the tree ever
+            # assigns it (verified by AST -- the only reference was the
+            # read inside this dict), so publishing it would put a permanent
+            # empty table in the report and hide the fact that no per-frequency
+            # voting is computed. It stays a recorded dead field instead.
             "cointegration_ect": round(self.cointegration_ect, 6),
             "cross_freq_momentum_score": round(self.cross_freq_momentum_score, 6),
             "cross_freq_direction_agreement": round(self.cross_freq_direction_agreement, 6),
             "potential_reversal_flag": self.potential_reversal_flag,
-            "regime_vote_weights": {k: round(v, 4) for k, v in self.regime_vote_weights.items()},
             "methods_applied": self.methods_applied,
         }
 

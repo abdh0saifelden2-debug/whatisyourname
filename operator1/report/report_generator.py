@@ -4270,7 +4270,6 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
     # regime vote-weight map -- not the per-frequency momentum table or the
     # leading-frequency/regime labels this block used to look for, none of
     # which any producer computes.
-    _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
     cfm_score = mf.get("cross_freq_momentum_score")
     cfm_agreement = mf.get("cross_freq_direction_agreement")
     # A score of exactly 0.0 is also the dataclass default, so it means "no
@@ -4283,12 +4282,6 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
             lines.append(f"**Agreement Ratio:** {cfm_agreement:.0%}")
         if mf.get("potential_reversal_flag"):
             lines.append("**Reversal Flag:** long-term and short-term trends disagree")
-        cfm_weights = mf.get("regime_vote_weights") or {}
-        if cfm_weights:
-            lines.append("\n| Frequency | Vote Weight |")
-            lines.append("|-----------|-------------|")
-            for freq, weight in sorted(cfm_weights.items(), key=lambda kv: -kv[1]):
-                lines.append(f"| {_freq_labels.get(freq, freq)} | {weight:.2f} |")
         lines.append("")
 
     return "\n".join(lines)

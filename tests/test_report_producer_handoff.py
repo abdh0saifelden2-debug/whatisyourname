@@ -45,7 +45,6 @@ def test_fusion_serialises_momentum_and_ect():
         cross_freq_momentum_score=0.42,
         cross_freq_direction_agreement=0.75,
         potential_reversal_flag=True,
-        regime_vote_weights={"A": 0.5, "D": 0.5},
         cointegrated=True,
         cointegration_ect=-0.031,
     )
@@ -53,7 +52,9 @@ def test_fusion_serialises_momentum_and_ect():
     assert d["cross_freq_momentum_score"] == 0.42
     assert d["cross_freq_direction_agreement"] == 0.75
     assert d["potential_reversal_flag"] is True
-    assert d["regime_vote_weights"] == {"A": 0.5, "D": 0.5}
+    # Retracted: nothing in the tree assigns this field, so serialising it
+    # would publish a permanently empty table.
+    assert "regime_vote_weights" not in d
     assert d["cointegration_ect"] == -0.031
 
 
@@ -63,14 +64,12 @@ def test_momentum_block_renders_from_the_serialised_result():
         cross_freq_momentum_score=0.42,
         cross_freq_direction_agreement=0.75,
         potential_reversal_flag=True,
-        regime_vote_weights={"A": 0.5, "Q": 0.3, "D": 0.2},
     )
     out = _build_multi_frequency_section({"multi_frequency": r.to_profile_dict()})
     assert "Cross-Frequency Momentum" in out
     assert "+0.420" in out
     assert "75%" in out
     assert "Reversal Flag" in out
-    assert "| Annual | 0.50 |" in out
 
 
 def test_momentum_block_absent_when_no_score():

@@ -64,7 +64,6 @@
     "operator1/analysis/retroactive_calibration.py|RetroactiveCalibratedParams|tier_model_priors",
     "operator1/analysis/scenario_engine.py|ReverseStressResult|shock_magnitude",
     "operator1/analysis/signal_ic.py|SignalICResult|icir_matrix",
-    "operator1/analysis/signal_ic.py|SignalICResult|signal_speeds",
     "operator1/clients/gleif.py|CorporateStructureResult|target_lei",
     "operator1/estimation/gain_imputer.py|GAINResult|d_loss_final",
     "operator1/estimation/gain_imputer.py|GAINResult|g_loss_final",
@@ -162,5 +161,5 @@
     "operator1/monitoring/health_check.py|MarketHealth|last_success",
     "operator1/report/run_manifest.py|RunManifest|unknown_files"
   ],
-  "write_only_count": 107
+  "write_only_count": 106
 }
