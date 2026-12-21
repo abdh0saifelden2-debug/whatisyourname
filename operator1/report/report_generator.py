@@ -1837,8 +1837,15 @@ def _build_investment_recommendation(profile: dict[str, Any]) -> str:
         score -= 1
         factors.append("negative market sentiment")
 
-    # Map score to recommendation
-    if score >= 3:
+    # Map score to recommendation.
+    # R208: with no inputs at all, `score` stays at its 0 default and the chain
+    # below turns that into a published HOLD at Low confidence -- a verdict on
+    # a buy/sell scale with zero evidence behind it. When nothing scored, say
+    # so instead of picking the middle rung.
+    if not factors:
+        recommendation = "INSUFFICIENT DATA"
+        confidence = "N/A"
+    elif score >= 3:
         recommendation = "BUY"
         confidence = "Medium-High"
     elif score >= 1:

@@ -354,3 +354,39 @@ def test_moat_durability_line_absent_without_the_phantom_key():
         _moat_profile({"available": True, "moat_score": 53.6, "moat_type": "pricing_power"})
     )
     assert "durability" not in out.lower()
+
+
+# ---------------------------------------------------------------------------
+# R208 -- a recommendation needs at least one factor
+
+
+def test_recommendation_with_no_inputs_is_not_hold():
+    """score defaults to 0 and the chain maps 0 into HOLD/Low, so an empty
+    profile used to publish a buy/sell verdict with nothing behind it."""
+    from operator1.report.report_generator import _build_investment_recommendation
+
+    out = _build_investment_recommendation({})
+    assert "Recommendation:** INSUFFICIENT DATA" in out, out
+    assert "HOLD" not in out
+
+
+def test_recommendation_still_holds_when_factors_balance():
+    """A genuine +1/-1 tie is a HOLD -- the guard must not swallow it."""
+    from operator1.report.report_generator import _build_investment_recommendation
+
+    profile = {
+        "filters": {
+            "purchasing_power": {"verdict": "PASS"},
+            "solvency": {"verdict": "FAIL"},
+            "gharar": {"verdict": "FAIL"},
+            "cash_is_king": {"verdict": "FAIL"},
+        },
+        "historical": {"return_total": 0.9},
+        "survival": {},
+        "financial_health": {},
+        "monte_carlo": {},
+        "sentiment": {},
+    }
+    out = _build_investment_recommendation(profile)
+    assert "Recommendation:** HOLD" in out, out
+    assert "INSUFFICIENT DATA" not in out
