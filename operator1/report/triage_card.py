@@ -228,6 +228,11 @@ def _build_cash_runway_section(
     lines: list[str] = []
     data: dict[str, Any] = {}
 
+    # R211: the money rows below carried a hardcoded `$` while the profile
+    # states the listing currency (the committed one is CAD).
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
+
     current = profile.get("current_state", {})
     tier1 = current.get("tier1_liquidity", {})
     fh = profile.get("financial_health", {})
@@ -274,9 +279,9 @@ def _build_cash_runway_section(
 
     lines.append("| Metric | Value |")
     lines.append("|:-------|------:|")
-    lines.append(f"| Cash & Equivalents | ${_safe_fmt(cash)} |")
-    lines.append(f"| Operating Cash Flow (annual) | ${_safe_fmt(ocf)} |")
-    lines.append(f"| Free Cash Flow (annual) | ${_safe_fmt(fcf)} |")
+    lines.append(f"| Cash & Equivalents | {_ccy}{_safe_fmt(cash)} |")
+    lines.append(f"| Operating Cash Flow (annual) | {_ccy}{_safe_fmt(ocf)} |")
+    lines.append(f"| Free Cash Flow (annual) | {_ccy}{_safe_fmt(fcf)} |")
 
     if runway_days is not None:
         urgency = "CRITICAL" if runway_days < 90 else "WARNING" if runway_days < 180 else "MONITOR"
@@ -297,6 +302,10 @@ def _build_debt_maturity_section(
     lines: list[str] = []
     data: dict[str, Any] = {}
 
+    # R211: same listing-currency prefix as the cash-runway section.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
+
     current = profile.get("current_state", {})
     tier2 = current.get("tier2_solvency", {})
 
@@ -314,9 +323,9 @@ def _build_debt_maturity_section(
 
     lines.append("| Metric | Value |")
     lines.append("|:-------|------:|")
-    lines.append(f"| Total Debt | ${_safe_fmt(total_debt)} |")
-    lines.append(f"| Short-Term Debt (due < 1yr) | ${_safe_fmt(st_debt)} |")
-    lines.append(f"| Long-Term Debt | ${_safe_fmt(lt_debt)} |")
+    lines.append(f"| Total Debt | {_ccy}{_safe_fmt(total_debt)} |")
+    lines.append(f"| Short-Term Debt (due < 1yr) | {_ccy}{_safe_fmt(st_debt)} |")
+    lines.append(f"| Long-Term Debt | {_ccy}{_safe_fmt(lt_debt)} |")
     lines.append(f"| Debt-to-Equity | {_safe_fmt(dte, '.2f')}x |")
     lines.append(f"| Interest Coverage | {_safe_fmt(int_cov, '.2f')}x |")
 
@@ -355,6 +364,10 @@ def _build_liquidity_sources_section(
     lines: list[str] = []
     data: dict[str, Any] = {}
 
+    # R211: same listing-currency prefix as the cash-runway section.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
+
     current = profile.get("current_state", {})
     tier1 = current.get("tier1_liquidity", {})
     tier2 = current.get("tier2_solvency", {})
@@ -374,14 +387,14 @@ def _build_liquidity_sources_section(
     lines.append("")
     lines.append("| Source | Amount | Availability |")
     lines.append("|:-------|-------:|:-------------|")
-    lines.append(f"| Cash & Equivalents | ${_safe_fmt(cash)} | Immediate |")
+    lines.append(f"| Cash & Equivalents | {_ccy}{_safe_fmt(cash)} | Immediate |")
 
     if receivables is not None:
         try:
             r = float(receivables)
             factored = r * 0.85  # Typical factoring advance rate
             lines.append(
-                f"| Receivables (factorable at 85%) | ${_safe_fmt(factored)} | 30-60 days |"
+                f"| Receivables (factorable at 85%) | {_ccy}{_safe_fmt(factored)} | 30-60 days |"
             )
         except (TypeError, ValueError):
             # INTENTIONAL: receivable factoring is an illustrative line item; a non-numeric value
@@ -393,7 +406,7 @@ def _build_liquidity_sources_section(
             i = float(inventory)
             liquidated = i * 0.50  # Distressed liquidation rate
             lines.append(
-                f"| Inventory (distress liquidation at 50%) | ${_safe_fmt(liquidated)} | 60-90 days |"
+                f"| Inventory (distress liquidation at 50%) | {_ccy}{_safe_fmt(liquidated)} | 60-90 days |"
             )
         except (TypeError, ValueError):
             # INTENTIONAL: inventory liquidation, same illustrative fallback.

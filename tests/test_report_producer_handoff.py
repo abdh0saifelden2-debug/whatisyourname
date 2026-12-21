@@ -519,3 +519,41 @@ def test_dcf_rows_use_the_listing_currency():
     assert "CAD 42.50" in out, out
     assert "CAD 36.69" in out
     assert "$" not in out
+
+
+def test_triage_cash_runway_uses_the_listing_currency():
+    from operator1.report.triage_card import _build_cash_runway_section
+
+    out = _build_cash_runway_section(
+        {
+            "identity": {"currency": "CAD"},
+            "current_state": {
+                "tier1_liquidity": {
+                    "cash_and_equivalents": 1_234_567.0,
+                    "operating_cash_flow": -5000.0,
+                    "free_cash_flow": -4000.0,
+                }
+            },
+        },
+        None,
+    )
+    body = "\n".join(out["lines"])
+    assert "CAD 1,234,567" in body, body
+    assert "$" not in body
+
+
+def test_triage_debt_section_uses_the_listing_currency():
+    from operator1.report.triage_card import _build_debt_maturity_section
+
+    out = _build_debt_maturity_section(
+        {
+            "identity": {"currency": "CAD"},
+            "current_state": {
+                "tier2_solvency": {"total_debt": 2_000_000.0, "short_term_debt": 500_000.0}
+            },
+        },
+        None,
+    )
+    body = "\n".join(out["lines"])
+    assert "CAD" in body, body
+    assert "$" not in body
