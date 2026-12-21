@@ -1,0 +1,107 @@
+"""NaN and inf were rendered INTO the report as the words "nan" / "nan%" (R189).
+
+`_fmt` and `_pct` in `operator1/report/report_generator.py` are used at **123 call
+sites** -- every numeric cell in the fallback report goes through them. Both checked only
+`val is None`, so a non-finite float fell through to `f"{float(val):.2f}"`, which is the
+literal string ``'nan'``.
+
+Measured on the real builder, before the fix:
+
+    | Volatility (21d) | nan% |
+
+A reader cannot tell that from a measurement, which is the same "silence reads as data"
+class as F09. The profile side was already protected: `operator1/json_safe.safe_float`
+maps NaN/inf to ``None`` when a value is written INTO `company_profile.json` (verified:
+the committed profile contains **0** non-finite numbers). This closes the other end --
+values computed *inside* the report (a mean of an empty slice, a ratio with a zero
+denominator) never reach a cell as text.
+
+The missing-value convention in this module is ``N/A`` (19 existing uses), so that is
+what non-finite values now produce.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from operator1.report.report_generator import _build_key_indicators_table, _fmt, _pct
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_the_formatters_never_emit_a_non_finite_token(bad: float) -> None:
+    """The defect: `f"{float(nan):.2f}"` is the string 'nan'."""
+    assert _fmt(bad) == "N/A", f"_fmt({bad}) still renders a non-finite token"
+    assert _pct(bad) == "N/A", f"_pct({bad}) still renders a non-finite token"
+
+
+def test_the_formatters_never_produce_the_words_nan_or_inf() -> None:
+    """Property form: whatever the input, the output contains no 'nan'/'inf' token."""
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        for out in (_fmt(bad), _pct(bad)):
+            assert "nan" not in out.lower()
+            assert "inf" not in out.lower()
+
+
+def test_ordinary_values_are_unchanged() -> None:
+    """The guard must not alter finite formatting (123 call sites depend on it)."""
+    assert _fmt(1.234) == "1.23"
+    assert _fmt(1.234, ".1f") == "1.2"
+    assert _pct(0.1234) == "12.3%"
+    assert _pct(-0.5) == "-50.0%"
+
+
+def test_none_still_renders_as_na() -> None:
+    assert _fmt(None) == "N/A"
+    assert _pct(None) == "N/A"
+
+
+def test_a_non_numeric_string_is_passed_through() -> None:
+    """Unchanged behaviour: a non-numeric value is shown as-is, not swallowed."""
+    assert _fmt("abc") == "abc"
+    assert _pct("abc") == "abc"
+
+
+def test_the_indicators_table_shows_na_not_nan() -> None:
+    """The end-to-end path that exposed it."""
+    profile = {
+        "current_state": {
+            "tier3_stability": {"volatility_21d": float("nan"), "drawdown_252d": -0.75}
+        },
+        "financial_health": {},
+    }
+    out = _build_key_indicators_table(profile)
+    assert "nan%" not in out.lower()
+    assert "| Volatility (21d) | N/A |" in out
+    # A finite neighbour is untouched.
+    assert "-75.0%" in out
+
+
+def test_the_committed_profile_carries_no_non_finite_numbers() -> None:
+    """The other end of the same rule, so this pair cannot regress silently.
+
+    `safe_float` is what keeps NaN out of the profile; if that ever stops holding, the
+    report would receive NaN through `profile.get(...)` rather than computing it.
+    """
+    import json
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parents[1] / "cache" / "company_profile.json"
+    if not path.exists():
+        pytest.skip("no committed profile in this workspace (cache/ is git-ignored)")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def walk(obj):
+        if isinstance(obj, dict):
+            for value in obj.values():
+                yield from walk(value)
+        elif isinstance(obj, list):
+            for value in obj:
+                yield from walk(value)
+        else:
+            yield obj
+
+    bad = [v for v in walk(data) if isinstance(v, float) and not math.isfinite(v)]
+    assert not bad, f"the profile carries non-finite numbers: {bad[:5]}"

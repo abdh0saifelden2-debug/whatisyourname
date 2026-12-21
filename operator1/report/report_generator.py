@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -406,23 +407,39 @@ _FALLBACK_TEMPLATE = """\
 
 
 def _fmt(val: Any, fmt: str = ".2f") -> str:
-    """Format a numeric value or return 'N/A' for None."""
+    """Format a numeric value, or 'N/A' for None, NaN and +/-inf.
+
+    Ledger R189: `f"{float(nan):.2f}"` is the string ``'nan'``, so a NaN used to be
+    rendered INTO the report as text -- measured on `_build_key_indicators_table`, a
+    NaN volatility printed as the cell ``nan%``. `html`/`markdown` readers cannot tell
+    that from a real measurement, which is the same "silence reads as data" class as
+    F09. `operator1/json_safe.safe_float` already maps NaN/inf to None when a value is
+    written INTO the profile, so this closes the other end: values computed inside the
+    report (a mean of an empty slice, a ratio with a zero denominator) never reach a
+    cell as the word 'nan'.
+    """
     if val is None:
         return "N/A"
     try:
-        return f"{float(val):{fmt}}"
+        f = float(val)
     except (TypeError, ValueError):
         return str(val)
+    if not math.isfinite(f):
+        return "N/A"
+    return f"{f:{fmt}}"
 
 
 def _pct(val: Any) -> str:
-    """Format as percentage string."""
+    """Format as a percentage string, with the same NaN/inf rule as :func:`_fmt`."""
     if val is None:
         return "N/A"
     try:
-        return f"{float(val) * 100:.1f}%"
+        f = float(val)
     except (TypeError, ValueError):
         return str(val)
+    if not math.isfinite(f):
+        return "N/A"
+    return f"{f * 100:.1f}%"
 
 
 # ---------------------------------------------------------------------------
