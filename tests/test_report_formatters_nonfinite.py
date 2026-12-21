@@ -105,3 +105,47 @@ def test_the_committed_profile_carries_no_non_finite_numbers() -> None:
 
     bad = [v for v in walk(data) if isinstance(v, float) and not math.isfinite(v)]
     assert not bad, f"the profile carries non-finite numbers: {bad[:5]}"
+
+
+# ---------------------------------------------------------------------------
+# R190: LIMITATIONS hardcoded "(approximately 2 years)"
+# ---------------------------------------------------------------------------
+
+
+def _limitations(start, end):
+    from operator1.report.report_generator import _build_limitations
+
+    return _build_limitations(
+        {
+            "meta": {"date_range": {"start": start, "end": end}},
+            "data_quality": {},
+            "failed_modules": [],
+            "estimation": {},
+        }
+    )
+
+
+def test_the_limitations_window_reports_the_real_span():
+    """A 7-year run was described as "approximately 2 years" (the hardcoded claim)."""
+    text = _limitations("2020-01-01", "2026-12-31")
+    assert "approximately 7.0 years" in text, text
+    assert "approximately 2 years" not in text, "the hardcoded 2-year claim is back"
+
+
+def test_a_two_year_window_still_reads_as_two_years():
+    assert "approximately 2.0 years" in _limitations("2024-12-06", "2026-12-06")
+
+
+def test_a_sub_year_window_is_reported_in_months():
+    """A 7-month window must not be rounded up into a year claim."""
+    text = _limitations("2026-06-01", "2026-12-31")
+    assert "months" in text
+    assert "years" not in text
+
+
+def test_an_absent_window_makes_no_claim():
+    """No dates: print N/A and say nothing about a length."""
+    text = _limitations(None, None)
+    assert "N/A" in text
+    assert "years" not in text
+    assert "months" not in text

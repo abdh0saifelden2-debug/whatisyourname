@@ -27,7 +27,7 @@ import os
 import re
 import shutil
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -1115,6 +1115,34 @@ def _build_risk_assessment(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _window_span_suffix(date_range: dict[str, Any]) -> str:
+    """Describe the window's actual length, or say nothing when it cannot be measured.
+
+    Ledger R190: this line hardcoded "(approximately 2 years)". Measured, a
+    `--years 5` run covering 2020-01-01..2026-12-31 was still described as
+    "approximately 2 years" -- the LIMITATIONS section stated the wrong window, which is
+    the one section a reader consults precisely to know what the analysis did NOT cover.
+    The span is now computed from the same dates printed beside it, and an unparseable or
+    absent range yields no claim at all rather than a default.
+    """
+    start, end = date_range.get("start"), date_range.get("end")
+    if not start or not end:
+        return ""
+    try:
+        _start = date.fromisoformat(str(start)[:10])
+        _end = date.fromisoformat(str(end)[:10])
+    except (TypeError, ValueError):
+        return ""
+    days = (_end - _start).days
+    if days <= 0:
+        return ""
+    years = days / 365.25
+    if years < 1.0:
+        months = round(days / 30.44)
+        return f" ({months} month{'s' if months != 1 else ''})"
+    return f" (approximately {years:.1f} years)"
+
+
 def _build_limitations(profile: dict[str, Any]) -> str:
     """Build the required LIMITATIONS section.
 
@@ -1136,8 +1164,8 @@ def _build_limitations(profile: dict[str, Any]) -> str:
         "",
         "### Data Window",
         "",
-        f"- Analysis covers **{date_range.get('start', 'N/A')}** to "
-        f"**{date_range.get('end', 'N/A')}** (approximately 2 years).",
+        f"- Analysis covers **{date_range.get('start') or 'N/A'}** to "
+        f"**{date_range.get('end') or 'N/A'}**{_window_span_suffix(date_range)}.",
         "- Historical patterns may not predict future performance.",
         "- All financial statement data is aligned using as-of logic "
         "(latest report as of each trading day).",
