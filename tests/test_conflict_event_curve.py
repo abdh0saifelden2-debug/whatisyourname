@@ -80,3 +80,66 @@ def test_the_top_of_the_scale_still_reaches_one():
     """200+ events saturate the event term at 1.0, so the published score tops at _K."""
     assert _score(200) == pytest.approx(_K, abs=0.002)
     assert _score(500) == pytest.approx(_K, abs=0.002)
+
+
+# ---------------------------------------------------------------------------
+# R184: a `hasattr` branch that could never be true
+# ---------------------------------------------------------------------------
+
+
+def test_the_geo_term_reads_only_a_field_the_result_actually_has():
+    """`supply_chain_risk_score` is NOT a field of ConflictRiskResult.
+
+    The geo component used to start with `if hasattr(conflict_result,
+    "supply_chain_risk_score")`, which is always False: `dataclasses.fields()` lists
+    20 fields and that is not one of them, and the call site passes the object
+    `assess_conflict_risk` returns. So the branch was a decoy -- it read like a data
+    path and never ran. This test fails if such a branch is reintroduced.
+    """
+    import dataclasses
+
+    from operator1.features.conflict_risk import ConflictRiskResult
+
+    names = {f.name for f in dataclasses.fields(ConflictRiskResult)}
+    assert "supply_chain_risk_score" not in names, (
+        "the field now exists -- re-measure R184 and wire the branch deliberately"
+    )
+
+
+def test_the_dead_hasattr_branch_is_gone_from_the_source():
+    """Source-shape guard: the `hasattr(..., "supply_chain_risk_score")` branch is absent.
+
+    Behaviour alone cannot catch this (the branch is always false, so the score is the
+    same with or without it) -- that is exactly why it survived. Asserted on the AST of
+    the function so a reintroduced decoy fails here.
+    """
+    import ast
+    import pathlib
+
+    src = (
+        pathlib.Path(__file__).resolve().parents[1] / "operator1" / "features" / "conflict_risk.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "compute_supply_chain_stress":
+            calls = [
+                ast.unparse(n)
+                for n in ast.walk(node)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            ]
+            dead = [c for c in calls if "supply_chain_risk_score" in c]
+            assert not dead, f"the dead hasattr/getattr branch is back: {dead}"
+
+
+def test_the_geo_term_is_the_intensity_fallback():
+    """Measured: intensity 0.9 -> geo 0.45 (0.5 * intensity), the only geo term left."""
+    from operator1.features.conflict_risk import (
+        ConflictRiskResult,
+        compute_supply_chain_stress,
+    )
+
+    out = compute_supply_chain_stress(
+        conflict_result=ConflictRiskResult(country_iso2="UA", conflict_intensity_score=0.9)
+    )
+    assert out["supply_chain_stress_score"] == pytest.approx(0.45, abs=0.001)
+    assert any("geopolitical_risk" in s for s in out["stress_sources"])

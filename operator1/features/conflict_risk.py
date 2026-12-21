@@ -1370,13 +1370,19 @@ def compute_supply_chain_stress(
     scores = []
 
     # Component 1: Geopolitical supply chain risk
+    #
+    # Ledger R184: this used to start with `if hasattr(conflict_result,
+    # "supply_chain_risk_score")` and read that attribute. `ConflictRiskResult` has NO
+    # such field (verified: `dataclasses.fields()` lists 20, none of them this) and the
+    # call site passes the object `assess_conflict_risk` returns, so the branch was
+    # ALWAYS false -- a decoy that read like a data path. `supply_chain_risk_score` is a
+    # key of the LINKED result dict (`assess_linked_entity_conflict`), not of this
+    # dataclass, and the linked path reaches this score through `linked_caches` below.
+    # The intensity fallback is therefore the only geo term, and it is what has always
+    # run: measured, a ConflictRiskResult with intensity 0.9 gives geo_score 0.45.
     geo_score = 0.0
     if conflict_result is not None:
-        if hasattr(conflict_result, "supply_chain_risk_score"):
-            geo_score = getattr(conflict_result, "supply_chain_risk_score", 0.0) or 0.0
-        if (geo_score == 0.0 and hasattr(conflict_result, "conflict_intensity_score")) and (
-            conflict_result.conflict_intensity_score > 0.5
-        ):
+        if conflict_result.conflict_intensity_score > 0.5:
             geo_score = conflict_result.conflict_intensity_score * 0.5
         if geo_score > 0.3:
             result["stress_sources"].append(f"geopolitical_risk ({geo_score:.2f})")
