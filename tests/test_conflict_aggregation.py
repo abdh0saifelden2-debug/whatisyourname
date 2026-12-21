@@ -144,7 +144,9 @@ def test_p_equals_one_is_the_arithmetic_mean(set_power):
     assert _compute_intensity_score(**_PEACEFUL) == 0.0
     assert _compute_intensity_score(**_ACTIVE_WAR) == pytest.approx(0.847, abs=0.001)
     assert _compute_intensity_score(**_SANCTIONED_ONLY) == pytest.approx(0.087, abs=0.001)
-    assert _compute_intensity_score(**_FRAGILE_EVENTS) == pytest.approx(0.358, abs=0.001)
+    assert _compute_intensity_score(**_FRAGILE_EVENTS) == pytest.approx(
+        0.348, abs=0.001
+    )  # was 0.358 before the R183 event-curve fix
     assert _compute_intensity_score(**_BOUNDED) == pytest.approx(0.999, abs=0.001)
 
 
@@ -169,7 +171,9 @@ def test_recorded_values_at_the_default_power():
     assert _compute_intensity_score(**_PEACEFUL) == 0.0
     assert _compute_intensity_score(**_ACTIVE_WAR) == pytest.approx(0.835, abs=0.002)
     assert _compute_intensity_score(**_SANCTIONED_ONLY) == pytest.approx(0.035, abs=0.002)
-    assert _compute_intensity_score(**_FRAGILE_EVENTS) == pytest.approx(0.310, abs=0.002)
+    assert _compute_intensity_score(**_FRAGILE_EVENTS) == pytest.approx(
+        0.303, abs=0.002
+    )  # was 0.310 before the R183 event-curve fix
     assert _compute_intensity_score(**_BOUNDED) == pytest.approx(0.999, abs=0.001)
 
 

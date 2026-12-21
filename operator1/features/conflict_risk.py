@@ -761,12 +761,19 @@ def _compute_intensity_score(
     Returns float in [0.0, 1.0].
     """
     # Event intensity: 0 events = 0, 10+ events/30d = 0.5, 50+ = 0.8, 200+ = 1.0
+    #
+    # The middle ramp's denominator is 40, not 80. The ramp has to span the 40 events
+    # between the two documented anchors (0.5 at 10, 0.8 at 50 -> slope 0.0075), and the
+    # old 1/80 gave slope 0.0125: measured, 49 events scored **0.9875** and then 50 events
+    # dropped to **0.8000**, so the published intensity FELL from 0.219 to 0.177 as the
+    # event count rose. Both the docstring and the sentence above name the anchors, so the
+    # curve is pinned to them now.
     if events_30d == 0:
         event_score = 0.0
     elif events_30d < 10:
         event_score = events_30d / 20.0
     elif events_30d < 50:
-        event_score = 0.5 + (events_30d - 10) / 80.0
+        event_score = 0.5 + (events_30d - 10) * 0.3 / 40.0
     else:
         event_score = min(0.8 + (events_30d - 50) / 750.0, 1.0)
 

@@ -16,14 +16,14 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **182 rows,
-        R1-R182, contiguous** (recounted 2026-12-20). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **183 rows,
+        R1-R183, contiguous** (recounted 2026-12-20). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 182 rows, ids contiguous 1-182, and the 12 rows whose verdict names a behaviour change
+        derived: 183 rows, ids contiguous 1-183, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -105,6 +105,8 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         classified** except 2 in kaggle modules, deliberately out of scope by clause 21.
         R182 (a whole-repo slop re-scan found 2 more process-narration comments in test
         helpers; the 11 "used to be" comments were judged and kept as rationale, not diary).
+        R183 (the conflict event-score curve was NOT monotonic: 49 events scored 0.219 and 50
+        scored 0.177; the middle ramp's denominator was 80 where the documented anchors need 40).
         CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
         wrappers), filing_discoverer HKEX parsers (R131 removed), in_bse docstrings (R132),
         scoring_weights accessors 8 of 9 wired (R119/R121/R123/R124), test-file findings (R117).
