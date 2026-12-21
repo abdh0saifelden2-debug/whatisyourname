@@ -184,6 +184,11 @@ def _build_identity_section(
         "fmp_symbol": verified_target.get("fmp_symbol"),
         "currency": verified_target.get("currency"),
         "exchange": verified_target.get("exchange"),
+        # R210: ch_six writes `dividend_history_years` onto the PIT profile dict
+        # but this section kept only the twelve identity fields, so the SIX
+        # "Swiss Dividend Heritage" line could never render. Pass it through
+        # when the provider supplies it.
+        "dividend_history_years": verified_target.get("dividend_history_years"),
     }
 
 

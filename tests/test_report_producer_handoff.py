@@ -410,3 +410,56 @@ def test_appendix_does_not_invent_the_default_count():
     out = _build_appendix({})
     assert "10,000" not in out, out
     assert "randomised-path" in out
+
+
+# ---------------------------------------------------------------------------
+# R210 -- the SIX dividend history never reached the identity section
+
+
+def test_identity_carries_the_dividend_history_years():
+    from operator1.report.profile_builder import _build_identity_section
+
+    ident = _build_identity_section(
+        {
+            "isin": "CH0038863350",
+            "ticker": "NESN",
+            "name": "Nestle",
+            "country": "CH",
+            "sector": "Consumer Defensive",
+            "industry": "Food",
+            "currency": "CHF",
+            "exchange": "SIX",
+            "dividend_history_years": 18,
+        }
+    )
+    assert ident["dividend_history_years"] == 18
+
+
+def test_six_dividend_heritage_renders_after_the_identity_handoff():
+    from operator1.report.profile_builder import _build_identity_section
+    from operator1.report.report_generator import _build_six_swiss_exchange_section
+
+    ident = _build_identity_section(
+        {
+            "isin": "CH0038863350",
+            "ticker": "NESN",
+            "name": "Nestle",
+            "country": "CH",
+            "sector": "Consumer Defensive",
+            "currency": "CHF",
+            "exchange": "SIX",
+            "dividend_history_years": 18,
+        }
+    )
+    out = _build_six_swiss_exchange_section({"meta": {"market_id": "ch_six"}, "identity": ident})
+    assert "18 years" in out, out
+    assert "PIT-dated dividend history" in out
+
+
+def test_six_section_is_quiet_without_the_history():
+    from operator1.report.report_generator import _build_six_swiss_exchange_section
+
+    out = _build_six_swiss_exchange_section(
+        {"meta": {"market_id": "ch_six"}, "identity": {"name": "Nestle"}}
+    )
+    assert "PIT-dated" not in out
