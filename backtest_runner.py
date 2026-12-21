@@ -2503,12 +2503,15 @@ def run_stage3(state: PipelineState) -> None:
             _dominant = max(_seg_rev, key=_seg_rev.get) if _seg_rev else ""
             _total_rev = sum(_seg_rev.values()) if _seg_rev else 0
             _dom_pct = _seg_rev.get(_dominant, 0) / _total_rev if _total_rev > 0 else 0
+            from operator1.report.profile_builder import _product_segment_metrics
+
             profile["product_segments"] = {
                 "available": True,
                 "segments": _seg.get("segments", {}),
                 "n_segments": _seg.get("n_segments", 0),
                 "dominant_segment": _dominant,
                 "dominant_segment_pct": round(_dom_pct, 4),
+                **_product_segment_metrics(cache),
             }
         else:
             profile["product_segments"] = {"available": False}

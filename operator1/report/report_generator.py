@@ -4846,33 +4846,43 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
         f"**Dominant segment**: {ps.get('dominant_segment', 'N/A')} "
         f"({ps.get('dominant_segment_pct', 0):.0%} of revenue)"
     )
-    hhi = ps.get("hhi", 0)
-    conc_label = (
-        "Low" if hhi < 0.25 else "Moderate" if hhi < 0.5 else "High" if hhi < 0.75 else "Very High"
-    )
-    lines.append(f"**Revenue concentration (HHI)**: {hhi:.3f} ({conc_label})")
+    hhi = ps.get("hhi", ps.get("segment_hhi"))
+    if hhi is not None:
+        conc_label = (
+            "Low"
+            if hhi < 0.25
+            else "Moderate"
+            if hhi < 0.5
+            else "High"
+            if hhi < 0.75
+            else "Very High"
+        )
+        lines.append(f"**Revenue concentration (HHI)**: {_fmt(hhi, '.3f')} ({conc_label})")
 
-    # Lifecycle
-    stage = ps.get("lifecycle_stage", "unknown")
-    runway = ps.get("growth_runway_quarters", 0)
-    lines.append(f"\n**Product Lifecycle**: {stage.title()}")
-    if runway > 0:
-        lines.append(f"- Estimated growth runway: ~{runway} quarters until peak adoption")
-    elif stage == "maturity":
-        lines.append("- Product at maturity -- growth deceleration expected")
-    elif stage == "decline":
-        lines.append("- Product in decline -- revenue erosion likely without new launches")
+    # Lifecycle -- no analyzer produces a lifecycle stage, so this block only
+    # renders when a section actually carries one (R192).
+    stage = ps.get("lifecycle_stage")
+    runway = ps.get("growth_runway_quarters")
+    if stage or runway:
+        lines.append(f"\n**Product Lifecycle**: {str(stage or 'unknown').title()}")
+        if runway:
+            lines.append(f"- Estimated growth runway: ~{runway} quarters until peak adoption")
+        elif stage == "maturity":
+            lines.append("- Product at maturity -- growth deceleration expected")
+        elif stage == "decline":
+            lines.append("- Product in decline -- revenue erosion likely without new launches")
 
-    # Pricing power
-    pp = ps.get("pricing_power", 0)
-    pp_label = (
-        "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
-    )
-    lines.append(f"\n**Pricing Power**: {pp:.3f} ({pp_label})")
-    if pp > 0:
-        lines.append("- Company can raise prices above inflation -- moat indicator")
-    else:
-        lines.append("- Revenue growth depends on volume, not pricing -- margin pressure risk")
+    # Pricing power -- likewise unpopulated today (R192).
+    pp = ps.get("pricing_power")
+    if pp is not None:
+        pp_label = (
+            "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
+        )
+        lines.append(f"\n**Pricing Power**: {pp:.3f} ({pp_label})")
+        if pp > 0:
+            lines.append("- Company can raise prices above inflation -- moat indicator")
+        else:
+            lines.append("- Revenue growth depends on volume, not pricing -- margin pressure risk")
 
     # Cannibalization
     cr = ps.get("cannibalization_rate", 0)
@@ -5335,13 +5345,14 @@ def _build_recursive_predictions_section(profile: dict[str, Any]) -> str:
     lines.append(
         "Autoregressive chaining: each day's prediction feeds as input to the next day's model.\n"
     )
-    n_days = rp.get("n_days_predicted", 0)
+    n_days = rp.get("total_steps", rp.get("n_days_predicted", 0))
     method = rp.get("method", "recursive_chaining")
     lines.append(f"**Days predicted:** {n_days}")
     lines.append(f"**Method:** {method}\n")
-    if rp.get("confidence_decay"):
+    if rp.get("confidence_decay_rate"):
         lines.append(
-            f"**Confidence decay:** Bands widen by approximately {rp.get('confidence_decay_rate', 'N/A')} per step\n"
+            f"**Confidence decay:** Bands widen by approximately "
+            f"{rp.get('confidence_decay_rate')} per step\n"
         )
     lines.append("")
     return "\n".join(lines) + "\n"

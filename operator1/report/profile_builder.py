@@ -90,6 +90,39 @@ def _series_summary(s: pd.Series) -> dict[str, Any]:
     }
 
 
+def _product_segment_metrics(cache: pd.DataFrame | None) -> dict[str, Any]:
+    """Return the product-metrics the report's segment section reads.
+
+    ``report_generator._build_product_segments_section`` renders a revenue
+    concentration, lifecycle and pricing-power block from the
+    ``product_segments`` section (R192).  The analyzers that build that
+    section return segment revenue and descriptions only, so the block
+    rendered ``HHI 0.000`` / ``Lifecycle: Unknown`` / ``Pricing Power 0.000``
+    on every run.  ``compute_product_metrics`` persists the real HHI, growth
+    runway, cannibalization rate and network-effect score to the cache; this
+    pulls them back out under the names the report section reads.
+
+    ``lifecycle_stage`` and ``pricing_power`` have no producer anywhere in
+    the tree, so they are deliberately omitted rather than filled with a
+    placeholder.
+    """
+    latest = _latest_row(cache)
+    if latest is None:
+        return {}
+    out: dict[str, Any] = {}
+    for key in (
+        "segment_hhi",
+        "growth_runway_quarters",
+        "cannibalization_rate",
+        "network_effect_score",
+    ):
+        if key in cache.columns:
+            val = _safe_float(latest.get(key))
+            if val is not None:
+                out[key] = val
+    return out
+
+
 def _json_serialisable(obj: Any) -> Any:
     """Recursively convert numpy/pandas types for JSON serialisation."""
     if isinstance(obj, dict):
@@ -223,6 +256,16 @@ def _build_current_state_section(cache: pd.DataFrame | None) -> dict[str, Any]:
         section["fundamental_regime"] = _safe_str(latest.get("regime_fundamental"))
     if "survival_regime" in cache.columns:
         section["hierarchy_regime"] = _safe_str(latest.get("survival_regime"))
+
+    # R194: earnings-quality signals the investment scorecard reads. Both are
+    # real cache columns (derived_variables) that were never copied here, so
+    # the scorecard's quality and inflection tiers stayed at their neutral
+    # defaults on every run.
+    for _earn_key in ("accruals_signal", "sue_score"):
+        if _earn_key in cache.columns:
+            _earn_val = _safe_float(latest.get(_earn_key))
+            if _earn_val is not None:
+                section[_earn_key] = _earn_val
 
     return section
 
@@ -1065,6 +1108,17 @@ def _build_financial_health_section(
                 )
             if "fh_cvar_composite" in cache.columns:
                 section["cvar_composite"] = _safe_float(latest.get("fh_cvar_composite"))
+            # R194: the investment scorecard scores balances and cash from
+            # these, but they only ever existed as cache columns, so the
+            # scorecard fell back to its neutral 50/60 defaults forever.
+            if "fh_altman_z_score" in cache.columns:
+                section["altman_z_score"] = _safe_float(latest.get("fh_altman_z_score"))
+            if "fh_altman_z_zone" in cache.columns:
+                section["altman_z_zone"] = _safe_str(latest.get("fh_altman_z_zone"))
+            if "fh_beneish_m_score" in cache.columns:
+                section["beneish_m_score"] = _safe_float(latest.get("fh_beneish_m_score"))
+            if "fh_runway_months" in cache.columns:
+                section["runway_months"] = _safe_float(latest.get("fh_runway_months"))
 
     return section
 
