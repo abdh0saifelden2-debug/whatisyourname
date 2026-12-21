@@ -149,3 +149,60 @@ def test_an_absent_window_makes_no_claim():
     assert "N/A" in text
     assert "years" not in text
     assert "months" not in text
+
+
+# ---------------------------------------------------------------------------
+# R191: Data Missingness read a key nothing writes
+# ---------------------------------------------------------------------------
+
+
+def _limitations_with_quality(data_quality):
+    from operator1.report.report_generator import _build_limitations
+
+    return _build_limitations(
+        {
+            "meta": {"date_range": {"start": "2024-12-06", "end": "2026-12-06"}},
+            "data_quality": data_quality,
+            "failed_modules": [],
+            "estimation": {},
+        }
+    )
+
+
+def test_the_missingness_block_reads_the_real_coverage_key():
+    """The producer writes `target.coverage_per_variable` (fractions), not `variable_coverage`."""
+    text = _limitations_with_quality(
+        {
+            "available": True,
+            "target": {
+                "coverage_per_variable": {"close": 0.998, "accruals": 0.0, "volatility_21d": 0.5},
+                "overall_coverage_pct": 42.7,
+            },
+        }
+    )
+    assert "Variable-level coverage data not available" not in text, (
+        "the block fell through to the empty branch -- the key it reads is not the one written"
+    )
+    assert "**2** variable(s) have less than 80% coverage" in text, text
+    assert "accruals: 0.0%" in text
+    assert "volatility_21d: 50.0%" in text
+    # the close series is 99.8% covered, so it is NOT in the low-coverage list
+    assert "close: 99.8%" not in text
+    assert "Overall variable coverage: 42.7%" in text
+
+
+def test_a_fully_covered_profile_says_so():
+    text = _limitations_with_quality(
+        {"available": True, "target": {"coverage_per_variable": {"close": 1.0, "volume": 0.95}}}
+    )
+    assert "All variables have 80%+ coverage." in text
+
+
+def test_no_coverage_data_still_reports_that_honestly():
+    text = _limitations_with_quality({"available": True, "target": {}})
+    assert "Variable-level coverage data not available." in text
+
+
+def test_no_quality_report_at_all_says_so():
+    text = _limitations_with_quality({"available": False})
+    assert "Data quality report not generated; coverage unknown." in text

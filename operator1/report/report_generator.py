@@ -1250,21 +1250,33 @@ def _build_limitations(profile: dict[str, Any]) -> str:
     # Data missingness
     lines.extend(["### Data Missingness", ""])
     if quality.get("available"):
-        coverage = quality.get("variable_coverage", {})
+        # Ledger R191: this read `quality["variable_coverage"]`, a key NOTHING writes --
+        # the producer (`quality/data_quality.py:79`) emits
+        # `target["coverage_per_variable"]` as a flat `{var: fraction 0..1}` map. Measured
+        # on the committed profile: `variable_coverage` absent, so the branch below fell
+        # to "Variable-level coverage data not available." on EVERY run and the
+        # "less than 80% coverage" list was never rendered. The old shape also expected a
+        # nested dict per variable with `coverage_pct` in percent (0-100), while the real
+        # value is a bare fraction -- so both the key and the scale were wrong.
+        _dq_target = quality.get("target", {}) or {}
+        coverage = _dq_target.get("coverage_per_variable", {}) or {}
         if coverage:
-            low_coverage = [
-                (var, info)
-                for var, info in coverage.items()
-                if isinstance(info, dict) and (info.get("coverage_pct", 100) or 100) < 80
-            ]
+            low_coverage = sorted(
+                (var, float(frac))
+                for var, frac in coverage.items()
+                if isinstance(frac, (int, float)) and float(frac) * 100 < 80
+            )
             if low_coverage:
                 lines.append(f"- **{len(low_coverage)}** variable(s) have less than 80% coverage:")
                 lines.extend(
-                    f"  - {var}: {_fmt(info.get('coverage_pct'), '.1f')}%"
-                    for var, info in sorted(low_coverage, key=lambda x: x[1].get("coverage_pct", 0))
+                    f"  - {var}: {_pct(frac)}"
+                    for var, frac in sorted(low_coverage, key=lambda x: x[1])
                 )
             else:
                 lines.append("- All variables have 80%+ coverage.")
+            _overall = _dq_target.get("overall_coverage_pct")
+            if _overall is not None:
+                lines.append(f"- Overall variable coverage: {_fmt(_overall, '.1f')}%.")
         else:
             lines.append("- Variable-level coverage data not available.")
     else:
