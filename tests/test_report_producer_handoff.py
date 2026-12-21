@@ -390,3 +390,23 @@ def test_recommendation_still_holds_when_factors_balance():
     out = _build_investment_recommendation(profile)
     assert "Recommendation:** HOLD" in out, out
     assert "INSUFFICIENT DATA" not in out
+
+
+# ---------------------------------------------------------------------------
+# R209 -- the appendix must not promise a fixed path count
+
+
+def test_appendix_states_the_runs_real_path_count():
+    from operator1.report.report_generator import _build_appendix
+
+    out = _build_appendix({"monte_carlo": {"n_paths": 2500}})
+    assert "2,500-path" in out, out
+    assert "10,000" not in out
+
+
+def test_appendix_does_not_invent_the_default_count():
+    from operator1.report.report_generator import _build_appendix
+
+    out = _build_appendix({})
+    assert "10,000" not in out, out
+    assert "randomised-path" in out

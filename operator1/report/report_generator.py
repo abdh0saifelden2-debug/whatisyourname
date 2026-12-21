@@ -2055,8 +2055,14 @@ def _build_appendix(profile: dict[str, Any]) -> str:
         "- **Multi-Model Forecasting**: Ensemble of Kalman filter, ARIMA, VAR, GARCH, "
         "gradient boosted trees, LSTM, and Transformer models -- weighted by inverse validation error"
     )
+    # R209: the path count in this description was hardcoded at 10,000 ("fixed
+    # seed, 10,000 paths" reads as method). The run's real count is available
+    # and the adaptive tuning path can change it, so state the run's number and
+    # describe the method without promising a fixed one.
+    _mc_paths = profile.get("monte_carlo", {}).get("n_paths")
+    _paths_txt = f"{_mc_paths:,}-path" if isinstance(_mc_paths, (int, float)) else "randomised-path"
     lines.append(
-        "- **Monte Carlo Simulation**: 10,000-path simulation for survival probability "
+        f"- **Monte Carlo Simulation**: {_paths_txt} simulation for survival probability "
         "and Value-at-Risk estimation under current regime conditions"
     )
     lines.append(
