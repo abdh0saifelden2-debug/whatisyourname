@@ -1113,6 +1113,10 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
             state.fuzzy_result = {
                 "mean_degree": float(cache["fuzzy_protection_degree"].mean()),
                 "sector_score": float(cache["fuzzy_sector_score"].iloc[0]),
+                # R201: the report renders a row per dimension; economic and
+                # policy were computed by the analyzer and then dropped here.
+                "economic_score": float(cache["fuzzy_economic_score"].mean()),
+                "policy_score": float(cache["fuzzy_policy_score"].mean()),
                 "latest_label": cache["fuzzy_protection_label"].iloc[-1],
             }
         except Exception as exc:

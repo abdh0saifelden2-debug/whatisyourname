@@ -16,14 +16,14 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **195 rows,
-        R1-R195, contiguous** (recounted 2026-12-21). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **203 rows,
+        R1-R203, contiguous** (recounted 2026-12-21). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 195 rows, ids contiguous 1-195, and the 12 rows whose verdict names a behaviour change
+        derived: 203 rows, ids contiguous 1-203, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -133,6 +133,25 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         were cache columns absent from the profile, so those tiers sat at the hardcoded 50).
         R195 (pre-existing, found by the gate's own skill review: `_load_progress` swallowed a
         corrupt progress file, resetting prior stage results without a word).
+        R196 (FrequencyFusionResult.to_profile_dict dropped five fields including
+        cross_freq_momentum_score, so the Cross-Frequency Momentum block never rendered;
+        the report also read four field names no module produces).
+        R197 (the Monte Carlo block read predictions.monte_carlo, which is null, and
+        n_scenarios/p5/p50/p95 where the section has n_paths and survival percentiles).
+        R198 (the reverse-stress block gated on converged/shocks/distance; the producer
+        stores one shock per variable plus triggered_variable, so it never rendered).
+        R199 (survival episodes counted one day too many -- the diff == -1 marker is the
+        first row back OUT of survival, so a 7-day run reported 8).
+        R200 (SignalICResult.to_profile_dict dropped signal_speeds while the report read a
+        singular signal_speed, so the Decay column was always blank).
+        R201 (both publishers built the fuzzy-protection dict from 3 of 5 dimensions, so
+        economic_score/policy_score rows printed N/A on every run).
+        R202 (SignalICResult serialised the weak-signal COUNT but not the list, so the
+        report's "Weak/noisy signals" line never rendered -- the strong list was published
+        and the weak list was dropped, in the same serializer).
+        R203 (the Economic Moat block read moat_durability_years, which nothing computes --
+        the only occurrence was a test fixture -- while the published per-source components
+        were never shown).
         CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
         wrappers), filing_discoverer HKEX parsers (R131 removed), in_bse docstrings (R132),
         scoring_weights accessors 8 of 9 wired (R119/R121/R123/R124), test-file findings (R117).

@@ -1,0 +1,357 @@
+"""R196-R201 -- producers computed values that never reached the report.
+
+Each case had the same shape: the analyzer did the work, the report rendered a
+block, and the value was lost in between because a serializer dropped the field
+or the reader used a name nothing writes.
+
+* R196 ``FrequencyFusionResult.to_profile_dict`` omitted five fields including
+  ``cross_freq_momentum_score``, so the Cross-Frequency Momentum block (gated
+  on that score) and the cointegration ECT could never render.
+* R197 the Monte Carlo block read ``predictions.monte_carlo`` (never written)
+  and then ``n_scenarios``/``p5``/``p50``/``p95`` against a section that
+  exposes ``n_paths`` and the survival-probability percentiles.
+* R198 the reverse-stress block gated on ``converged``/``shocks``/``distance``;
+  the producer stores one shock per variable plus ``triggered_variable``.
+* R199 survival episodes counted one day too many per episode, because the
+  ``diff == -1`` marker is the first row back OUT of survival.
+* R200 ``SignalICResult.to_dict`` omitted ``signal_speeds`` while the report
+  read a singular ``signal_speed``.
+* R201 the fuzzy-protection dict was built from three cache columns and
+  dropped ``economic_score``/``policy_score``, so two of the three dimension
+  rows always rendered N/A.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from operator1.models.frequency_fusion import FrequencyFusionResult
+from operator1.report.profile_builder import _build_survival_episodes
+from operator1.report.report_generator import (
+    _build_fuzzy_protection_section,
+    _build_multi_frequency_section,
+    _build_predictions_forecasts,
+    _build_scenario_analysis_section,
+    _build_signal_ic_section,
+)
+
+# ---------------------------------------------------------------------------
+# R196 -- frequency fusion serialisation
+
+
+def test_fusion_serialises_momentum_and_ect():
+    r = FrequencyFusionResult(
+        available=True,
+        cross_freq_momentum_score=0.42,
+        cross_freq_direction_agreement=0.75,
+        potential_reversal_flag=True,
+        regime_vote_weights={"A": 0.5, "D": 0.5},
+        cointegrated=True,
+        cointegration_ect=-0.031,
+    )
+    d = r.to_profile_dict()
+    assert d["cross_freq_momentum_score"] == 0.42
+    assert d["cross_freq_direction_agreement"] == 0.75
+    assert d["potential_reversal_flag"] is True
+    assert d["regime_vote_weights"] == {"A": 0.5, "D": 0.5}
+    assert d["cointegration_ect"] == -0.031
+
+
+def test_momentum_block_renders_from_the_serialised_result():
+    r = FrequencyFusionResult(
+        available=True,
+        cross_freq_momentum_score=0.42,
+        cross_freq_direction_agreement=0.75,
+        potential_reversal_flag=True,
+        regime_vote_weights={"A": 0.5, "Q": 0.3, "D": 0.2},
+    )
+    out = _build_multi_frequency_section({"multi_frequency": r.to_profile_dict()})
+    assert "Cross-Frequency Momentum" in out
+    assert "+0.420" in out
+    assert "75%" in out
+    assert "Reversal Flag" in out
+    assert "| Annual | 0.50 |" in out
+
+
+def test_momentum_block_absent_when_no_score():
+    r = FrequencyFusionResult(available=True)
+    out = _build_multi_frequency_section({"multi_frequency": r.to_profile_dict()})
+    assert "Cross-Frequency Momentum" not in out
+
+
+def test_cointegration_renders_the_ect():
+    r = FrequencyFusionResult(available=True, cointegrated=True, cointegration_ect=-0.031)
+    out = _build_multi_frequency_section({"multi_frequency": r.to_profile_dict()})
+    assert "ECT = -0.0310" in out
+
+
+# ---------------------------------------------------------------------------
+# R197 -- Monte Carlo block
+
+
+def _mc(**over: object) -> dict[str, object]:
+    mc = {
+        "available": True,
+        "n_paths": 10000,
+        "survival_probability_mean": 0.645,
+        "survival_probability_p5": 0.2435,
+        "survival_probability_p95": 0.998,
+        "importance_sampling_used": True,
+    }
+    mc.update(over)
+    return {"predictions": {"available": True}, "monte_carlo": mc}
+
+
+def test_monte_carlo_block_renders_from_the_real_section():
+    out = _build_predictions_forecasts(_mc())
+    assert "Monte Carlo Uncertainty" in out
+    assert "Paths simulated: 10000" in out
+    assert "64.5%" in out
+    assert "24.3%" in out
+    assert "99.8%" in out
+    assert "Importance sampling" in out
+
+
+def test_monte_carlo_block_hidden_when_unavailable():
+    out = _build_predictions_forecasts({"predictions": {}, "monte_carlo": {"available": False}})
+    assert "Monte Carlo Uncertainty" not in out
+
+
+def test_monte_carlo_block_absent_without_the_section():
+    """The old location (under `predictions`) never rendered anything."""
+    out = _build_predictions_forecasts({"predictions": {"monte_carlo": {"n_scenarios": 99}}})
+    assert "Monte Carlo Uncertainty" not in out
+
+
+# ---------------------------------------------------------------------------
+# R198 -- reverse stress block
+
+
+def _scenario(rev: dict[str, object]) -> dict[str, object]:
+    return {"scenario_analysis": {"available": True, "reverse_stress": rev}}
+
+
+def test_reverse_stress_renders_the_real_shock_keys():
+    out = _build_scenario_analysis_section(
+        _scenario(
+            {
+                "available": True,
+                "revenue_shock_pct": -0.18,
+                "margin_shock_pp": -4.5,
+                "rate_shock_bps": 275.0,
+                "triggered_variable": "current_ratio",
+            }
+        )
+    )
+    assert "Reverse Stress Test" in out
+    assert "-18.0%" in out
+    assert "-4.5 pp" in out
+    assert "+275 bps" in out
+    assert "current_ratio" in out
+
+
+def test_reverse_stress_hidden_when_not_available():
+    out = _build_scenario_analysis_section(_scenario({"available": False}))
+    assert "Reverse Stress Test" not in out
+
+
+# ---------------------------------------------------------------------------
+# R199 -- survival episode off-by-one
+
+
+def _sv(flags: list[int]) -> pd.DataFrame:
+    idx = pd.bdate_range(start="2024-01-01", periods=len(flags), name="date")
+    return pd.DataFrame(
+        {
+            "company_survival_mode_flag": flags,
+            "country_survival_mode_flag": [0] * len(flags),
+        },
+        index=idx,
+    )
+
+
+def test_mid_sample_episode_is_not_one_day_long():
+    r = _build_survival_episodes(_sv([0] * 5 + [1] * 7 + [0] * 8))
+    assert r["company_longest_episode"] == 7
+    assert r["company_episode_details"][0]["length_days"] == 7
+    assert r["company_episode_details"][0]["end"] == "2024-01-16"
+
+
+def test_end_of_sample_episode_unchanged():
+    r = _build_survival_episodes(_sv([0] * 15 + [1] * 5))
+    assert r["company_longest_episode"] == 5
+
+
+def test_all_survival_counts_every_row():
+    r = _build_survival_episodes(_sv([1] * 20))
+    assert r["company_longest_episode"] == 20
+    assert r["company_survival_days"] == 20
+
+
+def test_two_episodes_each_counted_correctly():
+    r = _build_survival_episodes(_sv([1] * 2 + [0] * 3 + [1] * 4 + [0] * 11))
+    assert r["company_episodes"] == 2
+    assert [e["length_days"] for e in r["company_episode_details"]] == [2, 4]
+
+
+def test_episode_lengths_sum_to_survival_days():
+    """The invariant the off-by-one broke: episodes must tile the flagged days."""
+    for flags in ([0] * 5 + [1] * 7 + [0] * 8, [1, 0, 1, 1, 0, 1, 1, 1, 0, 0]):
+        r = _build_survival_episodes(_sv(flags))
+        total = sum(e["length_days"] for e in r["company_episode_details"])
+        assert total == r["company_survival_days"]
+
+
+# ---------------------------------------------------------------------------
+# R200 -- signal speeds
+
+
+def test_signal_ic_serialises_signal_speeds():
+    from operator1.analysis.signal_ic import SignalICResult
+
+    r = SignalICResult(
+        available=True,
+        signal_speeds={"accruals_signal": "slow", "momentum_12_1": "fast"},
+    )
+    assert r.to_profile_dict()["signal_speeds"] == {
+        "accruals_signal": "slow",
+        "momentum_12_1": "fast",
+    }
+
+
+def test_signal_ic_section_renders_the_speed_column():
+    prof = {
+        "signal_ic": {
+            "available": True,
+            "best_ic": 0.05,
+            "best_signal": "accruals_signal",
+            "n_signals": 2,
+            "n_horizons": 1,
+            "n_strong_signals": 1,
+            "n_weak_signals": 1,
+            "weak_signals": ["junk"],
+            "strong_signals": ["accruals_signal"],
+            "ic_matrix": {"accruals_signal": {"5d": 0.05}, "junk": {"5d": 0.001}},
+            "signal_speeds": {"accruals_signal": "slow", "junk": "fast"},
+        }
+    }
+    out = _build_signal_ic_section(prof)
+    assert "slow" in out
+    assert "fast" in out
+
+
+# ---------------------------------------------------------------------------
+# R201 -- fuzzy protection dimensions
+
+
+def test_fuzzy_section_renders_economic_and_policy_rows():
+    prof = {
+        "fuzzy_protection": {
+            "available": True,
+            "mean_degree": 0.27,
+            "latest_label": "weakly_protected",
+            "sector_score": 0.30,
+            "economic_score": 0.62,
+            "policy_score": 0.41,
+        }
+    }
+    out = _build_fuzzy_protection_section(prof)
+    assert "Sector strategicness**: 0.30" in out
+    assert "Economic significance**: 0.62" in out
+    assert "Policy responsiveness**: 0.41" in out
+    assert "N/A" not in out
+
+
+def test_fuzzy_section_shows_na_only_when_the_score_is_missing():
+    prof = {"fuzzy_protection": {"available": True, "sector_score": 0.30}}
+    out = _build_fuzzy_protection_section(prof)
+    assert "Economic significance**: N/A" in out
+
+
+# ---------------------------------------------------------------------------
+# R202 -- weak_signals list
+
+
+def test_signal_ic_serialises_the_weak_signals_list():
+    from operator1.analysis.signal_ic import SignalICResult
+
+    r = SignalICResult(available=True, weak_signals=["junk_ratio", "noise_z"])
+    d = r.to_profile_dict()
+    assert d["weak_signals"] == ["junk_ratio", "noise_z"]
+    assert d["n_weak_signals"] == 2
+
+
+def test_signal_ic_section_renders_the_weak_signal_names():
+    prof = {
+        "signal_ic": {
+            "available": True,
+            "best_ic": 0.05,
+            "best_signal": "accruals_signal",
+            "n_signals": 2,
+            "n_horizons": 1,
+            "n_strong_signals": 1,
+            "n_weak_signals": 1,
+            "strong_signals": ["accruals_signal"],
+            "weak_signals": ["junk_ratio"],
+            "ic_matrix": {"accruals_signal": {"5d": 0.05}},
+        }
+    }
+    out = _build_signal_ic_section(prof)
+    assert "Weak/noisy signals (1)" in out
+    assert "junk_ratio" in out
+
+
+def test_weak_signals_reach_the_section_end_to_end():
+    """Cache-free chain: result -> to_profile_dict -> rendered section."""
+    from operator1.analysis.signal_ic import SignalICResult
+
+    r = SignalICResult(
+        available=True,
+        n_signals=2,
+        n_horizons=1,
+        strong_signals=["accruals_signal"],
+        weak_signals=["junk_ratio"],
+        ic_matrix={"accruals_signal": {"5d": 0.05}},
+        signal_speeds={"accruals_signal": "slow"},
+    )
+    out = _build_signal_ic_section({"signal_ic": r.to_profile_dict()})
+    assert "Weak/noisy signals (1)" in out
+    assert "junk_ratio" in out
+    assert "slow" in out
+
+
+# ---------------------------------------------------------------------------
+# R203 -- moat components
+
+
+def _moat_profile(moat: dict[str, object]) -> dict[str, object]:
+    return {"hedge_fund": {"available": True, "advanced": {"available": True, "moat": moat}}}
+
+
+def test_moat_renders_the_real_component_breakdown():
+    from operator1.report.report_generator import _build_advanced_insights
+
+    out = _build_advanced_insights(
+        _moat_profile(
+            {
+                "available": True,
+                "moat_score": 53.6,
+                "moat_type": "pricing_power",
+                "moat_trend": "stable",
+                "components": {"pricing_power": 30.0, "switching_costs": 25.0},
+            }
+        )
+    )
+    assert "Economic Moat" in out
+    assert "Moat sources" in out
+    assert "pricing_power=30" in out
+
+
+def test_moat_durability_line_absent_without_the_phantom_key():
+    """No analyzer computes a lifespan, so the line must not appear."""
+    from operator1.report.report_generator import _build_advanced_insights
+
+    out = _build_advanced_insights(
+        _moat_profile({"available": True, "moat_score": 53.6, "moat_type": "pricing_power"})
+    )
+    assert "durability" not in out.lower()

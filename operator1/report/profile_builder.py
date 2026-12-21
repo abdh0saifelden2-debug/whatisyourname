@@ -297,7 +297,12 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
         total_days = int(flags.sum())
         result[f"{label}_survival_days"] = total_days
 
-        # Detect episodes (contiguous runs of 1s)
+        # Detect episodes (contiguous runs of 1s). The diff marks the transition
+        # INTO survival (== 1) and the transition OUT of it (== -1), so the last
+        # day of a run is the row BEFORE `e`. Using `e` made every mid-sample
+        # episode one day too long (R199); a run ending on the final row was
+        # already correct because `ends` is then synthesised from index[-1].
+        flags_arr = flags.to_numpy()
         diff = flags.diff().fillna(flags.iloc[0])
         starts = flags.index[diff == 1].tolist()
         ends = flags.index[diff == -1].tolist()
@@ -308,11 +313,17 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
 
         episodes: list[dict[str, Any]] = []
         for s, e in zip(starts, ends, strict=False):
-            length = int((cache.index.get_loc(e) - cache.index.get_loc(s)) + 1)
+            s_pos = cache.index.get_loc(s)
+            e_pos = cache.index.get_loc(e)
+            if e_pos >= len(flags_arr) or flags_arr[e_pos] == 0:
+                e_pos -= 1  # `e` is the first row back out of survival
+            length = int(e_pos - s_pos + 1)
             episodes.append(
                 {
                     "start": str(s.date()) if hasattr(s, "date") else str(s),
-                    "end": str(e.date()) if hasattr(e, "date") else str(e),
+                    "end": str(cache.index[e_pos].date())
+                    if hasattr(cache.index[e_pos], "date")
+                    else str(cache.index[e_pos]),
                     "length_days": length,
                 }
             )

@@ -1494,15 +1494,28 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
 
         lines.append("")
 
-    # Monte Carlo
-    mc = preds.get("monte_carlo", {})
-    if mc:
+    # Monte Carlo -- a separate profile section, not a key under `predictions`.
+    # R197: this read `predictions.monte_carlo` (never written) and then
+    # `n_scenarios`/`p5`/`p50`/`p95`; the section exposes `n_paths` and the
+    # survival-probability percentiles, so the block never rendered and would
+    # have printed "N/A" for every row if it had.
+    mc = profile.get("monte_carlo", {})
+    if mc and mc.get("available"):
         lines.append("### Monte Carlo Uncertainty")
         lines.append("")
-        lines.append(f"- Scenarios simulated: {mc.get('n_scenarios', 'N/A')}")
-        lines.append(f"- Tail risk (5th percentile): {_fmt(mc.get('p5'))}")
-        lines.append(f"- Base case (50th percentile): {_fmt(mc.get('p50'))}")
-        lines.append(f"- Upside (95th percentile): {_fmt(mc.get('p95'))}")
+        lines.append(f"- Paths simulated: {mc.get('n_paths', 'N/A')}")
+        lines.append(
+            f"- Survival probability: {_fmt(mc.get('survival_probability_mean'), '.1%')} "
+            f"(mean across horizons)"
+        )
+        lines.append(
+            f"- Tail risk (5th percentile): {_fmt(mc.get('survival_probability_p5'), '.1%')}"
+        )
+        lines.append(
+            f"- Upside (95th percentile): {_fmt(mc.get('survival_probability_p95'), '.1%')}"
+        )
+        if mc.get("importance_sampling_used"):
+            lines.append("- Importance sampling: applied (rare-event survival paths oversampled)")
 
     # Conformal prediction intervals
     conformal = profile.get("extended_models", {}).get("conformal_prediction", {})
@@ -2496,27 +2509,21 @@ def _build_scenario_analysis_section(profile: dict[str, Any]) -> str:
 
     # Reverse stress test (SLSQP optimization -- what breaks the company?)
     rev = sa.get("reverse_stress")
-    if isinstance(rev, dict) and rev.get("converged"):
+    # R198: the block gated on `converged`/`shocks`/`distance`, none of which
+    # the producer writes -- it stores one shock per variable plus the variable
+    # that triggers first, so the section never rendered.
+    if isinstance(rev, dict) and rev.get("available"):
         lines.extend(["", "### Reverse Stress Test", ""])
-        lines.append("*Finds the minimum shock required to trigger survival mode:*")
+        lines.append("*Minimum joint shock that would trigger survival mode:*")
         lines.append("")
-        shocks = rev.get("shocks", {})
-        if shocks:
-            lines.append("| Variable | Required Shock |")
-            lines.append("|----------|---------------|")
-            lines.extend(
-                f"| {var} | {shock:+.1%} |"
-                for var, shock in sorted(shocks.items(), key=lambda x: abs(x[1]), reverse=True)
-            )
-        dist = rev.get("distance")
-        if dist is not None:
-            lines.append(
-                f"\n- **Distance to failure**: {dist:.3f} (Euclidean norm of shock vector)"
-            )
-            if dist < 0.5:
-                lines.append(
-                    "  *Very close to failure -- small shocks could trigger survival mode.*"
-                )
+        lines.append("| Shock | Magnitude |")
+        lines.append("|-------|-----------|")
+        lines.append(f"| Revenue | {_fmt(rev.get('revenue_shock_pct'), '+.1%')} |")
+        lines.append(f"| Operating margin | {_fmt(rev.get('margin_shock_pp'), '+.1f')} pp |")
+        lines.append(f"| Interest rate | {_fmt(rev.get('rate_shock_bps'), '+.0f')} bps |")
+        if rev.get("triggered_variable"):
+            lines.append("")
+            lines.append(f"**Triggers first:** {rev['triggered_variable']}")
 
     return "\n".join(lines) + "\n"
 
@@ -3078,8 +3085,20 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
                 f"({moat.get('moat_type', 'none')}, {moat.get('moat_trend', 'stable')})"
             )
             _dur = moat.get("moat_durability_years")
+            # R203: no analyzer computes a moat lifespan, so this read never
+            # matched. The moat result does publish its per-source components,
+            # which say how the composite was reached.
             if isinstance(_dur, (int, float)):
                 _adv_lines.append(f"  - Estimated durability: ~{_dur:.0f} years")
+            _moat_parts = moat.get("components") or {}
+            if _moat_parts:
+                _adv_lines.append(
+                    "  - Moat sources: "
+                    + ", ".join(
+                        f"{k}={v:.0f}"
+                        for k, v in sorted(_moat_parts.items(), key=lambda kv: -kv[1])
+                    )
+                )
 
         alloc = _adv.get("capital_allocation", {})
         if alloc.get("available") and alloc.get("capital_allocation_score") is not None:
@@ -4242,38 +4261,34 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
 
     if mf.get("cointegrated"):
         lines.append(
-            f"**Cointegration:** Frequencies are cointegrated "
-            f"(ECT = {mf.get('cointegration_ect', 0):.4f})\n"
+            "**Cointegration:** Frequencies are cointegrated "
+            f"(ECT = {_fmt(mf.get('cointegration_ect'), '.4f')})\n"
         )
 
-    # Cross-frequency momentum (Moskowitz, Ooi & Pedersen 2012)
+    # Cross-frequency momentum (Moskowitz, Ooi & Pedersen 2012).
+    # R196: the result carries a score, a direction-agreement ratio and a
+    # regime vote-weight map -- not the per-frequency momentum table or the
+    # leading-frequency/regime labels this block used to look for, none of
+    # which any producer computes.
+    _freq_labels = {"A": "Annual", "Q": "Quarterly", "M": "Monthly", "W": "Weekly", "D": "Daily"}
     cfm_score = mf.get("cross_freq_momentum_score")
-    cfm_agreement = mf.get("cross_freq_momentum_agreement")
-    cfm_leading = mf.get("momentum_leading_frequency")
-    cfm_regime = mf.get("momentum_regime_label")
-    if cfm_score is not None:
+    cfm_agreement = mf.get("cross_freq_direction_agreement")
+    # A score of exactly 0.0 is also the dataclass default, so it means "no
+    # directional signal" rather than a measured neutral reading. Publishing
+    # "Momentum Score: +0.000" would present an absence as a result.
+    if cfm_score:
         lines.append("### Cross-Frequency Momentum\n")
         lines.append(f"**Momentum Score:** {cfm_score:+.3f}")
         if cfm_agreement is not None:
             lines.append(f"**Agreement Ratio:** {cfm_agreement:.0%}")
-        if cfm_leading:
-            _freq_labels = {
-                "A": "Annual",
-                "Q": "Quarterly",
-                "M": "Monthly",
-                "W": "Weekly",
-                "D": "Daily",
-            }
-            lines.append(f"**Leading Frequency:** {_freq_labels.get(cfm_leading, cfm_leading)}")
-        if cfm_regime:
-            lines.append(f"**Momentum Regime:** {cfm_regime}")
-        cfm_scores = mf.get("cross_freq_momentum_scores", {})
-        if cfm_scores:
-            lines.append("\n| Frequency | Momentum |")
-            lines.append("|-----------|----------|")
-            for f, s in cfm_scores.items():
-                label = _freq_labels.get(f, f)
-                lines.append(f"| {label} | {s:+.3f} |")
+        if mf.get("potential_reversal_flag"):
+            lines.append("**Reversal Flag:** long-term and short-term trends disagree")
+        cfm_weights = mf.get("regime_vote_weights") or {}
+        if cfm_weights:
+            lines.append("\n| Frequency | Vote Weight |")
+            lines.append("|-----------|-------------|")
+            for freq, weight in sorted(cfm_weights.items(), key=lambda kv: -kv[1]):
+                lines.append(f"| {_freq_labels.get(freq, freq)} | {weight:.2f} |")
         lines.append("")
 
     return "\n".join(lines)
@@ -4422,7 +4437,7 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
             lines.append(header)
             lines.append(sep)
 
-            speed_map = ic_data.get("signal_speed", {})
+            speed_map = ic_data.get("signal_speeds", ic_data.get("signal_speed", {}))
             # Sort by absolute IC of first horizon
             sorted_signals = sorted(
                 ic_matrix.items(),

@@ -140,10 +140,18 @@ class SignalICResult:
             "n_strong_signals": len(self.strong_signals),
             "n_weak_signals": len(self.weak_signals),
             "strong_signals": self.strong_signals[:10],
+            # R202: only the *count* of weak signals was serialised, so the
+            # report's "Weak/noisy signals (N): ..." line -- which reads this
+            # list -- never rendered.
+            "weak_signals": self.weak_signals[:10],
             "ic_matrix": {
                 s: {h: round(v, 4) for h, v in horizons.items()}
                 for s, horizons in list(self.ic_matrix.items())[:20]
             },
+            # R200: the speeds were computed onto the result (line 344) but
+            # never serialised, and the report read a singular `signal_speed`,
+            # so its Decay column was always blank.
+            "signal_speeds": self.signal_speeds,
         }
 
 
