@@ -66,7 +66,21 @@ def classify_economic_plane(
 
     matches: list[tuple[str, int]] = []  # (plane_name, score)
 
-    for plane_name, plane_def in planes.items():
+    # R225: the Rust scorer is primary when installed; the loop below is the
+    # fallback and kept behaviourally identical. The plane definitions stay
+    # here (config/economic_planes.yml) and are passed in.
+    try:
+        import op1_core
+
+        matches = [
+            (name, score)
+            for name, score in op1_core.score_planes(sector or "", industry or "", planes)
+        ]
+        _rust_ok = True
+    except ImportError:
+        _rust_ok = False
+
+    for plane_name, plane_def in [] if _rust_ok else planes.items():
         score = 0
 
         # Check sector match
@@ -88,8 +102,9 @@ def classify_economic_plane(
         if score > 0:
             matches.append((plane_name, score))
 
-    # Sort by score descending
-    matches.sort(key=lambda x: -x[1])
+    # Sort by score descending (Rust already sorted when _rust_ok)
+    if not _rust_ok:
+        matches.sort(key=lambda x: -x[1])
 
     if matches:
         primary = matches[0][0]

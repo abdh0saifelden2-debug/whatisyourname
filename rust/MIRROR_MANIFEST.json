@@ -56,7 +56,7 @@
   "operator1/analysis/economic_planes.py": {
     "module": "operator1::analysis::economic_planes",
     "rust": "rust/op1_core/src/mirror/operator1/analysis/economic_planes.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 3
   },
   "operator1/analysis/ethical_filters.py": {

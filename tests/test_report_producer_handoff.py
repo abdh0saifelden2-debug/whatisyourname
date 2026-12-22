@@ -1031,6 +1031,14 @@ def test_all_rust_ports_are_wired():
     assert_delegates("parse_stage_spec", st_runner._parse_stage_spec, ("3-6",))
     assert_delegates("matches_stage", st_runner._matches_stage, ("3.1", "3"))
 
+    from operator1.analysis import economic_planes as ep
+
+    assert_delegates(
+        "score_planes",
+        lambda sec, ind: ep.classify_economic_plane(sec, ind),
+        ("Technology", "Software"),
+    )
+
 
 # ---------------------------------------------------------------------------
 # R222 -- fifth conversion: provenance secret redaction
@@ -1167,3 +1175,42 @@ def test_rust_stage_spec_matches_python():
     # the trap: spec "3" must not match sub-stage "30"
     assert rust_m[subs.index(("30", "3"))] is False
     assert rust_m[subs.index(("3.1", "3"))] is True
+
+
+# ---------------------------------------------------------------------------
+# R225 -- eighth conversion: economic_planes plane scorer
+
+
+def test_rust_plane_scorer_matches_python():
+    import sys
+
+    import pytest
+
+    pytest.importorskip("op1_core")
+    from operator1.analysis import economic_planes as ep
+
+    cases = [
+        ("Technology", "Software"),
+        ("Energy", "Oil & Gas"),
+        ("Financials", "Banks"),
+        ("Industrials", "Airlines"),
+        ("Consumer Discretionary", "Retail"),
+        ("Energy", "Automobiles"),
+        ("", ""),
+        (None, "Retail"),
+        ("Materials", "Chemicals"),
+    ]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py = [ep.classify_economic_plane(a, b) for a, b in cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rs = [ep.classify_economic_plane(a or "", b or "") for a, b in cases]
+    assert py == rs
+    # the plane is still chosen from the real config, not invented
+    assert rs[cases.index(("Energy", "Oil & Gas"))]["primary_plane"] == "supply"
