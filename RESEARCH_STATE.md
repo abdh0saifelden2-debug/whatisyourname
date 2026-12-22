@@ -16,14 +16,14 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **222 rows,
-        R1-R222, contiguous** (recounted 2026-12-22). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **223 rows,
+        R1-R223, contiguous** (recounted 2026-12-22). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 222 rows, ids contiguous 1-222, and the 12 rows whose verdict names a behaviour change
+        derived: 223 rows, ids contiguous 1-223, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -219,6 +219,9 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         R222 (fifth conversion: provenance _looks_like_secret + _redact_argv, the secret
         redaction on persisted argv; 10 tokens + 6 argv shapes, 0 mismatches; security
         guard that a credential never reaches the output).
+        R223 (sixth conversion: ticker_resolver.split_suffix, the ticker suffix rule; the
+        known-suffix set stays in Python and is passed in; BRK.B edge pinned, 9 cases 0
+        mismatches).
         CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
         wrappers), filing_discoverer HKEX parsers (R131 removed), in_bse docstrings (R132),
         scoring_weights accessors 8 of 9 wired (R119/R121/R123/R124), test-file findings (R117).

@@ -452,7 +452,7 @@
   "operator1/clients/ticker_resolver.py": {
     "module": "operator1::clients::ticker_resolver",
     "rust": "rust/op1_core/src/mirror/operator1/clients/ticker_resolver.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 9
   },
   "operator1/clients/tw_mops_wrapper.py": {

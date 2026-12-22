@@ -1022,6 +1022,10 @@ def test_all_rust_ports_are_wired():
     assert_delegates("looks_like_secret", pv._looks_like_secret, ("abc123",))
     assert_delegates("redact_argv", pv._redact_argv, (["--market", "AAPL"],))
 
+    from operator1.clients import ticker_resolver as tr
+
+    assert_delegates("split_suffix", tr.split_suffix, ("AAPL",))
+
 
 # ---------------------------------------------------------------------------
 # R222 -- fifth conversion: provenance secret redaction
@@ -1086,3 +1090,34 @@ def test_rust_provenance_redacts_a_credential():
     out2, red2 = op1_core.redact_argv([f"--api-token={secret}"])
     assert red2
     assert secret not in " ".join(out2)
+
+
+# ---------------------------------------------------------------------------
+# R223 -- sixth conversion: ticker_resolver.split_suffix
+
+
+def test_rust_split_suffix_matches_python():
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1.clients import ticker_resolver as tr
+
+    cases = ["AAPL", "7203.T", "NESN.SW", "BRK.B", "0700.HK", " blk ", "", "a.b.c", "BRK.B.US"]
+    known = tr._KNOWN_SUFFIXES()
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py = [tr.split_suffix(c) for c in cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust = [tuple(op1_core.split_suffix(c, known)) for c in cases]
+    assert py == rust
+    # the documented edge: BRK.B must NOT become ("BRK", ".B")
+    assert rust[cases.index("BRK.B")] == ("BRK.B", "")
+    assert rust[cases.index("7203.T")] == ("7203", ".T")

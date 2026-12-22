@@ -141,6 +141,10 @@ fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mirror::operator1::monitoring::provenance::redact_argv,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::clients::ticker_resolver::split_suffix,
+        m
+    )?)?;
     Ok(())
 }
 

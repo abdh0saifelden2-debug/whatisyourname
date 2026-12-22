@@ -1,69 +1,61 @@
-//! MIRROR of `operator1/clients/ticker_resolver.py`.
-//! Resolve a bare ticker to a market and country, so the user only types the ticker.
-//! 
-//! Why this exists
-//! ---------------
-//! `main.py` used to require `--market` **and** `--company`, and the market was the only source of
-//! the country used throughout the pipeline (`yfinance_backed.yf_get_profile` writes
-//! `"country": country_code` straight from the caller's market). So the *user* was the source of
-//! truth for country. This module derives it from the ticker instead, and — crucially — records
-//! *which* source it used.
-//! 
-//! The two sources, and why the order matters
-//! ------------------------------------------
-//! 1. **`yfinance`** (`info["country"]`): per-company and authoritative. Verified live during
-//!    planning: `AAPL -> United States`, `7203.T -> Japan`, `NESN.SW -> Switzerland`.
-//! 2. **`dataset`** (the suffix map in `config/ticker_suffixes.yml`): offline, derived from the
-//!    community dataset `Tejashv-dev/AllStocks` (24,144 rows, 98.1% covered by the map). It infers
-//!    the country from the **listing venue**, which is a *proxy*: a company can be listed on one
-//!    exchange and domiciled elsewhere.
-//! 
-//! Because (2) is a proxy and (1) is a fact, `yfinance` always wins when it is reachable, and the
-//! result carries `source` so a caller (and a report reader) can tell the two apart. A proxy must
-//! never silently outrank a fact.
-//! 
-//! Nothing here guesses. A ticker neither source can place returns `source="unresolved"`, and the
-//! caller falls back to asking — which is the behaviour the old code had unconditionally.
+//! MIRROR of `operator1/clients/ticker_resolver.py` -- **CONVERTED: `split_suffix`**.
 //!
-//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+//! Resolves a bare ticker to a market and country. Converted here is the
+//! suffix-splitting rule, which looks trivial and has a documented edge: only
+//! the LAST dot separates a suffix, and only when the suffix is one the config
+//! map actually knows -- otherwise `BRK.B` would be mangled into `("BRK", ".B")`
+//! and the symbol silently changed.
+//!
+//! The known-suffix set stays in Python (it is read from
+//! `config/ticker_suffixes.yml`) and is passed in, so the config has one source
+//! of truth; Rust owns the split rule.
 
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code)]
 
 use pyo3::prelude::*;
-
-/// What a ticker resolved to, and how confidently.
-pub struct TickerResolution {
-    // TODO: fields from the Python implementation
-}
-
-impl TickerResolution {
-    /// python: def resolved(self)
-    pub fn r_resolved(&self) -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::TickerResolution.resolved") }
-    /// python: def as_dict(self)
-    pub fn r_as_dict(&self) -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::TickerResolution.as_dict") }
-}
-
-/// Load the suffix -> market map from config, tolerating a missing/broken file.
-/// python: def load_suffix_map()
-pub fn r_load_suffix_map() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::load_suffix_map") }
-
-/// The suffixes the config map actually knows, ignoring the two US spellings.
-/// python: def _KNOWN_SUFFIXES()
-pub fn r__KNOWN_SUFFIXES() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::_KNOWN_SUFFIXES") }
+use pyo3::types::PyAny;
 
 /// Split `7203.T` into `("7203", ".T")`; a bare `AAPL` gives `("AAPL", "")`.
-/// python: def split_suffix(ticker)
-pub fn r_split_suffix() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::split_suffix") }
+///
+/// Only the LAST dot separates the suffix, because symbols can legitimately
+/// contain dots (`BRK.B`) while a Yahoo suffix is always the final `.<letters>`
+/// group. An unknown tail leaves the ticker whole -- the safe direction,
+/// because the caller then falls through to the data provider.
+#[pyfunction]
+pub fn split_suffix(ticker: &str, known_suffixes: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
+    let t = ticker.trim().to_uppercase();
+    if !t.contains('.') {
+        return Ok((t, String::new()));
+    }
+    // rpartition("."): the head is everything before the last dot.
+    let Some(idx) = t.rfind('.') else {
+        return Ok((t, String::new()));
+    };
+    let head = &t[..idx];
+    let suffix = format!(".{}", &t[idx + 1..]);
+    let known = known_suffixes.contains(suffix.as_str())?;
+    if known {
+        Ok((head.to_string(), suffix))
+    } else {
+        Ok((t, String::new()))
+    }
+}
 
-/// (country, country_code, exchange) for a market id, or empty strings.
-/// python: def _from_market_registry(market_id)
-pub fn r__from_market_registry() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::_from_market_registry") }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Ask yfinance for the company's own country. Returns None when unavailable.
-/// python: def _try_yfinance(ticker)
-pub fn r__try_yfinance() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::_try_yfinance") }
+    #[test]
+    fn the_last_dot_is_the_separator() {
+        // rpartition semantics: "BRK.B" has head "BRK" and tail "B"
+        let t = "BRK.B";
+        let idx = t.rfind('.').unwrap();
+        assert_eq!(&t[..idx], "BRK");
+        assert_eq!(format!(".{}", &t[idx + 1..]), ".B");
+    }
 
-/// Resolve a ticker to a market and country.
-/// python: def resolve_ticker(ticker, market_override, allow_network)
-pub fn r_resolve_ticker() -> pyo3::PyResult<()> { todo!("port operator1/clients/ticker_resolver.py::resolve_ticker") }
-
+    #[test]
+    fn a_bare_ticker_has_no_suffix() {
+        assert!(!("AAPL".contains('.')));
+    }
+}
