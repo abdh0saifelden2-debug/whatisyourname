@@ -1253,3 +1253,33 @@ def test_rust_freq_constants_match_python():
     # H=0.5 must reduce to sqrt(T); the clamps must hold
     assert abs(rs_h[hurst_cases.index(0.5)] - fc.get_periods_per_year(None) ** 0.5) < 1e-9
     assert rs_h[hurst_cases.index(1.0)] == rs_h[hurst_cases.index(5.0)]
+
+
+# ---------------------------------------------------------------------------
+# R227 -- the last two copies of the R106 safe-float helper are gone
+
+
+def test_no_duplicate_safe_float_copies_remain():
+    """R106 established one safe-float rule. Two copies survived; they now
+    delegate to json_safe.safe_float instead of re-implementing the rule."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for p in root.rglob("*.py"):
+        if any(x in p.parts for x in (".venv", "cache", "__pycache__", "tests")):
+            continue  # tests legitimately quote the pattern they assert on
+        t = p.read_text(encoding="utf-8", errors="replace")
+        if "round(f, 6)" in t and "isnan(f)" in t and "isinf(f)" in t:
+            offenders.append(p.relative_to(root).as_posix())
+    assert offenders == [], f"re-implemented safe-float helpers: {offenders}"
+
+
+def test_hedge_fund_sf_and_cross_asset_safe_match_safe_float():
+    from operator1.features.cross_asset_signals import _safe
+    from operator1.hedge_fund.types import _sf
+    from operator1.json_safe import safe_float
+
+    for v in (None, float("nan"), float("inf"), "abc", 1.23456789, 3, True):
+        assert _sf(v) == safe_float(v), v
+        assert _safe(v) == safe_float(v), v

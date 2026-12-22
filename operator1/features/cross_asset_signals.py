@@ -31,7 +31,6 @@ Pipeline integration:
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -109,13 +108,10 @@ class CrossAssetResult:
 
 
 def _safe(val: float | None) -> float | None:
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-    except (TypeError, ValueError):
-        return None
+    """R227: delegate to the single `safe_float` implementation (R106)."""
+    from operator1.json_safe import safe_float
+
+    return safe_float(val)
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,6 @@ collects them into ``HedgeFundResult`` which is stored in the profile.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,14 +15,14 @@ from typing import Any
 
 
 def _sf(val: Any) -> float | None:
-    """Safe float for JSON serialization (None for NaN/Inf/None)."""
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-    except (TypeError, ValueError):
-        return None
+    """Safe float for JSON serialization (None for NaN/Inf/None).
+
+    R227: delegating to the single implementation in ``operator1.json_safe``.
+    This body was a third copy of the R106 helper; the rule now lives once.
+    """
+    from operator1.json_safe import safe_float
+
+    return safe_float(val)
 
 
 def _score_label(score: float) -> str:
