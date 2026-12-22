@@ -32,7 +32,7 @@ THE HONEST LIMIT
 This is NOT a theorem prover. Nothing here proves anything: a clause is checked against
 the cases it is given, by running the function. Rattle closes goals with a checker; this
 only says "for these inputs, the result satisfies the stated rule". It catches a wrong
-answer on a covered input, not a wrong answer in general. the case table is
+answer on a covered input, not a wrong answer in general. The case table is
 therefore part of the contract's meaning -- the same way a property test's generators are.
 
 Nothing calls a contract unless it is wrapped with :func:`checked`, and nothing in
@@ -45,9 +45,21 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from operator1.errors import Operator1Error
 
-class ContractViolation(AssertionError):
-    """A clause was false. An AssertionError so pytest reports it like any guard."""
+
+class ContractViolation(Operator1Error, AssertionError):
+    """A clause was false.
+
+    Inherits both roots: `Operator1Error` because every error this package defines
+    descends from it (the repo-wide guard in `tests/test_errors_root.py` -- which caught
+    this class on CI when it was a bare `AssertionError`), and `AssertionError` because a
+    contract violation IS an assertion failing, and pytest must report it as a test
+    failure rather than as an unexpected internal error. Same double-base pattern as
+    `LeakageError`, which keeps `ValueError` so existing `except ValueError` guards work.
+    """
+
+    subsystem = "core"
 
 
 @dataclass(frozen=True)

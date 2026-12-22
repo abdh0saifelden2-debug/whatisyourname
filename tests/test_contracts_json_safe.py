@@ -165,3 +165,15 @@ def test_the_wrapper_enforces_the_clause_on_inputs_outside_the_table():
     # The bare function is what production uses: the contract documents and tests the
     # rule, it does not tax every call.
     assert json_safe.safe_float is safe_float
+
+
+def test_a_violation_is_catchable_as_both_a_package_error_and_an_assertion():
+    """CI caught this: `ContractViolation` was a bare AssertionError, so the repo-wide
+    guard in `tests/test_errors_root.py` rejected it (every error class must descend from
+    `Operator1Error`). It inherits both -- a violation IS an assertion failing, and it must
+    also be catchable as a package error. Pinned here so a re-parent cannot drop either."""
+    from operator1.errors import Operator1Error
+
+    assert issubclass(ContractViolation, Operator1Error)
+    assert issubclass(ContractViolation, AssertionError)
+    assert ContractViolation.subsystem == "core"
