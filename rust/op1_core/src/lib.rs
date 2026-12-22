@@ -125,6 +125,10 @@ fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mirror::operator1::sector_mapper::normalize_sector,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::safe_pickle::is_allowed,
+        m
+    )?)?;
     Ok(())
 }
 

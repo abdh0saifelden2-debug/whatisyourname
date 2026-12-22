@@ -846,3 +846,63 @@ def test_rust_normalize_sector_matches_python():
 
     rust = [op1_core.normalize_sector(c, sm._KEYWORD_TO_SECTOR) for c in cases]
     assert py == rust
+
+
+# ---------------------------------------------------------------------------
+# R220 -- third conversion: safe_pickle._is_allowed (security allowlist)
+
+
+def test_rust_is_allowed_matches_python():
+    """The allowlist predicate must give identical verdicts; a divergence here
+    is a security bug, so the cases include the ones that must be refused."""
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import safe_pickle as sp
+
+    cases = [
+        ("builtins", "set"),
+        ("builtins", "dict"),
+        ("copyreg", "_reconstructor"),
+        ("_codecs", "encode"),
+        ("operator1", "FrequencyResult"),
+        ("pandas.core.frame", "DataFrame"),
+        ("operator1.evil", "x"),
+        ("numpy", "ndarray"),
+        ("os", "system"),
+        ("builtins", "exec"),
+        ("pandas_evil", "x"),
+        ("operator1", "__reduce__"),
+    ]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py = [sp._is_allowed(m, n) for m, n in cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust = [
+        op1_core.is_allowed(m, n, sp._ALLOWED_MODULE_PREFIXES, sp._ALLOWED_EXACT) for m, n in cases
+    ]
+    assert py == rust
+    # the refusals the allowlist exists for
+    assert not rust[cases.index(("os", "system"))]
+    assert not rust[cases.index(("builtins", "exec"))]
+    assert not rust[cases.index(("pandas_evil", "x"))]
+
+
+def test_builtins_prefix_does_not_admit_code_execution():
+    """R220: `_ALLOWED_MODULE_PREFIXES` must not contain "builtins" -- it would
+    admit exec/eval/__import__/open. The safe builtins are named individually."""
+    from operator1 import safe_pickle as sp
+
+    assert "builtins" not in sp._ALLOWED_MODULE_PREFIXES
+    for dangerous in ("exec", "eval", "__import__", "open", "compile"):
+        assert not sp._is_allowed("builtins", dangerous), dangerous
+    for safe in ("set", "dict", "list", "tuple", "slice", "frozenset"):
+        assert sp._is_allowed("builtins", safe), safe

@@ -60,9 +60,13 @@ logger = logging.getLogger(__name__)
 # Only *prefixes* are listed: a specific class is not trusted because it is
 # named, but because it comes from a module we ship. `torch` and `sklearn` are
 # string prefixes so this module imports cleanly where they are not installed.
+# R220: `builtins` is NOT a trusted module *prefix* -- it would admit every
+# builtin, including exec/eval/__import__/open, which are exactly the
+# code-execution vectors this allowlist exists to refuse (measured:
+# `_is_allowed("builtins", "exec")` was True). The safe builtins are enumerated
+# one by one in `_ALLOWED_EXACT` below; that is the intended granularity.
 _ALLOWED_MODULE_PREFIXES = (
     "operator1",
-    "builtins",
     "collections",
     "copyreg",
     "datetime",
@@ -107,6 +111,16 @@ class RestrictedUnpicklingError(pickle.UnpicklingError):
 
 
 def _is_allowed(module: str, name: str) -> bool:
+    # R220: the Rust port is primary when the extension is installed; the body
+    # below is the fallback and is kept behaviourally identical. The allowlist
+    # itself stays HERE (single source of truth for the security-critical data).
+    try:
+        import op1_core
+
+        return op1_core.is_allowed(module, name, _ALLOWED_MODULE_PREFIXES, _ALLOWED_EXACT)
+    except ImportError:
+        pass
+
     qualified = f"{module}.{name}"
     if qualified in _ALLOWED_EXACT:
         return True

@@ -1184,7 +1184,7 @@
   "operator1/safe_pickle.py": {
     "module": "operator1::safe_pickle",
     "rust": "rust/op1_core/src/mirror/operator1/safe_pickle.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 8
   },
   "operator1/scoring_weights.py": {

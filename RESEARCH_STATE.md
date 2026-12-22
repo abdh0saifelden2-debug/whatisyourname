@@ -16,14 +16,14 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **219 rows,
-        R1-R219, contiguous** (recounted 2026-12-22). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **220 rows,
+        R1-R220, contiguous** (recounted 2026-12-22). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 219 rows, ids contiguous 1-219, and the 12 rows whose verdict names a behaviour change
+        derived: 220 rows, ids contiguous 1-220, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -207,6 +207,11 @@ ORPHANS: vulture --min-confidence 60 reports **95 unreferenced functions** (re-m
         R219 (second conversion: sector_mapper.normalize_sector, an ordered-table matcher;
         table stays in Python, logic in Rust; my first alias table dropped one of 9 entries
         and parity testing caught it; 20 labels, 0 mismatches).
+        R220 (HIGH: safe_pickle's allowlist trusted the whole `builtins` module, so
+        builtins.exec/eval/__import__/open passed -- the code-execution vectors the
+        allowlist exists to refuse; `builtins` removed from the prefix list and the safe
+        builtins are admitted by _ALLOWED_EXACT. Found while converting _is_allowed to Rust,
+        the third conversion).
         CLOSED CLUSTERS: model_synergies (R99 x3 superseded-by-design, R133 x2 superseded
         wrappers), filing_discoverer HKEX parsers (R131 removed), in_bse docstrings (R132),
         scoring_weights accessors 8 of 9 wired (R119/R121/R123/R124), test-file findings (R117).
