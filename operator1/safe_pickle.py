@@ -53,6 +53,8 @@ import warnings
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 # Module prefixes whose classes we persist deliberately.
@@ -114,12 +116,9 @@ def _is_allowed(module: str, name: str) -> bool:
     # R220: the Rust port is primary when the extension is installed; the body
     # below is the fallback and is kept behaviourally identical. The allowlist
     # itself stays HERE (single source of truth for the security-critical data).
-    try:
-        import op1_core
-
-        return op1_core.is_allowed(module, name, _ALLOWED_MODULE_PREFIXES, _ALLOWED_EXACT)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.is_allowed(module, name, _ALLOWED_MODULE_PREFIXES, _ALLOWED_EXACT)
 
     qualified = f"{module}.{name}"
     if qualified in _ALLOWED_EXACT:

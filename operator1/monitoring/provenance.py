@@ -66,6 +66,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
@@ -133,12 +135,9 @@ def _looks_like_secret(token: str) -> bool:
     """Heuristic for a standalone credential on the command line."""
     # R222: the Rust port is primary when installed; the body below is the
     # fallback and kept behaviourally identical.
-    try:
-        import op1_core
-
-        return op1_core.looks_like_secret(token)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.looks_like_secret(token)
 
     if len(token) < 32 or " " in token:
         return False
@@ -153,13 +152,10 @@ def _looks_like_secret(token: str) -> bool:
 
 def _redact_argv(argv: list[str] | None) -> tuple[list[str], bool]:
     """Return ``(safe_argv, was_redacted)``."""
-    try:
-        import op1_core
-
-        out, redacted = op1_core.redact_argv(argv)
+    _rust = rust_extension()
+    if _rust is not None:
+        out, redacted = _rust.redact_argv(argv)
         return list(out), redacted
-    except ImportError:
-        pass
 
     if not argv:
         return [], False

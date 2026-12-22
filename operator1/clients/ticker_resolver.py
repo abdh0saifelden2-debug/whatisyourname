@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 #: Resolved the way every other config consumer in this repo does it (`scoring_weights`,
@@ -245,13 +247,10 @@ def split_suffix(ticker: str) -> tuple[str, str]:
     # R223: the Rust port is primary when installed; the body below is the
     # fallback and kept behaviourally identical. The known-suffix set stays here
     # (it comes from config/ticker_suffixes.yml) and is passed in.
-    try:
-        import op1_core
-
-        head, suffix = op1_core.split_suffix(ticker or "", _KNOWN_SUFFIXES())
+    _rust = rust_extension()
+    if _rust is not None:
+        head, suffix = _rust.split_suffix(ticker or "", _KNOWN_SUFFIXES())
         return head, suffix
-    except ImportError:
-        pass
 
     t = (ticker or "").strip().upper()
     if "." not in t:

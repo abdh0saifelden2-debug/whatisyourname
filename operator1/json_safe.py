@@ -39,6 +39,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 #: Decimal places kept by :func:`safe_float`. See the module docstring for why.
 SAFE_FLOAT_DECIMALS: int = 6
 
@@ -57,12 +59,9 @@ def safe_float(val: Any, *, decimals: int = SAFE_FLOAT_DECIMALS) -> float | None
     path when the extension is installed; this body is the fallback and is kept
     behaviourally identical to it (proved by the parity test).
     """
-    try:
-        import op1_core
-
-        return op1_core.safe_float(val, decimals=decimals)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.safe_float(val, decimals=decimals)
 
     if val is None:
         return None

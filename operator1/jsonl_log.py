@@ -28,6 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 
@@ -58,12 +60,9 @@ def json_safe(value: Any) -> Any:
     """
     # R221: the Rust port is primary when the extension is installed; the body
     # below is the fallback and is kept behaviourally identical.
-    try:
-        import op1_core
-
-        return op1_core.json_safe(value)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.json_safe(value)
 
     if isinstance(value, float):
         return None if not math.isfinite(value) else value

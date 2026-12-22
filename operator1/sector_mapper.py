@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 # Keyword patterns mapped to standardized sector names.
@@ -117,12 +119,9 @@ def normalize_sector(raw_sector: str) -> str:
     # R219: the Rust port is the primary path when the extension is installed;
     # the body below is the fallback and is kept behaviourally identical. The
     # keyword table is passed IN, so the mapping stays single-sourced here.
-    try:
-        import op1_core
-
-        return op1_core.normalize_sector(raw_sector, _KEYWORD_TO_SECTOR)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.normalize_sector(raw_sector, _KEYWORD_TO_SECTOR)
 
     if not raw_sector:
         return ""

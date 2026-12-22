@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from operator1.config_loader import load_config
+from operator1.rust_extension import rust_extension
 
 logger = logging.getLogger(__name__)
 
@@ -69,16 +70,13 @@ def classify_economic_plane(
     # R225: the Rust scorer is primary when installed; the loop below is the
     # fallback and kept behaviourally identical. The plane definitions stay
     # here (config/economic_planes.yml) and are passed in.
-    try:
-        import op1_core
-
+    _rust = rust_extension()
+    _rust_ok = _rust is not None
+    if _rust is not None:
         matches = [
             (name, score)
-            for name, score in op1_core.score_planes(sector or "", industry or "", planes)
+            for name, score in _rust.score_planes(sector or "", industry or "", planes)
         ]
-        _rust_ok = True
-    except ImportError:
-        _rust_ok = False
 
     for plane_name, plane_def in [] if _rust_ok else planes.items():
         score = 0

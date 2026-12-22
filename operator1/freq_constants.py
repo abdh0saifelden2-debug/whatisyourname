@@ -29,6 +29,8 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from operator1.rust_extension import rust_extension
+
 # ---------------------------------------------------------------------------
 # Thread-local frequency context
 # ---------------------------------------------------------------------------
@@ -130,12 +132,9 @@ def is_quarter_end(month: int, day: int) -> bool:
     # R226: the Rust port is primary when installed; the body below is the
     # fallback and kept behaviourally identical. The quarter-end table stays
     # here and is passed in.
-    try:
-        import op1_core
-
-        return op1_core.is_quarter_end(month, day, QUARTER_END_DAYS)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.is_quarter_end(month, day, QUARTER_END_DAYS)
 
     return (month, day) in QUARTER_END_DAYS.values()
 
@@ -269,12 +268,9 @@ def get_hurst_vol_annualization(
     ppy = get_periods_per_year(freq)
     # R226: the Rust port is primary when installed; the body below is the
     # fallback and kept behaviourally identical.
-    try:
-        import op1_core
-
-        return op1_core.hurst_vol_annualization(hurst, ppy)
-    except ImportError:
-        pass
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.hurst_vol_annualization(hurst, ppy)
     # Clamp H to [0.1, 0.9] for numerical safety
     h = max(0.1, min(0.9, hurst))
     return ppy**h

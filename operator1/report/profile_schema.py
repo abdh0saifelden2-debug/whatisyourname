@@ -17,6 +17,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 # Every profile dict must contain these top-level keys.
@@ -132,12 +134,11 @@ def _validate_profile_rust(profile: dict[str, Any]) -> list[str] | None:
     Returns None when the extension is unavailable so the caller falls back to
     the pure-Python implementation; the two are kept in step by the tests.
     """
-    try:
-        import op1_core
-    except ImportError:
+    _rust = rust_extension()
+    if _rust is None:
         return None
     try:
-        return op1_core.validate_profile(
+        return _rust.validate_profile(
             profile,
             REQUIRED_PROFILE_KEYS,
             list(AVAILABLE_FLAG_SECTIONS),
