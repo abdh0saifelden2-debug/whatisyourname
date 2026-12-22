@@ -683,3 +683,16 @@ def test_chart_axis_is_not_labelled_annualised():
     text = src.read_text(encoding="utf-8")
     assert 'ax.set_ylabel("Annualized Volatility"' not in text
     assert "21-Day Volatility (annualised)" not in text
+
+
+# ---------------------------------------------------------------------------
+# R216 -- chart axis labels quoted the listing currency in dollars
+
+
+def test_chart_axis_labels_use_the_listing_currency():
+    """The chart labels hardcoded "$"; the profile knows identity.currency."""
+    src = Path(__file__).resolve().parents[1] / "operator1/report/report_generator.py"
+    text = src.read_text(encoding="utf-8")
+    assert 'set_ylabel("Price ($)"' not in text
+    assert 'set_ylabel("Total Equity ($)"' not in text
+    assert "_price_unit" in text and "_equity_unit" in text

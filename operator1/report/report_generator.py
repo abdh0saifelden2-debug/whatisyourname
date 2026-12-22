@@ -5930,6 +5930,11 @@ def generate_charts(
     # Retrieve company name for chart titles
     identity = profile.get("identity", {})
     company = identity.get("name", identity.get("ticker", ""))
+    # R216: axis labels below hardcoded "$" while the profile knows the listing
+    # currency (the committed one is CAD). Build the unit once, here.
+    _ccy = identity.get("currency") or ""
+    _price_unit = f"Price ({_ccy})" if _ccy else "Price"
+    _equity_unit = f"Total Equity ({_ccy})" if _ccy else "Total Equity"
 
     # Check whether OHLCV price data is available.
     # If not, skip price-dependent charts (price history, volatility, OHLC predictions)
@@ -5946,7 +5951,7 @@ def generate_charts(
             if len(ev) > 0:
                 ax.plot(ev.index, ev, linewidth=1.5, color=_CHART_ACCENT, zorder=3)
                 _apply_brand_style(fig, ax, f"{company} -- Book Equity Value (2Y)")
-                ax.set_ylabel("Total Equity ($)", color=_CHART_FG)
+                ax.set_ylabel(_equity_unit, color=_CHART_FG)
 
                 # Regime shading if available
                 if "regime_label" in cache.columns:
@@ -5986,7 +5991,7 @@ def generate_charts(
             fig, ax = plt.subplots(figsize=(16, 7))
             ax.plot(cache.index, cache["close"], linewidth=1.5, color=_CHART_ACCENT, zorder=3)
             _apply_brand_style(fig, ax, f"{company} -- Closing Price (2Y)")
-            ax.set_ylabel("Price ($)", color=_CHART_FG)
+            ax.set_ylabel(_price_unit, color=_CHART_FG)
 
             # Next-day Low estimate annotation (Technical Alpha)
             ta = profile.get("predictions", {}).get("technical_alpha", {})
@@ -6241,7 +6246,7 @@ def generate_charts(
                 _apply_brand_style(
                     fig, ax, f"{company} -- Predicted Price (Next Month)", use_date_axis=False
                 )
-                ax.set_ylabel("Price ($)", color=_CHART_FG)
+                ax.set_ylabel(_price_unit, color=_CHART_FG)
                 ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
                 # Add predicted return annotation
@@ -6288,7 +6293,7 @@ def generate_charts(
             _apply_brand_style(
                 fig, ax, f"{company} -- Predicted Price (Next Week)", use_date_axis=False
             )
-            ax.set_ylabel("Price ($)", color=_CHART_FG)
+            ax.set_ylabel(_price_unit, color=_CHART_FG)
             ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
             week_ret = next_week.get("predicted_return")
@@ -6378,7 +6383,7 @@ def generate_charts(
                     f"{company} -- Predicted Price (Next Year, Weekly)",
                     use_date_axis=False,
                 )
-                ax.set_ylabel("Price ($)", color=_CHART_FG)
+                ax.set_ylabel(_price_unit, color=_CHART_FG)
                 ax.set_xlabel("Weeks Ahead", color=_CHART_FG)
 
                 year_ret = next_year.get("predicted_return")
