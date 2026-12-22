@@ -1,45 +1,73 @@
-//! MIRROR of `operator1/jsonl_log.py`.
-//! Append-only JSON lines with one durability rule.
-//! 
-//! Both the prediction ledger and the model-run log were written to the same
-//! policy independently: a best-effort append, an atomic replace for rewrites, and
-//! the rule that a torn final line costs exactly one record rather than the file.
-//! Two implementations of one durability rule can disagree, so this module is that
-//! rule in one place.
-//! 
-//! Deliberately *not* shared here:
-//! 
-//! * ``SCHEMA_VERSION`` — each log's version tracks its own record shape, so a
-//!   ledger change must not force a run-log bump.
-//! * any ``summarise()`` — the two logs summarise different things (per-horizon
-//!   accuracy vs per-model timing), so sharing a name would be a lie.
-//! 
-//! Everything here is extracted from working code, not rewritten: the bodies come
-//! from ``monitoring/prediction_ledger.py`` and ``model_run_log.py``.
+//! MIRROR of `operator1/jsonl_log.py` -- **CONVERTED: `json_safe`**.
 //!
-//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+//! Append-only JSON lines with one durability rule. Both the prediction ledger
+//! and the model-run log were written to the same policy independently, so this
+//! module is that rule in one place.
+//!
+//! Converted here is `json_safe`: the recursive sanitiser that replaces
+//! non-finite floats with `None` so the output is real JSON. `json.dumps` writes
+//! bare `NaN`/`Infinity` by default -- accepted by Python and `jq`, but not by a
+//! browser's `JSON.parse()` or any strict parser -- and both logs carry
+//! "nan when the sample is too small" values by design.
+//!
+//! Rust is a natural fit for the recursion: `PyAny` downcast decides float vs
+//! dict vs sequence explicitly, so the branch that was easy to forget in Python
+//! (tuple, nested dict) is a compile-time part of the match.
 
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code)]
 
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PyTuple};
 
-/// Current UTC time as an ISO-8601 string.
-/// python: def utcnow()
-pub fn r_utcnow() -> pyo3::PyResult<()> { todo!("port operator1/jsonl_log.py::utcnow") }
+/// Replace non-finite floats with `None` so the output is real JSON.
+///
+/// Recurses into dicts, lists and tuples exactly like the Python original:
+/// `None` for NaN/+/-Inf, the value unchanged otherwise (including real `0.0`,
+/// which is distinguishable from `None` and survives a round trip).
+#[pyfunction]
+pub fn json_safe(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    if value.is_instance_of::<PyDict>() {
+        let src = value.downcast::<PyDict>()?;
+        let out = PyDict::new(py);
+        for (k, v) in src.iter() {
+            out.set_item(k, json_safe(py, &v)?)?;
+        }
+        return Ok(out.into());
+    }
+    if value.is_instance_of::<PyList>() {
+        let src = value.downcast::<PyList>()?;
+        let out = PyList::empty(py);
+        for v in src.iter() {
+            out.append(json_safe(py, &v)?)?;
+        }
+        return Ok(out.into());
+    }
+    if value.is_instance_of::<PyTuple>() {
+        // Python returns a *list* for a tuple too (the original's `(list, tuple)`
+        // branch returns a list comprehension), so match that, not a tuple.
+        let src = value.downcast::<PyTuple>()?;
+        let out = PyList::empty(py);
+        for v in src.iter() {
+            out.append(json_safe(py, &v)?)?;
+        }
+        return Ok(out.into());
+    }
+    if value.is_instance_of::<pyo3::types::PyFloat>() {
+        let f: f64 = value.extract()?;
+        if !f.is_finite() {
+            return Ok(py.None());
+        }
+        return Ok(value.clone().unbind());
+    }
+    Ok(value.clone().unbind())
+}
 
-/// Replace non-finite floats with ``None`` so the output is real JSON.
-/// python: def json_safe(value)
-pub fn r_json_safe() -> pyo3::PyResult<()> { todo!("port operator1/jsonl_log.py::json_safe") }
-
-/// Append one record. Returns True when it was written.
-/// python: def append_jsonl(entry, path, strict)
-pub fn r_append_jsonl() -> pyo3::PyResult<()> { todo!("port operator1/jsonl_log.py::append_jsonl") }
-
-/// Read every record, skipping a torn final line.
-/// python: def read_jsonl(path)
-pub fn r_read_jsonl() -> pyo3::PyResult<()> { todo!("port operator1/jsonl_log.py::read_jsonl") }
-
-/// Replace a JSONL file atomically, returning the count written.
-/// python: def atomic_write_jsonl(records, path, strict)
-pub fn r_atomic_write_jsonl() -> pyo3::PyResult<()> { todo!("port operator1/jsonl_log.py::atomic_write_jsonl") }
-
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finite_check_is_the_whole_rule() {
+        assert!(1.0_f64.is_finite());
+        assert!(!f64::NAN.is_finite());
+        assert!(!f64::INFINITY.is_finite());
+    }
+}

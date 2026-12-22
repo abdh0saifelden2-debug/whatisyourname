@@ -906,3 +906,114 @@ def test_builtins_prefix_does_not_admit_code_execution():
         assert not sp._is_allowed("builtins", dangerous), dangerous
     for safe in ("set", "dict", "list", "tuple", "slice", "frozenset"):
         assert sp._is_allowed("builtins", safe), safe
+
+
+# ---------------------------------------------------------------------------
+# R221 -- fourth conversion: jsonl_log.json_safe (recursive JSON sanitiser)
+
+
+def test_rust_json_safe_matches_python():
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import jsonl_log as jl
+
+    cases = [
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        1.0,
+        0.0,
+        -0.0,
+        3,
+        "text",
+        None,
+        True,
+        {"a": float("nan"), "b": 1.5},
+        [1.0, float("inf"), {"x": float("nan")}],
+        (2.5, float("-inf")),
+        {"nested": {"deep": [float("nan"), (1.0, 2.0)]}},
+        [],
+        {},
+        (),
+    ]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py = [jl.json_safe(c) for c in cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust = [op1_core.json_safe(c) for c in cases]
+    assert py == rust
+    # a real 0.0 must survive as 0.0, not become None
+    assert rust[cases.index(0.0)] == 0.0
+    # NaN must not survive as NaN
+    assert rust[0] is None
+
+
+def test_rust_json_safe_output_is_strict_json():
+    import json
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+
+    out = op1_core.json_safe({"v": float("nan"), "w": [float("inf")]})
+    assert json.loads(json.dumps(out)) == {"v": None, "w": [None]}
+
+
+def test_python_json_safe_delegates_to_rust():
+    """Guard the wiring, not just the parity: json_safe() must actually call the
+    extension when it is installed (otherwise the port is dead code)."""
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import jsonl_log as jl
+
+    calls = {"n": 0}
+    real = op1_core.json_safe
+
+    def counting(value):
+        calls["n"] += 1
+        return real(value)
+
+    op1_core.json_safe = counting
+    try:
+        jl.json_safe({"v": float("nan")})
+    finally:
+        op1_core.json_safe = real
+    assert calls["n"] == 1, "json_safe did not delegate to the Rust extension"
+
+
+def test_all_rust_ports_are_wired():
+    """R221: a parity test that calls op1_core directly proves the port works,
+    not that Python uses it. Count the delegation for each converted function."""
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import json_safe, safe_pickle, sector_mapper
+
+    def assert_delegates(name, fn, args):
+        real = getattr(op1_core, name)
+        calls = {"n": 0}
+
+        def counting(*a, **k):
+            calls["n"] += 1
+            return real(*a, **k)
+
+        setattr(op1_core, name, counting)
+        try:
+            fn(*args)
+        finally:
+            setattr(op1_core, name, real)
+        assert calls["n"] == 1, f"{name} did not delegate to the Rust extension"
+
+    assert_delegates("safe_float", json_safe.safe_float, (1.5,))
+    assert_delegates("normalize_sector", sector_mapper.normalize_sector, ("Tech",))
+    assert_delegates("is_allowed", safe_pickle._is_allowed, ("builtins", "set"))

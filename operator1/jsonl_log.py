@@ -56,6 +56,15 @@ def json_safe(value: Any) -> Any:
         json.dumps({"v": float("nan")}, default=str)  ->  '{"v": NaN}'   (invalid)
         json.dumps(json_safe({"v": float("nan")}))    ->  '{"v": null}'  (valid)
     """
+    # R221: the Rust port is primary when the extension is installed; the body
+    # below is the fallback and is kept behaviourally identical.
+    try:
+        import op1_core
+
+        return op1_core.json_safe(value)
+    except ImportError:
+        pass
+
     if isinstance(value, float):
         return None if not math.isfinite(value) else value
     if isinstance(value, dict):

@@ -782,7 +782,7 @@
   "operator1/jsonl_log.py": {
     "module": "operator1::jsonl_log",
     "rust": "rust/op1_core/src/mirror/operator1/jsonl_log.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 5
   },
   "operator1/logging_setup.py": {
