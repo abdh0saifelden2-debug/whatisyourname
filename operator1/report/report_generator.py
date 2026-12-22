@@ -1350,7 +1350,9 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
             "tier3_stability",
             "Tier 3: Market Stability",
             {
-                "volatility_21d": ("21-Day Volatility (annualised)", ".1%"),
+                # R215: this column is the 21-day standard deviation of DAILY
+                # returns (derived_variables.py:311), not an annualised figure.
+                "volatility_21d": ("21-Day Volatility (daily)", ".1%"),
                 "drawdown_252d": ("Maximum Drawdown (1-year)", ".1%"),
                 "beta_252d": ("Market Beta (252-day)", ".2f"),
                 "close": ("Current Share Price", ".2f"),
@@ -6102,7 +6104,8 @@ def generate_charts(
             )
             ax.plot(cache.index, cache["volatility_21d"], linewidth=1.2, color=_CHART_RED)
             _apply_brand_style(fig, ax, f"{company} -- 21-Day Realized Volatility")
-            ax.set_ylabel("Annualized Volatility", color=_CHART_FG)
+            # R215: the series is daily-return volatility, not annualised.
+            ax.set_ylabel("Daily Volatility (21-day, not annualised)", color=_CHART_FG)
             ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:.0%}"))
             fig.tight_layout()
             path = str(out / "volatility.png")

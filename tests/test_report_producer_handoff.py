@@ -23,6 +23,8 @@ or the reader used a name nothing writes.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 
 from operator1.models.frequency_fusion import FrequencyFusionResult
@@ -651,3 +653,33 @@ def test_generate_report_survives_none_sections_on_the_llm_path(tmp_path):
             generate_chart_images=False,
         )
         assert isinstance(out["markdown"], str) and out["markdown"].strip(), section
+
+
+# ---------------------------------------------------------------------------
+# R215 -- volatility_21d is daily, not annualised
+
+
+def test_snapshot_labels_volatility_as_daily():
+    """volatility_21d is the std of DAILY returns; calling it annualised
+    understated it by the ~15.87x annualisation factor."""
+    from operator1.report.report_generator import _build_current_state_snapshot
+
+    out = _build_current_state_snapshot(
+        {
+            "current_state": {
+                "available": True,
+                "date": "2024-12-31",
+                "tier3_stability": {"volatility_21d": 0.01008},
+            }
+        }
+    )
+    line = next(ln for ln in out.splitlines() if "Volatility" in ln)
+    assert "daily" in line.lower(), line
+    assert "annualised" not in line.lower(), line
+
+
+def test_chart_axis_is_not_labelled_annualised():
+    src = Path(__file__).resolve().parents[1] / "operator1/report/report_generator.py"
+    text = src.read_text(encoding="utf-8")
+    assert 'ax.set_ylabel("Annualized Volatility"' not in text
+    assert "21-Day Volatility (annualised)" not in text
