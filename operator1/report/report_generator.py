@@ -1154,11 +1154,12 @@ def _build_limitations(profile: dict[str, Any]) -> str:
     - Data missingness summary
     - Failed modules and mitigations
     """
-    meta = profile.get("meta", {})
-    date_range = meta.get("date_range", {})
-    quality = profile.get("data_quality", {})
-    failed = profile.get("failed_modules", [])
-    estimation = profile.get("estimation", {})
+    # R214: `or {}` / `or []` so a section recorded as None does not raise.
+    meta = profile.get("meta") or {}
+    date_range = meta.get("date_range") or {}
+    quality = profile.get("data_quality") or {}
+    failed = profile.get("failed_modules") or []
+    estimation = profile.get("estimation") or {}
 
     lines = [
         "This analysis is subject to the following limitations:",
@@ -5772,7 +5773,7 @@ def validate_gemini_report(
         issues.append("LIMITATIONS section is missing")
 
     # Check 4: Spot-check key metrics against profile data
-    identity = profile.get("identity", {})
+    identity = profile.get("identity") or {}
     company_name = identity.get("name", "")
     if company_name and company_name.lower() not in md_lower:
         issues.append(f"Company name '{company_name}' not found in report")
@@ -5787,7 +5788,7 @@ def validate_gemini_report(
     # being in survival mode, anywhere. Do not "fix" this into a heading check -- that would
     # report a genuine mention as missing. (The heading check is for section presence, which
     # is a different question.)
-    survival = profile.get("survival", {})
+    survival = profile.get("survival") or {}
     if survival.get("company_survival_mode_flag") and "survival" not in md_lower:
         issues.append("Company is in survival mode but report does not mention survival")
 
@@ -6862,29 +6863,42 @@ def generate_report(
                 len(validation_issues),
             )
             # Auto-patch: append missing sections from fallback template
-            _patch_builders: dict[str, str] = {
-                "executive summary": _build_executive_summary(profile),
-                "company overview": _build_company_overview(profile),
-                "historical performance": _build_historical_performance(profile),
-                "financial health": _build_financial_health(profile),
-                "survival": _build_survival_analysis(profile),
-                "linked variables": _build_linked_entities_section(profile),
-                "temporal analysis": _build_regime_analysis(profile),
-                "predictions": _build_predictions_forecasts(profile),
-                "technical patterns": _build_technical_patterns(profile),
-                "ethical filter": _build_ethical_filters_section(profile),
-                "supply chain": _build_graph_risk_section(profile),
-                "competitive": _build_game_theory_section(profile),
-                "risk factors": _build_risk_assessment(profile),
-                "limitations": _build_limitations(profile),
-                "investment recommendation": _build_investment_recommendation(profile),
-                "appendix": _build_appendix(profile),
+            # R214: this literal was evaluated eagerly, so every builder ran
+            # even for the sections the LLM already wrote -- and outside the
+            # R213 per-section containment, so one bad section aborted the
+            # whole LLM report. Defer and contain per section here too.
+            _patch_builders: dict[str, Callable[[], str]] = {
+                "executive summary": lambda: _build_executive_summary(profile),
+                "company overview": lambda: _build_company_overview(profile),
+                "historical performance": lambda: _build_historical_performance(profile),
+                "financial health": lambda: _build_financial_health(profile),
+                "survival": lambda: _build_survival_analysis(profile),
+                "linked variables": lambda: _build_linked_entities_section(profile),
+                "temporal analysis": lambda: _build_regime_analysis(profile),
+                "predictions": lambda: _build_predictions_forecasts(profile),
+                "technical patterns": lambda: _build_technical_patterns(profile),
+                "ethical filter": lambda: _build_ethical_filters_section(profile),
+                "supply chain": lambda: _build_graph_risk_section(profile),
+                "competitive": lambda: _build_game_theory_section(profile),
+                "risk factors": lambda: _build_risk_assessment(profile),
+                "limitations": lambda: _build_limitations(profile),
+                "investment recommendation": lambda: _build_investment_recommendation(profile),
+                "appendix": lambda: _build_appendix(profile),
             }
             for issue in validation_issues:
                 if issue.startswith("Missing section:"):
                     section_name = issue.replace("Missing section: '", "").rstrip("'")
-                    content = _patch_builders.get(section_name.lower())
-                    if content:
+                    build = _patch_builders.get(section_name.lower())
+                    if build is not None:
+                        try:
+                            content = build()
+                        except Exception as exc:
+                            logger.warning(
+                                "Auto-patch for section %r failed: %s", section_name, exc
+                            )
+                            content = (
+                                f"*This section could not be generated ({type(exc).__name__}).*"
+                            )
                         markdown += f"\n\n---\n\n## {section_name.title()}\n\n{content}\n"
                         logger.info("Auto-patched missing section: %s", section_name)
                     else:

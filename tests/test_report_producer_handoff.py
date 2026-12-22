@@ -608,3 +608,46 @@ def test_baseline_report_still_builds():
 
     out = _build_fallback_report(_full_profile())
     assert "could not be generated" not in out
+
+
+# ---------------------------------------------------------------------------
+# R214 -- the LLM path had the same eager-builder defect R213 fixed
+
+
+class _StubLLM:
+    provider_name = "stub"
+
+    def generate_report(self, profile_json: str) -> str:
+        # deliberately thin: validation will report missing sections
+        return "# Report\n\n## Executive Summary\n\nnot much here.\n"
+
+
+def test_llm_validation_patch_builders_are_deferred(tmp_path):
+    """The auto-patch dict used to call every builder eagerly, outside the
+    R213 per-section containment, so one bad section killed the LLM report."""
+    from operator1.report.report_generator import generate_report
+
+    profile = _full_profile()
+    profile["vanity"] = None
+    out = generate_report(
+        profile,
+        llm_client=_StubLLM(),
+        output_dir=tmp_path,
+        generate_chart_images=False,
+    )
+    assert out["markdown"].strip()
+
+
+def test_generate_report_survives_none_sections_on_the_llm_path(tmp_path):
+    from operator1.report.report_generator import generate_report
+
+    for section in ("meta", "identity", "survival", "data_quality", "estimation"):
+        profile = _full_profile()
+        profile[section] = None
+        out = generate_report(
+            profile,
+            llm_client=_StubLLM(),
+            output_dir=tmp_path,
+            generate_chart_images=False,
+        )
+        assert isinstance(out["markdown"], str) and out["markdown"].strip(), section
