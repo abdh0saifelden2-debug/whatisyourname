@@ -58,6 +58,11 @@ _KEYWORD_TO_SECTOR: list[tuple[str, str]] = [
     ("dental", "healthcare"),
     # Energy
     ("oil", "energy"),
+    # R233: "gas util" must precede the bare "gas" row. This table is first-match-wins,
+    # and every "gas util..." label ("Gas Utilities", a GICS sub-industry under Utilities)
+    # also contains "gas" -- so with "gas" first the utilities row was unreachable and
+    # Gas Utilities resolved to `energy` (measured: 1 of 74 rows was shadowed this way).
+    ("gas util", "utilities"),
     ("gas", "energy"),
     ("petroleum", "energy"),
     ("crude", "energy"),
@@ -93,7 +98,6 @@ _KEYWORD_TO_SECTOR: list[tuple[str, str]] = [
     ("trucking", "industrials"),
     # Utilities
     ("electric util", "utilities"),
-    ("gas util", "utilities"),
     ("water supply", "utilities"),
     ("utility", "utilities"),
     # Materials
