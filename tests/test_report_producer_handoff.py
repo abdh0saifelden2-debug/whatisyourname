@@ -797,3 +797,52 @@ def test_rust_safe_float_matches_python():
             1.23456789012, decimals=d
         ), d
     assert orig is json_safe.safe_float
+
+
+# ---------------------------------------------------------------------------
+# R219 -- second real conversion: sector_mapper.normalize_sector
+
+
+def test_rust_normalize_sector_matches_python():
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import sector_mapper as sm
+
+    cases = [
+        "Electronic Computers",
+        "Information Technology",
+        "tech",
+        " banks ",
+        "financials",
+        "communication services",
+        "telecom",
+        "health care",
+        "consumer discretionary",
+        "consumer staples",
+        "",
+        "weird thing",
+        "Oil & Gas",
+        "semiconductor",
+        "pharma",
+        "MEDICAL",
+        "Real Estate",
+        "Aerospace",
+        "Utilities",
+        "Paper",
+    ]
+    # pure-Python reference: hide the extension during the call
+    import sys
+
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py = [sm.normalize_sector(c) for c in cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust = [op1_core.normalize_sector(c, sm._KEYWORD_TO_SECTOR) for c in cases]
+    assert py == rust

@@ -114,6 +114,16 @@ def normalize_sector(raw_sector: str) -> str:
     industrials, utilities, materials, or the original string lowercased
     if no match is found.
     """
+    # R219: the Rust port is the primary path when the extension is installed;
+    # the body below is the fallback and is kept behaviourally identical. The
+    # keyword table is passed IN, so the mapping stays single-sourced here.
+    try:
+        import op1_core
+
+        return op1_core.normalize_sector(raw_sector, _KEYWORD_TO_SECTOR)
+    except ImportError:
+        pass
+
     if not raw_sector:
         return ""
 

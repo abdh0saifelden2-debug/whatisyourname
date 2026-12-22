@@ -1202,7 +1202,7 @@
   "operator1/sector_mapper.py": {
     "module": "operator1::sector_mapper",
     "rust": "rust/op1_core/src/mirror/operator1/sector_mapper.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 1
   },
   "operator1/stages/__init__.py": {
