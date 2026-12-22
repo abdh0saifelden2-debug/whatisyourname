@@ -776,7 +776,7 @@
   "operator1/json_safe.py": {
     "module": "operator1::json_safe",
     "rust": "rust/op1_core/src/mirror/operator1/json_safe.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 1
   },
   "operator1/jsonl_log.py": {

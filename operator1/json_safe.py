@@ -52,7 +52,18 @@ def safe_float(val: Any, *, decimals: int = SAFE_FLOAT_DECIMALS) -> float | None
     Rounds to *decimals* (default 6) so serialised output does not carry full float
     repr. Pass ``decimals=None`` to keep raw precision where a caller genuinely
     needs it.
+
+    R218: the Rust port (``rust/op1_core``, ``json_safe.rs``) is the primary
+    path when the extension is installed; this body is the fallback and is kept
+    behaviourally identical to it (proved by the parity test).
     """
+    try:
+        import op1_core
+
+        return op1_core.safe_float(val, decimals=decimals)
+    except ImportError:
+        pass
+
     if val is None:
         return None
     try:

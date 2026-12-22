@@ -119,6 +119,8 @@ mod mirror;
 #[pymodule]
 fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_profile, m)?)?;
+    // R218: the first real body converted from Python (json_safe.safe_float).
+    m.add_function(wrap_pyfunction!(mirror::operator1::json_safe::safe_float, m)?)?;
     Ok(())
 }
 

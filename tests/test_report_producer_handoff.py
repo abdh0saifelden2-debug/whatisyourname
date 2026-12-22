@@ -741,3 +741,59 @@ def test_rust_and_python_validators_agree():
 
     for name, profile in cases.items():
         assert py_only(profile) == rust_only(profile), name
+
+
+# ---------------------------------------------------------------------------
+# R218 -- first real body converted: json_safe.safe_float
+
+
+def test_rust_safe_float_matches_python():
+    """The Rust port and the Python fallback must agree on every edge."""
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import json_safe
+
+    cases = [
+        None,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "",
+        "abc",
+        1.23456789,
+        0.12345678901234568,
+        "1.5",
+        " 2.25 ",
+        "1_000",
+        True,
+        0,
+        -0.0,
+        2.5,
+        3.5,
+        2.675,
+        1e300,
+        "0x10",
+    ]
+    orig = json_safe.safe_float
+
+    def py_only(val, *, decimals=json_safe.SAFE_FLOAT_DECIMALS):
+        if val is None:
+            return None
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return None
+        import math as _m
+
+        if _m.isnan(f) or _m.isinf(f):
+            return None
+        return f if decimals is None else round(f, decimals)
+
+    for c in cases:
+        assert op1_core.safe_float(c) == py_only(c), repr(c)
+    for d in (0, 2, 6, 10):
+        assert op1_core.safe_float(1.23456789012, decimals=d) == py_only(
+            1.23456789012, decimals=d
+        ), d
+    assert orig is json_safe.safe_float
