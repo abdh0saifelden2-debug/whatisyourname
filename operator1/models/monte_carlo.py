@@ -2662,13 +2662,11 @@ def run_monte_carlo_adaptive(
 
     n = int(min_paths)
     batches: list[int] = []
-    best: MonteCarloResult | None = None
     worst_se = float("inf")
 
     while True:
         batches.append(n)
         result = run_monte_carlo(cache, n_paths=n, **kwargs)
-        best = result
         # A missing horizon has no error bar to meet, so treat it as unknown
         # rather than as success.
         ses = [v for v in result.simulation_standard_error.values() if np.isfinite(v)]
@@ -2710,5 +2708,3 @@ def run_monte_carlo_adaptive(
             next_n,
         )
         n = next_n
-
-    assert best is not None  # unreachable, but keeps the type checker honest
