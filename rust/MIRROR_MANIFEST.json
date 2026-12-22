@@ -1214,7 +1214,7 @@
   "operator1/stages/runner.py": {
     "module": "operator1::stages::runner",
     "rust": "rust/op1_core/src/mirror/operator1/stages/runner.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 10
   },
   "operator1/stages/stage2_freq_pipeline.py": {

@@ -145,6 +145,14 @@ fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mirror::operator1::clients::ticker_resolver::split_suffix,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::stages::runner::parse_stage_spec,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::stages::runner::matches_stage,
+        m
+    )?)?;
     Ok(())
 }
 

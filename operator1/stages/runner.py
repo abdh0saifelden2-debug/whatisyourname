@@ -81,6 +81,16 @@ def _parse_stage_spec(spec: str) -> tuple[str | None, str | None]:
 
     Returns (start, end) where each is a stage/sub-stage ID or None.
     """
+    # R224: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    try:
+        import op1_core
+
+        start, end = op1_core.parse_stage_spec(spec)
+        return start, end
+    except ImportError:
+        pass
+
     spec = spec.strip()
     if spec == "all":
         return (None, None)
@@ -100,6 +110,13 @@ def _matches_stage(sub_id: str, stage_spec: str) -> bool:
     """
     # Exact match, or a dotted prefix so spec "3" matches "3.1" and
     # spec "7.4" matches "7.4.0".
+    try:
+        import op1_core
+
+        return op1_core.matches_stage(sub_id, stage_spec)
+    except ImportError:
+        pass
+
     return sub_id == stage_spec or sub_id.startswith(stage_spec + ".")
 
 

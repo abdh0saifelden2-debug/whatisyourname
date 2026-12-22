@@ -1026,6 +1026,11 @@ def test_all_rust_ports_are_wired():
 
     assert_delegates("split_suffix", tr.split_suffix, ("AAPL",))
 
+    from operator1.stages import runner as st_runner
+
+    assert_delegates("parse_stage_spec", st_runner._parse_stage_spec, ("3-6",))
+    assert_delegates("matches_stage", st_runner._matches_stage, ("3.1", "3"))
+
 
 # ---------------------------------------------------------------------------
 # R222 -- fifth conversion: provenance secret redaction
@@ -1121,3 +1126,44 @@ def test_rust_split_suffix_matches_python():
     # the documented edge: BRK.B must NOT become ("BRK", ".B")
     assert rust[cases.index("BRK.B")] == ("BRK.B", "")
     assert rust[cases.index("7203.T")] == ("7203", ".T")
+
+
+# ---------------------------------------------------------------------------
+# R224 -- seventh conversion: stages.runner stage-spec parsing
+
+
+def test_rust_stage_spec_matches_python():
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1.stages import runner as st
+
+    specs = ["3", "4.1", "3-6", "all", " 3 ", "", "7.4.1-8.0", "a-b-c"]
+    subs = [
+        ("3.1", "3"),
+        ("30", "3"),
+        ("7.4.0", "7.4"),
+        ("3.1", "3.1"),
+        ("3.2", "3.1"),
+        ("2.0", "2"),
+    ]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py_s = [st._parse_stage_spec(c) for c in specs]
+        py_m = [st._matches_stage(a, b) for a, b in subs]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust_s = [tuple(op1_core.parse_stage_spec(c)) for c in specs]
+    rust_m = [op1_core.matches_stage(a, b) for a, b in subs]
+    assert py_s == rust_s
+    assert py_m == rust_m
+    # the trap: spec "3" must not match sub-stage "30"
+    assert rust_m[subs.index(("30", "3"))] is False
+    assert rust_m[subs.index(("3.1", "3"))] is True

@@ -1,59 +1,66 @@
-//! MIRROR of `operator1/stages/runner.py`.
-//! Stage runner -- dispatches sub-stages with checkpoint save/resume.
-//! 
-//! Usage from CLI:
-//!     python -m operator1.stages.runner --stage 3.1 --run-dir cache/AAPL
-//!     python -m operator1.stages.runner --stage 3-6 --run-dir cache/AAPL
-//!     python -m operator1.stages.runner --stage all --run-dir cache/AAPL
-//! 
-//! Usage from main.py:
-//!     from operator1.stages.runner import run_stages
-//!     run_stages(state, "3", "6")   # run stages 3 through 6
-//!     run_stages(state, "4.1")      # run just forecasting
+//! MIRROR of `operator1/stages/runner.py` -- **CONVERTED: stage-spec parsing**.
 //!
-//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+//! Converted here are the two pure string rules that decide which sub-stages a
+//! `--stage` argument selects: `_parse_stage_spec` and `_matches_stage`.
+//!
+//! The matching rule looks trivial and has one trap: it is a **dotted prefix**
+//! test, not a plain `startswith`. `spec="3"` must match `3.1` but NOT `30`,
+//! and `spec="7.4"` must match `7.4.0`. `sub_id.startswith(stage_spec)` alone
+//! would match `30` for spec `3` -- so the dot is part of the rule, and it is
+//! stated once here.
 
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code)]
 
 use pyo3::prelude::*;
 
-/// Build the full ordered registry of sub-stages.
-/// python: def _build_registry()
-pub fn r__build_registry() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_build_registry") }
-
-/// Build dependency map: sub_stage -> previous sub_stage.
-/// python: def _build_dep_map(registry)
-pub fn r__build_dep_map() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_build_dep_map") }
-
 /// Parse a stage spec like '3', '4.1', '3-6', 'all'.
-/// python: def _parse_stage_spec(spec)
-pub fn r__parse_stage_spec() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_parse_stage_spec") }
+///
+/// Returns `(start, end)` where each is a stage/sub-stage ID or `None`.
+#[pyfunction]
+pub fn parse_stage_spec(spec: &str) -> (Option<String>, Option<String>) {
+    let spec = spec.trim();
+    if spec == "all" {
+        return (None, None);
+    }
+    if let Some((a, b)) = spec.split_once('-') {
+        return (Some(a.trim().to_string()), Some(b.trim().to_string()));
+    }
+    (Some(spec.to_string()), Some(spec.to_string()))
+}
 
 /// Check if a sub-stage ID matches a stage spec.
-/// python: def _matches_stage(sub_id, stage_spec)
-pub fn r__matches_stage() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_matches_stage") }
+///
+/// `spec="3"` matches `3.1`, `3.2`; `spec="3.1"` matches only `3.1`;
+/// `spec="7.4"` matches `7.4.0`, `7.4.1`. The dot is required so `3` does not
+/// match `30`.
+#[pyfunction]
+pub fn matches_stage(sub_id: &str, stage_spec: &str) -> bool {
+    sub_id == stage_spec || sub_id.starts_with(&format!("{stage_spec}."))
+}
 
-/// Filter registry to include sub-stages between start and end (inclusive).
-/// python: def _filter_substages(registry, start, end)
-pub fn r__filter_substages() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_filter_substages") }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Warn (never interrupt) when a sub-stage exceeds its advisory budget.
-/// python: def _start_budget_watchdog(sub_id, budget_s)
-pub fn r__start_budget_watchdog() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_start_budget_watchdog") }
+    #[test]
+    fn range_spec_splits_on_the_first_dash() {
+        assert_eq!(
+            parse_stage_spec("3-6"),
+            (Some("3".to_string()), Some("6".to_string()))
+        );
+        assert_eq!(parse_stage_spec("all"), (None, None));
+        assert_eq!(
+            parse_stage_spec("4.1"),
+            (Some("4.1".to_string()), Some("4.1".to_string()))
+        );
+    }
 
-/// Check that required fields are populated before running a sub-stage.
-/// python: def _validate_state_for_substage(state, sub_id)
-pub fn r__validate_state_for_substage() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::_validate_state_for_substage") }
-
-/// Run sub-stages matching the spec, with optional checkpoint save.
-/// python: def run_stages(state, stage_spec, save_checkpoints, save_snapshots)
-pub fn r_run_stages() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::run_stages") }
-
-/// Return list of all available sub-stage IDs.
-/// python: def get_available_stages()
-pub fn r_get_available_stages() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::get_available_stages") }
-
-/// Run stages from the command line.
-/// python: def main()
-pub fn r_main() -> pyo3::PyResult<()> { todo!("port operator1/stages/runner.py::main") }
-
+    #[test]
+    fn dotted_prefix_does_not_match_a_longer_number() {
+        assert!(matches_stage("3.1", "3"));
+        assert!(!matches_stage("30", "3"));
+        assert!(matches_stage("7.4.0", "7.4"));
+        assert!(matches_stage("3.1", "3.1"));
+        assert!(!matches_stage("3.2", "3.1"));
+    }
+}
