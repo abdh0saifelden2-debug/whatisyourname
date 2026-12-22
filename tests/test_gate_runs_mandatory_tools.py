@@ -44,6 +44,36 @@ def test_the_gate_runs_vulture():
     assert "--min-confidence 80" in s
 
 
+def test_the_vulture_stage_can_actually_find_the_binary():
+    """Ledger R229. `command -v vulture` was FALSE on the authoring machine — vulture is
+    installed in `.venv`, which is not on PATH — so the stage printed "NOT INSTALLED" while
+    the gate printed PASS, and a 100%-confidence unreachable `assert` went unreviewed for
+    R1-R227. The stage must resolve the binary the way the ruff stages resolve `$PY`."""
+    s = _gate()
+    stage = s.split("=== 5/8 dead code", 1)[1].split("=== 6/8", 1)[0]
+    assert "if command -v vulture" not in stage, (
+        "gating the stage on `command -v` is the bug: it is false when vulture is in .venv, "
+        "which makes the whole dead-code check silently skip while the gate still says PASS"
+    )
+    assert ".venv/bin/vulture" in s
+    assert '[ -x "$_VT_BIN" ]' in s, "the stage must test the resolved path, not PATH"
+
+
+def test_the_vulture_stage_excludes_machine_local_trees():
+    """The other half of R229: vulture does not read `.gitignore`, so a whole-repo run
+    walked `.venv/` (site-packages) and the archived `cache/kaggle/**` clones and reported
+    ~15 findings that were copies of already-reviewed source."""
+    s = _gate()
+    stage = s.split("=== 5/8 dead code", 1)[1].split("=== 6/8", 1)[0]
+    # Comment lines describe the flag; only a real command line passes it. Reading the
+    # comment made this guard pass after the flag was deleted (checked in R229).
+    live = "\n".join(ln for ln in stage.splitlines() if not ln.lstrip().startswith("#"))
+    assert "--exclude" in live, "the vulture command must pass --exclude"
+    exclude_arg = live.split("--exclude", 1)[1].split("\n", 1)[0]
+    assert "*/.venv/*" in exclude_arg
+    assert "cache" in exclude_arg
+
+
 def test_the_gate_runs_repomap():
     """Clause 20: repomap impact must run in the gate pass."""
     s = _gate()

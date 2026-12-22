@@ -65,17 +65,29 @@ echo "=== 5/8 dead code (vulture -- the community detector, replaces scripts/unc
 # the duplication this engagement keeps finding (R103/R105/R110).
 # The ignore list is those 6 dynamic-dispatch names; anything added must say why.
 _VT_IGNORE="fit_lstm,fit_particle_filter,fit_transformer,log_level,show,compute_product_weighted_conflict_exposure"
-if command -v vulture >/dev/null 2>&1; then
+# Ledger R229. `command -v vulture` was the wrong test: vulture is installed in `.venv`,
+# which is not on PATH, so this stage silently printed "NOT INSTALLED" and the gate still
+# printed PASS. Measured consequence: the 100%-confidence `assert best is not None` in
+# operator1/models/monte_carlo.py survived R1-R227 unseen while the gate reported clean.
+# Resolve the binary from the venv first, as the ruff stages resolve `$PY`.
+_VT_BIN="$(command -v vulture 2>/dev/null || true)"
+[ -n "$_VT_BIN" ] || _VT_BIN="$PWD/.venv/bin/vulture"
+if [ -x "$_VT_BIN" ]; then
     # `scripts/vulture_whitelist.py` carries the deliberately-unused names WITH their
     # reasons, so a suppression is a documented claim rather than a bare ignore.
-    _VT=$(vulture "${TARGETS[@]}" scripts/vulture_whitelist.py \
-        --min-confidence 80 --ignore-names "$_VT_IGNORE" 2>&1 | head -30 || true)
+    # `--exclude` mirrors the ruff/compile stages' `-not -path '*/.venv/*'`; the `cache`
+    # pattern skips the gitignored `cache/` tree, which holds archived clones of this very
+    # repo -- without it, a whole-repo run reports ~15 findings that are all copies of
+    # already-reviewed source (measured in R229).
+    _VT=$("$_VT_BIN" "${TARGETS[@]}" scripts/vulture_whitelist.py \
+        --min-confidence 80 --ignore-names "$_VT_IGNORE" \
+        --exclude "*/.venv/*,*__pycache__*,cache" 2>&1 | head -30 || true)
     if [ -n "$_VT" ]; then
         echo "$_VT"
         echo "  (vulture >=80% confidence; review each before acting)"
     fi
 else
-    echo "  vulture NOT INSTALLED — dead-code check skipped (install: pip install vulture)"
+    echo "  vulture NOT INSTALLED — dead-code check skipped (install: .venv/bin/pip install vulture)"
 fi
 
 echo "=== 6/8 duplicate code (pylint duplicate-code, community) ==="
@@ -126,7 +138,8 @@ echo "=== 8/8 repo-wide invariant guards (R206) ==="
 _GUARDS="tests/test_dead_dataclass_fields.py tests/test_config_leaves_read.py \
 tests/test_registry.py tests/test_metrics_registry.py \
 tests/test_cache_handler_contract.py tests/test_distributional_contract.py \
-tests/test_interval_invariants.py tests/test_integration_regression_guards.py"
+tests/test_interval_invariants.py tests/test_integration_regression_guards.py \
+tests/test_unreachable_code_guard.py"
 # shellcheck disable=SC2086
 _GUARD_OUT=$($PY -m pytest $_GUARDS -q 2>&1)
 _GUARD_RC=$?

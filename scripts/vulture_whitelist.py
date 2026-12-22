@@ -24,12 +24,15 @@ interactive  # noqa: B018, F821  (vulture reads this as a USE)
 fmp_client  # noqa: B018, F821  (vulture reads this as a USE)
 
 # --- NOT suppressible here (vulture cannot whitelist these by name) ------------
-# operator1/models/monte_carlo.py:2714 `assert best is not None` -- reported as
-#   "unreachable code after 'while'". The `while True` has no `break` (its two returns
-#   are inside the loop), so the assert IS unreachable; its own comment says it exists
-#   to "keep the type checker honest". MEASURED that it is load-bearing: deleting it
-#   makes `best` an unused variable (vulture 60% on `best`), and mypy's error count for
-#   the file is 8 with or without it. So it stays. Ledger R114.
+# RETIRED in R228: `operator1/models/monte_carlo.py:2714 assert best is not None` used to
+#   be recorded here as deliberate. R114's measurement was correct but its conclusion was
+#   not: the assert was only "load-bearing" because deleting it *alone* orphaned `best`,
+#   whose `best = result` was itself a dead store inside a `while True` whose every path
+#   returns. mypy reports 12 errors for the file with the assert and 12 without (re-measured
+#   in R228), so nothing needed it. Both were deleted and `tests/test_unreachable_code_guard.py`
+#   now fails on any statement after a break-free `while True`.
+#   The reason it went unseen for R1-R227 is R229: this file is only read by vulture, and
+#   the gate's vulture stage was skipping itself (see scripts/gate.sh stage 5/8).
 # dashboard.py:1863 `if False:` -- reported as "unsatisfiable 'if'". The 59-line block
 #   is the ONLY Kaggle dispatch path, kept behind the flag because Kaggle mode is
 #   switched off above (upstream Kaggle/kaggle-cli#1169 never dispatches the queue).
