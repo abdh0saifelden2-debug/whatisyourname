@@ -557,3 +557,54 @@ def test_triage_debt_section_uses_the_listing_currency():
     body = "\n".join(out["lines"])
     assert "CAD" in body, body
     assert "$" not in body
+
+
+# ---------------------------------------------------------------------------
+# R213 -- one bad section must not destroy the whole report
+
+
+def _full_profile() -> dict[str, object]:
+    return {
+        "meta": {"generated_at": "2024-12-31T00:00:00Z"},
+        "identity": {"name": "Acme", "ticker": "ACM", "currency": "CAD"},
+        "current_state": {
+            "available": True,
+            "date": "2024-12-31",
+            "tier1_liquidity": {"cash_and_equivalents": 1000.0},
+        },
+        "financial_health": {"available": True, "latest_composite": 62.0},
+        "hedge_fund": {"available": False},
+        "vanity": {"available": False},
+    }
+
+
+def test_report_survives_a_none_section():
+    """profile_schema reports a None section as an issue, so the report must
+    degrade, not abort."""
+    from operator1.report.report_generator import _build_fallback_report
+
+    for section in ("meta", "identity", "current_state", "financial_health", "vanity"):
+        profile = _full_profile()
+        profile[section] = None
+        out = _build_fallback_report(profile)
+        assert isinstance(out, str) and out.strip(), section
+
+
+def test_one_failing_section_does_not_remove_the_others(monkeypatch):
+    """A section that raises must leave a placeholder, not kill the report."""
+    from operator1.report import report_generator as rg
+
+    def boom(_profile):
+        raise RuntimeError("section exploded")
+
+    monkeypatch.setattr(rg, "_build_appendix", boom)
+    out = rg._build_fallback_report(_full_profile())
+    assert "could not be generated" in out, out[:300]
+    assert "Acme" in out  # the header still rendered
+
+
+def test_baseline_report_still_builds():
+    from operator1.report.report_generator import _build_fallback_report
+
+    out = _build_fallback_report(_full_profile())
+    assert "could not be generated" not in out

@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -3254,7 +3255,7 @@ def _build_key_indicators_table(
     # The profile stores current state under "current_state" with values
     # nested inside tier sub-dicts (tier1_liquidity, tier2_solvency, etc.).
     # Flatten all tier sub-dicts into a single lookup dict.
-    cs = profile.get("current_state", {})
+    cs = profile.get("current_state") or {}  # R213: a None section must not raise
     snapshot: dict[str, Any] = {}
     for key, val in cs.items():
         if isinstance(val, dict):
@@ -3262,7 +3263,7 @@ def _build_key_indicators_table(
             snapshot.update(val)
         else:
             snapshot[key] = val
-    fh = profile.get("financial_health", {})
+    fh = profile.get("financial_health") or {}  # R213: tolerate a None section
 
     # Indicator definitions: (label, value_key, format, learn_explanation)
     _INDICATORS: list[tuple[str, str, str, str]] = [
@@ -5413,98 +5414,176 @@ def _build_fallback_report(
         Report mode controlling explanation depth (Learn vs Results).
     """
     # Map section numbers to their rendered content
-    _section_builders: dict[int, tuple[str, str]] = {
+    # R213: these used to be called eagerly while the dict literal was being
+    # built, so ONE section raising (a single None section is enough --
+    # profile_schema reports exactly that as an issue) destroyed the whole
+    # report. Defer the call and contain the failure per section.
+    _section_builders: dict[int, tuple[str, Callable[[], str]]] = {
         # section_num: (heading, content)
-        1: ("1. Executive Summary", _build_executive_summary(profile)),
-        2: ("2. Company Overview", _build_company_overview(profile)),
-        3: ("3. Historical Performance Analysis", _build_historical_performance(profile)),
-        4: ("4. Current Financial Snapshot (Tier-by-Tier)", _build_current_state_snapshot(profile)),
-        5: ("5. Financial Health Scoring", _build_financial_health(profile)),
-        6: ("6. Survival Mode Analysis", _build_survival_analysis(profile)),
-        65: ("6.5. Enriched Survival Timeline", _build_enriched_survival_timeline_section(profile)),
-        7: ("7. Linked Variables & Market Context", _build_linked_entities_section(profile)),
-        75: ("7.5. Economic Position & Industry Classification", _build_economic_position(profile)),
-        8: ("8. Temporal Analysis & Model Insights", _build_regime_analysis(profile)),
-        9: ("9. Predictions & Forecasts", _build_predictions_forecasts(profile)),
-        10: ("10. Technical Patterns & Chart Analysis", _build_technical_patterns(profile)),
-        11: ("11. Ethical Filter Assessment", _build_ethical_filters_section(profile)),
-        12: ("12. Supply Chain & Contagion Risk", _build_graph_risk_section(profile)),
-        13: ("13. Competitive Landscape", _build_game_theory_section(profile)),
-        14: ("14. Regulatory & Government Protection", _build_fuzzy_protection_section(profile)),
-        15: ("15. Model Calibration & Adaptive Learning", _build_pid_section(profile)),
-        16: ("16. Market Sentiment & News Flow", _build_sentiment_analysis_section(profile)),
-        17: ("17. Peer Comparison & Relative Valuation", _build_peer_ranking_section(profile)),
-        18: ("18. Macroeconomic Environment", _build_macro_quadrant_section(profile)),
-        19: ("19. Advanced Quantitative Insights", _build_advanced_insights(profile)),
-        195: ("19.5. Geopolitical & Conflict Risk", _build_geopolitical_risk_section(profile)),
-        196: ("19.6. SIX Swiss Exchange Analysis", _build_six_swiss_exchange_section(profile)),
-        197: ("19.7. Institutional / Major Holders", _build_institutional_holders_section(profile)),
+        1: ("1. Executive Summary", lambda: _build_executive_summary(profile)),
+        2: ("2. Company Overview", lambda: _build_company_overview(profile)),
+        3: ("3. Historical Performance Analysis", lambda: _build_historical_performance(profile)),
+        4: (
+            "4. Current Financial Snapshot (Tier-by-Tier)",
+            lambda: _build_current_state_snapshot(profile),
+        ),
+        5: ("5. Financial Health Scoring", lambda: _build_financial_health(profile)),
+        6: ("6. Survival Mode Analysis", lambda: _build_survival_analysis(profile)),
+        65: (
+            "6.5. Enriched Survival Timeline",
+            lambda: _build_enriched_survival_timeline_section(profile),
+        ),
+        7: (
+            "7. Linked Variables & Market Context",
+            lambda: _build_linked_entities_section(profile),
+        ),
+        75: (
+            "7.5. Economic Position & Industry Classification",
+            lambda: _build_economic_position(profile),
+        ),
+        8: ("8. Temporal Analysis & Model Insights", lambda: _build_regime_analysis(profile)),
+        9: ("9. Predictions & Forecasts", lambda: _build_predictions_forecasts(profile)),
+        10: ("10. Technical Patterns & Chart Analysis", lambda: _build_technical_patterns(profile)),
+        11: ("11. Ethical Filter Assessment", lambda: _build_ethical_filters_section(profile)),
+        12: ("12. Supply Chain & Contagion Risk", lambda: _build_graph_risk_section(profile)),
+        13: ("13. Competitive Landscape", lambda: _build_game_theory_section(profile)),
+        14: (
+            "14. Regulatory & Government Protection",
+            lambda: _build_fuzzy_protection_section(profile),
+        ),
+        15: ("15. Model Calibration & Adaptive Learning", lambda: _build_pid_section(profile)),
+        16: (
+            "16. Market Sentiment & News Flow",
+            lambda: _build_sentiment_analysis_section(profile),
+        ),
+        17: (
+            "17. Peer Comparison & Relative Valuation",
+            lambda: _build_peer_ranking_section(profile),
+        ),
+        18: ("18. Macroeconomic Environment", lambda: _build_macro_quadrant_section(profile)),
+        19: ("19. Advanced Quantitative Insights", lambda: _build_advanced_insights(profile)),
+        195: (
+            "19.5. Geopolitical & Conflict Risk",
+            lambda: _build_geopolitical_risk_section(profile),
+        ),
+        196: (
+            "19.6. SIX Swiss Exchange Analysis",
+            lambda: _build_six_swiss_exchange_section(profile),
+        ),
+        197: (
+            "19.7. Institutional / Major Holders",
+            lambda: _build_institutional_holders_section(profile),
+        ),
         198: (
             "19.8. Institutional Ownership Deep Analysis",
-            _build_institutional_ownership_deep_section(profile),
+            lambda: _build_institutional_ownership_deep_section(profile),
         ),
-        199: ("19.9. Market Demand & Buying Power", _build_market_buying_power_section(profile)),
+        199: (
+            "19.9. Market Demand & Buying Power",
+            lambda: _build_market_buying_power_section(profile),
+        ),
         1995: (
             "19.10. Product Catalysts & Forward Signals",
-            _build_product_catalysts_section(profile),
+            lambda: _build_product_catalysts_section(profile),
         ),
-        1996: ("19.11. Unified Survival System", _build_unified_survival_system_section(profile)),
-        1997: ("19.12. Scenario Analysis", _build_scenario_analysis_section(profile)),
+        1996: (
+            "19.11. Unified Survival System",
+            lambda: _build_unified_survival_system_section(profile),
+        ),
+        1997: ("19.12. Scenario Analysis", lambda: _build_scenario_analysis_section(profile)),
         20: (
             "20. Risk Factors & Limitations",
-            (
+            lambda: (
                 _build_risk_assessment(profile)
                 + "\n\n### 20.1 LIMITATIONS\n\n"
                 + _build_limitations(profile)
             ),
         ),
-        21: ("21. Investment Recommendation", _build_investment_recommendation(profile)),
-        1998: ("21.5. Model Robustness Diagnostics", _build_model_diagnostics_section(profile)),
-        2006: ("21.12. Investment Thesis Scorecard", _build_investment_thesis_scorecard(profile)),
-        2007: ("21.13. Position Signal & Conviction", _build_position_signal_section(profile)),
-        2008: ("21.14. Signal IC Analysis", _build_signal_ic_section(profile)),
-        1999: ("21.6. Corporate Structure", _build_corporate_structure_section(profile)),
-        2001: ("21.7. Filing Calendar & Data Freshness", _build_filing_calendar_section(profile)),
-        2002: ("21.8. Macro Indicator Summary", _build_macro_indicators_section(profile)),
-        2003: ("21.9. Supply Chain Stress Assessment", _build_supply_chain_stress_section(profile)),
-        2004: ("21.10. Model Synergies Applied", _build_synergies_section(profile)),
-        2005: ("21.11. Multi-Frequency Analysis", _build_multi_frequency_section(profile)),
+        21: ("21. Investment Recommendation", lambda: _build_investment_recommendation(profile)),
+        1998: (
+            "21.5. Model Robustness Diagnostics",
+            lambda: _build_model_diagnostics_section(profile),
+        ),
+        2006: (
+            "21.12. Investment Thesis Scorecard",
+            lambda: _build_investment_thesis_scorecard(profile),
+        ),
+        2007: (
+            "21.13. Position Signal & Conviction",
+            lambda: _build_position_signal_section(profile),
+        ),
+        2008: ("21.14. Signal IC Analysis", lambda: _build_signal_ic_section(profile)),
+        1999: ("21.6. Corporate Structure", lambda: _build_corporate_structure_section(profile)),
+        2001: (
+            "21.7. Filing Calendar & Data Freshness",
+            lambda: _build_filing_calendar_section(profile),
+        ),
+        2002: ("21.8. Macro Indicator Summary", lambda: _build_macro_indicators_section(profile)),
+        2003: (
+            "21.9. Supply Chain Stress Assessment",
+            lambda: _build_supply_chain_stress_section(profile),
+        ),
+        2004: ("21.10. Model Synergies Applied", lambda: _build_synergies_section(profile)),
+        2005: ("21.11. Multi-Frequency Analysis", lambda: _build_multi_frequency_section(profile)),
         # Hedge Fund Analysis sections (23-29)
-        2023: ("23. Hedge Fund Thesis: Earnings Quality", _build_hf_earnings_quality(profile)),
-        2024: ("24. Hedge Fund Thesis: Cash Flow Stress", _build_hf_cash_flow(profile)),
-        2025: ("25. Hedge Fund Thesis: Balance Sheet Risk", _build_hf_balance_sheet(profile)),
-        2026: ("26. Hedge Fund Thesis: Inflection Detection", _build_hf_inflection(profile)),
-        2027: ("27. Hedge Fund Thesis: Valuation", _build_hf_valuation(profile)),
-        2028: ("28. Investment Thesis Scorecard (HF)", _build_hf_scorecard(profile)),
-        2029: ("29. Position Signal & Sizing (HF)", _build_hf_position(profile)),
-        2030: ("30. Product Portfolio Analysis", _build_product_segments_section(profile)),
-        2031: ("31. Options-Derived Forward Signals", _build_options_signals_section(profile)),
+        2023: (
+            "23. Hedge Fund Thesis: Earnings Quality",
+            lambda: _build_hf_earnings_quality(profile),
+        ),
+        2024: ("24. Hedge Fund Thesis: Cash Flow Stress", lambda: _build_hf_cash_flow(profile)),
+        2025: (
+            "25. Hedge Fund Thesis: Balance Sheet Risk",
+            lambda: _build_hf_balance_sheet(profile),
+        ),
+        2026: (
+            "26. Hedge Fund Thesis: Inflection Detection",
+            lambda: _build_hf_inflection(profile),
+        ),
+        2027: ("27. Hedge Fund Thesis: Valuation", lambda: _build_hf_valuation(profile)),
+        2028: ("28. Investment Thesis Scorecard (HF)", lambda: _build_hf_scorecard(profile)),
+        2029: ("29. Position Signal & Sizing (HF)", lambda: _build_hf_position(profile)),
+        2030: ("30. Product Portfolio Analysis", lambda: _build_product_segments_section(profile)),
+        2031: (
+            "31. Options-Derived Forward Signals",
+            lambda: _build_options_signals_section(profile),
+        ),
         2032: (
             "32. Cross-Asset Sector Rotation Signals",
-            _build_cross_asset_signals_section(profile),
+            lambda: _build_cross_asset_signals_section(profile),
         ),
         2033: (
             "33. Upcoming Events & Uncertainty Calendar",
-            _build_event_calendar_section(profile),
+            lambda: _build_event_calendar_section(profile),
         ),
-        2034: ("34. Predicted Regime Shifts", _build_predicted_regime_shifts_section(profile)),
-        2035: ("35. Behavioral Finance Signals", _build_behavioral_signals_section(profile)),
-        2036: ("36. Time-Series Complexity Analysis", _build_complexity_signals_section(profile)),
-        2037: ("37. Feature Selection Results", _build_feature_selection_section(profile)),
+        2034: (
+            "34. Predicted Regime Shifts",
+            lambda: _build_predicted_regime_shifts_section(profile),
+        ),
+        2035: (
+            "35. Behavioral Finance Signals",
+            lambda: _build_behavioral_signals_section(profile),
+        ),
+        2036: (
+            "36. Time-Series Complexity Analysis",
+            lambda: _build_complexity_signals_section(profile),
+        ),
+        2037: ("37. Feature Selection Results", lambda: _build_feature_selection_section(profile)),
         2038: (
             "38. Recursive Day-by-Day Predictions",
-            _build_recursive_predictions_section(profile),
+            lambda: _build_recursive_predictions_section(profile),
         ),
-        22: ("22. Appendix & Methodology", _build_appendix(profile)),
+        22: ("22. Appendix & Methodology", lambda: _build_appendix(profile)),
     }
 
     included = TIER_SECTIONS.get(tier, TIER_SECTIONS[ReportTier.PREMIUM])
 
-    generated_at = profile.get("meta", {}).get(
+    # R213: `or {}` so a section recorded as None degrades the header instead of
+    # aborting the whole report (profile_schema reports None sections as issues).
+    generated_at = (profile.get("meta") or {}).get(
         "generated_at",
         datetime.now(UTC).isoformat(),
     )
-    identity = profile.get("identity", {})
+    identity = profile.get("identity") or {}
     company_name = identity.get("name", "Unknown Company")
     ticker = identity.get("ticker", "")
 
@@ -5526,8 +5605,13 @@ def _build_fallback_report(
         lines.append("")
 
     for section_num in sorted(included):
-        heading, content = _section_builders.get(section_num, ("", ""))
-        if heading:
+        heading, build = _section_builders.get(section_num, ("", None))
+        if heading and build is not None:
+            try:
+                content = build()
+            except Exception as exc:
+                logger.warning("Report section %s failed to render: %s", heading, exc)
+                content = f"*This section could not be generated ({type(exc).__name__}).*"
             lines.append(f"## {heading}")
             lines.append("")
             lines.append(content)
