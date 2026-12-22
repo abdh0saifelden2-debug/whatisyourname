@@ -131,6 +131,15 @@ def _run(cmd: list[str], *, timeout: float = 10.0) -> tuple[str, str]:
 
 def _looks_like_secret(token: str) -> bool:
     """Heuristic for a standalone credential on the command line."""
+    # R222: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    try:
+        import op1_core
+
+        return op1_core.looks_like_secret(token)
+    except ImportError:
+        pass
+
     if len(token) < 32 or " " in token:
         return False
     has_upper = any(c.isupper() for c in token)
@@ -144,6 +153,14 @@ def _looks_like_secret(token: str) -> bool:
 
 def _redact_argv(argv: list[str] | None) -> tuple[list[str], bool]:
     """Return ``(safe_argv, was_redacted)``."""
+    try:
+        import op1_core
+
+        out, redacted = op1_core.redact_argv(argv)
+        return list(out), redacted
+    except ImportError:
+        pass
+
     if not argv:
         return [], False
     out: list[str] = []

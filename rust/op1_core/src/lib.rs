@@ -133,6 +133,14 @@ fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mirror::operator1::jsonl_log::json_safe,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::monitoring::provenance::looks_like_secret,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::monitoring::provenance::redact_argv,
+        m
+    )?)?;
     Ok(())
 }
 

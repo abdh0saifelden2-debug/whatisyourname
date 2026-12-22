@@ -1,103 +1,140 @@
-//! MIRROR of `operator1/monitoring/provenance.py`.
-//! Record what code and environment produced a run.
-//! 
-//! ## Why this module exists
-//! 
-//! On 2026-12-07 the point-in-time fix had already been implemented and shipped,
-//! then lost when the local tree diverged. It was recovered only by diffing the
-//! **Kaggle archive bundle** against local files -- archaeology, not engineering.
-//! 
-//! There was no in-repo answer to "what code produced this run?". Verified: nothing
-//! under ``operator1/monitoring/`` recorded ``git`` state, ``sys.argv``, or any
-//! environment at run start.
-//! 
-//! Qlib's ``MLflowRecorder.start_run()`` solves exactly this, and its comment states
-//! the reason better than I could:
-//! 
-//!     Mlflow only log the commit id of the current repo. But usually, user will
-//!     have a lot of uncommitted changes. So this tries to automatically to log
-//!     them all.
-//! 
-//! That is our situation. The tree is dirty almost always, so a commit id alone
-//! would be actively misleading -- it would point at a commit that does not contain
-//! the code that ran.
-//! 
-//! ## Design
-//! 
-//! * **Append-only JSONL**, matching :mod:`operator1.monitoring.prediction_ledger`
-//!   and :mod:`operator1.model_run_log`. One short line appends atomically under
-//!   POSIX ``O_APPEND``; a truncated tail costs at most one record.
-//! * **Best-effort.** Every field is captured inside its own guard. A missing
-//!   ``git`` binary, a detached HEAD, an unreadable directory -- none may abort a
-//!   run. :func:`capture` never raises.
-//! * **Stdlib only.** This runs at startup, before any data work, so it must not
-//!   drag in pandas or numpy.
-//! * **The diff is hashed, not stored.** A ``git diff`` can be megabytes and can
-//!   contain secret-looking strings from config edits. A sha256 plus a byte count
-//!   answers "is this the same code as that run?" without shipping source or
-//!   growing the ledger without bound. The *file list* is stored, because that is
-//!   what made the bundle-diff recovery possible.
-//! 
-//! ## Secret handling
-//! 
-//! ``env_subset`` uses an **allowlist**, never a denylist. A denylist
-//! (``if "KEY" in name: skip``) fails the moment someone introduces
-//! ``GEMINI_API_KEY_V2``; an allowlist fails safe.
-//! 
-//! ``argv`` is redacted because a human can put a key on the command line
-//! (``--api-key xyz``). Two rules are applied: the token after any flag matching
-//! ``(?i)(key|token|secret|password|credential)`` is replaced, and any standalone
-//! token that looks like a credential (32+ chars, no spaces, mixed case or digits)
-//! is replaced. The record carries ``argv_redacted`` so a reader can tell.
-//! 
-//! Tests pin both properties; see ``tests/test_provenance.py``.
+//! MIRROR of `operator1/monitoring/provenance.py` -- **CONVERTED: the secret
+//! redaction pair (`_looks_like_secret`, `_redact_argv`)**.
 //!
-//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+//! Records what produced a run: argv, env subset, package versions. The reason
+//! this module exists is that provenance is persisted, so a credential on the
+//! command line must not be written down.
+//!
+//! Rust fits because the rule is purely text: length, character classes and a
+//! fixed needle list. The redaction is a security property, so having it in one
+//! typed place (and pinned by a parity test against the Python original) is the
+//! point.
 
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code)]
 
 use pyo3::prelude::*;
 
-/// python: def _utcnow()
-pub fn r__utcnow() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_utcnow") }
+/// The replacement for anything that looks like a credential.
+pub const REDACTED: &str = "<redacted>";
 
-/// Run *cmd*, returning ``(stdout, error)``. Never raises.
-/// python: def _run(cmd, timeout)
-pub fn r__run() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_run") }
+/// Case-insensitive needles that mark a flag as carrying a secret.
+const SECRET_NEEDLES: [&str; 6] = [
+    "key", "token", "secret", "password", "credential", "passwd",
+];
+
+fn token_mentions_secret(token: &str) -> bool {
+    let lower = token.to_lowercase();
+    SECRET_NEEDLES.iter().any(|n| lower.contains(n))
+}
 
 /// Heuristic for a standalone credential on the command line.
-/// python: def _looks_like_secret(token)
-pub fn r__looks_like_secret() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_looks_like_secret") }
+///
+/// Mirrors the Python exactly: shorter than 32 characters or containing a space
+/// is not a credential; a path or URL is not either; otherwise a mix of upper
+/// and lower case, or any digit, marks it.
+#[pyfunction]
+pub fn looks_like_secret(token: &str) -> bool {
+    if token.chars().count() < 32 || token.contains(' ') {
+        return false;
+    }
+    let has_upper = token.chars().any(char::is_uppercase);
+    let has_lower = token.chars().any(char::is_lowercase);
+    let has_digit = token.chars().any(|c| c.is_ascii_digit());
+    // A path or url of 32+ chars is common and not a credential.
+    if token.starts_with('-') || token.starts_with('/') || token.starts_with('.') {
+        return false;
+    }
+    if token.contains("://") {
+        return false;
+    }
+    (has_upper && has_lower) || has_digit
+}
 
-/// Return ``(safe_argv, was_redacted)``.
-/// python: def _redact_argv(argv)
-pub fn r__redact_argv() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_redact_argv") }
+/// Return `(safe_argv, was_redacted)`.
+///
+/// The shapes handled are the three Python handled: a secret *flag* with an
+/// inline value (`--api-key=abc`), a secret flag followed by a separate value
+/// (the next token is replaced), and a standalone credential-looking token.
+#[pyfunction]
+pub fn redact_argv(argv: Option<Vec<String>>) -> (Vec<String>, bool) {
+    let Some(argv) = argv else {
+        return (Vec::new(), false);
+    };
+    if argv.is_empty() {
+        return (Vec::new(), false);
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut redacted = false;
+    let mut skip_next = false;
+    for token in &argv {
+        if skip_next {
+            out.push(REDACTED.to_string());
+            redacted = true;
+            skip_next = false;
+            continue;
+        }
+        if token.starts_with('-') && token_mentions_secret(token) {
+            // `--api-key=value` carries the value inline.
+            if let Some((flag, _value)) = token.split_once('=') {
+                out.push(format!("{flag}={REDACTED}"));
+                redacted = true;
+            } else {
+                out.push(token.clone());
+                skip_next = true;
+            }
+            continue;
+        }
+        if looks_like_secret(token) {
+            out.push(REDACTED.to_string());
+            redacted = true;
+            continue;
+        }
+        out.push(token.clone());
+    }
+    (out, redacted)
+}
 
-/// Only allowlisted keys. See the module docstring for why.
-/// python: def _env_subset()
-pub fn r__env_subset() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_env_subset") }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Commit, branch, dirty flag, file list, and a diff fingerprint.
-/// python: def _git_facts()
-pub fn r__git_facts() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_git_facts") }
+    #[test]
+    fn short_tokens_are_never_secrets() {
+        assert!(!looks_like_secret("abc123"));
+        assert!(!looks_like_secret("a".repeat(31).as_str()));
+    }
 
-/// Versions of our declared dependencies that are actually importable.
-/// python: def _package_versions()
-pub fn r__package_versions() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_package_versions") }
+    #[test]
+    fn paths_and_urls_are_not_secrets() {
+        let long_path = "/home/user/".to_string() + &"x".repeat(40);
+        assert!(!looks_like_secret(&long_path));
+        let url = "https://example.com/".to_string() + &"A1".repeat(20);
+        assert!(!looks_like_secret(&url));
+    }
 
-/// Record what produced this run. Never raises.
-/// python: def capture(run_id, argv, extra, path)
-pub fn r_capture() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::capture") }
+    #[test]
+    fn a_mixed_case_or_digit_bearing_long_token_is_a_secret() {
+        assert!(looks_like_secret("AbCdEfGhIjKlMnOpQrStUvWxYz012345"));
+    }
 
-/// Append *record* as one JSON line. Returns the path written.
-/// python: def _write(record, path)
-pub fn r__write() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::_write") }
+    #[test]
+    fn inline_flag_value_is_redacted() {
+        let (out, red) = redact_argv(Some(vec!["--api-key=supersecret".to_string()]));
+        assert!(red);
+        assert_eq!(out, vec![format!("--api-key={REDACTED}")]);
+    }
 
-/// Read every record back. Skips unparseable lines rather than failing.
-/// python: def read_records(path)
-pub fn r_read_records() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::read_records") }
+    #[test]
+    fn separate_flag_value_redacts_the_next_token() {
+        let (out, red) = redact_argv(Some(vec!["--token".to_string(), "abc".to_string()]));
+        assert!(red);
+        assert_eq!(out, vec!["--token".to_string(), REDACTED.to_string()]);
+    }
 
-/// A compact human-readable table, newest last.
-/// python: def render(records)
-pub fn r_render() -> pyo3::PyResult<()> { todo!("port operator1/monitoring/provenance.py::render") }
-
+    #[test]
+    fn a_plain_arg_is_untouched() {
+        let (out, red) = redact_argv(Some(vec!["--market".to_string(), "AAPL".to_string()]));
+        assert!(!red);
+        assert_eq!(out, vec!["--market".to_string(), "AAPL".to_string()]);
+    }
+}

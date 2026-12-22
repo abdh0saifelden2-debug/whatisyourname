@@ -1014,6 +1014,75 @@ def test_all_rust_ports_are_wired():
             setattr(op1_core, name, real)
         assert calls["n"] == 1, f"{name} did not delegate to the Rust extension"
 
+    from operator1.monitoring import provenance as pv
+
     assert_delegates("safe_float", json_safe.safe_float, (1.5,))
     assert_delegates("normalize_sector", sector_mapper.normalize_sector, ("Tech",))
     assert_delegates("is_allowed", safe_pickle._is_allowed, ("builtins", "set"))
+    assert_delegates("looks_like_secret", pv._looks_like_secret, ("abc123",))
+    assert_delegates("redact_argv", pv._redact_argv, (["--market", "AAPL"],))
+
+
+# ---------------------------------------------------------------------------
+# R222 -- fifth conversion: provenance secret redaction
+
+
+def test_rust_provenance_redaction_matches_python():
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1.monitoring import provenance as pv
+
+    tokens = [
+        "abc123",
+        "a" * 31,
+        "a" * 32,
+        "A" * 32,
+        "AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+        "/home/user/" + "x" * 40,
+        "https://example.com/" + "A1" * 20,
+        "has space " * 5,
+        "",
+        "1234567890123456789012345678901234",
+    ]
+    argvs = [
+        [],
+        ["--api-key=abc"],
+        ["--token", "abc"],
+        ["--market", "AAPL"],
+        ["--secret", "x" * 40],
+        ["-p", "AbCd" * 10],
+    ]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py_t = [pv._looks_like_secret(t) for t in tokens]
+        py_a = [pv._redact_argv(a) for a in argvs]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rust_t = [op1_core.looks_like_secret(t) for t in tokens]
+    rust_a = [(list(o), r) for o, r in (op1_core.redact_argv(a) for a in argvs)]
+    assert py_t == rust_t
+    assert py_a == rust_a
+
+
+def test_rust_provenance_redacts_a_credential():
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+
+    secret = "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+    out, redacted = op1_core.redact_argv(["--key", secret])
+    assert redacted
+    assert secret not in " ".join(out)
+    assert "<redacted>" in out
+    # an inline form too
+    out2, red2 = op1_core.redact_argv([f"--api-token={secret}"])
+    assert red2
+    assert secret not in " ".join(out2)

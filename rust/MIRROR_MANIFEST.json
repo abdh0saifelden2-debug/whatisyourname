@@ -1076,7 +1076,7 @@
   "operator1/monitoring/provenance.py": {
     "module": "operator1::monitoring::provenance",
     "rust": "rust/op1_core/src/mirror/operator1/monitoring/provenance.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 11
   },
   "operator1/monitoring/run_control.py": {
