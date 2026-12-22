@@ -113,6 +113,39 @@ AVAILABLE_SECTION_FIELDS: dict[str, tuple[str, ...]] = {
     "multi_frequency": ("n_frequencies_used",),
 }
 
+# Sections that must carry an `available` flag when they are present as a dict.
+AVAILABLE_FLAG_SECTIONS: tuple[str, ...] = (
+    "graph_risk",
+    "game_theory",
+    "fuzzy_protection",
+    "pid_controller",
+    "conflict_risk",
+    "predicted_regime_shifts",
+    "model_diagnostics",
+    "supply_chain_stress",
+)
+
+
+def _validate_profile_rust(profile: dict[str, Any]) -> list[str] | None:
+    """Run the Rust-backed checker when the extension is installed.
+
+    Returns None when the extension is unavailable so the caller falls back to
+    the pure-Python implementation; the two are kept in step by the tests.
+    """
+    try:
+        import op1_core
+    except ImportError:
+        return None
+    try:
+        return op1_core.validate_profile(
+            profile,
+            REQUIRED_PROFILE_KEYS,
+            list(AVAILABLE_FLAG_SECTIONS),
+            {k: list(v) for k, v in AVAILABLE_SECTION_FIELDS.items()},
+        )
+    except Exception:  # a bad FFI edge must not break validation
+        return None
+
 
 def validate_profile(profile: dict[str, Any]) -> list[str]:
     """Validate that a profile dict contains all required keys.
@@ -126,6 +159,18 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
     -------
     List of issue strings. Empty list means the profile is valid.
     """
+    _rust_issues = _validate_profile_rust(profile)
+    if _rust_issues is not None:
+        if _rust_issues:
+            logger.warning(
+                "Profile validation found %d issues:\n  %s",
+                len(_rust_issues),
+                "\n  ".join(_rust_issues),
+            )
+        else:
+            logger.debug("Profile validation passed (%d keys present).", len(profile))
+        return _rust_issues
+
     issues: list[str] = []
 
     for key, producer in REQUIRED_PROFILE_KEYS.items():
@@ -135,16 +180,7 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
             issues.append(f"Key '{key}' is None (produced by: {producer})")
 
     # Check that available sections have the 'available' flag
-    for key in (
-        "graph_risk",
-        "game_theory",
-        "fuzzy_protection",
-        "pid_controller",
-        "conflict_risk",
-        "predicted_regime_shifts",
-        "model_diagnostics",
-        "supply_chain_stress",
-    ):
+    for key in AVAILABLE_FLAG_SECTIONS:
         section = profile.get(key, {})
         if isinstance(section, dict) and "available" not in section:
             issues.append(

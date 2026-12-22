@@ -1,0 +1,2822 @@
+{
+  "backtest_runner.py": {
+    "module": "backtest_runner",
+    "rust": "rust/op1_core/src/mirror/backtest_runner.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "consolidate_app.py": {
+    "module": "consolidate_app",
+    "rust": "rust/op1_core/src/mirror/consolidate_app.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "dashboard.py": {
+    "module": "dashboard",
+    "rust": "rust/op1_core/src/mirror/dashboard.rs",
+    "status": "stub",
+    "symbols": 56
+  },
+  "main.py": {
+    "module": "main",
+    "rust": "rust/op1_core/src/mirror/main.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/__init__.py": {
+    "module": "operator1::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/analysis/__init__.py": {
+    "module": "operator1::analysis::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/analysis/adaptive_model_params.py": {
+    "module": "operator1::analysis::adaptive_model_params",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/adaptive_model_params.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "operator1/analysis/adaptive_thresholds.py": {
+    "module": "operator1::analysis::adaptive_thresholds",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/adaptive_thresholds.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/analysis/adaptive_windows.py": {
+    "module": "operator1::analysis::adaptive_windows",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/adaptive_windows.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/analysis/economic_planes.py": {
+    "module": "operator1::analysis::economic_planes",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/economic_planes.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/analysis/ethical_filters.py": {
+    "module": "operator1::analysis::ethical_filters",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/ethical_filters.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/analysis/fuzzy_protection.py": {
+    "module": "operator1::analysis::fuzzy_protection",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/fuzzy_protection.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/analysis/hierarchy_weights.py": {
+    "module": "operator1::analysis::hierarchy_weights",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/hierarchy_weights.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/analysis/prediction_log.py": {
+    "module": "operator1::analysis::prediction_log",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/prediction_log.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/analysis/retroactive_calibration.py": {
+    "module": "operator1::analysis::retroactive_calibration",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/retroactive_calibration.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/analysis/scenario_engine.py": {
+    "module": "operator1::analysis::scenario_engine",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/scenario_engine.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/analysis/signal_ic.py": {
+    "module": "operator1::analysis::signal_ic",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/signal_ic.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/analysis/survival_mode.py": {
+    "module": "operator1::analysis::survival_mode",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/survival_mode.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/analysis/survival_regime_controller.py": {
+    "module": "operator1::analysis::survival_regime_controller",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/survival_regime_controller.rs",
+    "status": "stub",
+    "symbols": 29
+  },
+  "operator1/analysis/survival_timeline.py": {
+    "module": "operator1::analysis::survival_timeline",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/survival_timeline.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/analysis/threshold_registry.py": {
+    "module": "operator1::analysis::threshold_registry",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/threshold_registry.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "operator1/analysis/vanity.py": {
+    "module": "operator1::analysis::vanity",
+    "rust": "rust/op1_core/src/mirror/operator1/analysis/vanity.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/clients/__init__.py": {
+    "module": "operator1::clients::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/clients/ae_dfm.py": {
+    "module": "operator1::clients::ae_dfm",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ae_dfm.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/clients/au_asx.py": {
+    "module": "operator1::clients::au_asx",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/au_asx.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "operator1/clients/br_cvm_wrapper.py": {
+    "module": "operator1::clients::br_cvm_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/br_cvm_wrapper.rs",
+    "status": "stub",
+    "symbols": 35
+  },
+  "operator1/clients/bundesanzeiger_scraper.py": {
+    "module": "operator1::clients::bundesanzeiger_scraper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/bundesanzeiger_scraper.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/clients/ca_sedar.py": {
+    "module": "operator1::clients::ca_sedar",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ca_sedar.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "operator1/clients/canonical_translator.py": {
+    "module": "operator1::clients::canonical_translator",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/canonical_translator.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/clients/ch_six.py": {
+    "module": "operator1::clients::ch_six",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ch_six.rs",
+    "status": "stub",
+    "symbols": 33
+  },
+  "operator1/clients/cl_cmf_wrapper.py": {
+    "module": "operator1::clients::cl_cmf_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/cl_cmf_wrapper.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "operator1/clients/claude.py": {
+    "module": "operator1::clients::claude",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/claude.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/clients/cn_sse.py": {
+    "module": "operator1::clients::cn_sse",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/cn_sse.rs",
+    "status": "stub",
+    "symbols": 27
+  },
+  "operator1/clients/equity_provider.py": {
+    "module": "operator1::clients::equity_provider",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/equity_provider.rs",
+    "status": "stub",
+    "symbols": 27
+  },
+  "operator1/clients/eu_esef_wrapper.py": {
+    "module": "operator1::clients::eu_esef_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/eu_esef_wrapper.rs",
+    "status": "stub",
+    "symbols": 35
+  },
+  "operator1/clients/filing_discoverer.py": {
+    "module": "operator1::clients::filing_discoverer",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/filing_discoverer.rs",
+    "status": "stub",
+    "symbols": 62
+  },
+  "operator1/clients/fuzzy_pdf_parser.py": {
+    "module": "operator1::clients::fuzzy_pdf_parser",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/fuzzy_pdf_parser.rs",
+    "status": "stub",
+    "symbols": 32
+  },
+  "operator1/clients/gemini.py": {
+    "module": "operator1::clients::gemini",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/gemini.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/clients/gleif.py": {
+    "module": "operator1::clients::gleif",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/gleif.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/clients/hk_hkex.py": {
+    "module": "operator1::clients::hk_hkex",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/hk_hkex.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "operator1/clients/hkex_scraper.py": {
+    "module": "operator1::clients::hkex_scraper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/hkex_scraper.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/clients/holder_fallback.py": {
+    "module": "operator1::clients::holder_fallback",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/holder_fallback.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/in_bse.py": {
+    "module": "operator1::clients::in_bse",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/in_bse.rs",
+    "status": "stub",
+    "symbols": 32
+  },
+  "operator1/clients/jp_jquants_wrapper.py": {
+    "module": "operator1::clients::jp_jquants_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/jp_jquants_wrapper.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "operator1/clients/json_cache.py": {
+    "module": "operator1::clients::json_cache",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/json_cache.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/clients/kr_dart_wrapper.py": {
+    "module": "operator1::clients::kr_dart_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/kr_dart_wrapper.rs",
+    "status": "stub",
+    "symbols": 40
+  },
+  "operator1/clients/llm_base.py": {
+    "module": "operator1::clients::llm_base",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/llm_base.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/clients/llm_factory.py": {
+    "module": "operator1::clients::llm_factory",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/llm_factory.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "operator1/clients/llm_filing_extractor.py": {
+    "module": "operator1::clients::llm_filing_extractor",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/llm_filing_extractor.rs",
+    "status": "stub",
+    "symbols": 16
+  },
+  "operator1/clients/macro_banxico.py": {
+    "module": "operator1::clients::macro_banxico",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_banxico.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_bcb.py": {
+    "module": "operator1::clients::macro_bcb",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_bcb.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_bcch.py": {
+    "module": "operator1::clients::macro_bcch",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_bcch.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_dgbas.py": {
+    "module": "operator1::clients::macro_dgbas",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_dgbas.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/macro_estat.py": {
+    "module": "operator1::clients::macro_estat",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_estat.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/macro_fredapi.py": {
+    "module": "operator1::clients::macro_fredapi",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_fredapi.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/macro_kosis.py": {
+    "module": "operator1::clients::macro_kosis",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_kosis.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_ons.py": {
+    "module": "operator1::clients::macro_ons",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_ons.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_provider.py": {
+    "module": "operator1::clients::macro_provider",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_provider.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/macro_sdmx.py": {
+    "module": "operator1::clients::macro_sdmx",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_sdmx.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/macro_wbgapi.py": {
+    "module": "operator1::clients::macro_wbgapi",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/macro_wbgapi.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/marketscreener.py": {
+    "module": "operator1::clients::marketscreener",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/marketscreener.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/clients/mx_bmv.py": {
+    "module": "operator1::clients::mx_bmv",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/mx_bmv.rs",
+    "status": "stub",
+    "symbols": 31
+  },
+  "operator1/clients/ohlcv_baostock.py": {
+    "module": "operator1::clients::ohlcv_baostock",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_baostock.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/ohlcv_nselib.py": {
+    "module": "operator1::clients::ohlcv_nselib",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_nselib.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/ohlcv_provider.py": {
+    "module": "operator1::clients::ohlcv_provider",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_provider.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/clients/ohlcv_pykrx.py": {
+    "module": "operator1::clients::ohlcv_pykrx",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_pykrx.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/ohlcv_tmx.py": {
+    "module": "operator1::clients::ohlcv_tmx",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_tmx.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/clients/ohlcv_twstock.py": {
+    "module": "operator1::clients::ohlcv_twstock",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_twstock.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/clients/ohlcv_yfinance.py": {
+    "module": "operator1::clients::ohlcv_yfinance",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ohlcv_yfinance.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/clients/openrouter.py": {
+    "module": "operator1::clients::openrouter",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/openrouter.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/clients/pit_base.py": {
+    "module": "operator1::clients::pit_base",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/pit_base.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "operator1/clients/pit_registry.py": {
+    "module": "operator1::clients::pit_registry",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/pit_registry.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/clients/sa_tadawul.py": {
+    "module": "operator1::clients::sa_tadawul",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/sa_tadawul.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "operator1/clients/sg_sgx.py": {
+    "module": "operator1::clients::sg_sgx",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/sg_sgx.rs",
+    "status": "stub",
+    "symbols": 26
+  },
+  "operator1/clients/supplement.py": {
+    "module": "operator1::clients::supplement",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/supplement.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/clients/ticker_resolver.py": {
+    "module": "operator1::clients::ticker_resolver",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/ticker_resolver.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/clients/tw_mops_wrapper.py": {
+    "module": "operator1::clients::tw_mops_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/tw_mops_wrapper.rs",
+    "status": "stub",
+    "symbols": 33
+  },
+  "operator1/clients/uk_ch_wrapper.py": {
+    "module": "operator1::clients::uk_ch_wrapper",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/uk_ch_wrapper.rs",
+    "status": "stub",
+    "symbols": 37
+  },
+  "operator1/clients/us_edgar.py": {
+    "module": "operator1::clients::us_edgar",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/us_edgar.rs",
+    "status": "stub",
+    "symbols": 40
+  },
+  "operator1/clients/yfinance_backed.py": {
+    "module": "operator1::clients::yfinance_backed",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/yfinance_backed.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/clients/za_jse.py": {
+    "module": "operator1::clients::za_jse",
+    "rust": "rust/op1_core/src/mirror/operator1/clients/za_jse.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "operator1/company_class.py": {
+    "module": "operator1::company_class",
+    "rust": "rust/op1_core/src/mirror/operator1/company_class.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/config_loader.py": {
+    "module": "operator1::config_loader",
+    "rust": "rust/op1_core/src/mirror/operator1/config_loader.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/constants.py": {
+    "module": "operator1::constants",
+    "rust": "rust/op1_core/src/mirror/operator1/constants.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/errors.py": {
+    "module": "operator1::errors",
+    "rust": "rust/op1_core/src/mirror/operator1/errors.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/estimation/__init__.py": {
+    "module": "operator1::estimation::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/__init__.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/estimation/estimator.py": {
+    "module": "operator1::estimation::estimator",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/estimator.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/estimation/fill_safe.py": {
+    "module": "operator1::estimation::fill_safe",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/fill_safe.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/estimation/gain_imputer.py": {
+    "module": "operator1::estimation::gain_imputer",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/gain_imputer.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/estimation/hidden_data_estimator.py": {
+    "module": "operator1::estimation::hidden_data_estimator",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/hidden_data_estimator.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/estimation/missing_data_estimator.py": {
+    "module": "operator1::estimation::missing_data_estimator",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/missing_data_estimator.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/estimation/missingness_classifier.py": {
+    "module": "operator1::estimation::missingness_classifier",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/missingness_classifier.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/estimation/vae_imputer.py": {
+    "module": "operator1::estimation::vae_imputer",
+    "rust": "rust/op1_core/src/mirror/operator1/estimation/vae_imputer.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/features/__init__.py": {
+    "module": "operator1::features::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/features/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/features/behavioral_signals.py": {
+    "module": "operator1::features::behavioral_signals",
+    "rust": "rust/op1_core/src/mirror/operator1/features/behavioral_signals.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/features/complexity_signals.py": {
+    "module": "operator1::features::complexity_signals",
+    "rust": "rust/op1_core/src/mirror/operator1/features/complexity_signals.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/features/conflict_risk.py": {
+    "module": "operator1::features::conflict_risk",
+    "rust": "rust/op1_core/src/mirror/operator1/features/conflict_risk.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/features/cross_asset_signals.py": {
+    "module": "operator1::features::cross_asset_signals",
+    "rust": "rust/op1_core/src/mirror/operator1/features/cross_asset_signals.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "operator1/features/derived_variables.py": {
+    "module": "operator1::features::derived_variables",
+    "rust": "rust/op1_core/src/mirror/operator1/features/derived_variables.rs",
+    "status": "stub",
+    "symbols": 30
+  },
+  "operator1/features/event_calendar.py": {
+    "module": "operator1::features::event_calendar",
+    "rust": "rust/op1_core/src/mirror/operator1/features/event_calendar.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "operator1/features/feature_classifier.py": {
+    "module": "operator1::features::feature_classifier",
+    "rust": "rust/op1_core/src/mirror/operator1/features/feature_classifier.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/features/feature_normalization.py": {
+    "module": "operator1::features::feature_normalization",
+    "rust": "rust/op1_core/src/mirror/operator1/features/feature_normalization.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/features/filing_calendar.py": {
+    "module": "operator1::features::filing_calendar",
+    "rust": "rust/op1_core/src/mirror/operator1/features/filing_calendar.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/features/institutional_flow.py": {
+    "module": "operator1::features::institutional_flow",
+    "rust": "rust/op1_core/src/mirror/operator1/features/institutional_flow.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/features/linked_aggregates.py": {
+    "module": "operator1::features::linked_aggregates",
+    "rust": "rust/op1_core/src/mirror/operator1/features/linked_aggregates.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/features/macro_alignment.py": {
+    "module": "operator1::features::macro_alignment",
+    "rust": "rust/op1_core/src/mirror/operator1/features/macro_alignment.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/features/macro_quadrant.py": {
+    "module": "operator1::features::macro_quadrant",
+    "rust": "rust/op1_core/src/mirror/operator1/features/macro_quadrant.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/features/market_buying_power.py": {
+    "module": "operator1::features::market_buying_power",
+    "rust": "rust/op1_core/src/mirror/operator1/features/market_buying_power.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/features/news_sentiment.py": {
+    "module": "operator1::features::news_sentiment",
+    "rust": "rust/op1_core/src/mirror/operator1/features/news_sentiment.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/features/options_signals.py": {
+    "module": "operator1::features::options_signals",
+    "rust": "rust/op1_core/src/mirror/operator1/features/options_signals.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/features/peer_ranking.py": {
+    "module": "operator1::features::peer_ranking",
+    "rust": "rust/op1_core/src/mirror/operator1/features/peer_ranking.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/features/private_company_proxies.py": {
+    "module": "operator1::features::private_company_proxies",
+    "rust": "rust/op1_core/src/mirror/operator1/features/private_company_proxies.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/features/processor.py": {
+    "module": "operator1::features::processor",
+    "rust": "rust/op1_core/src/mirror/operator1/features/processor.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "operator1/features/product_catalysts.py": {
+    "module": "operator1::features::product_catalysts",
+    "rust": "rust/op1_core/src/mirror/operator1/features/product_catalysts.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/features/product_metrics.py": {
+    "module": "operator1::features::product_metrics",
+    "rust": "rust/op1_core/src/mirror/operator1/features/product_metrics.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/features/six_derived_proxies.py": {
+    "module": "operator1::features::six_derived_proxies",
+    "rust": "rust/op1_core/src/mirror/operator1/features/six_derived_proxies.rs",
+    "status": "stub",
+    "symbols": 41
+  },
+  "operator1/features/steps.py": {
+    "module": "operator1::features::steps",
+    "rust": "rust/op1_core/src/mirror/operator1/features/steps.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/freq_constants.py": {
+    "module": "operator1::freq_constants",
+    "rust": "rust/op1_core/src/mirror/operator1/freq_constants.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/hedge_fund/__init__.py": {
+    "module": "operator1::hedge_fund::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/hedge_fund/accruals_forensics.py": {
+    "module": "operator1::hedge_fund::accruals_forensics",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/accruals_forensics.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/hedge_fund/advanced_methods.py": {
+    "module": "operator1::hedge_fund::advanced_methods",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/advanced_methods.rs",
+    "status": "stub",
+    "symbols": 22
+  },
+  "operator1/hedge_fund/earnings_smoothing.py": {
+    "module": "operator1::hedge_fund::earnings_smoothing",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/earnings_smoothing.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/hedge_fund/engine.py": {
+    "module": "operator1::hedge_fund::engine",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/engine.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "operator1/hedge_fund/fcf_quality.py": {
+    "module": "operator1::hedge_fund::fcf_quality",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/fcf_quality.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/hedge_fund/fusion.py": {
+    "module": "operator1::hedge_fund::fusion",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/fusion.rs",
+    "status": "stub",
+    "symbols": 16
+  },
+  "operator1/hedge_fund/helpers.py": {
+    "module": "operator1::hedge_fund::helpers",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/helpers.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/hedge_fund/multi_freq_metrics.py": {
+    "module": "operator1::hedge_fund::multi_freq_metrics",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/multi_freq_metrics.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/hedge_fund/types.py": {
+    "module": "operator1::hedge_fund::types",
+    "rust": "rust/op1_core/src/mirror/operator1/hedge_fund/types.rs",
+    "status": "stub",
+    "symbols": 24
+  },
+  "operator1/http_utils.py": {
+    "module": "operator1::http_utils",
+    "rust": "rust/op1_core/src/mirror/operator1/http_utils.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/json_safe.py": {
+    "module": "operator1::json_safe",
+    "rust": "rust/op1_core/src/mirror/operator1/json_safe.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/jsonl_log.py": {
+    "module": "operator1::jsonl_log",
+    "rust": "rust/op1_core/src/mirror/operator1/jsonl_log.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/logging_setup.py": {
+    "module": "operator1::logging_setup",
+    "rust": "rust/op1_core/src/mirror/operator1/logging_setup.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/model_probe.py": {
+    "module": "operator1::model_probe",
+    "rust": "rust/op1_core/src/mirror/operator1/model_probe.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/model_run_log.py": {
+    "module": "operator1::model_run_log",
+    "rust": "rust/op1_core/src/mirror/operator1/model_run_log.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/models/__init__.py": {
+    "module": "operator1::models::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/models/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/models/_frequency_classifier.py": {
+    "module": "operator1::models::_frequency_classifier",
+    "rust": "rust/op1_core/src/mirror/operator1/models/_frequency_classifier.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/models/causality.py": {
+    "module": "operator1::models::causality",
+    "rust": "rust/op1_core/src/mirror/operator1/models/causality.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/models/conformal.py": {
+    "module": "operator1::models::conformal",
+    "rust": "rust/op1_core/src/mirror/operator1/models/conformal.rs",
+    "status": "stub",
+    "symbols": 36
+  },
+  "operator1/models/copula.py": {
+    "module": "operator1::models::copula",
+    "rust": "rust/op1_core/src/mirror/operator1/models/copula.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/models/cycle_decomposition.py": {
+    "module": "operator1::models::cycle_decomposition",
+    "rust": "rust/op1_core/src/mirror/operator1/models/cycle_decomposition.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/models/dtw_analogs.py": {
+    "module": "operator1::models::dtw_analogs",
+    "rust": "rust/op1_core/src/mirror/operator1/models/dtw_analogs.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/models/explainability.py": {
+    "module": "operator1::models::explainability",
+    "rust": "rust/op1_core/src/mirror/operator1/models/explainability.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/models/feature_selector.py": {
+    "module": "operator1::models::feature_selector",
+    "rust": "rust/op1_core/src/mirror/operator1/models/feature_selector.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/models/financial_health.py": {
+    "module": "operator1::models::financial_health",
+    "rust": "rust/op1_core/src/mirror/operator1/models/financial_health.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/models/forecasting.py": {
+    "module": "operator1::models::forecasting",
+    "rust": "rust/op1_core/src/mirror/operator1/models/forecasting.rs",
+    "status": "stub",
+    "symbols": 99
+  },
+  "operator1/models/frequency_fusion.py": {
+    "module": "operator1::models::frequency_fusion",
+    "rust": "rust/op1_core/src/mirror/operator1/models/frequency_fusion.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/models/game_theory.py": {
+    "module": "operator1::models::game_theory",
+    "rust": "rust/op1_core/src/mirror/operator1/models/game_theory.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/models/genetic_optimizer.py": {
+    "module": "operator1::models::genetic_optimizer",
+    "rust": "rust/op1_core/src/mirror/operator1/models/genetic_optimizer.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "operator1/models/granger_causality.py": {
+    "module": "operator1::models::granger_causality",
+    "rust": "rust/op1_core/src/mirror/operator1/models/granger_causality.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/models/graph_risk.py": {
+    "module": "operator1::models::graph_risk",
+    "rust": "rust/op1_core/src/mirror/operator1/models/graph_risk.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/models/hierarchical_reconciliation.py": {
+    "module": "operator1::models::hierarchical_reconciliation",
+    "rust": "rust/op1_core/src/mirror/operator1/models/hierarchical_reconciliation.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/models/model_synergies.py": {
+    "module": "operator1::models::model_synergies",
+    "rust": "rust/op1_core/src/mirror/operator1/models/model_synergies.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/models/monte_carlo.py": {
+    "module": "operator1::models::monte_carlo",
+    "rust": "rust/op1_core/src/mirror/operator1/models/monte_carlo.rs",
+    "status": "stub",
+    "symbols": 36
+  },
+  "operator1/models/ohlc_predictor.py": {
+    "module": "operator1::models::ohlc_predictor",
+    "rust": "rust/op1_core/src/mirror/operator1/models/ohlc_predictor.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/models/ownership_contagion.py": {
+    "module": "operator1::models::ownership_contagion",
+    "rust": "rust/op1_core/src/mirror/operator1/models/ownership_contagion.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/models/particle_filter.py": {
+    "module": "operator1::models::particle_filter",
+    "rust": "rust/op1_core/src/mirror/operator1/models/particle_filter.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/models/pattern_detector.py": {
+    "module": "operator1::models::pattern_detector",
+    "rust": "rust/op1_core/src/mirror/operator1/models/pattern_detector.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "operator1/models/pid_controller.py": {
+    "module": "operator1::models::pid_controller",
+    "rust": "rust/op1_core/src/mirror/operator1/models/pid_controller.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/models/prediction_aggregator.py": {
+    "module": "operator1::models::prediction_aggregator",
+    "rust": "rust/op1_core/src/mirror/operator1/models/prediction_aggregator.rs",
+    "status": "stub",
+    "symbols": 41
+  },
+  "operator1/models/recursive_aggregator.py": {
+    "module": "operator1::models::recursive_aggregator",
+    "rust": "rust/op1_core/src/mirror/operator1/models/recursive_aggregator.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/models/regime_detector.py": {
+    "module": "operator1::models::regime_detector",
+    "rust": "rust/op1_core/src/mirror/operator1/models/regime_detector.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "operator1/models/regime_mixer.py": {
+    "module": "operator1::models::regime_mixer",
+    "rust": "rust/op1_core/src/mirror/operator1/models/regime_mixer.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "operator1/models/regime_shift_predictor.py": {
+    "module": "operator1::models::regime_shift_predictor",
+    "rust": "rust/op1_core/src/mirror/operator1/models/regime_shift_predictor.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/models/segment_plan.py": {
+    "module": "operator1::models::segment_plan",
+    "rust": "rust/op1_core/src/mirror/operator1/models/segment_plan.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "operator1/models/sensitivity.py": {
+    "module": "operator1::models::sensitivity",
+    "rust": "rust/op1_core/src/mirror/operator1/models/sensitivity.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/models/transformer_forecaster.py": {
+    "module": "operator1::models::transformer_forecaster",
+    "rust": "rust/op1_core/src/mirror/operator1/models/transformer_forecaster.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/models/walk_forward.py": {
+    "module": "operator1::models::walk_forward",
+    "rust": "rust/op1_core/src/mirror/operator1/models/walk_forward.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "operator1/monitoring/__init__.py": {
+    "module": "operator1::monitoring::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/monitoring/analysis_record.py": {
+    "module": "operator1::monitoring::analysis_record",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/analysis_record.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/monitoring/evaluation_charts.py": {
+    "module": "operator1::monitoring::evaluation_charts",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/evaluation_charts.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "operator1/monitoring/health_check.py": {
+    "module": "operator1::monitoring::health_check",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/health_check.rs",
+    "status": "stub",
+    "symbols": 33
+  },
+  "operator1/monitoring/kaggle_push_guard.py": {
+    "module": "operator1::monitoring::kaggle_push_guard",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/kaggle_push_guard.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/monitoring/kaggle_registry.py": {
+    "module": "operator1::monitoring::kaggle_registry",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/kaggle_registry.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/monitoring/kaggle_runner.py": {
+    "module": "operator1::monitoring::kaggle_runner",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/kaggle_runner.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/monitoring/kaggle_tests.py": {
+    "module": "operator1::monitoring::kaggle_tests",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/kaggle_tests.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/monitoring/metrics_registry.py": {
+    "module": "operator1::monitoring::metrics_registry",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/metrics_registry.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/monitoring/model_diagnostics.py": {
+    "module": "operator1::monitoring::model_diagnostics",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/model_diagnostics.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "operator1/monitoring/model_tests.py": {
+    "module": "operator1::monitoring::model_tests",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/model_tests.rs",
+    "status": "stub",
+    "symbols": 36
+  },
+  "operator1/monitoring/prediction_ledger.py": {
+    "module": "operator1::monitoring::prediction_ledger",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/prediction_ledger.rs",
+    "status": "stub",
+    "symbols": 27
+  },
+  "operator1/monitoring/provenance.py": {
+    "module": "operator1::monitoring::provenance",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/provenance.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/monitoring/run_control.py": {
+    "module": "operator1::monitoring::run_control",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/run_control.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/monitoring/score_runs.py": {
+    "module": "operator1::monitoring::score_runs",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/score_runs.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/monitoring/stage_events.py": {
+    "module": "operator1::monitoring::stage_events",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/stage_events.rs",
+    "status": "stub",
+    "symbols": 26
+  },
+  "operator1/monitoring/step_monitor.py": {
+    "module": "operator1::monitoring::step_monitor",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/step_monitor.rs",
+    "status": "stub",
+    "symbols": 23
+  },
+  "operator1/monitoring/wrapper_probes.py": {
+    "module": "operator1::monitoring::wrapper_probes",
+    "rust": "rust/op1_core/src/mirror/operator1/monitoring/wrapper_probes.rs",
+    "status": "stub",
+    "symbols": 24
+  },
+  "operator1/pipeline_state.py": {
+    "module": "operator1::pipeline_state",
+    "rust": "rust/op1_core/src/mirror/operator1/pipeline_state.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "operator1/quality/__init__.py": {
+    "module": "operator1::quality::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/quality/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/quality/data_quality.py": {
+    "module": "operator1::quality::data_quality",
+    "rust": "rust/op1_core/src/mirror/operator1/quality/data_quality.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/quality/data_reconciliation.py": {
+    "module": "operator1::quality::data_reconciliation",
+    "rust": "rust/op1_core/src/mirror/operator1/quality/data_reconciliation.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/registry.py": {
+    "module": "operator1::registry",
+    "rust": "rust/op1_core/src/mirror/operator1/registry.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/report/__init__.py": {
+    "module": "operator1::report::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/report/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/report/enhanced_outputs.py": {
+    "module": "operator1::report::enhanced_outputs",
+    "rust": "rust/op1_core/src/mirror/operator1/report/enhanced_outputs.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/report/profile_builder.py": {
+    "module": "operator1::report::profile_builder",
+    "rust": "rust/op1_core/src/mirror/operator1/report/profile_builder.rs",
+    "status": "stub",
+    "symbols": 26
+  },
+  "operator1/report/profile_schema.py": {
+    "module": "operator1::report::profile_schema",
+    "rust": "rust/op1_core/src/mirror/operator1/report/profile_schema.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/report/report_generator.py": {
+    "module": "operator1::report::report_generator",
+    "rust": "rust/op1_core/src/mirror/operator1/report/report_generator.rs",
+    "status": "stub",
+    "symbols": 79
+  },
+  "operator1/report/run_manifest.py": {
+    "module": "operator1::report::run_manifest",
+    "rust": "rust/op1_core/src/mirror/operator1/report/run_manifest.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "operator1/report/triage_card.py": {
+    "module": "operator1::report::triage_card",
+    "rust": "rust/op1_core/src/mirror/operator1/report/triage_card.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/safe_pickle.py": {
+    "module": "operator1::safe_pickle",
+    "rust": "rust/op1_core/src/mirror/operator1/safe_pickle.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/scoring_weights.py": {
+    "module": "operator1::scoring_weights",
+    "rust": "rust/op1_core/src/mirror/operator1/scoring_weights.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "operator1/secrets_loader.py": {
+    "module": "operator1::secrets_loader",
+    "rust": "rust/op1_core/src/mirror/operator1/secrets_loader.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "operator1/sector_mapper.py": {
+    "module": "operator1::sector_mapper",
+    "rust": "rust/op1_core/src/mirror/operator1/sector_mapper.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/stages/__init__.py": {
+    "module": "operator1::stages::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/stages/runner.py": {
+    "module": "operator1::stages::runner",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/runner.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/stages/stage2_freq_pipeline.py": {
+    "module": "operator1::stages::stage2_freq_pipeline",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage2_freq_pipeline.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "operator1/stages/stage2_preprocessing.py": {
+    "module": "operator1::stages::stage2_preprocessing",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage2_preprocessing.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "operator1/stages/stage3_temporal.py": {
+    "module": "operator1::stages::stage3_temporal",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage3_temporal.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "operator1/stages/stage4_forecasting.py": {
+    "module": "operator1::stages::stage4_forecasting",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage4_forecasting.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "operator1/stages/stage5_forward.py": {
+    "module": "operator1::stages::stage5_forward",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage5_forward.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "operator1/stages/stage6_ensemble.py": {
+    "module": "operator1::stages::stage6_ensemble",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage6_ensemble.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "operator1/stages/stage7_integration.py": {
+    "module": "operator1::stages::stage7_integration",
+    "rust": "rust/op1_core/src/mirror/operator1/stages/stage7_integration.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "operator1/steps/__init__.py": {
+    "module": "operator1::steps::__init__",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "operator1/steps/cache_handler.py": {
+    "module": "operator1::steps::cache_handler",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/cache_handler.rs",
+    "status": "stub",
+    "symbols": 84
+  },
+  "operator1/steps/data_extraction.py": {
+    "module": "operator1::steps::data_extraction",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/data_extraction.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "operator1/steps/entity_discovery.py": {
+    "module": "operator1::steps::entity_discovery",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/entity_discovery.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "operator1/steps/macro_mapping.py": {
+    "module": "operator1::steps::macro_mapping",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/macro_mapping.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "operator1/steps/multi_frequency_runner.py": {
+    "module": "operator1::steps::multi_frequency_runner",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/multi_frequency_runner.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "operator1/steps/verify_identifiers.py": {
+    "module": "operator1::steps::verify_identifiers",
+    "rust": "rust/op1_core/src/mirror/operator1/steps/verify_identifiers.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "operator1/types.py": {
+    "module": "operator1::types",
+    "rust": "rust/op1_core/src/mirror/operator1/types.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "run.py": {
+    "module": "run",
+    "rust": "rust/op1_core/src/mirror/run.rs",
+    "status": "stub",
+    "symbols": 32
+  },
+  "run_backtest_staged.py": {
+    "module": "run_backtest_staged",
+    "rust": "rust/op1_core/src/mirror/run_backtest_staged.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "scripts/check_ocr_cache.py": {
+    "module": "scripts::check_ocr_cache",
+    "rust": "rust/op1_core/src/mirror/scripts/check_ocr_cache.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "scripts/fn_inventory.py": {
+    "module": "scripts::fn_inventory",
+    "rust": "rust/op1_core/src/mirror/scripts/fn_inventory.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "scripts/handler_triage.py": {
+    "module": "scripts::handler_triage",
+    "rust": "rust/op1_core/src/mirror/scripts/handler_triage.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "scripts/handler_triage_apply.py": {
+    "module": "scripts::handler_triage_apply",
+    "rust": "rust/op1_core/src/mirror/scripts/handler_triage_apply.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "scripts/logic_audit.py": {
+    "module": "scripts::logic_audit",
+    "rust": "rust/op1_core/src/mirror/scripts/logic_audit.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "scripts/run_ocr_batch.py": {
+    "module": "scripts::run_ocr_batch",
+    "rust": "rust/op1_core/src/mirror/scripts/run_ocr_batch.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "scripts/rust_mirror.py": {
+    "module": "scripts::rust_mirror",
+    "rust": "rust/op1_core/src/mirror/scripts/rust_mirror.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "scripts/sec_audit.py": {
+    "module": "scripts::sec_audit",
+    "rust": "rust/op1_core/src/mirror/scripts/sec_audit.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "scripts/skill_review.py": {
+    "module": "scripts::skill_review",
+    "rust": "rust/op1_core/src/mirror/scripts/skill_review.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "scripts/test_ocr_batch.py": {
+    "module": "scripts::test_ocr_batch",
+    "rust": "rust/op1_core/src/mirror/scripts/test_ocr_batch.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "scripts/uncalled.py": {
+    "module": "scripts::uncalled",
+    "rust": "rust/op1_core/src/mirror/scripts/uncalled.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "scripts/verify_setup.py": {
+    "module": "scripts::verify_setup",
+    "rust": "rust/op1_core/src/mirror/scripts/verify_setup.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "scripts/vulture_whitelist.py": {
+    "module": "scripts::vulture_whitelist",
+    "rust": "rust/op1_core/src/mirror/scripts/vulture_whitelist.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "tests/__init__.py": {
+    "module": "tests::__init__",
+    "rust": "rust/op1_core/src/mirror/tests/__init__.rs",
+    "status": "stub",
+    "symbols": 0
+  },
+  "tests/_diagnostics.py": {
+    "module": "tests::_diagnostics",
+    "rust": "rust/op1_core/src/mirror/tests/_diagnostics.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/conftest.py": {
+    "module": "tests::conftest",
+    "rust": "rust/op1_core/src/mirror/tests/conftest.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/generate_golden_data.py": {
+    "module": "tests::generate_golden_data",
+    "rust": "rust/op1_core/src/mirror/tests/generate_golden_data.rs",
+    "status": "stub",
+    "symbols": 1
+  },
+  "tests/live_helpers.py": {
+    "module": "tests::live_helpers",
+    "rust": "rust/op1_core/src/mirror/tests/live_helpers.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_adaptive_model_params_kish.py": {
+    "module": "tests::test_adaptive_model_params_kish",
+    "rust": "rust/op1_core/src/mirror/tests/test_adaptive_model_params_kish.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "tests/test_advanced_method_readers.py": {
+    "module": "tests::test_advanced_method_readers",
+    "rust": "rust/op1_core/src/mirror/tests/test_advanced_method_readers.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_advanced_modules.py": {
+    "module": "tests::test_advanced_modules",
+    "rust": "rust/op1_core/src/mirror/tests/test_advanced_modules.rs",
+    "status": "stub",
+    "symbols": 41
+  },
+  "tests/test_altman_zone_config.py": {
+    "module": "tests::test_altman_zone_config",
+    "rust": "rust/op1_core/src/mirror/tests/test_altman_zone_config.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_analysis_record.py": {
+    "module": "tests::test_analysis_record",
+    "rust": "rust/op1_core/src/mirror/tests/test_analysis_record.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "tests/test_approx_entropy.py": {
+    "module": "tests::test_approx_entropy",
+    "rust": "rust/op1_core/src/mirror/tests/test_approx_entropy.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_asset_quality_capitalization.py": {
+    "module": "tests::test_asset_quality_capitalization",
+    "rust": "rust/op1_core/src/mirror/tests/test_asset_quality_capitalization.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_async_notify_guard.py": {
+    "module": "tests::test_async_notify_guard",
+    "rust": "rust/op1_core/src/mirror/tests/test_async_notify_guard.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_audit_fixes.py": {
+    "module": "tests::test_audit_fixes",
+    "rust": "rust/op1_core/src/mirror/tests/test_audit_fixes.rs",
+    "status": "stub",
+    "symbols": 2
+  },
+  "tests/test_beneish_m5.py": {
+    "module": "tests::test_beneish_m5",
+    "rust": "rust/op1_core/src/mirror/tests/test_beneish_m5.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_bug_regression.py": {
+    "module": "tests::test_bug_regression",
+    "rust": "rust/op1_core/src/mirror/tests/test_bug_regression.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_cache_handler_contract.py": {
+    "module": "tests::test_cache_handler_contract",
+    "rust": "rust/op1_core/src/mirror/tests/test_cache_handler_contract.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_cache_handler_layer.py": {
+    "module": "tests::test_cache_handler_layer",
+    "rust": "rust/op1_core/src/mirror/tests/test_cache_handler_layer.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "tests/test_canonical_translator_new.py": {
+    "module": "tests::test_canonical_translator_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_canonical_translator_new.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_catalyst_report_visibility.py": {
+    "module": "tests::test_catalyst_report_visibility",
+    "rust": "rust/op1_core/src/mirror/tests/test_catalyst_report_visibility.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_catalyst_tier_weighting.py": {
+    "module": "tests::test_catalyst_tier_weighting",
+    "rust": "rust/op1_core/src/mirror/tests/test_catalyst_tier_weighting.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "tests/test_ci_monitor.py": {
+    "module": "tests::test_ci_monitor",
+    "rust": "rust/op1_core/src/mirror/tests/test_ci_monitor.rs",
+    "status": "stub",
+    "symbols": 16
+  },
+  "tests/test_company_class.py": {
+    "module": "tests::test_company_class",
+    "rust": "rust/op1_core/src/mirror/tests/test_company_class.rs",
+    "status": "stub",
+    "symbols": 20
+  },
+  "tests/test_config_leaves_read.py": {
+    "module": "tests::test_config_leaves_read",
+    "rust": "rust/op1_core/src/mirror/tests/test_config_leaves_read.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_config_reachability.py": {
+    "module": "tests::test_config_reachability",
+    "rust": "rust/op1_core/src/mirror/tests/test_config_reachability.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_config_strictness.py": {
+    "module": "tests::test_config_strictness",
+    "rust": "rust/op1_core/src/mirror/tests/test_config_strictness.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_conflict_aggregation.py": {
+    "module": "tests::test_conflict_aggregation",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_aggregation.rs",
+    "status": "stub",
+    "symbols": 26
+  },
+  "tests/test_conflict_availability.py": {
+    "module": "tests::test_conflict_availability",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_availability.rs",
+    "status": "stub",
+    "symbols": 22
+  },
+  "tests/test_conflict_event_curve.py": {
+    "module": "tests::test_conflict_event_curve",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_event_curve.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_conflict_fatality_curve.py": {
+    "module": "tests::test_conflict_fatality_curve",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_fatality_curve.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "tests/test_conflict_risk.py": {
+    "module": "tests::test_conflict_risk",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_risk.rs",
+    "status": "stub",
+    "symbols": 39
+  },
+  "tests/test_conflict_tone.py": {
+    "module": "tests::test_conflict_tone",
+    "rust": "rust/op1_core/src/mirror/tests/test_conflict_tone.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_conformal_qrc.py": {
+    "module": "tests::test_conformal_qrc",
+    "rust": "rust/op1_core/src/mirror/tests/test_conformal_qrc.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_correlation_guard.py": {
+    "module": "tests::test_correlation_guard",
+    "rust": "rust/op1_core/src/mirror/tests/test_correlation_guard.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_crash_traceback_in_run_log.py": {
+    "module": "tests::test_crash_traceback_in_run_log",
+    "rust": "rust/op1_core/src/mirror/tests/test_crash_traceback_in_run_log.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_dashboard_buttons_wired.py": {
+    "module": "tests::test_dashboard_buttons_wired",
+    "rust": "rust/op1_core/src/mirror/tests/test_dashboard_buttons_wired.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "tests/test_dashboard_decoupling.py": {
+    "module": "tests::test_dashboard_decoupling",
+    "rust": "rust/op1_core/src/mirror/tests/test_dashboard_decoupling.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_dashboard_entry.py": {
+    "module": "tests::test_dashboard_entry",
+    "rust": "rust/op1_core/src/mirror/tests/test_dashboard_entry.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "tests/test_data_loss_visibility.py": {
+    "module": "tests::test_data_loss_visibility",
+    "rust": "rust/op1_core/src/mirror/tests/test_data_loss_visibility.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_dead_dataclass_fields.py": {
+    "module": "tests::test_dead_dataclass_fields",
+    "rust": "rust/op1_core/src/mirror/tests/test_dead_dataclass_fields.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_dechow_ppe.py": {
+    "module": "tests::test_dechow_ppe",
+    "rust": "rust/op1_core/src/mirror/tests/test_dechow_ppe.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "tests/test_dfm_wrapper.py": {
+    "module": "tests::test_dfm_wrapper",
+    "rust": "rust/op1_core/src/mirror/tests/test_dfm_wrapper.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_diagnostics.py": {
+    "module": "tests::test_diagnostics",
+    "rust": "rust/op1_core/src/mirror/tests/test_diagnostics.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_distributional_contract.py": {
+    "module": "tests::test_distributional_contract",
+    "rust": "rust/op1_core/src/mirror/tests/test_distributional_contract.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_dividend_burn_earnings_vol.py": {
+    "module": "tests::test_dividend_burn_earnings_vol",
+    "rust": "rust/op1_core/src/mirror/tests/test_dividend_burn_earnings_vol.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_early_stopping_uses_holdout.py": {
+    "module": "tests::test_early_stopping_uses_holdout",
+    "rust": "rust/op1_core/src/mirror/tests/test_early_stopping_uses_holdout.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_edge_policy.py": {
+    "module": "tests::test_edge_policy",
+    "rust": "rust/op1_core/src/mirror/tests/test_edge_policy.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_enriched_survival_timeline.py": {
+    "module": "tests::test_enriched_survival_timeline",
+    "rust": "rust/op1_core/src/mirror/tests/test_enriched_survival_timeline.rs",
+    "status": "stub",
+    "symbols": 32
+  },
+  "tests/test_ensemble_real.py": {
+    "module": "tests::test_ensemble_real",
+    "rust": "rust/op1_core/src/mirror/tests/test_ensemble_real.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_entry_point_parity.py": {
+    "module": "tests::test_entry_point_parity",
+    "rust": "rust/op1_core/src/mirror/tests/test_entry_point_parity.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_equity_provider_new.py": {
+    "module": "tests::test_equity_provider_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_equity_provider_new.rs",
+    "status": "stub",
+    "symbols": 16
+  },
+  "tests/test_errors_root.py": {
+    "module": "tests::test_errors_root",
+    "rust": "rust/op1_core/src/mirror/tests/test_errors_root.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_estimation_coverage_persist.py": {
+    "module": "tests::test_estimation_coverage_persist",
+    "rust": "rust/op1_core/src/mirror/tests/test_estimation_coverage_persist.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_ets_fast_ensemble.py": {
+    "module": "tests::test_ets_fast_ensemble",
+    "rust": "rust/op1_core/src/mirror/tests/test_ets_fast_ensemble.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_evaluation_charts.py": {
+    "module": "tests::test_evaluation_charts",
+    "rust": "rust/op1_core/src/mirror/tests/test_evaluation_charts.rs",
+    "status": "stub",
+    "symbols": 40
+  },
+  "tests/test_evt_tail_probability.py": {
+    "module": "tests::test_evt_tail_probability",
+    "rust": "rust/op1_core/src/mirror/tests/test_evt_tail_probability.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_feature_processor.py": {
+    "module": "tests::test_feature_processor",
+    "rust": "rust/op1_core/src/mirror/tests/test_feature_processor.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "tests/test_feature_steps.py": {
+    "module": "tests::test_feature_steps",
+    "rust": "rust/op1_core/src/mirror/tests/test_feature_steps.rs",
+    "status": "stub",
+    "symbols": 22
+  },
+  "tests/test_filing_discoverer.py": {
+    "module": "tests::test_filing_discoverer",
+    "rust": "rust/op1_core/src/mirror/tests/test_filing_discoverer.rs",
+    "status": "stub",
+    "symbols": 25
+  },
+  "tests/test_filing_extraction_path.py": {
+    "module": "tests::test_filing_extraction_path",
+    "rust": "rust/op1_core/src/mirror/tests/test_filing_extraction_path.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_fill_safe.py": {
+    "module": "tests::test_fill_safe",
+    "rust": "rust/op1_core/src/mirror/tests/test_fill_safe.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_financial_health.py": {
+    "module": "tests::test_financial_health",
+    "rust": "rust/op1_core/src/mirror/tests/test_financial_health.rs",
+    "status": "stub",
+    "symbols": 54
+  },
+  "tests/test_freq_context_restore.py": {
+    "module": "tests::test_freq_context_restore",
+    "rust": "rust/op1_core/src/mirror/tests/test_freq_context_restore.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_frozen_enforcement.py": {
+    "module": "tests::test_frozen_enforcement",
+    "rust": "rust/op1_core/src/mirror/tests/test_frozen_enforcement.rs",
+    "status": "stub",
+    "symbols": 27
+  },
+  "tests/test_fuzzy_protection_engine.py": {
+    "module": "tests::test_fuzzy_protection_engine",
+    "rust": "rust/op1_core/src/mirror/tests/test_fuzzy_protection_engine.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_garch_correctness.py": {
+    "module": "tests::test_garch_correctness",
+    "rust": "rust/op1_core/src/mirror/tests/test_garch_correctness.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_garch_x_exog_forecast.py": {
+    "module": "tests::test_garch_x_exog_forecast",
+    "rust": "rust/op1_core/src/mirror/tests/test_garch_x_exog_forecast.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_gate_runs_mandatory_tools.py": {
+    "module": "tests::test_gate_runs_mandatory_tools",
+    "rust": "rust/op1_core/src/mirror/tests/test_gate_runs_mandatory_tools.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_global_lightgbm_scale.py": {
+    "module": "tests::test_global_lightgbm_scale",
+    "rust": "rust/op1_core/src/mirror/tests/test_global_lightgbm_scale.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_group_return_charts.py": {
+    "module": "tests::test_group_return_charts",
+    "rust": "rust/op1_core/src/mirror/tests/test_group_return_charts.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "tests/test_group_returns.py": {
+    "module": "tests::test_group_returns",
+    "rust": "rust/op1_core/src/mirror/tests/test_group_returns.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_growth_quality_margin.py": {
+    "module": "tests::test_growth_quality_margin",
+    "rust": "rust/op1_core/src/mirror/tests/test_growth_quality_margin.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_half_life_decay.py": {
+    "module": "tests::test_half_life_decay",
+    "rust": "rust/op1_core/src/mirror/tests/test_half_life_decay.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_har_rv_correctness.py": {
+    "module": "tests::test_har_rv_correctness",
+    "rust": "rust/op1_core/src/mirror/tests/test_har_rv_correctness.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_health_check.py": {
+    "module": "tests::test_health_check",
+    "rust": "rust/op1_core/src/mirror/tests/test_health_check.rs",
+    "status": "stub",
+    "symbols": 31
+  },
+  "tests/test_holder_fallback.py": {
+    "module": "tests::test_holder_fallback",
+    "rust": "rust/op1_core/src/mirror/tests/test_holder_fallback.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_horizon_vocabulary.py": {
+    "module": "tests::test_horizon_vocabulary",
+    "rust": "rust/op1_core/src/mirror/tests/test_horizon_vocabulary.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_http_utils_request_log.py": {
+    "module": "tests::test_http_utils_request_log",
+    "rust": "rust/op1_core/src/mirror/tests/test_http_utils_request_log.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_institutional_ownership.py": {
+    "module": "tests::test_institutional_ownership",
+    "rust": "rust/op1_core/src/mirror/tests/test_institutional_ownership.rs",
+    "status": "stub",
+    "symbols": 23
+  },
+  "tests/test_integration_graceful_degradation.py": {
+    "module": "tests::test_integration_graceful_degradation",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_graceful_degradation.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_integration_l1_features.py": {
+    "module": "tests::test_integration_l1_features",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_l1_features.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_integration_l2_analysis.py": {
+    "module": "tests::test_integration_l2_analysis",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_l2_analysis.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_integration_l3_temporal.py": {
+    "module": "tests::test_integration_l3_temporal",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_l3_temporal.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_integration_l4_hedge_fund.py": {
+    "module": "tests::test_integration_l4_hedge_fund",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_l4_hedge_fund.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_integration_regression_guards.py": {
+    "module": "tests::test_integration_regression_guards",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_regression_guards.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_integration_result_serialization.py": {
+    "module": "tests::test_integration_result_serialization",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_result_serialization.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_integration_threshold_consistency.py": {
+    "module": "tests::test_integration_threshold_consistency",
+    "rust": "rust/op1_core/src/mirror/tests/test_integration_threshold_consistency.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_interval_invariants.py": {
+    "module": "tests::test_interval_invariants",
+    "rust": "rust/op1_core/src/mirror/tests/test_interval_invariants.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "tests/test_json_cache_mixin.py": {
+    "module": "tests::test_json_cache_mixin",
+    "rust": "rust/op1_core/src/mirror/tests/test_json_cache_mixin.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_json_safe.py": {
+    "module": "tests::test_json_safe",
+    "rust": "rust/op1_core/src/mirror/tests/test_json_safe.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_kaggle_kernel_staging.py": {
+    "module": "tests::test_kaggle_kernel_staging",
+    "rust": "rust/op1_core/src/mirror/tests/test_kaggle_kernel_staging.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_kaggle_metadata_requirements.py": {
+    "module": "tests::test_kaggle_metadata_requirements",
+    "rust": "rust/op1_core/src/mirror/tests/test_kaggle_metadata_requirements.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "tests/test_kaggle_push_guard.py": {
+    "module": "tests::test_kaggle_push_guard",
+    "rust": "rust/op1_core/src/mirror/tests/test_kaggle_push_guard.rs",
+    "status": "stub",
+    "symbols": 29
+  },
+  "tests/test_kaggle_registry_permissions.py": {
+    "module": "tests::test_kaggle_registry_permissions",
+    "rust": "rust/op1_core/src/mirror/tests/test_kaggle_registry_permissions.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_kaggle_runner.py": {
+    "module": "tests::test_kaggle_runner",
+    "rust": "rust/op1_core/src/mirror/tests/test_kaggle_runner.rs",
+    "status": "stub",
+    "symbols": 55
+  },
+  "tests/test_kalman_nan.py": {
+    "module": "tests::test_kalman_nan",
+    "rust": "rust/op1_core/src/mirror/tests/test_kalman_nan.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_ledger_citations.py": {
+    "module": "tests::test_ledger_citations",
+    "rust": "rust/op1_core/src/mirror/tests/test_ledger_citations.rs",
+    "status": "stub",
+    "symbols": 3
+  },
+  "tests/test_ledger_ic_stability.py": {
+    "module": "tests::test_ledger_ic_stability",
+    "rust": "rust/op1_core/src/mirror/tests/test_ledger_ic_stability.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_live_br_petrobras.py": {
+    "module": "tests::test_live_br_petrobras",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_br_petrobras.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_cl_sqm.py": {
+    "module": "tests::test_live_cl_sqm",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_cl_sqm.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_cn_moutai.py": {
+    "module": "tests::test_live_cn_moutai",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_cn_moutai.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_in_reliance.py": {
+    "module": "tests::test_live_in_reliance",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_in_reliance.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_kr_samsung.py": {
+    "module": "tests::test_live_kr_samsung",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_kr_samsung.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_run_regressions.py": {
+    "module": "tests::test_live_run_regressions",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_run_regressions.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_live_tw_tsmc.py": {
+    "module": "tests::test_live_tw_tsmc",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_tw_tsmc.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_uk_unilever.py": {
+    "module": "tests::test_live_uk_unilever",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_uk_unilever.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_live_us_aapl.py": {
+    "module": "tests::test_live_us_aapl",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_us_aapl.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_live_wrappers.py": {
+    "module": "tests::test_live_wrappers",
+    "rust": "rust/op1_core/src/mirror/tests/test_live_wrappers.rs",
+    "status": "stub",
+    "symbols": 30
+  },
+  "tests/test_llm_base_new.py": {
+    "module": "tests::test_llm_base_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_base_new.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_llm_claude_new.py": {
+    "module": "tests::test_llm_claude_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_claude_new.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_llm_factory_new.py": {
+    "module": "tests::test_llm_factory_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_factory_new.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_llm_gemini_new.py": {
+    "module": "tests::test_llm_gemini_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_gemini_new.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_llm_model_selection.py": {
+    "module": "tests::test_llm_model_selection",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_model_selection.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_llm_openrouter_new.py": {
+    "module": "tests::test_llm_openrouter_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_openrouter_new.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "tests/test_llm_taxonomy_hints.py": {
+    "module": "tests::test_llm_taxonomy_hints",
+    "rust": "rust/op1_core/src/mirror/tests/test_llm_taxonomy_hints.rs",
+    "status": "stub",
+    "symbols": 22
+  },
+  "tests/test_logging_setup_orphans.py": {
+    "module": "tests::test_logging_setup_orphans",
+    "rust": "rust/op1_core/src/mirror/tests/test_logging_setup_orphans.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_lstm_enabled_key.py": {
+    "module": "tests::test_lstm_enabled_key",
+    "rust": "rust/op1_core/src/mirror/tests/test_lstm_enabled_key.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_m14_regime.py": {
+    "module": "tests::test_m14_regime",
+    "rust": "rust/op1_core/src/mirror/tests/test_m14_regime.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_macro_banxico.py": {
+    "module": "tests::test_macro_banxico",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_banxico.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_bcb.py": {
+    "module": "tests::test_macro_bcb",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_bcb.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_macro_bcch.py": {
+    "module": "tests::test_macro_bcch",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_bcch.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_dgbas.py": {
+    "module": "tests::test_macro_dgbas",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_dgbas.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_estat.py": {
+    "module": "tests::test_macro_estat",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_estat.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_fredapi.py": {
+    "module": "tests::test_macro_fredapi",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_fredapi.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_kosis.py": {
+    "module": "tests::test_macro_kosis",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_kosis.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_ons.py": {
+    "module": "tests::test_macro_ons",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_ons.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_macro_provider.py": {
+    "module": "tests::test_macro_provider",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_provider.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_macro_sdmx.py": {
+    "module": "tests::test_macro_sdmx",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_sdmx.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_macro_survival_integration.py": {
+    "module": "tests::test_macro_survival_integration",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_survival_integration.rs",
+    "status": "stub",
+    "symbols": 51
+  },
+  "tests/test_macro_wbgapi.py": {
+    "module": "tests::test_macro_wbgapi",
+    "rust": "rust/op1_core/src/mirror/tests/test_macro_wbgapi.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_mc_draws_seam.py": {
+    "module": "tests::test_mc_draws_seam",
+    "rust": "rust/op1_core/src/mirror/tests/test_mc_draws_seam.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_metrics_json_validity.py": {
+    "module": "tests::test_metrics_json_validity",
+    "rust": "rust/op1_core/src/mirror/tests/test_metrics_json_validity.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_metrics_registry.py": {
+    "module": "tests::test_metrics_registry",
+    "rust": "rust/op1_core/src/mirror/tests/test_metrics_registry.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_mixed_period_statements.py": {
+    "module": "tests::test_mixed_period_statements",
+    "rust": "rust/op1_core/src/mirror/tests/test_mixed_period_statements.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_model_config_wiring.py": {
+    "module": "tests::test_model_config_wiring",
+    "rust": "rust/op1_core/src/mirror/tests/test_model_config_wiring.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_model_forecast_values.py": {
+    "module": "tests::test_model_forecast_values",
+    "rust": "rust/op1_core/src/mirror/tests/test_model_forecast_values.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_model_probe.py": {
+    "module": "tests::test_model_probe",
+    "rust": "rust/op1_core/src/mirror/tests/test_model_probe.rs",
+    "status": "stub",
+    "symbols": 22
+  },
+  "tests/test_model_run_log.py": {
+    "module": "tests::test_model_run_log",
+    "rust": "rust/op1_core/src/mirror/tests/test_model_run_log.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_model_triage.py": {
+    "module": "tests::test_model_triage",
+    "rust": "rust/op1_core/src/mirror/tests/test_model_triage.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_monte_carlo_adaptive.py": {
+    "module": "tests::test_monte_carlo_adaptive",
+    "rust": "rust/op1_core/src/mirror/tests/test_monte_carlo_adaptive.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_monte_carlo_antithetic.py": {
+    "module": "tests::test_monte_carlo_antithetic",
+    "rust": "rust/op1_core/src/mirror/tests/test_monte_carlo_antithetic.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_monte_carlo_error_bar_and_ess.py": {
+    "module": "tests::test_monte_carlo_error_bar_and_ess",
+    "rust": "rust/op1_core/src/mirror/tests/test_monte_carlo_error_bar_and_ess.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_monte_carlo_tfquant_structure.py": {
+    "module": "tests::test_monte_carlo_tfquant_structure",
+    "rust": "rust/op1_core/src/mirror/tests/test_monte_carlo_tfquant_structure.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_monte_carlo_weight_overflow.py": {
+    "module": "tests::test_monte_carlo_weight_overflow",
+    "rust": "rust/op1_core/src/mirror/tests/test_monte_carlo_weight_overflow.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_mp_denoising_applicability.py": {
+    "module": "tests::test_mp_denoising_applicability",
+    "rust": "rust/op1_core/src/mirror/tests/test_mp_denoising_applicability.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_neural_fallbacks.py": {
+    "module": "tests::test_neural_fallbacks",
+    "rust": "rust/op1_core/src/mirror/tests/test_neural_fallbacks.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_news_sentiment_confidence.py": {
+    "module": "tests::test_news_sentiment_confidence",
+    "rust": "rust/op1_core/src/mirror/tests/test_news_sentiment_confidence.rs",
+    "status": "stub",
+    "symbols": 15
+  },
+  "tests/test_news_sentiment_pit.py": {
+    "module": "tests::test_news_sentiment_pit",
+    "rust": "rust/op1_core/src/mirror/tests/test_news_sentiment_pit.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_ohlcv_baostock.py": {
+    "module": "tests::test_ohlcv_baostock",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_baostock.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_ohlcv_provider.py": {
+    "module": "tests::test_ohlcv_provider",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_provider.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_ohlcv_pykrx.py": {
+    "module": "tests::test_ohlcv_pykrx",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_pykrx.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_ohlcv_tmx.py": {
+    "module": "tests::test_ohlcv_tmx",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_tmx.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_ohlcv_twstock.py": {
+    "module": "tests::test_ohlcv_twstock",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_twstock.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_ohlcv_yfinance.py": {
+    "module": "tests::test_ohlcv_yfinance",
+    "rust": "rust/op1_core/src/mirror/tests/test_ohlcv_yfinance.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_options_implied_pd.py": {
+    "module": "tests::test_options_implied_pd",
+    "rust": "rust/op1_core/src/mirror/tests/test_options_implied_pd.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "tests/test_particle_filter.py": {
+    "module": "tests::test_particle_filter",
+    "rust": "rust/op1_core/src/mirror/tests/test_particle_filter.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_particle_filter_band.py": {
+    "module": "tests::test_particle_filter_band",
+    "rust": "rust/op1_core/src/mirror/tests/test_particle_filter_band.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_phase1_smoke.py": {
+    "module": "tests::test_phase1_smoke",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase1_smoke.rs",
+    "status": "stub",
+    "symbols": 28
+  },
+  "tests/test_phase2_ingestion.py": {
+    "module": "tests::test_phase2_ingestion",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase2_ingestion.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "tests/test_phase3_features.py": {
+    "module": "tests::test_phase3_features",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase3_features.rs",
+    "status": "stub",
+    "symbols": 55
+  },
+  "tests/test_phase4_analysis.py": {
+    "module": "tests::test_phase4_analysis",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase4_analysis.rs",
+    "status": "stub",
+    "symbols": 69
+  },
+  "tests/test_phase5_estimation.py": {
+    "module": "tests::test_phase5_estimation",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase5_estimation.rs",
+    "status": "stub",
+    "symbols": 32
+  },
+  "tests/test_phase6_forecasting.py": {
+    "module": "tests::test_phase6_forecasting",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase6_forecasting.rs",
+    "status": "stub",
+    "symbols": 84
+  },
+  "tests/test_phase6_monte_carlo.py": {
+    "module": "tests::test_phase6_monte_carlo",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase6_monte_carlo.rs",
+    "status": "stub",
+    "symbols": 86
+  },
+  "tests/test_phase6_prediction_aggregator.py": {
+    "module": "tests::test_phase6_prediction_aggregator",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase6_prediction_aggregator.rs",
+    "status": "stub",
+    "symbols": 128
+  },
+  "tests/test_phase6_regime.py": {
+    "module": "tests::test_phase6_regime",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase6_regime.rs",
+    "status": "stub",
+    "symbols": 59
+  },
+  "tests/test_phase7_report.py": {
+    "module": "tests::test_phase7_report",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase7_report.rs",
+    "status": "stub",
+    "symbols": 52
+  },
+  "tests/test_phase_b_ethical_filters.py": {
+    "module": "tests::test_phase_b_ethical_filters",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase_b_ethical_filters.rs",
+    "status": "stub",
+    "symbols": 24
+  },
+  "tests/test_phase_c_modules.py": {
+    "module": "tests::test_phase_c_modules",
+    "rust": "rust/op1_core/src/mirror/tests/test_phase_c_modules.rs",
+    "status": "stub",
+    "symbols": 24
+  },
+  "tests/test_pipeline_state_pickle.py": {
+    "module": "tests::test_pipeline_state_pickle",
+    "rust": "rust/op1_core/src/mirror/tests/test_pipeline_state_pickle.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_pipeline_upgrades.py": {
+    "module": "tests::test_pipeline_upgrades",
+    "rust": "rust/op1_core/src/mirror/tests/test_pipeline_upgrades.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_pit_br_cvm.py": {
+    "module": "tests::test_pit_br_cvm",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_br_cvm.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_pit_cl_cmf.py": {
+    "module": "tests::test_pit_cl_cmf",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_cl_cmf.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_pit_eu_esef.py": {
+    "module": "tests::test_pit_eu_esef",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_eu_esef.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_pit_jp_jquants.py": {
+    "module": "tests::test_pit_jp_jquants",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_jp_jquants.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_pit_kr_dart.py": {
+    "module": "tests::test_pit_kr_dart",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_kr_dart.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_pit_merge.py": {
+    "module": "tests::test_pit_merge",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_merge.rs",
+    "status": "stub",
+    "symbols": 29
+  },
+  "tests/test_pit_phase2.py": {
+    "module": "tests::test_pit_phase2",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_phase2.rs",
+    "status": "stub",
+    "symbols": 47
+  },
+  "tests/test_pit_registry_new.py": {
+    "module": "tests::test_pit_registry_new",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_registry_new.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_pit_tw_mops.py": {
+    "module": "tests::test_pit_tw_mops",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_tw_mops.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_pit_uk_ch.py": {
+    "module": "tests::test_pit_uk_ch",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_uk_ch.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_pit_uk_ixbrl.py": {
+    "module": "tests::test_pit_uk_ixbrl",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_uk_ixbrl.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_pit_us_edgar.py": {
+    "module": "tests::test_pit_us_edgar",
+    "rust": "rust/op1_core/src/mirror/tests/test_pit_us_edgar.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_plane_weights_drift.py": {
+    "module": "tests::test_plane_weights_drift",
+    "rust": "rust/op1_core/src/mirror/tests/test_plane_weights_drift.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_policy_risk_normalisation.py": {
+    "module": "tests::test_policy_risk_normalisation",
+    "rust": "rust/op1_core/src/mirror/tests/test_policy_risk_normalisation.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_position_signal_alpha.py": {
+    "module": "tests::test_position_signal_alpha",
+    "rust": "rust/op1_core/src/mirror/tests/test_position_signal_alpha.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_prediction_accuracy_fixes.py": {
+    "module": "tests::test_prediction_accuracy_fixes",
+    "rust": "rust/op1_core/src/mirror/tests/test_prediction_accuracy_fixes.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_prediction_autocorrelation.py": {
+    "module": "tests::test_prediction_autocorrelation",
+    "rust": "rust/op1_core/src/mirror/tests/test_prediction_autocorrelation.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_prediction_ledger.py": {
+    "module": "tests::test_prediction_ledger",
+    "rust": "rust/op1_core/src/mirror/tests/test_prediction_ledger.rs",
+    "status": "stub",
+    "symbols": 63
+  },
+  "tests/test_prediction_log.py": {
+    "module": "tests::test_prediction_log",
+    "rust": "rust/op1_core/src/mirror/tests/test_prediction_log.rs",
+    "status": "stub",
+    "symbols": 23
+  },
+  "tests/test_prediction_turnover.py": {
+    "module": "tests::test_prediction_turnover",
+    "rust": "rust/op1_core/src/mirror/tests/test_prediction_turnover.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_probe_registration.py": {
+    "module": "tests::test_probe_registration",
+    "rust": "rust/op1_core/src/mirror/tests/test_probe_registration.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_probe_steps_rendered.py": {
+    "module": "tests::test_probe_steps_rendered",
+    "rust": "rust/op1_core/src/mirror/tests/test_probe_steps_rendered.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_provenance.py": {
+    "module": "tests::test_provenance",
+    "rust": "rust/op1_core/src/mirror/tests/test_provenance.rs",
+    "status": "stub",
+    "symbols": 18
+  },
+  "tests/test_qmc_draws.py": {
+    "module": "tests::test_qmc_draws",
+    "rust": "rust/op1_core/src/mirror/tests/test_qmc_draws.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_real_activities_manipulation.py": {
+    "module": "tests::test_real_activities_manipulation",
+    "rust": "rust/op1_core/src/mirror/tests/test_real_activities_manipulation.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_recovered_loader_behaviour.py": {
+    "module": "tests::test_recovered_loader_behaviour",
+    "rust": "rust/op1_core/src/mirror/tests/test_recovered_loader_behaviour.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_registry.py": {
+    "module": "tests::test_registry",
+    "rust": "rust/op1_core/src/mirror/tests/test_registry.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_report_dead_reads.py": {
+    "module": "tests::test_report_dead_reads",
+    "rust": "rust/op1_core/src/mirror/tests/test_report_dead_reads.rs",
+    "status": "stub",
+    "symbols": 23
+  },
+  "tests/test_report_formatters_nonfinite.py": {
+    "module": "tests::test_report_formatters_nonfinite",
+    "rust": "rust/op1_core/src/mirror/tests/test_report_formatters_nonfinite.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "tests/test_report_producer_handoff.py": {
+    "module": "tests::test_report_producer_handoff",
+    "rust": "rust/op1_core/src/mirror/tests/test_report_producer_handoff.rs",
+    "status": "stub",
+    "symbols": 52
+  },
+  "tests/test_resample_prep_idempotence.py": {
+    "module": "tests::test_resample_prep_idempotence",
+    "rust": "rust/op1_core/src/mirror/tests/test_resample_prep_idempotence.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_return_metrics_convention.py": {
+    "module": "tests::test_return_metrics_convention",
+    "rust": "rust/op1_core/src/mirror/tests/test_return_metrics_convention.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_run_control.py": {
+    "module": "tests::test_run_control",
+    "rust": "rust/op1_core/src/mirror/tests/test_run_control.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_run_manifest.py": {
+    "module": "tests::test_run_manifest",
+    "rust": "rust/op1_core/src/mirror/tests/test_run_manifest.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_rung3_adoption_blockers.py": {
+    "module": "tests::test_rung3_adoption_blockers",
+    "rust": "rust/op1_core/src/mirror/tests/test_rung3_adoption_blockers.rs",
+    "status": "stub",
+    "symbols": 34
+  },
+  "tests/test_safe_pickle.py": {
+    "module": "tests::test_safe_pickle",
+    "rust": "rust/op1_core/src/mirror/tests/test_safe_pickle.rs",
+    "status": "stub",
+    "symbols": 13
+  },
+  "tests/test_sector_thresholds_drift.py": {
+    "module": "tests::test_sector_thresholds_drift",
+    "rust": "rust/op1_core/src/mirror/tests/test_sector_thresholds_drift.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_segment_cumsum.py": {
+    "module": "tests::test_segment_cumsum",
+    "rust": "rust/op1_core/src/mirror/tests/test_segment_cumsum.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_segment_plan.py": {
+    "module": "tests::test_segment_plan",
+    "rust": "rust/op1_core/src/mirror/tests/test_segment_plan.rs",
+    "status": "stub",
+    "symbols": 17
+  },
+  "tests/test_segments_and_suppress.py": {
+    "module": "tests::test_segments_and_suppress",
+    "rust": "rust/op1_core/src/mirror/tests/test_segments_and_suppress.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_six_derived_proxies.py": {
+    "module": "tests::test_six_derived_proxies",
+    "rust": "rust/op1_core/src/mirror/tests/test_six_derived_proxies.rs",
+    "status": "stub",
+    "symbols": 45
+  },
+  "tests/test_spine_real_data.py": {
+    "module": "tests::test_spine_real_data",
+    "rust": "rust/op1_core/src/mirror/tests/test_spine_real_data.rs",
+    "status": "stub",
+    "symbols": 6
+  },
+  "tests/test_split_estimator.py": {
+    "module": "tests::test_split_estimator",
+    "rust": "rust/op1_core/src/mirror/tests/test_split_estimator.rs",
+    "status": "stub",
+    "symbols": 21
+  },
+  "tests/test_stacking_meta_learner.py": {
+    "module": "tests::test_stacking_meta_learner",
+    "rust": "rust/op1_core/src/mirror/tests/test_stacking_meta_learner.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_stage_events.py": {
+    "module": "tests::test_stage_events",
+    "rust": "rust/op1_core/src/mirror/tests/test_stage_events.rs",
+    "status": "stub",
+    "symbols": 12
+  },
+  "tests/test_staged_compiler.py": {
+    "module": "tests::test_staged_compiler",
+    "rust": "rust/op1_core/src/mirror/tests/test_staged_compiler.rs",
+    "status": "stub",
+    "symbols": 10
+  },
+  "tests/test_step_health_producer.py": {
+    "module": "tests::test_step_health_producer",
+    "rust": "rust/op1_core/src/mirror/tests/test_step_health_producer.rs",
+    "status": "stub",
+    "symbols": 14
+  },
+  "tests/test_step_spine.py": {
+    "module": "tests::test_step_spine",
+    "rust": "rust/op1_core/src/mirror/tests/test_step_spine.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_substage_isolation.py": {
+    "module": "tests::test_substage_isolation",
+    "rust": "rust/op1_core/src/mirror/tests/test_substage_isolation.rs",
+    "status": "stub",
+    "symbols": 8
+  },
+  "tests/test_supplement_and_translator.py": {
+    "module": "tests::test_supplement_and_translator",
+    "rust": "rust/op1_core/src/mirror/tests/test_supplement_and_translator.rs",
+    "status": "stub",
+    "symbols": 44
+  },
+  "tests/test_survival_timeline_walkforward.py": {
+    "module": "tests::test_survival_timeline_walkforward",
+    "rust": "rust/op1_core/src/mirror/tests/test_survival_timeline_walkforward.rs",
+    "status": "stub",
+    "symbols": 47
+  },
+  "tests/test_survival_triage_gap.py": {
+    "module": "tests::test_survival_triage_gap",
+    "rust": "rust/op1_core/src/mirror/tests/test_survival_triage_gap.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_three_features.py": {
+    "module": "tests::test_three_features",
+    "rust": "rust/op1_core/src/mirror/tests/test_three_features.rs",
+    "status": "stub",
+    "symbols": 37
+  },
+  "tests/test_ticker_resolver.py": {
+    "module": "tests::test_ticker_resolver",
+    "rust": "rust/op1_core/src/mirror/tests/test_ticker_resolver.rs",
+    "status": "stub",
+    "symbols": 30
+  },
+  "tests/test_translator_per_source_model_ready.py": {
+    "module": "tests::test_translator_per_source_model_ready",
+    "rust": "rust/op1_core/src/mirror/tests/test_translator_per_source_model_ready.rs",
+    "status": "stub",
+    "symbols": 74
+  },
+  "tests/test_vae_fallback_without_torch.py": {
+    "module": "tests::test_vae_fallback_without_torch",
+    "rust": "rust/op1_core/src/mirror/tests/test_vae_fallback_without_torch.rs",
+    "status": "stub",
+    "symbols": 4
+  },
+  "tests/test_vae_imputer.py": {
+    "module": "tests::test_vae_imputer",
+    "rust": "rust/op1_core/src/mirror/tests/test_vae_imputer.rs",
+    "status": "stub",
+    "symbols": 29
+  },
+  "tests/test_vanity_sentiment_gap.py": {
+    "module": "tests::test_vanity_sentiment_gap",
+    "rust": "rust/op1_core/src/mirror/tests/test_vanity_sentiment_gap.rs",
+    "status": "stub",
+    "symbols": 9
+  },
+  "tests/test_vanity_sga_factor.py": {
+    "module": "tests::test_vanity_sga_factor",
+    "rust": "rust/op1_core/src/mirror/tests/test_vanity_sga_factor.rs",
+    "status": "stub",
+    "symbols": 5
+  },
+  "tests/test_vanity_v2.py": {
+    "module": "tests::test_vanity_v2",
+    "rust": "rust/op1_core/src/mirror/tests/test_vanity_v2.rs",
+    "status": "stub",
+    "symbols": 57
+  },
+  "tests/test_var_fallback.py": {
+    "module": "tests::test_var_fallback",
+    "rust": "rust/op1_core/src/mirror/tests/test_var_fallback.rs",
+    "status": "stub",
+    "symbols": 7
+  },
+  "tests/test_walk_forward_cli.py": {
+    "module": "tests::test_walk_forward_cli",
+    "rust": "rust/op1_core/src/mirror/tests/test_walk_forward_cli.rs",
+    "status": "stub",
+    "symbols": 11
+  },
+  "tests/test_warning_remediation.py": {
+    "module": "tests::test_warning_remediation",
+    "rust": "rust/op1_core/src/mirror/tests/test_warning_remediation.rs",
+    "status": "stub",
+    "symbols": 19
+  },
+  "tests/test_wf_wrappers_detailed.py": {
+    "module": "tests::test_wf_wrappers_detailed",
+    "rust": "rust/op1_core/src/mirror/tests/test_wf_wrappers_detailed.rs",
+    "status": "stub",
+    "symbols": 59
+  },
+  "tests/test_wrapper_smoke.py": {
+    "module": "tests::test_wrapper_smoke",
+    "rust": "rust/op1_core/src/mirror/tests/test_wrapper_smoke.rs",
+    "status": "stub",
+    "symbols": 59
+  },
+  "tests/test_wrapper_us.py": {
+    "module": "tests::test_wrapper_us",
+    "rust": "rust/op1_core/src/mirror/tests/test_wrapper_us.rs",
+    "status": "stub",
+    "symbols": 37
+  }
+}

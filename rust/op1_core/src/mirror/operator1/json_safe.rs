@@ -1,0 +1,46 @@
+//! MIRROR of `operator1/json_safe.py`.
+//! One JSON-safe numeric coercion (ledger R106).
+//! 
+//! WHY THIS EXISTS
+//! ---------------
+//! `_safe_float` existed as **five separate implementations** in five files --
+//! `backtest_runner.py`, `main.py`, `models/prediction_aggregator.py`,
+//! `report/profile_builder.py` and `features/options_signals.py` -- and they did not
+//! agree. Measured behaviourally on the same inputs:
+//! 
+//! | implementation | `1.23456789` |
+//! |---|---|
+//! | `backtest_runner` | `1.234568` (rounded) |
+//! | `main` | `1.234568` (rounded) |
+//! | `options_signals` | `1.234568` (rounded) |
+//! | `prediction_aggregator` | `1.23456789` (unrounded) |
+//! | `profile_builder` | `1.23456789` (unrounded) |
+//! 
+//! All five agreed on the edge cases (`None`, NaN, ±Inf, `""`, `"abc"` -> `None`), so
+//! nothing was *wrong* about null handling. The divergence was in precision, and it
+//! mattered in one specific direction: `profile_builder` writes the company profile
+//! JSON, so every numeric field it emitted carried full float repr
+//! (`0.12345678901234568`) instead of six decimals. Measured on a three-value sample
+//! that is 77 characters versus 45 -- **~40% larger per value**, across dozens of
+//! values per model section, in the one artifact that is serialised and shipped.
+//! 
+//! This is the R103 precondition again: five copies of one helper, drifting. Rather
+//! than declaring a winner per call site, the rule is stated once here.
+//! 
+//! WHY SIX DECIMALS
+//! ----------------
+//! Not arbitrary: three of the five existing implementations already rounded to 6, so
+//! this is the majority behaviour rather than a new policy. Six decimals is also past
+//! the precision of every input in this pipeline (prices to cents, ratios to ~1e-4,
+//! volatilities to ~1e-6), so it removes repr noise without discarding signal.
+//!
+//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+
+#![allow(dead_code, unused_variables)]
+
+use pyo3::prelude::*;
+
+/// Coerce *val* to a JSON-safe float, or ``None`` when it is not usable.
+/// python: def safe_float(val, decimals)
+pub fn r_safe_float() -> pyo3::PyResult<()> { todo!("port operator1/json_safe.py::safe_float") }
+

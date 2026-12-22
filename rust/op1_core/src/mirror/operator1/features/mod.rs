@@ -1,0 +1,25 @@
+//! Auto-generated module wiring for the Rust mirror.
+pub mod __init__;
+pub mod behavioral_signals;
+pub mod complexity_signals;
+pub mod conflict_risk;
+pub mod cross_asset_signals;
+pub mod derived_variables;
+pub mod event_calendar;
+pub mod feature_classifier;
+pub mod feature_normalization;
+pub mod filing_calendar;
+pub mod institutional_flow;
+pub mod linked_aggregates;
+pub mod macro_alignment;
+pub mod macro_quadrant;
+pub mod market_buying_power;
+pub mod news_sentiment;
+pub mod options_signals;
+pub mod peer_ranking;
+pub mod private_company_proxies;
+pub mod processor;
+pub mod product_catalysts;
+pub mod product_metrics;
+pub mod six_derived_proxies;
+pub mod steps;

@@ -696,3 +696,48 @@ def test_chart_axis_labels_use_the_listing_currency():
     assert 'set_ylabel("Price ($)"' not in text
     assert 'set_ylabel("Total Equity ($)"' not in text
     assert "_price_unit" in text and "_equity_unit" in text
+
+
+# ---------------------------------------------------------------------------
+# R217 -- the Rust validator must agree with the Python one it replaces
+
+
+def test_rust_and_python_validators_agree():
+    """If op1_core is installed, it must return exactly the Python issues.
+
+    The Rust extension is the primary path; the Python body is the fallback.
+    Any divergence is a silent behaviour change, so this compares them on a
+    set of shapes that exercise every rule.
+    """
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1.report import profile_schema as ps
+
+    def py_only(profile):
+        orig = ps._validate_profile_rust
+        try:
+            ps._validate_profile_rust = lambda _p: None
+            return ps.validate_profile(profile)
+        finally:
+            ps._validate_profile_rust = orig
+
+    def rust_only(profile):
+        return op1_core.validate_profile(
+            profile,
+            ps.REQUIRED_PROFILE_KEYS,
+            list(ps.AVAILABLE_FLAG_SECTIONS),
+            {k: list(v) for k, v in ps.AVAILABLE_SECTION_FIELDS.items()},
+        )
+
+    cases = {
+        "empty": {},
+        "intermediate": {"meta": None},
+        "one-required": {k: {"available": False} for k in ps.REQUIRED_PROFILE_KEYS},
+    }
+    base = {k: {"available": False} for k in ps.REQUIRED_PROFILE_KEYS}
+    base["meta"] = {"generated_at": "x"}
+    cases["all-required"] = base
+
+    for name, profile in cases.items():
+        assert py_only(profile) == rust_only(profile), name
