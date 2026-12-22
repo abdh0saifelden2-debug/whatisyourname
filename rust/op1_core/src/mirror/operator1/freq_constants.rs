@@ -1,86 +1,72 @@
-//! MIRROR of `operator1/freq_constants.py`.
-//! Frequency-aware constants for the multi-frequency pipeline.
-//! 
-//! Provides a central lookup for annualization factors, rolling window
-//! sizes, and model compatibility that adapts to the current pipeline
-//! frequency.  All models replace hardcoded ``252`` with calls to
-//! :func:`get_periods_per_year` or :func:`get_vol_annualization`.
-//! 
-//! The current frequency is stored in a :class:`threading.local` so each
-//! thread in the parallel frequency pipeline gets its own value.
-//! 
-//! Usage::
-//! 
-//!     from operator1.freq_constants import (
-//!         get_periods_per_year,
-//!         get_vol_annualization,
-//!         get_rolling_quarter,
-//!         should_skip,
-//!     )
-//! 
-//!     ppy = get_periods_per_year()          # 252 at D, 4 at Q, 1 at A
-//!     vol_ann = get_vol_annualization()     # sqrt(252) at D, 2.0 at Q
-//!     rpq = get_rolling_quarter()           # 63 at D, 1 at Q
+//! MIRROR of `operator1/freq_constants.py` -- **CONVERTED: the Hurst-corrected
+//! volatility annualisation and the quarter-end predicate**.
 //!
-//! STATUS: scaffolded stub. Conversion in progress (plan B, file-for-file).
+//! Frequency-aware constants for the multi-frequency pipeline. Converted here
+//! are the two pieces with real arithmetic/decisions:
+//!
+//! * `get_hurst_vol_annualization` -- `periods_per_year ** H`, with H clamped to
+//!   [0.1, 0.9]. Standard `sqrt(T)` scaling assumes i.i.d. returns (H=0.5);
+//!   persistent series (H>0.5) scale faster and mean-reverting ones slower, so
+//!   `T^H` replaces `T^0.5`. This is the factor that R215 found mislabelled, so
+//!   the formula is worth one typed place.
+//! * `is_quarter_end` -- the four financial period ends (Mar 31 / Jun 30 /
+//!   Sep 30 / Dec 31). The CLI's `--end-date` guard uses it so a scripted run
+//!   is not silently more permissive than the dashboard's picker.
+//!
+//! The tables (`PERIODS_PER_YEAR`, `QUARTER_END_DAYS`) stay in Python and are
+//! passed in, so the constants have one source of truth.
 
-#![allow(dead_code, unused_variables)]
+#![allow(dead_code)]
 
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
-/// Set the current pipeline frequency for this thread.
-/// python: def set_freq(freq)
-pub fn r_set_freq() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::set_freq") }
+/// Hurst-corrected volatility annualization factor: `periods_per_year ** H`.
+///
+/// `hurst` is clamped to `[0.1, 0.9]` for numerical safety, matching Python.
+#[pyfunction]
+#[pyo3(signature = (hurst, periods_per_year))]
+pub fn hurst_vol_annualization(hurst: f64, periods_per_year: i64) -> f64 {
+    let h = hurst.clamp(0.1, 0.9);
+    (periods_per_year as f64).powf(h)
+}
 
-/// Return the current pipeline frequency (default ``"D"``).
-/// python: def get_freq()
-pub fn r_get_freq() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_freq") }
+/// True when `(month, day)` is one of the four financial period ends.
+///
+/// The period ends are passed in as the Python `QUARTER_END_DAYS` mapping.
+#[pyfunction]
+pub fn is_quarter_end(month: u32, day: u32, quarter_end_days: &Bound<'_, PyDict>) -> PyResult<bool> {
+    for (_q, val) in quarter_end_days.iter() {
+        let Ok(pair) = val.downcast::<pyo3::types::PyTuple>() else {
+            continue;
+        };
+        if pair.len() != 2 {
+            continue;
+        }
+        let (m, d) = (pair.get_item(0)?, pair.get_item(1)?);
+        if m.extract::<u32>()? == month && d.extract::<u32>()? == day {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
-/// Save the current frequency and restore it when the block exits.
-/// python: def restore_freq()
-pub fn r_restore_freq() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::restore_freq") }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Run a block with ``freq`` set, restoring the previous value on exit.
-/// python: def use_freq(freq)
-pub fn r_use_freq() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::use_freq") }
+    #[test]
+    fn h_is_clamped() {
+        // 0.5 reduces to sqrt(T); the clamps stop an absurd exponent.
+        let v = hurst_vol_annualization(0.5, 252);
+        assert!((v - 252f64.sqrt()).abs() < 1e-9);
+        assert_eq!(hurst_vol_annualization(0.0, 252), hurst_vol_annualization(0.1, 252));
+        assert_eq!(hurst_vol_annualization(5.0, 252), hurst_vol_annualization(0.9, 252));
+    }
 
-/// True when ``(month, day)`` is one of the four financial period ends.
-/// python: def is_quarter_end(month, day)
-pub fn r_is_quarter_end() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::is_quarter_end") }
-
-/// Multiplier converting a flow value at *freq* to an annual scale.
-/// python: def get_annualize_mult(freq)
-pub fn r_get_annualize_mult() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_annualize_mult") }
-
-/// Trading periods per year for the given or current frequency.
-/// python: def get_periods_per_year(freq)
-pub fn r_get_periods_per_year() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_periods_per_year") }
-
-/// Volatility annualization factor: ``sqrt(periods_per_year)``.
-/// python: def get_vol_annualization(freq)
-pub fn r_get_vol_annualization() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_vol_annualization") }
-
-/// Number of periods in one quarter at the given frequency.
-/// python: def get_rolling_quarter(freq)
-pub fn r_get_rolling_quarter() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_rolling_quarter") }
-
-/// Number of periods in one month at the given frequency.
-/// python: def get_rolling_month(freq)
-pub fn r_get_rolling_month() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_rolling_month") }
-
-/// Alias for :func:`get_periods_per_year`.
-/// python: def get_rolling_year(freq)
-pub fn r_get_rolling_year() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_rolling_year") }
-
-/// Hurst-corrected volatility annualization factor.
-/// python: def get_hurst_vol_annualization(hurst, freq)
-pub fn r_get_hurst_vol_annualization() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_hurst_vol_annualization") }
-
-/// Return the horizon label -> period count map for the frequency.
-/// python: def get_horizons(freq)
-pub fn r_get_horizons() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::get_horizons") }
-
-/// Check if a model should be skipped at the current frequency.
-/// python: def should_skip(model_name, freq)
-pub fn r_should_skip() -> pyo3::PyResult<()> { todo!("port operator1/freq_constants.py::should_skip") }
-
+    #[test]
+    fn persistence_scales_faster_than_random_walk() {
+        assert!(hurst_vol_annualization(0.7, 252) > 252f64.sqrt());
+        assert!(hurst_vol_annualization(0.3, 252) < 252f64.sqrt());
+    }
+}

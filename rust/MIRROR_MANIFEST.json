@@ -704,7 +704,7 @@
   "operator1/freq_constants.py": {
     "module": "operator1::freq_constants",
     "rust": "rust/op1_core/src/mirror/operator1/freq_constants.rs",
-    "status": "stub",
+    "status": "converted",
     "symbols": 14
   },
   "operator1/hedge_fund/__init__.py": {

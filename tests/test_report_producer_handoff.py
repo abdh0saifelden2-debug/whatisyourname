@@ -1039,6 +1039,11 @@ def test_all_rust_ports_are_wired():
         ("Technology", "Software"),
     )
 
+    from operator1 import freq_constants as fc
+
+    assert_delegates("is_quarter_end", fc.is_quarter_end, (3, 31))
+    assert_delegates("hurst_vol_annualization", fc.get_hurst_vol_annualization, (0.5,))
+
 
 # ---------------------------------------------------------------------------
 # R222 -- fifth conversion: provenance secret redaction
@@ -1214,3 +1219,37 @@ def test_rust_plane_scorer_matches_python():
     assert py == rs
     # the plane is still chosen from the real config, not invented
     assert rs[cases.index(("Energy", "Oil & Gas"))]["primary_plane"] == "supply"
+
+
+# ---------------------------------------------------------------------------
+# R226 -- ninth conversion: freq_constants Hurst annualisation + quarter ends
+
+
+def test_rust_freq_constants_match_python():
+    import sys
+
+    import pytest
+
+    op1_core = pytest.importorskip("op1_core")
+    from operator1 import freq_constants as fc
+
+    quarter_cases = [(3, 31), (6, 30), (9, 30), (12, 31), (1, 1), (4, 30), (3, 30), (2, 28)]
+    hurst_cases = [0.5, 0.0, 1.0, 0.3, 0.7, 5.0, -1.0]
+    saved = sys.modules.get("op1_core")
+    try:
+        sys.modules["op1_core"] = None  # type: ignore[assignment]
+        py_q = [fc.is_quarter_end(m, d) for m, d in quarter_cases]
+        py_h = [fc.get_hurst_vol_annualization(h) for h in hurst_cases]
+    finally:
+        if saved is None:
+            sys.modules.pop("op1_core", None)
+        else:
+            sys.modules["op1_core"] = saved
+
+    rs_q = [op1_core.is_quarter_end(m, d, fc.QUARTER_END_DAYS) for m, d in quarter_cases]
+    rs_h = [op1_core.hurst_vol_annualization(h, fc.get_periods_per_year(None)) for h in hurst_cases]
+    assert py_q == rs_q
+    assert all(abs(a - b) < 1e-12 for a, b in zip(py_h, rs_h, strict=True))
+    # H=0.5 must reduce to sqrt(T); the clamps must hold
+    assert abs(rs_h[hurst_cases.index(0.5)] - fc.get_periods_per_year(None) ** 0.5) < 1e-9
+    assert rs_h[hurst_cases.index(1.0)] == rs_h[hurst_cases.index(5.0)]

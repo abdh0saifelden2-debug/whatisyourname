@@ -157,6 +157,14 @@ fn op1_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mirror::operator1::analysis::economic_planes::score_planes,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::freq_constants::hurst_vol_annualization,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        mirror::operator1::freq_constants::is_quarter_end,
+        m
+    )?)?;
     Ok(())
 }
 

@@ -127,6 +127,16 @@ QUARTER_END_MMDD: dict[int, str] = {
 
 def is_quarter_end(month: int, day: int) -> bool:
     """True when ``(month, day)`` is one of the four financial period ends."""
+    # R226: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical. The quarter-end table stays
+    # here and is passed in.
+    try:
+        import op1_core
+
+        return op1_core.is_quarter_end(month, day, QUARTER_END_DAYS)
+    except ImportError:
+        pass
+
     return (month, day) in QUARTER_END_DAYS.values()
 
 
@@ -257,6 +267,14 @@ def get_hurst_vol_annualization(
     Annualization factor ``periods_per_year ** hurst``.
     """
     ppy = get_periods_per_year(freq)
+    # R226: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    try:
+        import op1_core
+
+        return op1_core.hurst_vol_annualization(hurst, ppy)
+    except ImportError:
+        pass
     # Clamp H to [0.1, 0.9] for numerical safety
     h = max(0.1, min(0.9, hurst))
     return ppy**h
