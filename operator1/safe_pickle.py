@@ -135,7 +135,10 @@ class RestrictedUnpickler(pickle.Unpickler):
         if _is_allowed(module, name):
             return super().find_class(module, name)
         raise RestrictedUnpicklingError(
-            f"Refusing to unpickle global {module}.{name!r}: its module is not on "
+            # R247: `{name!r}` printed `os.'system'` -- repr quotes around a plain
+            # identifier. The message is the only place a user learns WHICH global was
+            # refused, so it must read as `os.system`.
+            f"Refusing to unpickle global {module}.{name}: its module is not on "
             "the allowlist in operator1/safe_pickle.py. If this artifact is "
             "genuinely trusted and you reviewed its contents, set "
             "OP1_UNSAFE_PICKLE=1 or call load_trusted(). Loading an artifact from "
