@@ -304,6 +304,12 @@ def resolve_field_name(raw_name: str) -> str:
     """
     alias_map = get_alias_map()
 
+    # R256: strip first. A column name from a CSV header or a vendor JSON key can carry
+    # padding, and the case-insensitive branch below normalises spaces to underscores
+    # but never trimmed the ends -- so `" revenue "` returned "" and
+    # `normalize_field_names` left the column un-renamed (measured).
+    raw_name = (raw_name or "").strip()
+
     # Exact match
     if raw_name in alias_map:
         return alias_map[raw_name]
