@@ -139,7 +139,12 @@ _GUARDS="tests/test_dead_dataclass_fields.py tests/test_config_leaves_read.py \
 tests/test_registry.py tests/test_metrics_registry.py \
 tests/test_cache_handler_contract.py tests/test_distributional_contract.py \
 tests/test_interval_invariants.py tests/test_integration_regression_guards.py \
-tests/test_unreachable_code_guard.py"
+tests/test_unreachable_code_guard.py tests/test_ledger_citations.py"
+# R237: `test_ledger_citations.py` joins the list for the same reason the other
+# eight are on it -- its subject is the WHOLE repository (every `file:line` a
+# ledger row cites), so a per-change test selection never runs it. It caught a
+# citation I had just invalidated (R234 moved a class 2 lines down); the local
+# targeted run was green because this guard was not in it.
 # shellcheck disable=SC2086
 _GUARD_OUT=$($PY -m pytest $_GUARDS -q 2>&1)
 _GUARD_RC=$?
