@@ -86,7 +86,11 @@ def classify_economic_plane(
             if s.lower() == sector_lower:
                 score += 10
                 break
-            if s.lower() in sector_lower or sector_lower in s.lower():
+            # R240: the substring half must not fire on an EMPTY input. `"" in "energy"`
+            # is True in Python, so a company whose sector could not be fetched matched
+            # every plane in the config (measured: all five scored 85/77/64/49/47), and
+            # every one of them then became a "secondary" exposure.
+            if sector_lower and (s.lower() in sector_lower or sector_lower in s.lower()):
                 score += 5
 
         # Check industry match
@@ -94,7 +98,7 @@ def classify_economic_plane(
             if ind.lower() == industry_lower:
                 score += 8
                 break
-            if ind.lower() in industry_lower or industry_lower in ind.lower():
+            if industry_lower and (ind.lower() in industry_lower or industry_lower in ind.lower()):
                 score += 4
 
         if score > 0:

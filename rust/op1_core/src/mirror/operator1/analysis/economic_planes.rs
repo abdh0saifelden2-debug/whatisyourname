@@ -28,7 +28,10 @@ fn score_one(plane: &Bound<'_, PyDict>, sec: &str, ind: &str) -> PyResult<i32> {
                     score += 10;
                     break;
                 }
-                if s.contains(sec) || sec.contains(&s) {
+                // R240: the substring half must not fire on an EMPTY input.
+                // `"".contains` is true for any string, so a company whose sector
+                // could not be fetched matched every plane in the config.
+                if !sec.is_empty() && (s.contains(sec) || sec.contains(&s)) {
                     score += 5;
                 }
             }
@@ -42,7 +45,8 @@ fn score_one(plane: &Bound<'_, PyDict>, sec: &str, ind: &str) -> PyResult<i32> {
                     score += 8;
                     break;
                 }
-                if i.contains(ind) || ind.contains(&i) {
+                // R240: same empty-input rule for the industry side.
+                if !ind.is_empty() && (i.contains(ind) || ind.contains(&i)) {
                     score += 4;
                 }
             }
