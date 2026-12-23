@@ -539,8 +539,35 @@ def flush_request_log(path: str = "cache/request_log.jsonl") -> None:
 
 
 def _sanitise_url(url: str) -> str:
-    """Strip API keys from a URL before logging."""
-    # Remove apikey=... parameter value
+    """Strip API keys from a URL before logging.
+
+    R250: it knew ONE parameter name (`apikey=`). Measured against the names clients
+    actually use, `api_key=`, `token=`, `key=` and `crtfc_key=` were all left in clear
+    -- and `key=` is the live case: `clients/gemini.py` builds its URL as
+    `.../generateContent?key=<api_key>` and `clients/llm_base.py` logs
+    `_sanitise_url(url)` in its retry warning, so a Gemini key went to the log verbatim
+    (and `provenance._looks_like_secret` returns False for that key shape, so the
+    provenance redaction does not catch it either).
+
+    The rule is now stated as a property rather than a name list: any query parameter
+    whose NAME looks like a credential, or whose VALUE is long enough to be one, is
+    replaced -- so a new parameter name cannot silently re-open the hole. The
+    `#fragment` and the rest of the URL are preserved.
+    """
     import re
 
-    return re.sub(r"(apikey=)[^&]+", r"\1***", url)
+    _NAME = re.compile(
+        r"(?i)^(apikey|api_key|key|token|access_token|secret|password|passwd|crtfc_key|auth)$"
+    )
+    base, hash_sep, fragment = url.partition("#")
+    head, query_sep, query = base.partition("?")
+    if not query_sep:
+        return f"{head}{hash_sep}{fragment}"
+    parts: list[str] = []
+    for part in query.split("&"):
+        name, eq, value = part.partition("=")
+        if eq and (_NAME.match(name) or len(value) >= 20):
+            parts.append(f"{name}=***")
+        else:
+            parts.append(part)
+    return f"{head}?{'&'.join(parts)}{hash_sep}{fragment}"
