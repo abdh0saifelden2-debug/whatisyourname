@@ -97,6 +97,7 @@ def test_find_class_refuses_without_asking_a_question():
     try:
         unpickler.find_class("os", "system")
     except RestrictedUnpicklingError:
+        # INTENTIONAL: the refusal is the expected answer for this global.
         pass
     else:
         raise AssertionError("the decision and the refusal disagree")
@@ -165,8 +166,9 @@ def test_the_contract_refuses_two_broken_bodies():
         try:
             FIND_CLASS_CONTRACT.check(broken)
         except (ContractViolation, TypeError, RestrictedUnpicklingError):
-            # The contract's cases pass (self, module, name); a signature mismatch or a
-            # refusal is a refusal of the body.
+            # INTENTIONAL: the contract's cases pass (self, module, name); a signature
+            # mismatch or a refusal is a refusal of the body -- the pass condition here.
+            # A signature mismatch or a refusal is a refusal of the body.
             continue
         raise AssertionError(f"the clause accepted a broken body: {broken.__name__}")
 

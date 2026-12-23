@@ -115,6 +115,8 @@ def test_the_contract_refuses_two_broken_bodies(tmp_path):
                 try:
                     out.append(json.loads(line))
                 except json.JSONDecodeError:
+                    # INTENTIONAL: this IS the broken body -- it swallows the torn line
+                    # to satisfy "no crash" while returning a non-dict record.
                     continue
         return out
 
@@ -126,6 +128,8 @@ def test_the_contract_refuses_two_broken_bodies(tmp_path):
     try:
         aborts_on_the_first_bad_line(torn)
     except json.JSONDecodeError:
+        # INTENTIONAL: the broken body must raise on the torn line; catching it here is
+        # the assertion that it did.
         pass
     else:
         raise AssertionError("the aborting body must raise on the torn line to be a defect")

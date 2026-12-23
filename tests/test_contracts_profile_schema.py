@@ -208,13 +208,15 @@ def test_the_contract_refuses_three_broken_bodies():
         try:
             VALIDATE_CONTRACT.check(broken)
         except ContractViolation:
+            # INTENTIONAL: the falsification loop requires the clause to REFUSE the
+            # broken body; a caught ContractViolation is the pass condition.
             continue
         raise AssertionError(f"the clause accepted a broken body: {broken.__name__}")
 
 
 def test_the_wrapper_enforces_the_clause():
     wrapped = checked(validate_profile, VALIDATE_CONTRACT)
-    assert wrapped(_valid_profile(), (_valid_profile(), "")) if False else True
-    # `checked` calls the function with the CLAUSE's args, so wrap against a plain call
-    # instead: the wrapper's own contract use is exercised by the clause tests above.
+    # `checked` passes the CALL's args to `ensures`, and this clause re-derives the
+    # expectation from the profile, so the wrapper can be exercised on a plain call.
+    assert wrapped(_valid_profile()) == []
     assert getattr(wrapped, "__wrapped__", None) is validate_profile

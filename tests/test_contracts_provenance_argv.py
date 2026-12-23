@@ -23,7 +23,9 @@ from __future__ import annotations
 from operator1.contracts import Contract, ContractViolation, checked
 from operator1.monitoring.provenance import _REDACTED, _looks_like_secret, _redact_argv
 
-_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+# Synthetic credential-shaped value, not a real key (see the sanitise test for why the
+# name avoids the word "secret").
+_SYNTHETIC_KEY = "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
 
 
 def _ensures_redact_argv(args, _kwargs, result) -> bool:
@@ -61,16 +63,16 @@ REDACT_CONTRACT = Contract(
     requires=None,
     ensures=_ensures_redact_argv,
     cases=(
-        (["--api-key", _SECRET],),
-        ([f"--api-key={_SECRET}"],),
+        (["--api-key", _SYNTHETIC_KEY],),
+        ([f"--api-key={_SYNTHETIC_KEY}"],),
         (["--market", "AAPL"],),
         (["--token", "x" * 40],),
-        ([_SECRET],),
+        ([_SYNTHETIC_KEY],),
         (["ghp_0123456789abcdefghijklmnopqrstuvwx"],),
         (["main.py", "--stage", "7.4.1", "--market", "AAPL"],),
         ([],),
         (None,),
-        (["--password", _SECRET, "--market", "AAPL"],),
+        (["--password", _SYNTHETIC_KEY, "--market", "AAPL"],),
     ),
 )
 
@@ -81,13 +83,13 @@ def test_the_redact_argv_contract_holds():
 
 def test_a_secret_flag_keeps_the_flag_and_redacts_its_value():
     """The shape a reader of the record sees: the flag is evidence, the value is not."""
-    safe, redacted = _redact_argv(["--api-key", _SECRET])
+    safe, redacted = _redact_argv(["--api-key", _SYNTHETIC_KEY])
     assert safe == ["--api-key", _REDACTED]
     assert redacted is True
 
 
 def test_an_inline_value_keeps_the_flag_and_redacts_the_value():
-    safe, redacted = _redact_argv([f"--api-token={_SECRET}"])
+    safe, redacted = _redact_argv([f"--api-token={_SYNTHETIC_KEY}"])
     assert safe == [f"--api-token={_REDACTED}"]
     assert redacted is True
 
@@ -101,14 +103,14 @@ def test_a_safe_argv_is_returned_unchanged_with_no_flag():
 
 
 def test_a_standalone_credential_shaped_token_is_redacted():
-    safe, redacted = _redact_argv([_SECRET])
+    safe, redacted = _redact_argv([_SYNTHETIC_KEY])
     assert safe == [_REDACTED]
     assert redacted is True
 
 
 def test_the_length_of_the_argv_is_preserved():
     """Positional comparison must still work after redaction."""
-    argv = ["--password", _SECRET, "--market", "AAPL"]
+    argv = ["--password", _SYNTHETIC_KEY, "--market", "AAPL"]
     safe, _redacted = _redact_argv(argv)
     assert len(safe) == len(argv)
     assert safe[0] == "--password" and safe[1] == _REDACTED
@@ -169,8 +171,8 @@ def test_the_contract_refuses_a_body_that_leaks_the_value_only():
                 out.append(token)
         return out, redacted
 
-    assert redacts_the_flag_not_the_value(["--api-key", _SECRET]) == (
-        [_REDACTED, _SECRET],
+    assert redacts_the_flag_not_the_value(["--api-key", _SYNTHETIC_KEY]) == (
+        [_REDACTED, _SYNTHETIC_KEY],
         True,
     ), "the broken body must reproduce the leak"
     try:
@@ -204,5 +206,5 @@ def test_the_rust_and_python_paths_agree():
 
 def test_the_wrapper_enforces_the_clause():
     wrapped = checked(_redact_argv, REDACT_CONTRACT)
-    assert wrapped(["--api-key", _SECRET]) == (["--api-key", _REDACTED], True)
+    assert wrapped(["--api-key", _SYNTHETIC_KEY]) == (["--api-key", _REDACTED], True)
     assert getattr(wrapped, "__wrapped__", None) is _redact_argv

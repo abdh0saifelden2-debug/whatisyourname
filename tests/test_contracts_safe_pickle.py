@@ -147,6 +147,8 @@ def test_the_contract_refuses_an_always_true_and_an_always_false_body():
         try:
             IS_ALLOWED_CONTRACT.check(broken)
         except ContractViolation:
+            # INTENTIONAL: the falsification loop requires the clause to REFUSE the
+            # broken body; a caught ContractViolation is the pass condition.
             continue
         raise AssertionError("the clause accepted a constant body")
 

@@ -141,6 +141,8 @@ def test_the_contract_refuses_two_broken_bodies():
         try:
             contract.check(broken)
         except ContractViolation:
+            # INTENTIONAL: the falsification loop requires the clause to REFUSE the
+            # broken body; a caught ContractViolation is the pass condition.
             continue
         raise AssertionError(
             f"the clause accepted a broken body: {broken.__name__} -- its answer is wrong "
