@@ -101,12 +101,28 @@ def _write_cache(cache_dir: str, key: str, data: Any) -> None:
 
 
 def inject_api_key(url: str, api_key: str) -> str:
-    """Append ``apikey=<key>`` to *url* using the correct separator.
+    """Append ``apikey=<key>`` to *url* as a QUERY parameter.
 
-    If the URL already contains a ``?``, append with ``&``; otherwise ``?``.
+    R249: the key must be inserted into the query, before any ``#fragment``, and an
+    existing ``apikey`` must be replaced rather than duplicated:
+
+    * with a fragment, the old body appended INSIDE it (``.../data#section?apikey=K``)
+      and every HTTP client strips the fragment before sending -- the request carried
+      no key and the API answered 401 while the URL looked right in a log;
+    * a duplicated ``apikey`` is resolved first-seen-wins by most parsers, so the OLD
+      key would win over the new one.
+
+    No production caller today (measured: the only reference is a smoke test), but the
+    rule is stated by the clause in `tests/test_contracts_http_utils.py` so the function
+    is not left wrong for the first caller.
     """
-    sep = "&" if "?" in url else "?"
-    return f"{url}{sep}apikey={api_key}"
+    base, hash_sep, fragment = url.partition("#")
+    head, _query_sep, query = base.partition("?")
+    parts = [p for p in query.split("&") if p and not p.startswith("apikey=")]
+    parts.append(f"apikey={api_key}")
+    # The `?` is emitted whenever there is a query to attach -- `query_sep` is empty on
+    # the no-query branch, which dropped it and produced `.../dapikey=KEY` (measured).
+    return f"{head}?{'&'.join(parts)}{hash_sep}{fragment}"
 
 
 # ---------------------------------------------------------------------------
