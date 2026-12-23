@@ -73,6 +73,17 @@ jobs:
       # quietly absent from CI altogether. Neither pass may be made non-blocking; a
       # `continue-on-error` or `|| true` here would reintroduce exactly the hole this
       # structure removes.
+      #
+      # LEDGER R241 -- WHAT THIS JOB DOES NOT RUN. No step here builds the Rust
+      # extension (rust/op1_core), so `import op1_core` fails on the runner and every
+      # test that uses pytest.importorskip("op1_core") is SKIPPED, not failed: the
+      # parity tests for the 12 converted functions (R218-R226) and the Rust halves of
+      # R235/R240. Measured 2026-12-23 with sys.modules["op1_core"] = None over the nine
+      # contract/parity files: 109 passed, 15 skipped. The extension is the PRIMARY
+      # path for those functions, so a port-only regression ships green here. Building
+      # it needs a toolchain step (cargo + maturin) that this job does not have; the
+      # gap is stated rather than papered over because "CI is green" must not be read
+      # as "the port works".
       - name: Run tests (fast pass)
         run: |
           python -m pytest tests/ -q -m "not slow" --junitxml=junit-fast.xml
