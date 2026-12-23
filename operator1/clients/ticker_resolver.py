@@ -241,8 +241,19 @@ def _KNOWN_SUFFIXES() -> frozenset[str]:
 def split_suffix(ticker: str) -> tuple[str, str]:
     """Split `7203.T` into `("7203", ".T")`; a bare `AAPL` gives `("AAPL", "")`.
 
-    Only the LAST dot separates the suffix, because symbols can legitimately contain dots
-    (`BRK.B`) while a Yahoo suffix is always the final `.<letters>` group.
+    Two conditions, both required (ledger R242):
+
+    1. Only the LAST dot separates the suffix, because symbols can legitimately contain
+       dots (`BRK.B`) while a Yahoo suffix is always the final `.<letters>` group.
+    2. The split happens **only when that suffix is one `config/ticker_suffixes.yml` maps
+       to a venue**. An unknown tail leaves the ticker whole, so `BRK.B` stays `BRK.B` and
+       `BRK.B.US` stays `BRK.B.US` (`.US` is not in the map: US tickers carry no Yahoo
+       suffix). Leaving it whole is the safe direction -- the caller then falls through to
+       yfinance rather than sending a truncated symbol to a venue lookup.
+
+    Condition 2 was only in the comment below, not here, so this docstring described a
+    rule that would split `BRK.B.US` at `.US`. The clause in
+    `tests/test_contracts_ticker_resolver.py` pins both.
     """
     # R223: the Rust port is primary when installed; the body below is the
     # fallback and kept behaviourally identical. The known-suffix set stays here
