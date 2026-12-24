@@ -142,7 +142,16 @@ def _simulate_paths(
 
     clean = returns[np.isfinite(returns)]
     if len(clean) < 5:
-        return np.zeros((n_paths, horizon))
+        # R322: ONES, not zeros. These are CUMULATIVE RETURN MULTIPLIERS (the caller
+        # feeds them to `_survival_probability` and to `median(paths[:, -1]) - 1.0`), so
+        # a path of zeros is a path that lost 100% of its value -- measured through
+        # `run_scenario_engine` on a 25-row cache with 22 infinite returns, all three
+        # scenarios reported `survival_prob_90d=1.0` next to `median_return=-1.0` and
+        # `max_drawdown_median=0.0`, and the report table printed
+        # `| 9999d | 100.0% | 100.0% | -100.0% | 0.0% |`. A multiplier of 1.0 is the
+        # identity: no usable return history means no simulated change, so survival
+        # stays 1.0 and the return is 0.0 -- self-consistent.
+        return np.ones((n_paths, horizon))
 
     # Filter to percentile range
     lo = np.percentile(clean, percentile_range[0] * 100)
