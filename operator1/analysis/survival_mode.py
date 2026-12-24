@@ -459,10 +459,26 @@ def compute_survival_probability(
         distress_signals.append(dist)
 
     # Conflict/sanctions triggers
+    # R320: the column-presence test is not enough for a BOOLEAN trigger. A column of
+    # zeros -- which is what `conflict_risk.inject_conflict_risk_into_cache` writes for
+    # any country with no active conflict (`main.py:1504` injects it BEFORE survival
+    # mode) -- carries no distress evidence, but it used to contribute a signal of
+    # exactly 0.0, and the max() aggregation then pinned the probability at
+    # sigmoid(0) = 0.5. Measured on a healthy company (current_ratio 3.0, D/E 0.2,
+    # fcf_yield 0.10, drawdown -2%): 0.2822 with the four ratios alone, 0.5000 the
+    # moment a `sanctions_flag` or `country_conflict_flag` column of zeros exists --
+    # a 0.22 jump in the wrong direction. The trigger is an indicator, so it fires
+    # only where it is 1, the same rule the binary `compute_company_survival_flag`
+    # already applies (`cf == 1`); the 0.5 baseline stays reachable through the ratio
+    # terms (a company exactly on a threshold scores 0.5).
+    # PER ROW, not per column: a row whose flag is 0 has no distress evidence and must
+    # not contribute a 0.0 signal (which max() would use to floor the row at 0.5).
+    # `.where(flag > 0)` leaves NaN, and `max(axis=1)` skips NaN -- the same rule the
+    # ratio terms above follow ("don't contribute 0.5 for missing data").
     distress_signals.extend(
-        df[col].fillna(0).astype(float) * 3.0
+        (df[col].fillna(0).astype(float) * 3.0).where(df[col].fillna(0).astype(float) > 0)
         for col in ("country_conflict_flag", "sanctions_flag")
-        if col in df.columns
+        if col in df.columns and df[col].fillna(0).astype(float).gt(0).any()
     )
 
     if not distress_signals:
