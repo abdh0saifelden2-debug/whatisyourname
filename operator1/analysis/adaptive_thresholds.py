@@ -277,8 +277,21 @@ def _tighten_threshold(
 
     For "lower is worse" metrics: raise the threshold (higher bar).
     For "higher is worse" metrics: lower the threshold (lower bar).
+
+    R327: "raise" is not `threshold * (1 + factor)` -- that only raises a POSITIVE
+    threshold. `drawdown_252d_lt` is negative and lower-is-worse, so multiplying it by
+    1.2 moved it from -0.40 to **-0.48**, which triggers only at a -48% drawdown instead
+    of -40%: the "tightening" LOOSENED the trigger for the one metric that carries a
+    negative threshold. Measured, the deterioration path is reachable (a noisy prior
+    with a shifted recent window is detected), so this is not dead code. The direction
+    is now taken from the sign: a positive lower-is-worse threshold is raised, a
+    negative one is moved toward zero (also raised). Both "higher is worse" cases are
+    unaffected because their thresholds are positive.
     """
     if metric in _LOWER_IS_WORSE:
+        if threshold < 0:
+            # e.g. drawdown_252d -0.40 -> -0.32 (a smaller drawdown now trips it)
+            return threshold * (1.0 - factor)
         return threshold * (1.0 + factor)
     elif metric in _HIGHER_IS_WORSE:
         return threshold * (1.0 - factor)
