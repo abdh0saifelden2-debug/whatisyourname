@@ -855,7 +855,13 @@ class SurvivalRegimeController:
                     "transition_from": regime_at_i,
                     "transition_to": current,
                     "days_since_recovery": days_since,
-                    "conviction": round(conviction * min(depth_boost, 1.0), 4),
+                    # R325: `conviction * min(depth_boost, 1.0)` clamped the boost to 1.0,
+                    # so `depth_boost` was a no-op here: measured 10 days after recovery,
+                    # `extreme_survival` and `company_survival` both gave conviction 0.8958
+                    # while `position_signal_boost` differed (1.672 vs 1.538). The docstring
+                    # promises "conviction: 0-1 score based on recovery speed AND DEPTH", so
+                    # the boost must reach it -- clamped to 1.0, since the field is a 0-1 score.
+                    "conviction": round(min(1.0, conviction * depth_boost), 4),
                     "position_signal_boost": round(1.0 + 0.5 * conviction * depth_boost, 3),
                 }
                 break
