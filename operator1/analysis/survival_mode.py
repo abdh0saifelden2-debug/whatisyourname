@@ -364,7 +364,17 @@ def compute_survival_velocity(
     import numpy as np
 
     t = thresholds or _COMPANY_THRESHOLDS
-    _eps = 1e-10
+    # R321: the denominator floor is 0.01, not 1e-10. `fcf_yield_lt` defaults to 0.0, so
+    # `max(abs(threshold), 1e-10)` was 1e-10 and any move in fcf_yield produced a rate of
+    # ~1e9 (measured: -5_000_000_000.0 for a 0.5 drop in 2 days). `main.py:1863` writes
+    # that rate into the cache, `profile_builder.py:394` copies it into the profile and
+    # `report_generator.py:768` renders it as "{det_rate:.4f} per day", so the report
+    # said "-5000000000.0000 per day". This is the same module's own floor for the same
+    # division in `compute_survival_probability` (`max(abs(threshold), 0.01)`, line 453),
+    # so the two functions now normalize alike. Measured effect: the fcf_yield rate for
+    # that drop is -50.0, and the flag (rate < -0.30) is unchanged -- it was already
+    # firing at any non-zero move.
+    _eps = 0.01
 
     trigger_configs = [
         ("current_ratio", t.get("current_ratio_lt", 1.0), "below"),
