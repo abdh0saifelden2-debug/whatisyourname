@@ -628,11 +628,15 @@ def _parse_shareholding_text(
         ),
         (r"(?:Total\s+)?Public\s+Shareholding[^\d]*([\d.]+)\s*%?", "Public Shareholding"),
         (
-            r"(?:Foreign\s+)?(?:Institutional\s+Investor|FII|FPI)[^\d]*([\d.]+)\s*%?",
+            # R403: the qualifier was OPTIONAL, so this pattern also matched the
+            # "Domestic Institutional Investors" line and reported the DII percentage
+            # as Foreign too (measured: both rows carried 20.3). The Foreign prefix is
+            # now REQUIRED for the long form; the bare acronyms still stand alone.
+            r"(?:Foreign\s+Institutional\s+Investor[s]?|\bFII\b|\bFPI\b)[^\d]*([\d.]+)\s*%?",
             "Foreign Institutional Investors",
         ),
         (
-            r"(?:Domestic\s+)?(?:Institutional\s+Investor|DII)[^\d]*([\d.]+)\s*%?",
+            r"(?:Domestic\s+Institutional\s+Investor[s]?|\bDII\b)[^\d]*([\d.]+)\s*%?",
             "Domestic Institutional Investors",
         ),
         (r"Mutual\s+Fund[s]?[^\d]*([\d.]+)\s*%?", "Mutual Funds"),
@@ -643,7 +647,7 @@ def _parse_shareholding_text(
         ),
         (r"(?:Non[- ]?Resident\s+Indian|NRI)[^\d]*([\d.]+)\s*%?", "Non-Resident Indians"),
         (
-            r"Custodian[s]?\s*(?:for|of)?\s*(?:GDR|ADR|DR)[^\d]*([\d.]+)\s*%?",
+            r"Custodian[s]?[\s(]*(?:for|of)?\s*\(?(?:GDR|ADR|DR)[^\d]*([\d.]+)\s*%?",
             "Custodians (GDR/ADR)",
         ),
     ]
