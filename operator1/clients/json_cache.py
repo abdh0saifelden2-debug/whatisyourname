@@ -86,3 +86,22 @@ class JsonCacheMixin:
         p = self._cache_path(identifier, fn)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
+
+
+def warn_unreadable_cache(path: Path, exc: BaseException) -> None:
+    """Report a PRESENT but unreadable cache file, and say where it is.
+
+    Ledger R105/404: a corrupt cache file must not be indistinguishable from an absent
+    one. Eight wrappers keep their own ``_read_cache`` because they carry extra
+    freshness rules (``profile.json`` at 7 days, ``_financials.json`` at 30, tw_mops at
+    1 day, us_edgar's "filings keep until replaced"); every one of them had
+    ``except Exception: return None`` with no log call, so corruption read as a miss and
+    the wrapper silently refetched. This helper is the one place that turns that
+    exception into the WARNING the mixin promises -- the caller still returns ``None``
+    and removes nothing.
+    """
+    logger.warning(
+        "Cache file unreadable, refetching (was a silent miss before ledger R105): %s -- %s",
+        path,
+        exc,
+    )

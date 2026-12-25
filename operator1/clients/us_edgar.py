@@ -245,8 +245,15 @@ class USEdgarClient:
             if filename == "profile.json" and age_days > 7:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            logger.debug("Cache read failed for %s/%s: %s", identifier, filename, exc)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            # R105/R404: a PRESENT but unreadable file is corruption, not a miss -- it must
+            # be reported at WARNING like the shared mixin does, and the file is kept.
+            logger.warning(
+                "Cache file unreadable, refetching (was a silent miss before ledger R105): "
+                "%s -- %s",
+                path,
+                exc,
+            )
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: dict) -> None:

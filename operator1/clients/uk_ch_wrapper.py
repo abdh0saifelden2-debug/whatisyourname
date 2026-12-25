@@ -36,6 +36,7 @@ from typing import Any
 import pandas as pd
 
 from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import warn_unreadable_cache
 from operator1.errors import ClientError
 from operator1.http_utils import HTTPError, cached_get
 
@@ -394,7 +395,8 @@ class UKCompaniesHouseClient:
             if filename == "profile.json" and age_days > 7:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            warn_unreadable_cache(self._cache_path(identifier, filename), exc)
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: dict) -> None:
