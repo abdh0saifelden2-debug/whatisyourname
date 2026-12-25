@@ -211,7 +211,8 @@ def test_the_slope_contract_refuses_a_body_that_keeps_the_nans():
 
     with_nan = pd.Series([1.0, np.nan, 3.0, 4.0, 5.0])
     assert keeps_nans(with_nan) is None, "polyfit propagates the NaN into a NaN slope"
-    assert compute_rolling_slope(with_nan) == 1.3
+    # tolerance, not equality: numpy gives 1.2999999999999998 on some platforms
+    assert abs(compute_rolling_slope(with_nan) - 1.3) < 1e-12
     try:
         SLOPE_CONTRACT.check(keeps_nans)
     except (ContractViolation, ValueError):
