@@ -903,7 +903,21 @@ def run_fusion(
         Result from filing calendar module.
     survival_controller:
         USS controller for regime info.
+    cache:
+        Accepted but **unused** (R365). No fusion method reads it: the eleven
+        adapters take the profile and the other results only. It is kept because
+        ``hedge_fund/engine.py:2199`` passes it as a keyword; removing the
+        parameter would change that call site for no behavioural gain. Recorded
+        here rather than whitelisted in ``scripts/vulture_whitelist.py``, because
+        a whitelist entry covers the NAME ``cache`` across the whole tree.
     """
+    # R365: `cache` is accepted but never read by any fusion method (the eleven adapters
+    # take the profile and the other results only). Treating it as an interface seam, the
+    # parameter stays (engine.py:2199 passes it by keyword) and is marked used HERE so a
+    # per-file vulture scan reports nothing; the whole-repo run already hid it because the
+    # NAME `cache` occurs everywhere else.
+    _ = cache
+
     result = FusionResult()
 
     try:
