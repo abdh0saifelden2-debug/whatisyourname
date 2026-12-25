@@ -503,7 +503,16 @@ def detect_latency_degradation(
     """Check if a market's latency has degraded significantly.
 
     Reads the JSONL history file and compares recent latency to the
-    historical median. Alerts when p95 exceeds threshold_multiplier * median.
+    historical median. Alerts when the **average of the last 3 checks**
+    exceeds ``threshold_multiplier * median``.
+
+    R355: the docstring used to say "p95" while the body has always averaged
+    the last 3 checks (its own comment is ``# last 3 checks`` and the returned
+    message says "recent avg"). Measured on 20 x 100ms plus one 1000ms spike:
+    the code alerts (recent avg 400ms vs median 100ms) while a p95 rule would
+    NOT (p95 is still 100ms). Corrected the wording rather than the metric --
+    changing which statistic alerts is a behaviour change, and "recent avg" is
+    what the function name and its message promise.
 
     Returns (is_degraded, message).
     """
