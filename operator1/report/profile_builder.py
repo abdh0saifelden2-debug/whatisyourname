@@ -70,6 +70,12 @@ def _latest_row(df: pd.DataFrame) -> pd.Series | None:
 def _series_summary(s: pd.Series) -> dict[str, Any]:
     """Compute basic summary stats for a numeric Series."""
     if s is None or s.empty or s.isna().all():
+        # R362: `n_missing` for an all-NaN series is LEN, not 0. The early return
+        # reported `n_missing: 0` for a 200-row all-NaN `vanity_percentage`, breaking
+        # the count invariant `n_observed + n_missing == len(s)` that the non-empty
+        # path already honours (measured: 5 observations + 195 NaNs -> 5 / 195, but
+        # 0 observations + 200 NaNs -> 0 / 0). The report reads `n_observed` from
+        # these dicts (`report_generator.py:2341`), so the pair is published data.
         return {
             "mean": None,
             "median": None,
@@ -77,7 +83,7 @@ def _series_summary(s: pd.Series) -> dict[str, Any]:
             "max": None,
             "latest": None,
             "n_observed": 0,
-            "n_missing": 0,
+            "n_missing": 0 if s is None or s.empty else int(s.isna().sum()),
         }
     return {
         "mean": _safe_float(s.mean()),
