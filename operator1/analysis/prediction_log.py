@@ -421,8 +421,18 @@ def _compute_actual_return(cache: pd.DataFrame, run_date: date, h_days: int) -> 
     start_val = close[start_idx]
 
     # Find the value h_days later
-    rd_ts + pd.Timedelta(days=int(h_days * 1.5))
-    end_mask = close.index >= start_idx + pd.Timedelta(days=h_days)
+    # R332: the target is 1.5x the horizon in CALENDAR days -- the convention the rest of
+    # this module already uses (`target_date = rd + timedelta(days=int(h_days * 1.5))` in
+    # `fill_actuals`, and `_lookup_actual`'s `target_ts`). This function used the bare
+    # `h_days` instead, and the line that computed the intended `1.5x` value was a
+    # no-op expression whose result was discarded. Measured on a 100 -> 150 rising close
+    # series at h=21: this returned **6.12%** while the 1.5x window gives **14.29%** --
+    # and `fill_actuals` only admits a record once `target_date` (the 1.5x date) has
+    # passed, so the stored `actual_value` for every `return*` variable measured a
+    # SHORTER window than the one the record was released against. `actual_value` feeds
+    # `realized_ic` and the ensemble weight adjustment in
+    # `prediction_aggregator.py:844`.
+    end_mask = close.index >= start_idx + pd.Timedelta(days=int(h_days * 1.5))
     if not end_mask.any():
         return None
     end_idx = close.index[end_mask][0]
