@@ -432,7 +432,20 @@ def _compute_asset_quality(
             + w.get("impairment_weight", 0.10) * 50  # no impairment field
         )
         result.label = _risk_label(result.deterioration_score)
-        result.available = True
+        # R396: with NO input at all (no DSO, no inventory days, no capitalization ratio)
+        # the score is the all-neutral 50 and the label "elevated" -- published as
+        # `available=True` that is the "silence reads as data" class, and it drags the
+        # balance-sheet tier and the fusion scorecard (this scorer feeds both) with a
+        # verdict no column backs. Every sibling scorer in this file returns
+        # `available=False` on the same empty frame (measured: operating_leverage,
+        # return_spread, leverage_stress). Report availability only when something was
+        # actually computable.
+        _any_component = (
+            result.dso is not None
+            or result.inventory_days is not None
+            or result.capitalization_ratio is not None
+        )
+        result.available = bool(_any_component)
     except Exception as exc:
         logger.debug("Asset quality failed: %s", exc)
         result.error = str(exc)
