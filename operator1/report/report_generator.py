@@ -1140,6 +1140,10 @@ def _window_span_suffix(date_range: dict[str, Any]) -> str:
     years = days / 365.25
     if years < 1.0:
         months = round(days / 30.44)
+        # R394: a window shorter than half a month rounded to "(0 months)", which is
+        # the one claim this function exists to keep true -- state the days instead.
+        if months < 1:
+            return f" ({days} day{'s' if days != 1 else ''})"
         return f" ({months} month{'s' if months != 1 else ''})"
     return f" (approximately {years:.1f} years)"
 
