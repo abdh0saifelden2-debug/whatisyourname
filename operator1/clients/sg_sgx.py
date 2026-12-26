@@ -690,7 +690,11 @@ def _parse_sgx_shareholding_text(
     # Pattern: Name followed by share numbers and percentage
     # Matches lines like: "Maju Holdings Pte. Ltd. 484,789,855 – 484,789,855 17.08"
     pat_shares_pct = _re.compile(
-        r"^([A-Z][A-Za-z\s&.,()'\-/]+?)"  # company name (starts with uppercase)
+        # R406: the name class used \s, which matches NEWLINES too, so the name
+        # swallowed the heading line above the table (measured:
+        # 'Statistics of Shareholdings\nMaju Holdings Pte. Ltd'). The class is
+        # now horizontal-only ([ \t]) so a name stays on one line.
+        r"^([A-Z][A-Za-z \t&.,()'\-/]+?)"  # company name (starts with uppercase)
         r"\s+"
         r"([\d,]+(?:\s+[\d,–\-]+)*)"  # one or more share number columns
         r"\s+"
@@ -736,7 +740,7 @@ def _parse_sgx_shareholding_text(
     # Format: "1 CITIBANK NOMINEES SINGAPORE  1,234,567  12.34"
     pat_top20 = _re.compile(
         r"^\s*(\d{1,2})\s+"  # rank number
-        r"([A-Z][A-Za-z\s&.,()'\-/]+?)"  # shareholder name
+        r"([A-Z][A-Za-z \t&.,()'\-/]+?)"  # shareholder name
         r"\s+"
         r"([\d,]+)"  # shares
         r"\s+"
