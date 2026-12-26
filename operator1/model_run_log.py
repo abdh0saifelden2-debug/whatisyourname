@@ -38,14 +38,14 @@ Usage
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from operator1 import jsonl_log
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +53,14 @@ logger = logging.getLogger(__name__)
 # dataset zip by the existing "cache" ignore rule.
 RUN_LOG_PATH = Path("cache") / "model_runs.jsonl"
 
+# Deliberately NOT shared with the prediction ledger: each log's version tracks
+# its own record shape, so a ledger change must not force a run-log bump.
 SCHEMA_VERSION = 1
 
 
 def _utcnow() -> str:
-    return datetime.now(UTC).isoformat()
+    """Kept as a local alias so existing tests and call sites keep working."""
+    return jsonl_log.utcnow()
 
 
 def record_run(
@@ -121,14 +124,15 @@ def record_failure(
 
 
 def _append(entry: dict[str, Any], path: Path | str | None = None) -> None:
-    """Append one record, tolerating any filesystem failure."""
+    """Append one record, tolerating any filesystem failure.
+
+    Delegates to :mod:`operator1.jsonl_log`, which passes the record through
+    ``json_safe`` first. That matters here: this module previously wrote with
+    ``default=str`` alone, so a ``nan`` metric became a bare ``NaN`` token --
+    accepted by Python's reader, rejected by every strict JSON parser.
+    """
     target = Path(path) if path else RUN_LOG_PATH
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, default=str) + "\n")
-    except OSError as exc:
-        logger.warning("could not record model run to %s: %s", target, exc)
+    jsonl_log.append_jsonl(entry, target)
 
 
 def read_runs(path: Path | str | None = None) -> list[dict[str, Any]]:
@@ -137,31 +141,12 @@ def read_runs(path: Path | str | None = None) -> list[dict[str, Any]]:
     A crash mid-append can leave a partial line. Skipping just that line matters
     because the alternative -- aborting the read -- would lose every record
     before it, and the file is append-only so nothing rewrites it.
+
+    Delegates the same policy to :mod:`operator1.jsonl_log`, so the run log and
+    the prediction ledger cannot drift on how a torn line is handled.
     """
     target = Path(path) if path else RUN_LOG_PATH
-    if not target.exists():
-        return []
-    out: list[dict[str, Any]] = []
-    skipped = 0
-    try:
-        with open(target, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    skipped += 1
-                    continue
-                if isinstance(rec, dict):
-                    out.append(rec)
-    except OSError as exc:
-        logger.warning("could not read model runs from %s: %s", target, exc)
-        return out
-    if skipped:
-        logger.warning("model run log: skipped %d unreadable line(s)", skipped)
-    return out
+    return jsonl_log.read_jsonl(target)
 
 
 def summarise(runs: Iterable[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -214,6 +199,7 @@ def clear(path: Path | str | None = None) -> None:
     try:
         os.remove(target)
     except FileNotFoundError:
+        # INTENTIONAL: clear() on a log that does not exist is the desired end state.
         pass
     except OSError as exc:
         logger.warning("could not clear %s: %s", target, exc)

@@ -1,0 +1,19 @@
+[package]
+name = "op1_core"
+version = "0.1.0"
+edition = "2021"
+description = "Typed core for Operator 1: profile validation at the JSON boundary"
+license = "MIT"
+
+[lib]
+name = "op1_core"
+crate-type = ["cdylib", "rlib"]
+# mirrored Python docstrings contain `>>>`/code blocks, not Rust doctests
+doctest = false
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"

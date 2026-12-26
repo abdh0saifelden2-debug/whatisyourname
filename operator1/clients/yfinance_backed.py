@@ -237,7 +237,7 @@ def yf_search(
                     "market_id": market_id,
                 }
             ]
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped yf_ticker (optional): %s", exc)
 
     return []

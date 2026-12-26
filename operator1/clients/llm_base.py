@@ -19,12 +19,13 @@ from typing import Any
 import requests
 
 from operator1.config_loader import get_global_config
+from operator1.errors import ClientError
 from operator1.http_utils import _extract_host, _sanitise_url  # shared utilities
 
 logger = logging.getLogger(__name__)
 
 
-class LLMNonRetryableError(Exception):
+class LLMNonRetryableError(ClientError):
     """Raised for non-retryable LLM API errors (e.g. 400 invalid key).
 
     This intentionally does NOT inherit from ``requests.RequestException``
@@ -527,6 +528,8 @@ class LLMClient(ABC):
         try:
             return json.loads(cleaned)
         except json.JSONDecodeError:
+            # INTENTIONAL: parse attempt 1 of 4: a direct JSON parse failing is expected, and attempt
+            # 4 logs a WARNING if all fail.
             pass
 
         # Attempt 2: Extract JSON array via regex (handles preamble/postamble)
@@ -535,6 +538,8 @@ class LLMClient(ABC):
             try:
                 return json.loads(array_match.group())
             except json.JSONDecodeError:
+                # INTENTIONAL: attempt 2 of 4 (regex-extracted array); falling through to attempt 3 is
+                # the design.
                 pass
 
         # Attempt 3: Extract JSON object via regex
@@ -543,6 +548,8 @@ class LLMClient(ABC):
             try:
                 return json.loads(obj_match.group())
             except json.JSONDecodeError:
+                # INTENTIONAL: attempt 3 of 4 (regex-extracted object); falling through to attempt 4
+                # is the design.
                 pass
 
         # Attempt 4: Try to extract comma-separated numbers (sentiment scores)
@@ -550,7 +557,8 @@ class LLMClient(ABC):
         if len(numbers) >= 3:
             try:
                 return [float(n) for n in numbers]
-            except ValueError:
+            except ValueError:  # INTENTIONAL: attempt 4 of 4; the very next statement is
+                # `logger.warning("Failed to parse LLM JSON response")`.
                 pass
 
         logger.warning("Failed to parse LLM JSON response; returning None")
@@ -586,6 +594,9 @@ class LLMClient(ABC):
                             else:  # Seconds until reset
                                 wait_time = max(1.0, reset_val + 1)
                         except (ValueError, TypeError):
+                            # INTENTIONAL: the reset header was unparseable, so `wait_time` keeps its
+                            # documented 5.0s default -- and the warning logged immediately below
+                            # prints that value, so it is not silent.
                             pass
                     logger.warning(
                         "OpenRouter rate limit near exhaustion: %d/%s remaining. "
@@ -597,9 +608,9 @@ class LLMClient(ABC):
                     import time as time_module
 
                     time_module.sleep(wait_time)
-        except Exception:
+        except Exception as exc:
             # Never fail due to rate limit parsing
-            pass
+            logger.debug("Skipped remaining (optional): %s", exc)
 
     # ------------------------------------------------------------------
     # Linked entity discovery (Sec 5)

@@ -17,6 +17,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.hedge_fund.fusion import (
+    catalyst_tier_weighting_enabled,
+    derive_catalyst_regime,
+    get_catalyst_tier_weights,
+)
 from operator1.hedge_fund.helpers import (
     compute_rolling_slope,
     extract_latest_value,
@@ -127,7 +132,30 @@ def _compute_dividend_burn(
             else 50
         )
         wc_score = 70 if result.working_capital_drain else 30
-        vol_score = 50  # placeholder
+
+        # Earnings volatility: the fourth weighted term was a hardcoded 50 whose comment
+        # read "# placeholder" -- 10% of the composite risk score computed from nothing.
+        # Measured: whatever the earnings pattern, the term contributed the same 5.0 points
+        # (0.10 * 50), so `risk_score` could never reflect earnings instability.
+        #
+        # `risk_score` is 0-100 where HIGHER IS WORSE (`_risk_label`: >=70 high_risk), so the
+        # mapping must RISE with the coefficient of variation -- the opposite of
+        # `fcf_quality.py`'s capex term, where lower volatility is the good answer. That
+        # inversion was the first thing measured here: a stable earner scored 37.5 against a
+        # wildly uneven one at 27.9, i.e. the fix would have said volatility is safer.
+        # CV >= 1 (std as large as the mean) is the top of the scale.
+        # The spread is taken on the SIGNED series: `std` of `abs(x)` is blind to a sign
+        # flip, so earnings of +10/-10 alternating measured exactly like a constant 10
+        # (both CV 0) -- the quantity a volatility term exists to detect. Measured on the
+        # two series before this was fixed: both scored 27.5. `mean(abs(x))` stays as the
+        # DENOMINATOR because a signed mean can cancel to zero on that same series.
+        vol_score = 50.0
+        ni_series = extract_quarterly_series(income_df, "net_income", n)
+        if len(ni_series) >= 4:
+            mean_ni = float(ni_series.abs().mean())
+            if mean_ni > 1e-6:
+                cv = float(ni_series.std() / mean_ni)
+                vol_score = min(1.0, cv) * 100.0
 
         result.risk_score = normalize_score(
             w.get("div_fcf_weight", 0.4) * div_score
@@ -299,7 +327,13 @@ def _compute_obs_risk(balance_df: pd.DataFrame, income_df: pd.DataFrame) -> OBSR
             w.get("goodwill_weight", 0.35) * gw_score
             + w.get("intangibles_weight", 0.25) * int_score
             + w.get("sga_anomaly_weight", 0.20) * sga_score
-            + w.get("keyword_weight", 0.10) * 50  # no filing text
+            # Both terms read FILING TEXT, which this function is never given: its
+            # signature is (income_df, balance_df, cashflow_df) and no text field exists in
+            # any of the three (ledger R166 grepped the whole tree for one-time-charge and
+            # impairment fields and found none; the same holds for filing keywords). They
+            # therefore stay at the neutral 50, which is 20% of `risk_score` that cannot
+            # respond until a text input reaches this function.
+            + w.get("keyword_weight", 0.10) * 50
             + w.get("policy_change_weight", 0.10) * 50
         )
         result.label = _risk_label(result.risk_score)
@@ -352,19 +386,66 @@ def _compute_asset_quality(
                             (result.inventory_days - prev_inv) / abs(prev_inv) * 100
                         )
 
+        # Capitalization ratio: (goodwill + intangibles) / total assets. The field was
+        # DECLARED on AssetQualityResult and NEVER ASSIGNED, and its 0.20-weighted term was
+        # a literal 50 -- so 20% of `deterioration_score` could not respond to anything.
+        # Goodwill and intangibles are available in the balance frame this function is
+        # handed (`extract_quarterly_series` on both), so the term is computed: a company
+        # whose assets are mostly goodwill is the deterioration case the term exists for.
+        gw = extract_quarterly_series(balance_df, "goodwill", n)
+        intang = extract_quarterly_series(balance_df, "intangible_assets", n)
+        ta = extract_quarterly_series(balance_df, "total_assets", n)
+        if len(ta) >= 2 and (len(gw) >= 2 or len(intang) >= 2):
+            intang_common = gw.index.intersection(intang.index)
+            if len(intang_common) >= 1:
+                intang_sum = gw.loc[intang_common].fillna(0) + intang.loc[intang_common].fillna(0)
+            else:
+                intang_sum = gw if len(gw) else intang
+            cap_common = intang_sum.index.intersection(ta.index)
+            if len(cap_common) >= 2:
+                safe_ta = ta.loc[cap_common].where(ta.loc[cap_common].abs() > 1e-6)
+                cap_ratio = (intang_sum.loc[cap_common] / safe_ta).dropna()
+                if len(cap_ratio) >= 2:
+                    # Only the RATIO is recorded: `capitalization_change_pct` was assigned
+                    # here too until the dead-field guard showed nothing reads it (the F08
+                    # write-only class), so it stays unset rather than looking like data.
+                    result.capitalization_ratio = float(cap_ratio.iloc[-1])
+
         # Composite
         w = get_hf_weight("balance_sheet.asset_quality", {})
         dso_score = min(100, max(0, (result.dso_change_pct or 0) * 3 + 50))
         inv_score = min(100, max(0, (result.inventory_days_change_pct or 0) * 3 + 50))
+        # `capitalization_ratio` 0..1 mapped to 0..100; None keeps the neutral 50.
+        cap_score = (
+            min(100, result.capitalization_ratio * 100)
+            if result.capitalization_ratio is not None
+            else 50
+        )
+        # No backing field exists for allowance or impairment in any input frame (grepped:
+        # 0 occurrences), so those two terms stay at the neutral 50 -- stated rather than
+        # left as a silent literal, and named as the capability that is missing.
         result.deterioration_score = normalize_score(
             w.get("dso_change_weight", 0.30) * dso_score
             + w.get("inventory_days_weight", 0.25) * inv_score
-            + w.get("capitalization_weight", 0.20) * 50
-            + w.get("allowance_weight", 0.15) * 50
-            + w.get("impairment_weight", 0.10) * 50
+            + w.get("capitalization_weight", 0.20) * cap_score
+            + w.get("allowance_weight", 0.15) * 50  # no allowance_for_doubtful_* field
+            + w.get("impairment_weight", 0.10) * 50  # no impairment field
         )
         result.label = _risk_label(result.deterioration_score)
-        result.available = True
+        # R396: with NO input at all (no DSO, no inventory days, no capitalization ratio)
+        # the score is the all-neutral 50 and the label "elevated" -- published as
+        # `available=True` that is the "silence reads as data" class, and it drags the
+        # balance-sheet tier and the fusion scorecard (this scorer feeds both) with a
+        # verdict no column backs. Every sibling scorer in this file returns
+        # `available=False` on the same empty frame (measured: operating_leverage,
+        # return_spread, leverage_stress). Report availability only when something was
+        # actually computable.
+        _any_component = (
+            result.dso is not None
+            or result.inventory_days is not None
+            or result.capitalization_ratio is not None
+        )
+        result.available = bool(_any_component)
     except Exception as exc:
         logger.debug("Asset quality failed: %s", exc)
         result.error = str(exc)
@@ -517,7 +598,15 @@ def _compute_momentum(
                 fcf_conv_slope = compute_rolling_slope(conv, window=len(conv))
                 result.fcf_conversion_trend = fcf_conv_slope
 
-        # ROIC trajectory (simplified)
+        # ROIC trajectory: NOT computed here. `roic_trajectory` is declared on
+        # `MomentumCompositeResult` and never assigned, and the 0.05-weighted term below is a
+        # literal 50 because of it. Computing it needs an invested-capital series (total
+        # assets minus current liabilities) that this function is not given -- it takes
+        # `income_df, cashflow_df, cache` only -- and the multi-frequency counterpart
+        # (`multi_freq_metrics.compute_momentum_multi_freq`) does not take a balance frame
+        # either. Wiring it means threading `balance_df` through both paths and their merge
+        # step, which is a signature change with its own plan (ledger R167/R169), not a
+        # one-line repair. Recorded rather than left as a bare `(simplified)` claim.
 
         # Price momentum from cache (Jegadeesh & Titman 1993)
         price_mom_score = 50.0  # neutral default
@@ -604,12 +693,35 @@ def _compute_growth_quality(
                 result.organic_growth_pct = total_growth * (1 - inorganic_pct)
                 result.organic_fraction = 1 - inorganic_pct
 
-                # Score
+                # Margin-adjusted growth: revenue growth net of the margin change that came
+                # with it. A company growing 20% while its net margin falls 5pp is not growing
+                # in the sense this score cares about. Computed from `income_df`, which this
+                # function already has; the field was DECLARED on GrowthQualityResult and never
+                # assigned, and its 0.25-weighted term was a literal 50 (ledger R169).
+                ni = extract_quarterly_series(income_df, "net_income", n)
+                margin_adj = None
+                if len(ni) >= 5 and len(rev) >= 5:
+                    common_m = ni.index.intersection(rev.index)
+                    if len(common_m) >= 5:
+                        safe_rev_m = rev.loc[common_m].where(rev.loc[common_m].abs() > 1e-6)
+                        margins_m = (ni.loc[common_m] / safe_rev_m).dropna()
+                        if len(margins_m) >= 5:
+                            margin_adj = float(margins_m.iloc[-1] - margins_m.iloc[-5])
+                            result.margin_adjusted_growth = margin_adj
+
+                # Score. 0-100 where HIGHER IS BETTER (`_score_label`: >=80 excellent).
                 w = get_hf_weight("inflection.growth_quality", {})
                 organic_score = normalize_score(result.organic_fraction * 100, 0, 100)
+                # +20% growth maps to 70, flat to 50, -20% to 30.
+                margin_adj_score = (
+                    normalize_score(50 + margin_adj * 100, 0, 100) if margin_adj is not None else 50
+                )
+                # `incremental_roic` and `concentration` keep the neutral 50: incremental
+                # ROIC needs an invested-capital series this function does not receive, and
+                # concentration needs segment revenue, which is in no input frame (R167).
                 result.score = normalize_score(
                     w.get("organic_fraction_weight", 0.50) * organic_score
-                    + w.get("margin_adjusted_weight", 0.25) * 50
+                    + w.get("margin_adjusted_weight", 0.25) * margin_adj_score
                     + w.get("incremental_roic_weight", 0.15) * 50
                     + w.get("concentration_weight", 0.10) * 50
                 )
@@ -721,8 +833,10 @@ def _compute_dcf(
             if isinstance(_sw_dcf, dict) and _sw_dcf:
                 for _k, _v in _sw_dcf.items():
                     cfg.setdefault(_k, _v)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc
+            )
         # Compute annualized FCF for DCF valuation.
         # CompanyFacts API returns OCF and capex on DIFFERENT filing dates
         # (each XBRL concept has its own period), so they rarely share a row.
@@ -770,8 +884,8 @@ def _compute_dcf(
                     annual_capex,
                     fcf_latest,
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped n_q (optional): %s", exc)
 
         # Fallback: single latest values, annualized
         if fcf_latest is None:
@@ -820,8 +934,8 @@ def _compute_dcf(
                         growth_std = max(0.01, min(abs(growth_mean) * 0.3, 0.08))
                         _used_cagr = True
                         logger.debug("DCF growth from 3yr CAGR: %.1f%%", growth_mean * 100)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped rev_series (optional): %s", exc)
 
         # Fallback to MC regime distributions only if CAGR unavailable
         if not _used_cagr and mc_result is not None and hasattr(mc_result, "regime_distributions"):
@@ -930,8 +1044,8 @@ def _compute_dcf(
                             else:
                                 hi = mid
                         result.implied_growth_rate = round((lo + hi) / 2, 4)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped target_ev (optional): %s", exc)
 
             # --- Fix 5: Sanity gate ---
             if close and close > 0:
@@ -1379,8 +1493,13 @@ def _compute_sgr(
 # ---------------------------------------------------------------------------
 
 
-def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
-    """Synthesize all 15 metrics into a 5-tier thesis scorecard."""
+def _build_scorecard(hf: HedgeFundResult, filing_calendar_result: Any = None) -> ThesisScorecard:
+    """Synthesize all 15 metrics into a 5-tier thesis scorecard.
+
+    ``filing_calendar_result`` is optional and used **only** for the opt-in catalyst tier
+    weighting below; with the flag off it is untouched and the grade is computed from the
+    configured weights exactly as before.
+    """
     sc = ThesisScorecard()
     w = get_hf_weight("thesis_scorecard.tier_weights", {})
     grades = get_hf_weight("thesis_scorecard.grade_thresholds", {})
@@ -1465,13 +1584,38 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
         label=_score_label(val_score),
     )
 
-    # Overall grade
+    # Overall grade.
+    #
+    # Catalyst-aware tier weighting is **opt-in and off by default**
+    # (``OP1_CATALYST_TIER_WEIGHTING=1``). Why opt-in: it moves `overall`, and therefore
+    # `investment_grade`, `conviction` and position sizing -- a model change that needs its own
+    # before/after gate (standing rules 6-8). With the flag off, `tier_w` IS `w` and the
+    # arithmetic below is byte-identical to what it was before this change.
+    #
+    # The regime is derived HERE, not read from fusion, because fusion runs *after* this
+    # function (engine.py call order: scorecard, then run_fusion). `derive_catalyst_regime` is
+    # the single shared derivation, so the two cannot disagree.
+    tier_w = w
+    if catalyst_tier_weighting_enabled():
+        _days_to, _days_since, sc.catalyst_regime = derive_catalyst_regime(filing_calendar_result)
+        if sc.catalyst_regime != "normal":
+            _catalyst_w = get_catalyst_tier_weights(sc.catalyst_regime)
+            if _catalyst_w:
+                tier_w = {**w, **_catalyst_w}
+                sc.catalyst_tier_weights = dict(_catalyst_w)
+                logger.info(
+                    "Catalyst regime %r: tier weights %s (opt-in; was %s)",
+                    sc.catalyst_regime,
+                    sc.catalyst_tier_weights,
+                    {k: w.get(k) for k in _catalyst_w},
+                )
+
     overall = (
-        w.get("earnings_quality", 0.25) * sc.earnings_quality.score
-        + w.get("cash_flow", 0.20) * sc.cash_flow.score
-        + w.get("balance_sheet", 0.20) * sc.balance_sheet.score
-        + w.get("inflection", 0.20) * sc.inflection.score
-        + w.get("valuation", 0.15) * sc.valuation.score
+        tier_w.get("earnings_quality", 0.25) * sc.earnings_quality.score
+        + tier_w.get("cash_flow", 0.20) * sc.cash_flow.score
+        + tier_w.get("balance_sheet", 0.20) * sc.balance_sheet.score
+        + tier_w.get("inflection", 0.20) * sc.inflection.score
+        + tier_w.get("valuation", 0.15) * sc.valuation.score
     )
 
     # Grade letter
@@ -1530,6 +1674,45 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     return sc
 
 
+def _derive_forward_alpha(
+    forecast_result: Any,
+    cache: pd.DataFrame | None,
+    horizon: str = "5d",
+) -> float | None:
+    """Return the forward return over ``horizon``, or None when it cannot be derived.
+
+    ``return_5d`` is a *derived cache column* produced by
+    ``features/derived_variables.py`` (``close.pct_change(5)``); it is never a
+    forecast target -- ``_init_extra_vars`` admits no ``return_*`` prefix and the
+    survival tiers list only ``close``/``return_1d``. So reading
+    ``forecasts["return_5d"]`` always yielded {}, and the position signal fell
+    through to the hardcoded grade table on every run.
+
+    The honest source is the ``close`` forecast, which IS a price level keyed by
+    horizon: the forward return is ``fwd_close / last_close - 1``.
+
+    Returns None (never 0.0) when no price forecast or no cache is available, so
+    "not measurable" stays distinguishable from "measured as flat".
+    """
+    if forecast_result is None or cache is None:
+        return None
+    forecasts = getattr(forecast_result, "forecasts", None)
+    if not isinstance(forecasts, dict):
+        return None
+    fwd_close = (forecasts.get("close") or {}).get(horizon)
+    if not isinstance(fwd_close, (int, float)) or not np.isfinite(fwd_close):
+        return None
+    if "close" not in getattr(cache, "columns", ()):
+        return None
+    close_series = pd.to_numeric(cache["close"], errors="coerce").dropna()
+    if close_series.empty:
+        return None
+    last_close = float(close_series.iloc[-1])
+    if not np.isfinite(last_close) or last_close <= 0:
+        return None
+    return float(fwd_close) / last_close - 1.0
+
+
 def _compute_position_signal(
     hf: HedgeFundResult,
     cache: pd.DataFrame | None = None,
@@ -1545,14 +1728,14 @@ def _compute_position_signal(
         if not hf.scorecard.available:
             return result
 
-        # Alpha base from forecast OR fallback from scorecard
+        # Alpha base from the price forecast, else from the scorecard grade.
+        # NOTE: this used to read forecasts["return_5d"], which no model writes
+        # (return_5d is a derived cache column, never a forecast target), so
+        # alpha was permanently 0.0 and the grade table below always won.
         alpha = 0.0
-        if forecast_result is not None and hasattr(forecast_result, "forecasts"):
-            r5d = forecast_result.forecasts.get("return_5d", {})
-            if isinstance(r5d, dict):
-                val = r5d.get("5d")
-                if val is not None:
-                    alpha = float(val) if isinstance(val, (int, float)) else 0.0
+        _fwd_alpha = _derive_forward_alpha(forecast_result, cache, "5d")
+        if _fwd_alpha is not None:
+            alpha = _fwd_alpha
 
         # B5 FIX: Fallback alpha from scorecard grade when no forecast
         if abs(alpha) < 1e-8 and hf.scorecard.available:
@@ -1686,8 +1869,10 @@ def _compute_position_signal(
                             result.kelly_fraction = float(_np.clip(kelly, -1.0, 1.0))
                             result.half_kelly_size = float(_np.clip(kelly / 2, -0.5, 0.5))
                             result.kelly_edge = float(p_win * b - q)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "kelly sizing", exc
+                )
 
         result.available = True
     except Exception as exc:
@@ -1799,7 +1984,9 @@ def run_hedge_fund_analysis(
         )
     else:
         hf.accruals_forensic = compute_accruals_forensics(income_df, balance_df, cashflow_df, cache)
-    hf.smoothing = compute_earnings_smoothing(income_df, cashflow_df, cache, fh_result)
+    hf.smoothing = compute_earnings_smoothing(
+        income_df, cashflow_df, cache, fh_result, balance_df=balance_df
+    )
 
     logger.info(
         "  Tier 1 (Earnings): FCF=%d, Accruals=%d, Smoothing=%d",
@@ -1964,7 +2151,7 @@ def run_hedge_fund_analysis(
         logger.debug("SGR failed: %s", _exc)
 
     # --- Scorecard + Position Signal ---
-    hf.scorecard = _build_scorecard(hf)
+    hf.scorecard = _build_scorecard(hf, filing_calendar_result)
     hf.position = _compute_position_signal(
         hf,
         cache,
@@ -2009,13 +2196,11 @@ def run_hedge_fund_analysis(
         from operator1.hedge_fund.fusion import run_fusion
 
         _hf_profile = hf.to_profile_dict()
-        _main_signal = 0.0
-        if forecast_result is not None and hasattr(forecast_result, "forecasts"):
-            r5d = forecast_result.forecasts.get("return_5d", {})
-            if isinstance(r5d, dict):
-                val = r5d.get("5d")
-                if val is not None and isinstance(val, (int, float)):
-                    _main_signal = float(val) * 100  # scale to -1/+1 range
+        # Fusion's "main" signal is the pipeline's own forward view. It used to
+        # read forecasts["return_5d"], which no model writes, so fusion received
+        # a hardcoded 0.0 on every run and the cross-pipeline blend was blind to
+        # this pipeline. Derive it from the close forecast instead.
+        _main_signal = _derive_forward_alpha(forecast_result, cache, "5d") or 0.0
 
         fusion_result = run_fusion(
             hf_profile=_hf_profile,

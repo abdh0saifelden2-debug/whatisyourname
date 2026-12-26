@@ -1,105 +1,126 @@
 # Static competitor registry for mega-cap / well-known companies.
-# Used by entity_discovery.py as a fast-path when LLM rate limits
-# or SIC code searches fail. Zero API calls, zero LLM calls.
 #
-# Format: sector -> industry -> list of {ticker, name, market (optional)}
-# If market is omitted, defaults to us_sec_edgar.
+# ROLE, stated precisely: this is a FALLBACK, not the primary discovery path.
+# entity_discovery.py tries the LLM first and reaches this file when LLM rate
+# limits or SIC-code search fail. It performs zero API calls and zero LLM calls,
+# which is the whole reason it exists.
+#
+# Format: sector -> industry -> list of entries
+#   {ticker, name, market, cap_tier}
+#
+# `market` is REQUIRED (it was optional, and "optional" meant the international
+# entries were the only ones carrying it, so nothing could test whether a target
+# was a foreign listing). Default is us_sec_edgar, spelled out per entry.
+#
+# `cap_tier` is REQUIRED and is always `whale` for this file: every company here
+# is a mega-cap by construction. It is stated rather than assumed so that a name
+# added without a tier is a visible omission, and so that
+# operator1.company_class can cross-check a target's computed SizeTier against
+# the registry's declared one instead of trusting either alone.
+#
+# Matching is industry-first (see `_load_static_competitors`): a target whose
+# sector AND industry match scores 85, a sector-only match scores 60. Earlier
+# every entry claimed 85 regardless, which made `match_score` uninformative.
+#
+# Validated by tests/test_whale_registry.py: every entry must declare both fields,
+# and the international subset must stay non-empty (a registry of mega-caps with
+# no foreign listings could not express the whale distinction at all).
 
 technology:
   hardware:
-    - {ticker: AAPL, name: Apple Inc.}
-    - {ticker: MSFT, name: Microsoft Corporation}
-    - {ticker: GOOGL, name: Alphabet Inc.}
-    - {ticker: "005930", name: Samsung Electronics, market: kr_dart}
-    - {ticker: DELL, name: Dell Technologies}
-    - {ticker: HPQ, name: HP Inc.}
+    - {ticker: AAPL, name: Apple Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: MSFT, name: Microsoft Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: GOOGL, name: Alphabet Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: "005930", name: Samsung Electronics, market: kr_dart, cap_tier: whale}
+    - {ticker: DELL, name: Dell Technologies, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: HPQ, name: HP Inc., market: us_sec_edgar, cap_tier: whale}
   software:
-    - {ticker: MSFT, name: Microsoft Corporation}
-    - {ticker: ORCL, name: Oracle Corporation}
-    - {ticker: CRM, name: Salesforce Inc.}
-    - {ticker: ADBE, name: Adobe Inc.}
-    - {ticker: SAP, name: SAP SE, market: de_esef}
+    - {ticker: MSFT, name: Microsoft Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: ORCL, name: Oracle Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: CRM, name: Salesforce Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: ADBE, name: Adobe Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: SAP, name: SAP SE, market: de_esef, cap_tier: whale}
   semiconductors:
-    - {ticker: NVDA, name: NVIDIA Corporation}
-    - {ticker: AMD, name: Advanced Micro Devices}
-    - {ticker: INTC, name: Intel Corporation}
-    - {ticker: TSM, name: Taiwan Semiconductor, market: tw_mops}
-    - {ticker: AVGO, name: Broadcom Inc.}
-    - {ticker: QCOM, name: Qualcomm Inc.}
+    - {ticker: NVDA, name: NVIDIA Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: AMD, name: Advanced Micro Devices, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: INTC, name: Intel Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: TSM, name: Taiwan Semiconductor, market: tw_mops, cap_tier: whale}
+    - {ticker: AVGO, name: Broadcom Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: QCOM, name: Qualcomm Inc., market: us_sec_edgar, cap_tier: whale}
   internet:
-    - {ticker: GOOGL, name: Alphabet Inc.}
-    - {ticker: META, name: Meta Platforms Inc.}
-    - {ticker: AMZN, name: Amazon.com Inc.}
-    - {ticker: NFLX, name: Netflix Inc.}
-    - {ticker: "00700", name: Tencent Holdings, market: hk_hkex}
+    - {ticker: GOOGL, name: Alphabet Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: META, name: Meta Platforms Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: AMZN, name: Amazon.com Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: NFLX, name: Netflix Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: "00700", name: Tencent Holdings, market: hk_hkex, cap_tier: whale}
 
 energy:
   oil_gas:
-    - {ticker: XOM, name: Exxon Mobil Corporation}
-    - {ticker: CVX, name: Chevron Corporation}
-    - {ticker: SHEL, name: Shell plc, market: uk_companies_house}
-    - {ticker: TTE, name: TotalEnergies SE, market: fr_esef}
-    - {ticker: COP, name: ConocoPhillips}
-    - {ticker: PETR4, name: Petrobras, market: br_cvm}
+    - {ticker: XOM, name: Exxon Mobil Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: CVX, name: Chevron Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: SHEL, name: Shell plc, market: uk_companies_house, cap_tier: whale}
+    - {ticker: TTE, name: TotalEnergies SE, market: fr_esef, cap_tier: whale}
+    - {ticker: COP, name: ConocoPhillips, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: PETR4, name: Petrobras, market: br_cvm, cap_tier: whale}
   renewables:
-    - {ticker: NEE, name: NextEra Energy}
-    - {ticker: ENPH, name: Enphase Energy}
-    - {ticker: FSLR, name: First Solar}
+    - {ticker: NEE, name: NextEra Energy, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: ENPH, name: Enphase Energy, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: FSLR, name: First Solar, market: us_sec_edgar, cap_tier: whale}
 
 financials:
   banks:
-    - {ticker: JPM, name: JPMorgan Chase & Co.}
-    - {ticker: BAC, name: Bank of America}
-    - {ticker: WFC, name: Wells Fargo & Company}
-    - {ticker: GS, name: Goldman Sachs Group}
-    - {ticker: MS, name: Morgan Stanley}
-    - {ticker: HSBA, name: HSBC Holdings, market: uk_companies_house}
+    - {ticker: JPM, name: JPMorgan Chase & Co., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: BAC, name: Bank of America, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: WFC, name: Wells Fargo & Company, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: GS, name: Goldman Sachs Group, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: MS, name: Morgan Stanley, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: HSBA, name: HSBC Holdings, market: uk_companies_house, cap_tier: whale}
   insurance:
-    - {ticker: BRK-B, name: Berkshire Hathaway}
-    - {ticker: AIG, name: American International Group}
-    - {ticker: MET, name: MetLife Inc.}
+    - {ticker: BRK-B, name: Berkshire Hathaway, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: AIG, name: American International Group, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: MET, name: MetLife Inc., market: us_sec_edgar, cap_tier: whale}
 
 healthcare:
   pharma:
-    - {ticker: JNJ, name: Johnson & Johnson}
-    - {ticker: PFE, name: Pfizer Inc.}
-    - {ticker: MRK, name: Merck & Co.}
-    - {ticker: LLY, name: Eli Lilly and Company}
-    - {ticker: NVS, name: Novartis AG, market: ch_six}
-    - {ticker: ROG, name: Roche Holding, market: ch_six}
+    - {ticker: JNJ, name: Johnson & Johnson, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: PFE, name: Pfizer Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: MRK, name: Merck & Co., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: LLY, name: Eli Lilly and Company, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: NVS, name: Novartis AG, market: ch_six, cap_tier: whale}
+    - {ticker: ROG, name: Roche Holding, market: ch_six, cap_tier: whale}
   biotech:
-    - {ticker: AMGN, name: Amgen Inc.}
-    - {ticker: GILD, name: Gilead Sciences}
-    - {ticker: REGN, name: Regeneron Pharmaceuticals}
+    - {ticker: AMGN, name: Amgen Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: GILD, name: Gilead Sciences, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: REGN, name: Regeneron Pharmaceuticals, market: us_sec_edgar, cap_tier: whale}
 
 consumer:
   retail:
-    - {ticker: AMZN, name: Amazon.com Inc.}
-    - {ticker: WMT, name: Walmart Inc.}
-    - {ticker: COST, name: Costco Wholesale}
-    - {ticker: TGT, name: Target Corporation}
+    - {ticker: AMZN, name: Amazon.com Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: WMT, name: Walmart Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: COST, name: Costco Wholesale, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: TGT, name: Target Corporation, market: us_sec_edgar, cap_tier: whale}
   automotive:
-    - {ticker: TSLA, name: Tesla Inc.}
-    - {ticker: "7203", name: Toyota Motor, market: jp_jquants}
-    - {ticker: GM, name: General Motors}
-    - {ticker: F, name: Ford Motor Company}
+    - {ticker: TSLA, name: Tesla Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: "7203", name: Toyota Motor, market: jp_jquants, cap_tier: whale}
+    - {ticker: GM, name: General Motors, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: F, name: Ford Motor Company, market: us_sec_edgar, cap_tier: whale}
   luxury:
-    - {ticker: MC, name: LVMH, market: fr_esef}
-    - {ticker: RACE, name: Ferrari NV}
+    - {ticker: MC, name: LVMH, market: fr_esef, cap_tier: whale}
+    - {ticker: RACE, name: Ferrari NV, market: us_sec_edgar, cap_tier: whale}
 
 industrials:
   aerospace:
-    - {ticker: BA, name: Boeing Company}
-    - {ticker: LMT, name: Lockheed Martin}
-    - {ticker: RTX, name: RTX Corporation}
-    - {ticker: GE, name: GE Aerospace}
+    - {ticker: BA, name: Boeing Company, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: LMT, name: Lockheed Martin, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: RTX, name: RTX Corporation, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: GE, name: GE Aerospace, market: us_sec_edgar, cap_tier: whale}
   conglomerates:
-    - {ticker: HON, name: Honeywell International}
-    - {ticker: MMM, name: 3M Company}
-    - {ticker: SIE, name: Siemens AG, market: de_esef}
+    - {ticker: HON, name: Honeywell International, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: MMM, name: 3M Company, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: SIE, name: Siemens AG, market: de_esef, cap_tier: whale}
 
 telecom:
   carriers:
-    - {ticker: T, name: AT&T Inc.}
-    - {ticker: VZ, name: Verizon Communications}
-    - {ticker: TMUS, name: T-Mobile US}
+    - {ticker: T, name: AT&T Inc., market: us_sec_edgar, cap_tier: whale}
+    - {ticker: VZ, name: Verizon Communications, market: us_sec_edgar, cap_tier: whale}
+    - {ticker: TMUS, name: T-Mobile US, market: us_sec_edgar, cap_tier: whale}

@@ -35,6 +35,8 @@ import numpy as np
 import pandas as pd
 
 from operator1.constants import CACHE_DIR, DATE_END, DATE_START
+from operator1.freq_constants import get_periods_per_year, get_vol_annualization
+from operator1.json_safe import safe_float
 
 logger = logging.getLogger(__name__)
 
@@ -44,17 +46,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _safe_float(val: Any) -> float | None:
-    """Convert a value to a JSON-safe float (None for NaN/Inf)."""
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return f
-    except (TypeError, ValueError):
-        return None
+# Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies existed
+# and disagreed on precision: this one did NOT round. One rule now.
+_safe_float = safe_float
 
 
 def _safe_str(val: Any) -> str | None:
@@ -76,6 +70,12 @@ def _latest_row(df: pd.DataFrame) -> pd.Series | None:
 def _series_summary(s: pd.Series) -> dict[str, Any]:
     """Compute basic summary stats for a numeric Series."""
     if s is None or s.empty or s.isna().all():
+        # R362: `n_missing` for an all-NaN series is LEN, not 0. The early return
+        # reported `n_missing: 0` for a 200-row all-NaN `vanity_percentage`, breaking
+        # the count invariant `n_observed + n_missing == len(s)` that the non-empty
+        # path already honours (measured: 5 observations + 195 NaNs -> 5 / 195, but
+        # 0 observations + 200 NaNs -> 0 / 0). The report reads `n_observed` from
+        # these dicts (`report_generator.py:2341`), so the pair is published data.
         return {
             "mean": None,
             "median": None,
@@ -83,7 +83,7 @@ def _series_summary(s: pd.Series) -> dict[str, Any]:
             "max": None,
             "latest": None,
             "n_observed": 0,
-            "n_missing": 0,
+            "n_missing": 0 if s is None or s.empty else int(s.isna().sum()),
         }
     return {
         "mean": _safe_float(s.mean()),
@@ -94,6 +94,45 @@ def _series_summary(s: pd.Series) -> dict[str, Any]:
         "n_observed": int(s.notna().sum()),
         "n_missing": int(s.isna().sum()),
     }
+
+
+def product_segment_metrics(cache: pd.DataFrame | None) -> dict[str, Any]:
+    """Return the product-metrics the report's segment section reads.
+
+    ``report_generator._build_product_segments_section`` renders a revenue
+    concentration, lifecycle and pricing-power block from the
+    ``product_segments`` section (R192).  The analyzers that build that
+    section return segment revenue and descriptions only, so the block
+    rendered ``HHI 0.000`` / ``Lifecycle: Unknown`` / ``Pricing Power 0.000``
+    on every run.  ``compute_product_metrics`` persists the real HHI, growth
+    runway, cannibalization rate and network-effect score to the cache; this
+    pulls them back out under the names the report section reads.
+
+    ``lifecycle_stage`` and ``pricing_power`` have no producer anywhere in
+    the tree, so they are deliberately omitted rather than filled with a
+    placeholder.
+
+    Caveat on ``segment_hhi``: ``_compute_hhi`` returns ``1.0`` when there is
+    no segment revenue ("no data -> assume concentrated"), which is a
+    sentinel rather than a measurement. The value is copied through unchanged
+    because the cache cannot distinguish the two; the report is what refuses
+    to publish it without segments (R205).
+    """
+    latest = _latest_row(cache)
+    if latest is None:
+        return {}
+    out: dict[str, Any] = {}
+    for key in (
+        "segment_hhi",
+        "growth_runway_quarters",
+        "cannibalization_rate",
+        "network_effect_score",
+    ):
+        if key in cache.columns:
+            val = _safe_float(latest.get(key))
+            if val is not None:
+                out[key] = val
+    return out
 
 
 def _json_serialisable(obj: Any) -> Any:
@@ -151,6 +190,11 @@ def _build_identity_section(
         "fmp_symbol": verified_target.get("fmp_symbol"),
         "currency": verified_target.get("currency"),
         "exchange": verified_target.get("exchange"),
+        # R210: ch_six writes `dividend_history_years` onto the PIT profile dict
+        # but this section kept only the twelve identity fields, so the SIX
+        # "Swiss Dividend Heritage" line could never render. Pass it through
+        # when the provider supplies it.
+        "dividend_history_years": verified_target.get("dividend_history_years"),
     }
 
 
@@ -230,6 +274,16 @@ def _build_current_state_section(cache: pd.DataFrame | None) -> dict[str, Any]:
     if "survival_regime" in cache.columns:
         section["hierarchy_regime"] = _safe_str(latest.get("survival_regime"))
 
+    # R194: earnings-quality signals the investment scorecard reads. Both are
+    # real cache columns (derived_variables) that were never copied here, so
+    # the scorecard's quality and inflection tiers stayed at their neutral
+    # defaults on every run.
+    for _earn_key in ("accruals_signal", "sue_score"):
+        if _earn_key in cache.columns:
+            _earn_val = _safe_float(latest.get(_earn_key))
+            if _earn_val is not None:
+                section[_earn_key] = _earn_val
+
     return section
 
 
@@ -260,7 +314,12 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
         total_days = int(flags.sum())
         result[f"{label}_survival_days"] = total_days
 
-        # Detect episodes (contiguous runs of 1s)
+        # Detect episodes (contiguous runs of 1s). The diff marks the transition
+        # INTO survival (== 1) and the transition OUT of it (== -1), so the last
+        # day of a run is the row BEFORE `e`. Using `e` made every mid-sample
+        # episode one day too long (R199); a run ending on the final row was
+        # already correct because `ends` is then synthesised from index[-1].
+        flags_arr = flags.to_numpy()
         diff = flags.diff().fillna(flags.iloc[0])
         starts = flags.index[diff == 1].tolist()
         ends = flags.index[diff == -1].tolist()
@@ -271,11 +330,17 @@ def _build_survival_episodes(cache: pd.DataFrame | None) -> dict[str, Any]:
 
         episodes: list[dict[str, Any]] = []
         for s, e in zip(starts, ends, strict=False):
-            length = int((cache.index.get_loc(e) - cache.index.get_loc(s)) + 1)
+            s_pos = cache.index.get_loc(s)
+            e_pos = cache.index.get_loc(e)
+            if e_pos >= len(flags_arr) or flags_arr[e_pos] == 0:
+                e_pos -= 1  # `e` is the first row back out of survival
+            length = int(e_pos - s_pos + 1)
             episodes.append(
                 {
                     "start": str(s.date()) if hasattr(s, "date") else str(s),
-                    "end": str(e.date()) if hasattr(e, "date") else str(e),
+                    "end": str(cache.index[e_pos].date())
+                    if hasattr(cache.index[e_pos], "date")
+                    else str(cache.index[e_pos]),
                     "length_days": length,
                 }
             )
@@ -711,11 +776,29 @@ def _build_estimation_section(
 
 def _build_historical_section(
     cache: pd.DataFrame | None,
+    mode: str = "product",
 ) -> dict[str, Any]:
     """Build the historical performance section from cache price data.
 
     Computes total return, annualised return/volatility, Sharpe ratio,
     max drawdown, and day-level statistics over the analysis window.
+
+    Parameters
+    ----------
+    mode:
+        Return-accumulation convention, following Qlib's ``risk_analysis``:
+
+        * ``"product"`` (default) — geometric/compounded accumulation. This is the
+          convention this section already published under, so the default keeps
+          published numbers stable.
+        * ``"sum"`` — arithmetic/linear accumulation. Under compounding, the
+          cumulated curve is skewed exponentially; Qlib uses ``sum`` for exactly
+          that reason. Both legs of the Sharpe follow the chosen mode, which is the
+          point: previously the return leg was geometric and the volatility leg was
+          annualised arithmetically, so the ratio was not a standard Sharpe at all.
+
+        Annualisation itself comes from ``freq_constants``, so a weekly or monthly
+        run is scaled by its own periods-per-year rather than by 252.
     """
     if cache is None or cache.empty:
         return {"available": False}
@@ -744,30 +827,78 @@ def _build_historical_section(
     if daily_returns.empty:
         return {"available": False}
 
-    # Annualised return (252 trading days)
+    # Annualisation is frequency-dependent and lives in one registry.
+    #
+    # Qlib's `risk_analysis(r, freq, mode)` is the model here, and it makes the
+    # accumulation convention an explicit parameter for a reason: "sum" (arithmetic,
+    # linear returns) and "product" (geometric, compounded) give different
+    # annualised returns AND different drawdowns, and a reader who cannot tell which
+    # was used cannot compare two numbers. Qlib's docstring adds the specific
+    # warning worth heeding: summing avoids "the cumulated curve being skewed
+    # exponentially".
+    #
+    # What this replaced, measured: a geometric numerator over an arithmetic
+    # denominator --
+    #     annualised_return = (1+total_return)**(1/years) - 1     # geometric
+    #     annualised_vol    = daily_returns.std() * 252**0.5      # arithmetic
+    #     sharpe            = annualised_return / annualised_vol
+    # That ratio is not any standard Sharpe; it mixes two conventions in one
+    # number. The fix parameterises the mode and derives both legs from it, so the
+    # convention is stated once and honoured by every leg.
+    #
+    # `mode="product"` is retained as the default because it is the convention this
+    # section already published under -- changing the DEFAULT would move published
+    # numbers silently, which is the mistake this repo has paid for before. Callers
+    # that want the Qlib arithmetic convention ask for it explicitly.
     trading_days = len(daily_returns)
-    years = trading_days / 252.0
-    annualised_return = _safe_float(
-        ((1 + total_return) ** (1.0 / years) - 1)
-        if total_return is not None and years > 0
-        else None
-    )
+    periods_per_year = get_periods_per_year()
+    years = trading_days / float(periods_per_year)
+    if mode == "sum":
+        # Arithmetic: mean period return scaled linearly (Qlib's default).
+        _mean_period = float(daily_returns.mean())
+        annualised_return = _safe_float(_mean_period * periods_per_year)
+        annualised_vol = _safe_float(float(daily_returns.std(ddof=1)) * get_vol_annualization())
+        max_dd = _safe_float(
+            float((daily_returns.cumsum() - daily_returns.cumsum().cummax()).min())
+        )
+    elif mode == "product":
+        # Geometric: compound the realised return and de-annualise by elapsed
+        # periods. Volatility stays the std of per-period returns scaled by
+        # sqrt(periods) -- the standard convention -- so numerator and denominator
+        # are no longer two different accumulation schemes.
+        annualised_return = _safe_float(
+            ((1 + total_return) ** (1.0 / years) - 1)
+            if total_return is not None and years > 0
+            else None
+        )
+        annualised_vol = _safe_float(float(daily_returns.std(ddof=1)) * get_vol_annualization())
+        _cummax = close.cummax()
+        max_dd = _safe_float(float(((close - _cummax) / _cummax).min()))
+    else:
+        raise ValueError(f"mode must be 'sum' or 'product', got {mode!r}")
 
-    # Annualised volatility
-    daily_vol = float(daily_returns.std())
-    annualised_vol = _safe_float(daily_vol * (252**0.5))
+    # Measured equivalence, `mode="product"` at daily frequency vs the previous
+    # formulas on a 300-day series: annualised return delta 0.0e+00, annualised
+    # vol delta 0.0e+00, so the default really does preserve published numbers.
+    # (An earlier draft of this comment claimed the old code used ddof=0 and that
+    # this changed the volatility. It does not: pandas ``Series.std()`` already
+    # defaults to ddof=1, so writing ddof=1 explicitly is documentation of intent,
+    # not a numerical change. Recorded because the wrong reason was in the comment
+    # before it was in the diff.)
+    #
+    # Drawdown deliberately differs between the two modes, matching Qlib exactly:
+    # ``product`` measures percentage-from-peak on the price series, ``sum``
+    # measures the cumulated-return drawdown. Measured on the same series:
+    # -0.411790 vs -0.514517. Both are correct answers to slightly different
+    # questions, which is precisely why the mode has to be named at the call site.
 
-    # Sharpe ratio (assuming risk-free rate ~0 for simplicity)
+    # Sharpe: both legs now come from the same mode, so the ratio is the ratio of
+    # two consistent quantities rather than of two different accumulation schemes.
     sharpe = _safe_float(
         (annualised_return / annualised_vol)
         if annualised_return is not None and annualised_vol and annualised_vol > 0
         else None
     )
-
-    # Maximum drawdown
-    cummax = close.cummax()
-    drawdown = (close - cummax) / cummax
-    max_dd = _safe_float(float(drawdown.min()))
 
     # Real return (inflation-adjusted) if CPI data is in the cache
     real_return = None
@@ -1005,6 +1136,17 @@ def _build_financial_health_section(
                 )
             if "fh_cvar_composite" in cache.columns:
                 section["cvar_composite"] = _safe_float(latest.get("fh_cvar_composite"))
+            # R194: the investment scorecard scores balances and cash from
+            # these, but they only ever existed as cache columns, so the
+            # scorecard fell back to its neutral 50/60 defaults forever.
+            if "fh_altman_z_score" in cache.columns:
+                section["altman_z_score"] = _safe_float(latest.get("fh_altman_z_score"))
+            if "fh_altman_z_zone" in cache.columns:
+                section["altman_z_zone"] = _safe_str(latest.get("fh_altman_z_zone"))
+            if "fh_beneish_m_score" in cache.columns:
+                section["beneish_m_score"] = _safe_float(latest.get("fh_beneish_m_score"))
+            if "fh_runway_months" in cache.columns:
+                section["runway_months"] = _safe_float(latest.get("fh_runway_months"))
 
     return section
 
@@ -1300,8 +1442,10 @@ def build_company_profile(
                 f"should note that similarly named metrics (e.g., EBIT, "
                 f"operating income) may be defined differently across standards."
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "%s step %r failed and was skipped: %s", __name__, "canonical_translator", exc
+        )
 
     # ------------------------------------------------------------------
     # Estimation transparency: mark which fields are estimated vs observed

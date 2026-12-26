@@ -246,6 +246,7 @@ def inject_filing_freshness(
         try:
             filing_dates_ts.append(pd.Timestamp(d_str))
         except (ValueError, TypeError):
+            # INTENTIONAL: a filing date that will not convert to a Timestamp is skipped.
             continue
 
     if not filing_dates_ts:

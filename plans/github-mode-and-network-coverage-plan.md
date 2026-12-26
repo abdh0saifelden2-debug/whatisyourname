@@ -172,3 +172,48 @@ Unchanged by Kaggle being switched off. Three gaps, in order:
 **Bottom line:** trust the offline logic (2,319 tests, reproducibly verified), treat
 live coverage as *periodically sampled*, and accept that GPU models are currently
 dormant.
+
+---
+
+## PART 6 — CORRECTION: merging WAS required for `workflow_dispatch`
+
+I told the user twice that merging the PR was optional. **That was wrong**, and the
+failure was concrete:
+
+```
+$ gh workflow run network.yml
+HTTP 404: workflow network.yml not found on the default branch
+```
+
+Measured cause:
+
+| Fact | Value |
+|---|---|
+| `origin/main` workflows before merge | **only** `.github/workflows/integration-tests.yml` |
+| Workflows on the feature branch | `tests.yml`, `pipeline.yml`, `network.yml` |
+| `origin/main` vs branch | 113 commits behind, 0 ahead |
+
+GitHub resolves `workflow_dispatch` and `schedule` against the **default branch**.
+So:
+
+| Trigger | Needs the workflow on the default branch? | Verified |
+|---|---|---|
+| `push`, `pull_request` | **No** — fires on any branch | `Tests` ran on the branch and passed |
+| `workflow_dispatch` | **Yes** | `404` before merge, **works** after |
+| `schedule` (cron) | **Yes** | same rule |
+
+So my earlier claim was half right: push CI never needed a merge, but the
+on-demand "run it now" path — which is exactly what the dashboard's GitHub mode
+calls — did. The merge was performed and is now verified:
+
+```
+$ gh pr merge 1 --merge          -> ok
+main -> f938cdb "Merge pull request #1"
+$ git ls-tree origin/main .github/workflows/
+  network.yml  pipeline.yml  tests.yml
+$ gh workflow run network.yml
+  https://github.com/.../actions/runs/48961521437   <- was 404 before
+```
+
+Pre-merge gates that were satisfied: both checks `pass` (18m04s, 16m57s),
+ruff clean on 514 files, 113 commits ahead / 0 behind.

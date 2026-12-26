@@ -269,7 +269,10 @@ def emit(event: str, **fields: Any) -> None:
                             with open(log_path, "a", encoding="utf-8") as lf:
                                 lf.write(fields["message"] + chr(10))
                         except Exception:
-                            pass
+                            # INTENTIONAL: best-effort append into the log file, and this module IS
+                            # the logging handler: calling logger here would recurse.
+                            pass  # best-effort stream append. This module IS the log handler, so a
+                            # logger call here would recurse into this handler.
             elif event == "run_done":
                 patch.update(
                     status="done",
@@ -351,6 +354,9 @@ def read_events(limit: int = 40) -> list[dict[str, Any]]:
         try:
             events.append(json.loads(line))
         except json.JSONDecodeError:
+            # INTENTIONAL: a torn/malformed JSONL line is skipped so the dashboard
+            # stays readable. This module cannot log the skip: it IS the logging
+            # handler, so a logger call would recurse into this handler.
             continue
     return events
 

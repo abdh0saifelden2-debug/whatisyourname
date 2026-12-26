@@ -30,6 +30,9 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 # SEC requires identifying User-Agent
@@ -113,7 +116,7 @@ _USGAAP_CASHFLOW_CONCEPTS: dict[str, str] = {
 }
 
 
-class USEdgarError(Exception):
+class USEdgarError(ClientError):
     """Raised on US SEC EDGAR wrapper failures."""
 
     def __init__(self, endpoint: str, detail: str = "") -> None:
@@ -242,8 +245,15 @@ class USEdgarClient:
             if filename == "profile.json" and age_days > 7:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            logger.debug("Cache read failed for %s/%s: %s", identifier, filename, exc)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            # R105/R404: a PRESENT but unreadable file is corruption, not a miss -- it must
+            # be reported at WARNING like the shared mixin does, and the file is kept.
+            logger.warning(
+                "Cache file unreadable, refetching (was a silent miss before ledger R105): "
+                "%s -- %s",
+                path,
+                exc,
+            )
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: dict) -> None:
@@ -766,7 +776,10 @@ class USEdgarClient:
 
                     if segments:
                         break
-                except Exception:
+                except Exception as exc:
+                    # INTENTIONAL: an unparseable companyfacts payload aborts segment extraction for
+                    # this filing and moves to the next one.
+                    logger.debug("US segments: companyfacts parse failed: %s", exc)
                     continue
 
         # SEC EDGAR bulk APIs don't expose segment dimension member names.
@@ -1122,8 +1135,8 @@ class USEdgarClient:
                                                 filer_name = filer_match.group(1).strip()
                                         else:
                                             resp.close()
-                                    except Exception:
-                                        pass
+                                    except Exception as exc:
+                                        logger.debug("Skipped resp (optional): %s", exc)
 
                                 # Fallback: use filing.company (issuer name)
                                 if not filer_name:
@@ -1159,8 +1172,8 @@ class USEdgarClient:
                                         pct = float(pct_match.group(1))
                                         if pct > 90:
                                             pct = 0.0  # Likely not ownership %
-                                except Exception:
-                                    pass
+                                except Exception as exc:
+                                    logger.debug("Skipped text (optional): %s", exc)
 
                                 holders.append(
                                     {
@@ -1173,9 +1186,14 @@ class USEdgarClient:
                                         "source": f"sec_edgar_{form_type.lower().replace(' ', '_').replace('/', '')}",
                                     }
                                 )
-                            except Exception:
+                            except Exception as exc:
+                                # INTENTIONAL: one SC 13D/13G filing could not be turned into a holder
+                                # row.
+                                logger.debug("US holders: filing skipped: %s", exc)
                                 continue
-                    except Exception:
+                    except Exception as exc:
+                        # INTENTIONAL: the whole 13D/13G loop for this identifier failed.
+                        logger.debug("US holders: 13D/13G extraction failed: %s", exc)
                         continue
                 if holders:
                     logger.info(
@@ -1221,29 +1239,14 @@ class USEdgarClient:
             except Exception as exc:
                 logger.debug("DEF 14A holder extraction failed for %s: %s", identifier, exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -1369,8 +1372,8 @@ class USEdgarClient:
                         )
                         if pos_match:
                             position = pos_match.group(1).strip()[:50]
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Skipped text (optional): %s", exc)
 
                     transactions.append(
                         {
@@ -1383,7 +1386,9 @@ class USEdgarClient:
                             "source": "sec_edgar_form4",
                         }
                     )
-                except Exception:
+                except Exception as exc:
+                    # INTENTIONAL: one Form 4 filing could not be turned into a transaction row.
+                    logger.debug("US insider: Form 4 row skipped: %s", exc)
                     continue
 
             if transactions:
@@ -1489,7 +1494,8 @@ class USEdgarClient:
             quarter = int(q_match.group(1))
             year = int(q_match.group(2))
             # Approximate quarter-end dates
-            q_ends = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}
+            from operator1.freq_constants import QUARTER_END_DAYS as q_ends
+
             month, day = q_ends.get(quarter, (12, 31))
             return f"{year}-{month:02d}-{day:02d}"
 
@@ -1623,11 +1629,20 @@ class USEdgarClient:
                             _key = f"{statement_type}:{concept_label}"
                             if _key not in self._unmapped_concepts:
                                 self._unmapped_concepts.add(_key)
-                                logger.debug(
-                                    "Unmapped edgartools concept: %s (xbrl=%s, type=%s)",
+                                # WARNING, not DEBUG: an unmapped concept means the canonical
+                                # field is ABSENT from the statement, and the row is never
+                                # appended (`if canonical:` guards it). At DEBUG a caller at
+                                # INFO saw a shorter statement with no explanation -- the same
+                                # data-loss class as the translator and cache_handler findings.
+                                # Deduplicated per (statement, label) so a wide filing does not
+                                # flood, and the aggregate is logged once at the end of extract.
+                                logger.warning(
+                                    "Unmapped edgartools concept, so its value is MISSING from "
+                                    "the %s statement: %s (xbrl=%s). Add it to the concept map "
+                                    "or the LLM resolver.",
+                                    statement_type,
                                     concept_label,
                                     xbrl_concept,
-                                    statement_type,
                                 )
                         if canonical:
                             # Look up filing date from our map

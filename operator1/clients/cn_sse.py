@@ -22,13 +22,15 @@ Coverage: ~5,000+ listed companies on SSE/SZSE, ~$10T market cap.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -137,12 +139,17 @@ def _to_yfinance_ticker(ticker: str) -> str:
     return f"{ticker}.SS"
 
 
-class CNSseClient:
+class CNSseClient(JsonCacheMixin):
     """PIT client for Chinese SSE/SZSE equities using baostock + yfinance.
 
     Implements the ``PITClient`` protocol. Uses baostock for financial
     ratios and yfinance for profile enrichment (name, sector, industry).
     """
+
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
 
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
@@ -162,28 +169,6 @@ class CNSseClient:
             logger.info("baostock available for Chinese market data")
         except ImportError:
             logger.info("baostock not installed; Chinese market data limited")
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -451,7 +436,8 @@ class CNSseClient:
                         if pd.notna(val):
                             try:
                                 val = float(val)
-                            except (ValueError, TypeError):
+                            except (ValueError, TypeError) as exc:
+                                logger.debug("cn_sse field value unparseable: %s", exc)
                                 continue
                             rows.append(
                                 {
@@ -512,6 +498,7 @@ class CNSseClient:
                 return pd.DataFrame()
 
             current_year = date.today().year
+            _failed_quarters = 0
             all_rows = []
 
             for year in range(current_year - 2, current_year + 1):
@@ -521,10 +508,26 @@ class CNSseClient:
                         while rs.next():
                             row = rs.get_row_data()
                             all_rows.append(dict(zip(rs.fields, row, strict=False)))
-                    except Exception:
+                    except Exception as exc:
+                        # A FAILED quarter query loses an ENTIRE quarter of financials. Counting it is the
+                        # difference between "the company reported three quarters" and "one query
+                        # failed" (the R21 class: a missing period invalidates trend and growth).
+                        _failed_quarters += 1
+                        logger.warning(
+                            "cn_sse query failed Q%d %d for %s: %s", quarter, year, bs_code, exc
+                        )
                         continue
 
             bs.logout()
+
+            # Report once, after the loop: a thumbnail of periods must be attributable.
+            if _failed_quarters:
+                logger.warning(
+                    "cn_sse: %d of 12 quarter queries failed for %s; the history below is "
+                    "INCOMPLETE (a missing period distorts trend and growth).",
+                    _failed_quarters,
+                    bs_code,
+                )
 
             if not all_rows:
                 return pd.DataFrame()
@@ -557,8 +560,10 @@ class CNSseClient:
                 import baostock as bs
 
                 bs.logout()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "baostock logout", exc
+                )
             return pd.DataFrame()
 
     # -- Price data -----------------------------------------------------------
@@ -607,7 +612,9 @@ class CNSseClient:
             if df is not None and not df.empty:
                 for _, row in df.head(20).iterrows():
                     name = str(row.get("股东名称", row.get("holder_name", "")))
-                    pct = 0.0
+                    # None, not 0.0: an unparseable percentage is UNKNOWN, and a 0.0 default made it
+                    # indistinguishable from a reported 0% (the same defect as the path above).
+                    pct: float | None = None
                     try:
                         pct_raw = row.get("持股比例", row.get("hold_ratio", 0))
                         if pct_raw is not None and str(pct_raw).strip():
@@ -618,15 +625,15 @@ class CNSseClient:
                                 # (e.g. 4.55 = 4.55%, NOT 0.0455).
                                 # Only convert if clearly a decimal > 1 (e.g. 45.5)
                                 # which would mean the raw value is a true percentage.
-                    except (ValueError, TypeError):
-                        pass
-                    shares = 0
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("cn_sse holder pct unparseable: %s", exc)
+                    shares: int | None = None
                     try:
                         shares_raw = row.get("持股数量", row.get("hold_num", 0))
                         if shares_raw:
                             shares = int(float(str(shares_raw).replace(",", "")))
-                    except (ValueError, TypeError):
-                        pass
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("cn_sse holder shares unparseable: %s", exc)
                     date_str = str(row.get("公告日期", row.get("截止日期", "")))
                     holder_type = str(row.get("股东性质", "unknown"))
                     # Map Chinese holder types to English
@@ -639,13 +646,15 @@ class CNSseClient:
                     else:
                         holder_type = "institutional"
 
-                    if name and (pct > 0 or shares > 0):
+                    _has_pct = pct is not None and pct > 0
+                    _has_shares = shares is not None and shares > 0
+                    if name and (_has_pct or _has_shares):
                         holders.append(
                             {
                                 "name": name,
-                                "shares": shares,
+                                "shares": shares if shares is not None else 0,
                                 "value": 0.0,
-                                "percentage": round(pct, 2),
+                                "percentage": round(pct, 2) if pct is not None else None,
                                 "holder_type": holder_type,
                                 "date_reported": date_str,
                                 "source": "akshare_sina",
@@ -669,7 +678,11 @@ class CNSseClient:
             if df is not None and not df.empty:
                 for _, row in df.head(20).iterrows():
                     name = str(row.get("股东名称", ""))
-                    pct = 0.0
+                    # `None`, not 0.0: an UNPARSEABLE percentage is unknown, and defaulting it to
+                    # 0.0 made it indistinguishable from a genuinely reported 0% -- which then
+                    # passed the `pct > 0 or shares > 0` gate below and entered the result as
+                    # measured data. A wrong-but-plausible value is worse than a missing one.
+                    pct: float | None = None
                     try:
                         pct_raw = row.get("持股比例", 0)
                         if (
@@ -678,24 +691,31 @@ class CNSseClient:
                             and str(pct_raw).strip() != "nan"
                         ):
                             pct = float(str(pct_raw).replace("%", "").strip())
-                    except (ValueError, TypeError):
-                        pass
-                    shares = 0
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("cn_sse holder percentage unparseable: %s", exc)
+                    shares: int | None = None
                     try:
                         shares_raw = row.get("持股数量", 0)
                         if shares_raw:
                             shares = int(float(str(shares_raw).replace(",", "")))
-                    except (ValueError, TypeError):
-                        pass
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("cn_sse holder share count unparseable: %s", exc)
                     date_str = str(row.get("截止日期", ""))
 
-                    if name and (pct > 0 or shares > 0):
+                    # Keep the holder when EITHER figure is known and non-zero. `None` means
+                    # "unparseable", so it is excluded explicitly rather than compared (a bare
+                    # `pct > 0` would raise TypeError on None).
+                    _has_pct = pct is not None and pct > 0
+                    _has_shares = shares is not None and shares > 0
+                    if name and (_has_pct or _has_shares):
                         holders.append(
                             {
                                 "name": name,
-                                "shares": shares,
+                                # Unknown figures stay None instead of becoming 0, so a consumer
+                                # can tell "not reported" from "reported as zero".
+                                "shares": shares if shares is not None else 0,
                                 "value": 0.0,
-                                "percentage": round(pct, 2),
+                                "percentage": round(pct, 2) if pct is not None else None,
                                 "holder_type": "institutional",
                                 "date_reported": date_str,
                                 "source": "akshare_sina_circulate",
@@ -711,29 +731,14 @@ class CNSseClient:
         except Exception as exc:
             logger.debug("akshare circulating holder lookup failed for %s: %s", identifier, exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -766,16 +771,16 @@ class CNSseClient:
                     hc_raw = row.get("股东户数-本次", row.get("股东户数", 0))
                     if hc_raw is not None:
                         holder_count = int(float(str(hc_raw)))
-                except (ValueError, TypeError):
-                    pass
+                except (ValueError, TypeError) as exc:
+                    logger.debug("cn_sse holder-count unparseable: %s", exc)
 
                 avg_shares = 0.0
                 try:
                     avg_raw = row.get("户均持股数量", row.get("avg_hold_num", 0))
                     if avg_raw is not None:
                         avg_shares = float(str(avg_raw))
-                except (ValueError, TypeError):
-                    pass
+                except (ValueError, TypeError) as exc:
+                    logger.debug("cn_sse avg-hold unparseable: %s", exc)
 
                 # Change ratio gives insight into accumulation/distribution
                 change_ratio = 0.0
@@ -783,8 +788,8 @@ class CNSseClient:
                     cr_raw = row.get("股东户数-增减比例", row.get("股东户数-较上期变化", 0))
                     if cr_raw is not None:
                         change_ratio = float(str(cr_raw).replace("%", ""))
-                except (ValueError, TypeError):
-                    pass
+                except (ValueError, TypeError) as exc:
+                    logger.debug("cn_sse holder-count change unparseable: %s", exc)
 
                 if date_str and holder_count > 0:
                     result_rows.append(
@@ -985,7 +990,8 @@ class CNSseClient:
                         rev_float = float(revenue)
                         if rev_float > 0:
                             segments[name] = rev_float
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError) as exc:
+                        logger.debug("cn_sse segment revenue unparseable: %s", exc)
                         continue
 
             if len(segments) >= 2:

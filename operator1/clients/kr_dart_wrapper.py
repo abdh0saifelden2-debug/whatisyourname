@@ -27,6 +27,10 @@ from typing import Any
 import pandas as pd
 import requests
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import warn_unreadable_cache
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 _DART_BASE = "https://opendart.fss.or.kr/api"
@@ -47,7 +51,7 @@ def _dart_throttle() -> None:
     _dart_last_call = time.monotonic()
 
 
-class KRDartError(Exception):
+class KRDartError(ClientError):
     """Raised on Korea DART wrapper failures."""
 
     def __init__(self, endpoint: str, detail: str = "") -> None:
@@ -121,7 +125,8 @@ class KRDartClient:
             if filename == "profile.json" and age_days > 7:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            warn_unreadable_cache(self._cache_path(identifier, filename), exc)
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: dict) -> None:
@@ -461,7 +466,10 @@ class KRDartClient:
                                     "period_type": "annual",
                                 }
                             )
-                        except (ValueError, TypeError):
+                        except (ValueError, TypeError) as exc:
+                            # A row whose report_date will not parse cannot be dated, so it is
+                            # unusable. Logged rather than letting the statement silently thin.
+                            logger.debug("dart-fss row dropped (bad date): %s", exc)
                             continue
 
             if not rows:
@@ -505,6 +513,12 @@ class KRDartClient:
             return pd.DataFrame()
 
         rows: list[dict] = []
+        # Line items this pass could not represent, by reason. Reported once after the loop so a
+        # shrunken statement is attributable rather than looking like a company that files fewer
+        # figures (R18/R20 class: silent line-item loss).
+        _dropped_unmapped = 0
+        _dropped_empty = 0
+        _dropped_unparseable = 0
         current_year = date.today().year
         api_calls = 0
 
@@ -537,15 +551,23 @@ class KRDartClient:
                             if canonical:
                                 break
                         else:
+                            # A line item with no canonical name CANNOT be represented, so
+                            # dropping it is correct -- but dropping it silently is not: a DART
+                            # filing carries line items the 25-85 entry map does not cover, and a
+                            # report built from a thinner statement reads as complete. Count it
+                            # (R18/R20 class) and report once below.
+                            _dropped_unmapped += 1
                             continue
 
                         value_str = item.get("thstrm_amount", "")
                         if not value_str or value_str == "-":
+                            _dropped_empty += 1
                             continue
 
                         try:
                             value = float(value_str.replace(",", ""))
                         except (ValueError, TypeError):
+                            _dropped_unparseable += 1
                             continue
 
                         is_annual = reprt_code == "11011"
@@ -564,7 +586,22 @@ class KRDartClient:
                             }
                         )
                 except Exception:
+                    # The row's report_date could not be derived, so the row cannot be dated and
+                    # is unusable. Count it with the other drops rather than vanishing silently.
+                    _dropped_unparseable += 1
                     continue
+
+        _n_dropped = _dropped_unmapped + _dropped_empty + _dropped_unparseable
+        if _n_dropped:
+            logger.warning(
+                "DART %s: dropped %d line item(s) - %d unmapped concept, %d empty amount, "
+                "%d unparseable amount. The statement below covers the remaining items only.",
+                identifier,
+                _n_dropped,
+                _dropped_unmapped,
+                _dropped_empty,
+                _dropped_unparseable,
+            )
 
         if not rows:
             self._financial_cache[identifier] = pd.DataFrame()
@@ -795,8 +832,8 @@ class KRDartClient:
                     for key, code in mapping.items():
                         if id_lower in key.lower():
                             return code
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped age_days (optional): %s", exc)
 
         # --- Fast path: DART list.json filing search (HKEX pattern) ---
         # Scan recent annual filings to build stock_code -> corp_code mapping.
@@ -891,8 +928,8 @@ class KRDartClient:
                     _json.dumps(mapping, ensure_ascii=False),
                     encoding="utf-8",
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped mkdir (optional): %s", exc)
 
         result = mapping.get(identifier, "")
         if result:
@@ -958,8 +995,8 @@ class KRDartClient:
             cache_path = self._cache_dir / "_corpcode_map.json"
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             cache_path.write_text(_json.dumps(mapping, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped cache_path (optional): %s", exc)
 
         return mapping.get(identifier, "")
 
@@ -1096,7 +1133,10 @@ class KRDartClient:
                                 "inst_holder_count": holder_count,
                             }
                         )
-                    except Exception:
+                    except Exception as exc:
+                        # An institutional-holder record that fails to aggregate is dropped. Logged so a
+                        # lower holder_count is attributable to unusable records, not to fewer holders.
+                        logger.debug("dart holder record dropped: %s", exc)
                         continue
         except ImportError:
             return pd.DataFrame()
@@ -1258,34 +1298,25 @@ class KRDartClient:
                                 len(holders),
                             )
                             return holders
-                    except Exception:
+                    except Exception as exc:
+                        # A DART holder lookup that fails falls back to MarketScreener below; logged so a
+                        # thinner holder list is attributable to the lookup, not to fewer holders.
+                        logger.debug("dart holder lookup failed: %s", exc)
                         continue
         except ImportError:
+            # INTENTIONAL: this probes an OPTIONAL dependency (dart-fss). Its absence is a
+            # supported state -- the MarketScreener fallback below exists for exactly this case --
+            # so there is no error to report.
             pass
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -1413,7 +1444,10 @@ class KRDartClient:
                                     tx_type_ts = "treasury_disposal"
                                 else:
                                     continue  # no activity
-                            except (ValueError, TypeError):
+                            except (ValueError, TypeError) as exc:
+                                # A transaction whose share count will not parse is dropped; logged so
+                                # the count can be attributed.
+                                logger.debug("dart transaction dropped: %s", exc)
                                 continue
 
                             transactions.append(
@@ -1432,7 +1466,10 @@ class KRDartClient:
                             )
                         if data2.get("list"):
                             break  # got data for this year, move to next
-                    except Exception:
+                    except Exception as exc:
+                        # A transaction row whose fields will not parse is dropped; logged so a
+                        # thinner transaction list is attributable, not read as no activity.
+                        logger.debug("dart transaction record dropped: %s", exc)
                         continue
         except Exception as exc:
             logger.debug("DART treasury stock failed for %s: %s", identifier, exc)
@@ -1556,8 +1593,10 @@ class KRDartClient:
             try:
                 val = float(elem.text or "0")
                 revenue_by_member[member] = val
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as exc:
+                # INTENTIONAL skip of ONE unparseable segment value; the member keeps its
+                # absent entry rather than poisoning the whole revenue map.
+                logger.debug("dart segment value unparseable: %s", exc)
 
         # Deduplicate: if both consolidated and separate exist, keep consolidated
         if not revenue_by_member:
@@ -1573,8 +1612,10 @@ class KRDartClient:
                         try:
                             val = float(elem.text or "0")
                             revenue_by_member[member] = val
-                        except (ValueError, TypeError):
-                            pass
+                        except (ValueError, TypeError) as exc:
+                            # INTENTIONAL skip of ONE unparseable segment value; the member keeps
+                            # its absent entry rather than poisoning the whole revenue map.
+                            logger.debug("dart segment value unparseable: %s", exc)
 
         if len(revenue_by_member) < 2:
             return empty
@@ -1635,7 +1676,10 @@ class KRDartClient:
                     report_nm = item.get("report_nm", "")
                     if "사업보고서" in report_nm:
                         return item.get("rcept_no", "")
-            except Exception:
+            except Exception as exc:
+                # A failed corp-code lookup is retried by the caller; logged so a missing
+                # rcept_no is attributable to the lookup rather than to an absent filing.
+                logger.debug("dart corp-code lookup failed: %s", exc)
                 continue
         return ""
 
@@ -1662,8 +1706,8 @@ class KRDartClient:
                     # Strip " [member]" suffix
                     clean = text.replace(" [member]", "").replace(" [Member]", "").strip()
                     label_map[label_id] = clean
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped content (optional): %s", exc)
         return label_map
 
     @staticmethod

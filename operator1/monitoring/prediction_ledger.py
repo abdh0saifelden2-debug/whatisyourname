@@ -28,36 +28,16 @@ import math
 import os
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
+from operator1 import jsonl_log
+from operator1.jsonl_log import json_safe
+
 logger = logging.getLogger(__name__)
-
-
-def json_safe(value: Any) -> Any:
-    """Replace non-finite floats with ``None`` so the output is real JSON.
-
-    ``json.dumps`` writes bare ``NaN``/``Infinity`` by default. Python's
-    ``json.load`` and ``jq`` accept those tokens, but they are **not** JSON: a
-    browser's ``JSON.parse()`` throws, and so does any strict parser. The metrics
-    report and the ledger both carry "nan when the sample is too small" values by
-    design (see ``summarise``), so without this the files are silently invalid for
-    every consumer except Python.
-
-    ``None`` is the honest encoding of "not enough data to compute this": it is
-    distinguishable from a real ``0`` and survives a round trip through any JSON
-    reader.
-    """
-    if isinstance(value, float):
-        return None if not math.isfinite(value) else value
-    if isinstance(value, dict):
-        return {k: json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(v) for v in value]
-    return value
 
 
 # Bump when a record's shape changes incompatibly. Readers skip unknown versions
@@ -122,12 +102,9 @@ def snapshot(
             for h, b in (report.get("by_horizon") or {}).items()
         },
     }
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(json_safe(entry), default=str) + "\n")
-    except OSError as exc:
-        logger.warning("could not append metrics history to %s: %s", target, exc)
+    # strict=True: the dashboard reads this history and JSON.parse() rejects a
+    # bare NaN token, so non-finite floats must be encoded as null here.
+    jsonl_log.append_jsonl(entry, target, strict=True)
     return target
 
 
@@ -141,7 +118,8 @@ def _progress(stage: str, done: int, total: int, detail: str = "") -> None:
 
 
 def _utcnow() -> str:
-    return datetime.now(UTC).isoformat()
+    """Kept as a local alias so existing call sites and tests keep working."""
+    return jsonl_log.utcnow()
 
 
 def _finite(value: Any) -> float | None:
@@ -751,6 +729,137 @@ def prediction_autocorrelation(
     return out
 
 
+def prediction_turnover(
+    scored: Iterable[dict[str, Any]],
+    *,
+    lag: int = 1,
+) -> dict[str, Any]:
+    """How much our forecasts churn between consecutive observations, per variable.
+
+    Borrowed from Qlib's ``contrib/report/analysis_model/analysis_model_performance.py:241``
+    ``_pred_turnover(pred_label, N=5, lag=1)``, whose algorithm is exactly
+
+        turnover_t = 1 - |Top_N(t) ∩ Top_N(t-lag)| / N
+
+    where ``Top_N(t)`` is the set of the N highest-scored instruments at time ``t``.
+    0.0 means the recommendation did not change; 1.0 means it changed completely.
+    Qlib reports it beside IC and autocorrelation because a model can have a good IC
+    and still be unusable if it reshuffles its whole ranking every period -- turnover
+    is what a cost-aware backtest pays.
+
+    **Adapted, not copied, and the difference is stated rather than hidden.** Qlib's
+    frame is a cross-section: a MultiIndex ``(datetime, instrument)`` with a ``score``
+    column, so ``Top_N`` is a set of *instruments on one day*. ``prediction_ledger``
+    is one company over time, a flat list of per-record rows already carrying
+    ``horizon``, and has no instrument axis to rank. So:
+
+    * ``relative_change`` -- the primary number for a single series: the median
+      ``|x_t - x_(t-lag)| / (|x_(t-lag)| + eps)`` across consecutive observations,
+      per variable. This is the honest single-series analogue of churn.
+    * ``set_turnover`` -- Qlib's exact ``1 - overlap/N`` formula, applied to the
+      **horizon set** at each ``as_of``: which horizons survived into the top-N by
+      magnitude. This keeps the donor formula present and testable instead of
+      silently dropped, and the question is real ("how often does the horizon ranking
+      reshuffle"). A single-element set would make the ratio 0 or 1 by construction,
+      which is why it is NOT presented as the per-variable turnover.
+
+    Returns ``{variable: {...}}`` with ``nan`` -- never 0 -- where the number cannot
+    be measured, matching the module's stated convention. Note the asymmetry with
+    :func:`prediction_autocorrelation` and why it is correct: a *constant* forecast
+    has undefined autocorrelation (``nan``) but a **turnover of exactly 0.0**, because
+    "it did not change" is a measured fact. ``constant`` is still reported so the two
+    situations stay distinguishable.
+
+    ``eps`` guards the division by zero when a previous forecast was exactly 0, and
+    ``p95`` is reported beside the median so one exploding ratio cannot masquerade as
+    a typical one.
+    """
+    rows = [r for r in (scored or []) if isinstance(r, dict)]
+    eps = 1e-12
+
+    # One observation per (variable, as_of, horizon). Several rows can share an
+    # as_of for different horizons; treating those as sequential would invent churn.
+    by_var: dict[str, dict[str, dict[str, float]]] = {}
+    for r in rows:
+        var = str(r.get("variable", ""))
+        as_of = str(r.get("as_of", ""))
+        horizon = str(r.get("horizon", "")) or "unknown"
+        point = _finite(r.get("point"))
+        if not var or not as_of or point is None:
+            continue
+        by_var.setdefault(var, {}).setdefault(as_of, {})[horizon] = point
+
+    out: dict[str, Any] = {}
+    for var, by_date in by_var.items():
+        dates = sorted(by_date)
+        # --- relative_change: the single-series churn measure ---------------
+        # For each horizon with enough dates, compare consecutive point forecasts.
+        rel_by_horizon: dict[str, list[float]] = {}
+        for d in dates:
+            for h, v in by_date[d].items():
+                rel_by_horizon.setdefault(h, []).append(v)
+        rel_ratios: list[float] = []
+        for values in rel_by_horizon.values():
+            if len(values) > lag:
+                s = pd.Series(values)
+                prev = s.shift(lag)
+                denom = prev.abs() + eps
+                ratios = ((s - prev).abs() / denom).replace([np.inf, -np.inf], np.nan).dropna()
+                rel_ratios.extend(float(x) for x in ratios)
+        n_distinct = len({v for d in dates for v in by_date[d].values()})
+        base = {
+            "lag": lag,
+            "n_dates": len(dates),
+            "n_distinct": n_distinct,
+            "constant": n_distinct <= 1,
+            "method": "single-series relative change per horizon",
+        }
+        if len(dates) <= lag or not rel_ratios:
+            out[var] = {
+                **base,
+                "relative_change": float("nan"),
+                "relative_change_p95": float("nan"),
+                "set_turnover": float("nan"),
+                "set_turnover_n": 0,
+            }
+            continue
+        rel = np.asarray(rel_ratios, dtype=float)
+        entry: dict[str, Any] = {
+            **base,
+            "relative_change": float(np.median(rel)),
+            # Median is robust to a single explosion; p95 shows the tail so a
+            # pathological ratio cannot hide behind the median.
+            "relative_change_p95": float(np.percentile(rel, 95)),
+        }
+
+        # --- set_turnover: Qlib's exact 1 - overlap/N formula ----------------
+        # Applied to the horizon set at each as_of, ranked by forecast magnitude.
+        tops: list[set[str]] = []
+        n_groups_total = 0
+        for d in dates:
+            hz = by_date[d]
+            if len(hz) < 2:
+                continue
+            k = max(1, len(hz) // 5)  # Qlib's len(x)//N with N=5
+            ranked = sorted(hz.items(), key=lambda kv: abs(kv[1]), reverse=True)
+            tops.append({name for name, _ in ranked[:k]})
+            n_groups_total = len(hz)
+        if len(tops) > lag:
+            overlaps: list[float] = []
+            for i in range(lag, len(tops)):
+                cur, prev = tops[i], tops[i - lag]
+                denom_k = max(len(cur), 1)
+                overlaps.append(1.0 - len(cur & prev) / denom_k)
+            entry["set_turnover"] = float(np.median(overlaps))
+            entry["set_turnover_n"] = len(overlaps)
+        else:
+            entry["set_turnover"] = float("nan")
+            entry["set_turnover_n"] = 0
+        entry["n_groups"] = n_groups_total
+        out[var] = entry
+    return out
+
+
 def information_coefficient_stability(
     scored: Iterable[dict[str, Any]],
     *,
@@ -862,8 +971,16 @@ def cross_sectional_ic(
     dict with:
         ``n_cross_sections``, ``mean_rank_ic``, ``median_rank_ic``,
         ``rank_ic_by_date`` (date -> ic), ``quantile_spreads``
-        (bucket -> mean realised), ``monotonic`` (buckets rise with rank), and
-        ``horizon`` / ``n_instruments_total``.
+        (bucket -> mean realised), ``long_short`` / ``long_average`` (Qlib's
+        ``_group_return`` spreads: top bucket minus bottom / minus the cross-sectional
+        mean), ``monotonic`` (buckets rise with rank), and ``horizon`` /
+        ``n_instruments_total``.
+
+        Both spreads are ``nan`` -- never 0 -- when fewer than two buckets exist or a bucket
+        mean is unavailable, because "0" would read as "measured and flat". Note the sign
+        convention: our buckets are ``q1`` lowest .. ``qN`` highest, so ``long_short`` is
+        ``qN - q1``; Qlib sorts descending and writes ``Group1 - GroupN``. The two are the
+        same quantity with opposite label order.
     """
     rows = [
         r
@@ -880,6 +997,11 @@ def cross_sectional_ic(
         "median_rank_ic": float("nan"),
         "rank_ic_by_date": {},
         "quantile_spreads": {},
+        "long_short": float("nan"),
+        "long_average": float("nan"),
+        "quantile_spreads_by_date": {},
+        "long_short_by_date": {},
+        "long_average_by_date": {},
         "monotonic": None,
         "horizon": horizon,
         "n_instruments_total": 0,
@@ -897,6 +1019,13 @@ def cross_sectional_ic(
 
     rank_ics: dict[str, float] = {}
     bucket_values: dict[int, list[float]] = {}
+    # Per-date bucket means. Qlib's `_group_return` builds a date x Group matrix and plots its
+    # `cumsum()`; a cumulative chart needs one row per period, which the POOLED
+    # `quantile_spreads` cannot provide (measured: the pooled dict has no date axis at all).
+    # Keeping the per-date series here is what makes that chart and the spread histogram
+    # possible. It also matches this module's existing `rank_ic_by_date`, which already keeps
+    # a per-date series rather than only its mean.
+    bucket_by_date: dict[str, dict[int, float]] = {}
     for d, instruments in sorted(by_date.items()):
         if len(instruments) < min_instruments:
             continue
@@ -915,9 +1044,16 @@ def cross_sectional_ic(
         # Quantile spread over realised returns.
         try:
             buckets = pd.qcut(points.rank(method="first"), n_buckets, labels=False)
+            _per_date: dict[int, list[float]] = {}
             for b, v in zip(buckets, realised, strict=True):
                 bucket_values.setdefault(int(b), []).append(float(v))
+                _per_date.setdefault(int(b), []).append(float(v))
+            # Inside the same try: a date whose qcut raises contributes NOTHING, rather than a
+            # partial bucket set that would distort a later cumulative sum.
+            bucket_by_date[d] = {b: sum(vs) / len(vs) for b, vs in _per_date.items()}
         except ValueError:
+            # INTENTIONAL: a date with too few distinct values to qcut contributes nothing rather than
+            # a partial bucket set that would distort a later cumulative sum.
             pass  # too few distinct values to cut
 
     if not rank_ics:
@@ -933,13 +1069,61 @@ def cross_sectional_ic(
     if len(ordered) >= 2 and not any(math.isnan(x) for x in ordered):
         monotonic = all(ordered[i] <= ordered[i + 1] for i in range(len(ordered) - 1))
 
+    # --- Qlib's two group spreads (`_group_return`, analysis_model_performance.py:22) ---
+    #
+    # Qlib forms `long-short = Group1 - GroupN` and `long-average = Group1 - mean(label)`,
+    # where Group1 is the TOP score bucket. Our buckets are labelled q1 (lowest) .. qN
+    # (highest) because they are built from `sorted(bucket_values.items())`, so the sign
+    # convention FLIPS relative to Qlib: top-minus-bottom is `qN - q1` here.
+    #
+    # Getting that backwards would invert every reported spread while still looking
+    # plausible, so the sign is asserted in tests/test_group_returns.py rather than left to
+    # the reader.
+    #
+    # `long_average` subtracts the mean over the same cross-sections the buckets came from,
+    # and it must be the mean REALISED outcome (not the mean forecast) -- mixing the two
+    # would compare a spread of outcomes against a level of forecasts.
+    long_short = float("nan")
+    long_average = float("nan")
+    if len(ordered) >= 2 and not any(math.isnan(x) for x in ordered):
+        _bottom = ordered[0]
+        _top = ordered[-1]
+        long_short = _top - _bottom
+        _all_vals = [v for vals in bucket_values.values() for v in vals]
+        if _all_vals:
+            long_average = _top - (sum(_all_vals) / len(_all_vals))
+
+    # Per-date spreads, from Qlib's two formulas applied per date (`_group_return`). These are
+    # the SAMPLE a distribution chart needs; the scalars above are its mean.
+    _by_date_named: dict[str, dict[str, float]] = {}
+    _ls_by_date: dict[str, float] = {}
+    _la_by_date: dict[str, float] = {}
+    # Hoisted out of the loop: `all_vals` is the pooled sample, so recomputing it per date
+    # would be O(dates x rows) for a value that never changes.
+    _all_vals = [v for vals in bucket_values.values() for v in vals]
+    _all_mean = (sum(_all_vals) / len(_all_vals)) if _all_vals else None
+    for d, bk in bucket_by_date.items():
+        if len(bk) < 2:
+            continue
+        keys = sorted(bk)
+        top, bottom = bk[keys[-1]], bk[keys[0]]
+        _by_date_named[d] = {f"q{k + 1}": round(bk[k], 6) for k in keys}
+        _ls_by_date[d] = round(top - bottom, 6)
+        if _all_mean is not None:
+            _la_by_date[d] = round(top - _all_mean, 6)
+
     return {
         "n_cross_sections": len(rank_ics),
         "mean_rank_ic": sum(ics) / len(ics),
         "median_rank_ic": sorted(ics)[len(ics) // 2],
         "rank_ic_by_date": {d: round(v, 4) for d, v in rank_ics.items()},
         "quantile_spreads": {k: round(v, 4) for k, v in spreads.items()},
+        "long_short": round(long_short, 6) if not math.isnan(long_short) else float("nan"),
+        "long_average": round(long_average, 6) if not math.isnan(long_average) else float("nan"),
         "monotonic": monotonic,
+        "quantile_spreads_by_date": _by_date_named,
+        "long_short_by_date": _ls_by_date,
+        "long_average_by_date": _la_by_date,
         "horizon": horizon,
         "n_instruments_total": sum(len(v) for v in by_date.values()),
     }
@@ -1003,6 +1187,12 @@ def summarise(scored: Iterable[dict[str, Any]]) -> dict[str, Any]:
     # alone cannot distinguish a steady edge from noise that happens to average
     # out; the ratio is what does.
     report["information_coefficient"] = information_coefficient_stability(rows)
+    # Forecast churn (Qlib's `_pred_turnover` idea). A model can have a fine IC and
+    # still be unusable if it reshuffles its recommendation every period, because
+    # turnover is what a cost-aware backtest pays. Deliberately NOT support-gated,
+    # for the same reason as prediction_autocorrelation: it is a property of the
+    # forecast sequence, not of sample support (see n-real-obs-gating-plan.md R3).
+    report["prediction_turnover"] = prediction_turnover(rows)
     return report
 
 
@@ -1121,5 +1311,12 @@ def render_report_markdown(report: dict[str, Any]) -> str:
                 lines.append("")
                 lines += ["| " + " | ".join(spreads) + " |", "|" + "---|" * len(spreads)]
                 lines.append("| " + " | ".join(_fmt(x) for x in spreads.values()) + " |")
+                # Qlib's two group spreads (`_group_return`), so the headline number is in
+                # the report rather than left for a reader to subtract mentally.
+                lines.append("")
+                lines.append(
+                    f"Long-short (top quintile - bottom): **{_fmt(v.get('long_short'))}**  "
+                    f"|  Long-average (top quintile - mean): **{_fmt(v.get('long_average'))}**"
+                )
                 lines.append("")
     return "\n".join(lines)

@@ -930,6 +930,8 @@ class LLMFilingExtractor:
         try:
             return json.loads(response)
         except json.JSONDecodeError:
+            # INTENTIONAL: parse attempt 1 of 3; the function returns None at the end, and the caller
+            # treats None as "not JSON".
             pass
 
         # Try extracting from markdown code fence
@@ -938,6 +940,8 @@ class LLMFilingExtractor:
             try:
                 return json.loads(match.group(1))
             except json.JSONDecodeError:
+                # INTENTIONAL: attempt 2 of 3 (fenced code block); falling through to the brace-
+                # matching attempt is the design.
                 pass
 
         # Try finding first { ... } block
@@ -946,6 +950,7 @@ class LLMFilingExtractor:
             try:
                 return json.loads(match.group(0))
             except json.JSONDecodeError:
+                # INTENTIONAL: attempt 3 of 3; the very next statement is `return None`.
                 pass
 
         return None

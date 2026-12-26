@@ -20,7 +20,6 @@ pattern -- session-less WCF services that return structured data.
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from datetime import UTC, date, datetime
@@ -29,6 +28,9 @@ from typing import Any
 
 import pandas as pd
 import requests
+
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +187,7 @@ def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 4) -> str:
         return ""
 
 
-class ZAJseClient:
+class ZAJseClient(JsonCacheMixin):
     """PIT client for South African JSE equities.
 
     Uses the JSE Client Portal WCF services for company search and
@@ -195,30 +197,13 @@ class ZAJseClient:
     no yfinance dependency for ticker resolution.
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -600,29 +585,14 @@ class ZAJseClient:
         if not holders:
             holders = self._holders_from_filing_pdfs(identifier)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -893,6 +863,26 @@ class ZAJseClient:
                 min(len(dealing_anns), 5),
             )
         return transactions
+
+    def extract_segment_data(self, identifier: str) -> dict:
+        """Extract product segment data from PDF filings via fuzzy parser.
+
+        Uses the filing discovery + fuzzy_pdf_parser pipeline with
+        market-specific segment keywords for za_jse.
+        """
+        try:
+            from operator1.clients.filing_discoverer import try_segment_extraction
+
+            return try_segment_extraction(identifier, "za_jse")
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).debug(
+                "ZAJseClient segment extraction failed for %s: %s",
+                identifier,
+                exc,
+            )
+            return {"n_segments": 0, "segments": {}, "descriptions": {}}
 
 
 def _parse_director_dealings_pdf(
@@ -1205,6 +1195,8 @@ def _parse_director_dealings_pdf(
                                 try_shares = int(try_shares_str)
                                 try_val = float(try_val_str)
                             except ValueError:
+                                # INTENTIONAL: candidate share/valuation split that does not yield two
+                                # numbers is skipped and the next split is tried.
                                 continue
                             if try_shares > 0 and try_val > 0 and price > 0:
                                 ratio = try_val / try_shares
@@ -1241,23 +1233,3 @@ def _parse_director_dealings_pdf(
                 )
 
     return transactions
-
-    def extract_segment_data(self, identifier: str) -> dict:
-        """Extract product segment data from PDF filings via fuzzy parser.
-
-        Uses the filing discovery + fuzzy_pdf_parser pipeline with
-        market-specific segment keywords for za_jse.
-        """
-        try:
-            from operator1.clients.filing_discoverer import try_segment_extraction
-
-            return try_segment_extraction(identifier, "za_jse")
-        except Exception as exc:
-            import logging
-
-            logging.getLogger(__name__).debug(
-                "ZAJseClient segment extraction failed for %s: %s",
-                identifier,
-                exc,
-            )
-            return {"n_segments": 0, "segments": {}, "descriptions": {}}

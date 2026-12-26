@@ -70,6 +70,7 @@ def _fetch_imf_series(url: str, canonical_name: str, years: int) -> pd.Series | 
                     values.append(float(val_str))
                     dates.append(pd.Timestamp(year=year, month=1, day=1))
             except (ValueError, TypeError):
+                # INTENTIONAL: an observation whose year or value will not parse is skipped.
                 continue
 
         if not values:

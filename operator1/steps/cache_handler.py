@@ -30,7 +30,17 @@ import pandas as pd
 
 from operator1.config_loader import get_global_config
 from operator1.constants import CACHE_DIR, DATE_END, DATE_START
-from operator1.types import EntityData, ExtractionResult, LookAheadError
+from operator1.types import (
+    CONFLICT_RISK_FIELDS,
+    MACRO_INDICATOR_FIELDS,
+    PROFILE_FIELDS,
+    PROTECTION_SCORE_FIELDS,
+    QUOTE_FIELDS,
+    STATEMENT_FIELDS,
+    EntityData,
+    ExtractionResult,
+    LookAheadError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,13 +125,32 @@ def resolve_public_date(
             continue
         nulls = int((~usable).sum())
         if nulls:
-            logger.debug(
-                "%s: %d row(s) dropped for an unparseable %s in %s",
-                stmt_name,
-                nulls,
-                col,
-                entity_id,
-            )
+            # Proportional, and never silent for a material loss. These are FILING rows: each
+            # one is a period in the time series, so dropping them distorts trend, momentum and
+            # growth calculations -- and at DEBUG a caller at INFO saw a shorter series with no
+            # explanation. The all-null branch immediately above already warns, so a blanket
+            # DEBUG here was also inconsistent with its own neighbourhood.
+            _pct = 100.0 * nulls / max(len(stmt_df), 1)
+            if _pct >= 5.0:
+                logger.warning(
+                    "%s: %d of %d row(s) (%.0f%%) DROPPED for an unparseable %s in %s -- "
+                    "these periods are missing from the series",
+                    stmt_name,
+                    nulls,
+                    len(stmt_df),
+                    _pct,
+                    col,
+                    entity_id,
+                )
+            else:
+                logger.debug(
+                    "%s: %d of %d row(s) dropped for an unparseable %s in %s",
+                    stmt_name,
+                    nulls,
+                    len(stmt_df),
+                    col,
+                    entity_id,
+                )
         if col == "report_date":
             logger.warning(
                 "Aligning %s for %s on report_date (period end) because no "
@@ -435,104 +464,17 @@ def summarise(result: MergeResult) -> dict[str, Any]:
 # Column registries, the date index, and cache assembly.
 # ==========================================================================
 
-PROFILE_FIELDS = (
-    "isin",
-    "ticker",
-    "exchange",
-    "currency",
-    "country",
-    "sector",
-    "industry",
-    "sub_industry",
-)
+# PROFILE_FIELDS, QUOTE_FIELDS, STATEMENT_FIELDS, MACRO_INDICATOR_FIELDS,
+# PROTECTION_SCORE_FIELDS and CONFLICT_RISK_FIELDS live in ``operator1.types``,
+# which declares itself the single import location for them. They were duplicated
+# here when this module was assembled from cache_builder.py; the copy is gone and
+# the import at the top of this file re-exports the same objects, so the
+# long-standing ``from operator1.steps.cache_handler import QUOTE_FIELDS`` path
+# still works while there is exactly one definition. Two copies of one contract
+# is how the point-in-time rule drifted six times before the cache merge.
+#
+# The three registries below are NOT duplicated anywhere and stay here.
 
-QUOTE_FIELDS = (
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-    "adjusted_close",
-    "vwap",
-    "market_cap",
-    "shares_outstanding",
-)
-
-STATEMENT_FIELDS = (
-    "revenue",
-    "cost_of_revenue",
-    "gross_profit",
-    "operating_income",
-    "ebit",
-    "ebitda",
-    "net_income",
-    "interest_expense",
-    "taxes",
-    "total_assets",
-    "total_liabilities",
-    "total_equity",
-    "current_assets",
-    "current_liabilities",
-    "cash_and_equivalents",
-    "short_term_debt",
-    "long_term_debt",
-    "total_debt",
-    "retained_earnings",
-    "goodwill",
-    "intangible_assets",
-    "receivables",
-    "inventory",
-    "payables",
-    "operating_cash_flow",
-    "capex",
-    "free_cash_flow",
-    "investing_cf",
-    "financing_cf",
-    "dividends_paid",
-    "stock_buybacks",
-    "sga_expenses",
-    "rd_expenses",
-    "eps",
-    "eps_diluted",
-)
-
-MACRO_INDICATOR_FIELDS = (
-    "gdp_growth",
-    "gdp_current_usd",
-    "inflation_rate_yoy",
-    "inflation_rate_daily_equivalent",
-    "real_interest_rate",
-    "lending_interest_rate",
-    "unemployment_rate",
-    "official_exchange_rate_lcu_per_usd",
-    "credit_spread",
-    "yield_curve_slope",
-    "fx_volatility",
-    "real_return_1d",
-)
-
-PROTECTION_SCORE_FIELDS = (
-    "company_survival_mode_flag",
-    "country_survival_mode_flag",
-    "country_protected_flag",
-    "fuzzy_protection_degree",
-    "fuzzy_sector_score",
-    "fuzzy_economic_score",
-    "fuzzy_policy_score",
-    "sector_strategicness",
-)
-
-CONFLICT_RISK_FIELDS = (
-    "country_conflict_flag",
-    "company_conflict_flag",
-    "conflict_intensity_score",
-    "sanctions_flag",
-    "fragile_state_flag",
-    "conflict_type",
-    "supply_chain_risk_score",
-    "revenue_exposure_score",
-    "competitive_advantage_score",
-)
 
 COLUMN_NAMESPACES: dict[str, tuple[str, ...]] = {
     "core": (
@@ -1006,6 +948,8 @@ def enrich_cache_with_indicators(
                 lambda s: _sector_membership(s) if isinstance(s, str) else 0.1,
             )
         except ImportError:
+            # INTENTIONAL: fuzzy_protection is optional; without it the sector strategicness column is
+            # simply not added.
             pass
 
     # Refresh missing-data flags for newly added columns
@@ -1315,149 +1259,13 @@ def apply_edge_policy(series: pd.Series, policy: ExtrapolationType) -> pd.Series
     return series.ffill().bfill()
 
 
-def _interpolate_stock(
-    filing_values: pd.Series,
-    daily_index: pd.DatetimeIndex,
-) -> pd.Series:
-    """Linear interpolation for stock (balance sheet) variables.
-
-    Between two filings, the value transitions linearly.
-    Before the first filing and after the last: flat extrapolation.
-
-    Parameters
-    ----------
-    filing_values:
-        Series indexed by filing/report dates with the periodic values.
-    daily_index:
-        Target daily DatetimeIndex to produce values for.
-
-    Returns
-    -------
-    Daily series with linearly interpolated values.
-    """
-    if filing_values.empty or filing_values.dropna().empty:
-        return pd.Series(np.nan, index=daily_index, dtype=float)
-
-    clean = filing_values.dropna().sort_index()
-
-    if len(clean) == 1:
-        # Single filing: flat fill everywhere
-        return pd.Series(float(clean.iloc[0]), index=daily_index, dtype=float)
-
-    # Place filing values on the daily index, then interpolate
-    combined = pd.Series(np.nan, index=daily_index, dtype=float)
-
-    for dt, val in clean.items():
-        # Find the closest daily index date to each filing date
-        if dt in combined.index:
-            combined.loc[dt] = val
-        else:
-            # Find nearest date in the daily index
-            idx_pos = combined.index.searchsorted(dt)
-            if idx_pos < len(combined.index):
-                combined.iloc[idx_pos] = val
-            elif len(combined.index) > 0:
-                combined.iloc[-1] = val
-
-    # Interpolate linearly between placed values
-    combined = combined.interpolate(method="time", limit_direction="both")
-    # Fill edges. HOLD is the point-in-time-safe policy and the previous
-    # behaviour; it is now named rather than implied by the fill used.
-    combined = apply_edge_policy(combined, ExtrapolationType.HOLD)
-
-    return combined
-
-
-def _distribute_flow(
-    filing_values: pd.Series,
-    filing_dates: list[pd.Timestamp],
-    daily_index: pd.DatetimeIndex,
-) -> pd.Series:
-    """Distribute flow variable period totals across business days.
-
-    Each quarterly/annual total is spread evenly across the business
-    days in that period.  The result sums back to the original total
-    when aggregated over the period.
-
-    Parameters
-    ----------
-    filing_values:
-        Series indexed by report dates with the period totals.
-    filing_dates:
-        Sorted list of report dates (period end dates).
-    daily_index:
-        Target daily DatetimeIndex (business days).
-
-    Returns
-    -------
-    Daily series with the period total distributed across days.
-    """
-    if filing_values.empty or filing_values.dropna().empty:
-        return pd.Series(np.nan, index=daily_index, dtype=float)
-
-    clean = filing_values.dropna().sort_index()
-    sorted_dates = sorted(clean.index)
-
-    result = pd.Series(np.nan, index=daily_index, dtype=float)
-
-    for i, period_end in enumerate(sorted_dates):
-        # Determine period start: day after previous period end,
-        # or earliest date in the index for the first period.
-        if i == 0:
-            # First period: estimate start based on frequency
-            if len(sorted_dates) >= 2:
-                gap = (sorted_dates[1] - sorted_dates[0]).days
-            else:
-                # Infer gap from global filing dates when the column
-                # has only 1 non-NaN value (F5 bug fix).
-                gap = _infer_period_gap_from_global_dates(
-                    period_end,
-                    filing_dates,
-                )
-            period_start = period_end - pd.Timedelta(days=gap)
-        else:
-            period_start = sorted_dates[i - 1] + pd.Timedelta(days=1)
-
-        # Get business days in this period (inclusive on both sides to
-        # avoid gaps at period boundaries that cause sum overshoot).
-        period_mask = (daily_index >= period_start) & (daily_index <= period_end)
-        n_bdays = period_mask.sum()
-
-        if n_bdays == 0:
-            continue
-
-        # Distribute the total evenly across business days
-        period_total = float(clean.iloc[i])
-        daily_amount = period_total / n_bdays
-        result.loc[period_mask] = daily_amount
-
-    # For days after the last filing: carry forward the last daily rate
-    last_date = sorted_dates[-1]
-    after_mask = daily_index > last_date
-    if after_mask.any() and result.notna().any():
-        last_rate = result.dropna().iloc[-1]
-        result.loc[after_mask] = last_rate
-
-    # For days before the first period: use the first daily rate
-    first_period_start = sorted_dates[0]
-    if len(sorted_dates) >= 2:
-        gap = (sorted_dates[1] - sorted_dates[0]).days
-    else:
-        gap = _infer_period_gap_from_global_dates(
-            first_period_start,
-            filing_dates,
-        )
-    estimated_start = first_period_start - pd.Timedelta(days=gap)
-    before_mask = (daily_index <= estimated_start) & result.isna()
-    if before_mask.any() and result.notna().any():
-        first_rate = result.dropna().iloc[0]
-        result.loc[before_mask] = first_rate
-
-    # Fill any remaining NaN gaps (between estimated period start and
-    # actual first value) with the nearest non-null rate.
-    result = apply_edge_policy(result, ExtrapolationType.HOLD)
-
-    return result
+# ``_interpolate_stock`` and ``_distribute_flow`` were deleted here.
+# Their generalised replacements, ``_interpolate_stock_to_index`` and
+# ``_distribute_flow_to_index``, produce byte-identical output for daily
+# targets -- proven by direct comparison before removal -- and the originals
+# had no callers: their only mention was this docstring reference. Two
+# implementations of one rule is how the point-in-time logic drifted six
+# times before the cache merge; this is that same cleanup finished.
 
 
 def _interpolate_stock_to_index(
@@ -3531,6 +3339,8 @@ def build_daily(
                     cache["shares_outstanding"] = shares_val
                     logger.info("Injected shares_outstanding from profile: %.0f", shares_val)
             except (TypeError, ValueError):
+                # INTENTIONAL: profile shares_outstanding is an optional injection; a non-numeric
+                # value leaves it unset and market_cap is derived from available data below.
                 pass
 
     # --- market_cap = close * shares_outstanding, only when absent ---
@@ -3668,7 +3478,11 @@ class CacheHandler:
                 raise ValueError("CacheHandler has no data; call build() or pass daily=")
             return self._raw
         self._materialise()
-        assert self._infer is not None
+        # A real check, not an assert: `python -O` strips asserts, and this guards the
+        # return value of a public accessor. _materialise() always assigns _infer, so this
+        # should never fire -- but if it ever does, returning None silently would be worse.
+        if self._infer is None:  # pragma: no cover - defensive
+            raise RuntimeError("CacheHandler._materialise() did not produce an infer layer")
         return self._infer if data_key == "infer" else self._learn  # type: ignore[return-value]
 
     @property

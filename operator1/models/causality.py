@@ -225,11 +225,11 @@ def _binned_transfer_entropy(
     xp_bins = _digitise(x_past, n_bins)
 
     # H(Y_future | Y_past)
-    h_yf_given_yp = _conditional_entropy(yf_bins, yp_bins, n_bins)
+    h_yf_given_yp = _conditional_entropy(yf_bins, yp_bins)
 
     # H(Y_future | Y_past, X_past) -- condition on joint (yp, xp)
     joint_cond = yp_bins * n_bins + xp_bins  # unique joint index
-    h_yf_given_yp_xp = _conditional_entropy(yf_bins, joint_cond, n_bins * n_bins)
+    h_yf_given_yp_xp = _conditional_entropy(yf_bins, joint_cond)
 
     return h_yf_given_yp - h_yf_given_yp_xp
 
@@ -246,9 +246,14 @@ def _digitise(x: np.ndarray, n_bins: int) -> np.ndarray:
 def _conditional_entropy(
     target: np.ndarray,
     condition: np.ndarray,
-    n_cond_states: int,
 ) -> float:
-    """Compute H(target | condition) using frequency counting."""
+    """Compute H(target | condition) using frequency counting.
+
+    No state-count argument: the histogram enumerates `np.unique(condition)`, so the
+    cardinality is discovered rather than supplied. A `n_cond_states` parameter existed
+    and was passed by both callers but never read (ledger R113); it was removed so the
+    signature stops advertising an input that does nothing.
+    """
     n = len(target)
     if n == 0:
         return 0.0

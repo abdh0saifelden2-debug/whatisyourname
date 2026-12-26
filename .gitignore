@@ -51,3 +51,14 @@ Thumbs.db
 
 # Prevent accidental commit of git internals as a regular folder
 git/
+
+# --- Agent session state (never part of the product) -----------------------
+# `.alphacode/` holds per-session research notes written by the coding agent. It is local
+# scratch, not source: committing it would put transient session transcripts in the repo.
+.alphacode/
+
+# --- Local analysis-tool state (never part of the product) -------------------
+# `.serena/` is the Serena LSP project cache created by `serena project index` — a
+# local symbol index, not source. The tool's own `.serena/.gitignore` covers `cache/`
+# and `project.local.yml` but not `project.yml`, which is machine-specific anyway.
+.serena/

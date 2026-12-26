@@ -43,6 +43,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import ANNUALIZE_MULT, get_vol_annualization
 from operator1.scoring_weights import get_weight
 
 logger = logging.getLogger(__name__)
@@ -102,26 +103,40 @@ _Z_COEFF = {
 }
 
 
-def _z_safe_threshold() -> float:
+# Altman Z zone thresholds (Altman 1968). These DEFAULTS are overridable from
+# config/scoring_weights.yml under ``financial_health.altman_safe_zone`` /
+# ``altman_distress_zone``; ``_z_zone_thresholds()`` reads them.
+#
+# History, because the previous arrangement was actively misleading: two
+# functions ``_z_safe_threshold()`` / ``_z_distress_threshold()`` read the config
+# values, and these constants were commented "kept for backward compat; use
+# _z_safe_threshold()". Measured: the functions were referenced by NOTHING while
+# the constants were used at both zone-classification sites -- so the comment
+# told readers to use a dead function, and the live path silently ignored the
+# config keys that exist in the YAML. Deleting the functions and reading config
+# here is the arrangement the comment claimed was already in place.
+_Z_SAFE_DEFAULT = 2.99
+_Z_DISTRESS_DEFAULT = 1.81
+
+
+def _z_zone_thresholds() -> tuple[float, float]:
+    """Return ``(safe, distress)`` Altman zone cut-offs, config-aware.
+
+    Read once per call rather than at import: ``scoring_weights`` may be reloaded
+    between runs, and a threshold captured at import would ignore that. Falls back
+    to the published Altman values if the config is unavailable, so a missing key
+    can never make the zone classification fail.
+    """
+    safe, distress = _Z_SAFE_DEFAULT, _Z_DISTRESS_DEFAULT
     try:
         from operator1.scoring_weights import get_weight
 
-        return float(get_weight("financial_health.altman_safe_zone", 2.99))
-    except Exception:
-        return 2.99
+        safe = float(get_weight("financial_health.altman_safe_zone", safe))
+        distress = float(get_weight("financial_health.altman_distress_zone", distress))
+    except Exception:  # config missing or malformed -- defaults are the answer
+        return _Z_SAFE_DEFAULT, _Z_DISTRESS_DEFAULT
+    return safe, distress
 
-
-def _z_distress_threshold() -> float:
-    try:
-        from operator1.scoring_weights import get_weight
-
-        return float(get_weight("financial_health.altman_distress_zone", 1.81))
-    except Exception:
-        return 1.81
-
-
-_Z_SAFE_THRESHOLD = 2.99  # kept for backward compat; use _z_safe_threshold()
-_Z_DISTRESS_THRESHOLD = 1.81  # kept for backward compat; use _z_distress_threshold()
 
 # Beneish M-Score coefficients (Beneish 1999)
 _M_INTERCEPT = -4.84
@@ -214,8 +229,8 @@ def _compute_adaptive_valuation_cap(
             z_score = float(_norm.ppf(percentile))
             lognormal_cap = float(np.exp(mu_ln + z_score * sigma_ln))
             candidates.append(lognormal_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped log_vals (optional): %s", exc)
 
     # --- Method 2: Tukey Extreme Fence (Tukey 1977) ---
     # Upper fence = Q3 + k * IQR, with k=3 for extreme outliers.
@@ -226,8 +241,8 @@ def _compute_adaptive_valuation_cap(
         if iqr > 1e-8:
             tukey_cap = q3 + 3.0 * iqr
             candidates.append(tukey_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped q1 (optional): %s", exc)
 
     # --- Method 3: MAD-Based Cap (Iglewicz & Hoaglin 1993) ---
     # Cap = median + 3.5 * MAD * 1.4826 (scaled MAD approximates std
@@ -238,8 +253,8 @@ def _compute_adaptive_valuation_cap(
         if mad > 1e-8:
             mad_cap = median_val + 3.5 * mad
             candidates.append(mad_cap)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped median_val (optional): %s", exc)
 
     if not candidates:
         return min(max(textbook_default, floor), ceiling)
@@ -461,6 +476,7 @@ def _normalize_series(
     upper: float | None = None,
     invert: bool = False,
     halflife: int | None = None,
+    min_periods: int = 1,
 ) -> pd.Series:
     """Normalize a series to 0-100 using rolling percentile rank.
 
@@ -480,6 +496,11 @@ def _normalize_series(
         This prevents long healthy periods from diluting recent deterioration.
         Typical values: 63 (quarterly filer), 126 (semi-annual), 252 (annual).
         When None (default), uses the original expanding percentile rank.
+    min_periods : int
+        Minimum observations before the expanding rank starts (default 1 = rank
+        from the first point). Added in R147 so this one function covers what
+        `adaptive_model_params.percentile_rank_score` did with `min_periods=10`
+        -- that duplicate was removed rather than kept beside this one.
 
     Returns
     -------
@@ -499,7 +520,7 @@ def _normalize_series(
         ranked = _ewm_percentile_rank(work, halflife=halflife) * 100.0
     else:
         # Original expanding percentile rank (stable, equal-weight)
-        ranked = work.expanding(min_periods=1).rank(pct=True) * 100.0
+        ranked = work.expanding(min_periods=min_periods).rank(pct=True) * 100.0
 
     if invert:
         ranked = 100.0 - ranked
@@ -757,7 +778,9 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
     freq = freq.upper() if freq else "D"
     # D/W/M = 1.0 (no annualization -- mixed scale on daily cache).
     # Q/A/S = annualize to annual scale for correct Altman Z.
-    _annualize = {"D": 1.0, "W": 1.0, "M": 1.0, "Q": 4.0, "S": 2.0, "A": 1.0}
+    # Delegates to the canonical table (ledger R104) instead of carrying a second
+    # byte-identical copy of the same rule -- see the note in `freq_constants`.
+    _annualize = ANNUALIZE_MULT
     _mult = _annualize.get(freq, 1.0)
 
     result = AltmanZResult()
@@ -809,9 +832,10 @@ def compute_altman_z_score(df: pd.DataFrame, freq: str = "D") -> AltmanZResult:
         result.latest_z_score = float(latest) if latest is not None else None
 
         if result.latest_z_score is not None:
-            if result.latest_z_score >= _Z_SAFE_THRESHOLD:
+            _z_safe, _z_distress = _z_zone_thresholds()
+            if result.latest_z_score >= _z_safe:
                 result.zone = "safe"
-            elif result.latest_z_score <= _Z_DISTRESS_THRESHOLD:
+            elif result.latest_z_score <= _z_distress:
                 result.zone = "distress"
             else:
                 result.zone = "grey"
@@ -1333,15 +1357,21 @@ def compute_financial_health(
         result.altman_z = z_result
         if z_result.available and z_result.z_score_series is not None:
             cache["fh_altman_z_score"] = z_result.z_score_series
-            cache["fh_altman_z_zone"] = z_result.z_score_series.apply(
-                lambda v: (
-                    "safe"
-                    if v >= _Z_SAFE_THRESHOLD
-                    else ("distress" if v <= _Z_DISTRESS_THRESHOLD else "grey")
-                    if not np.isnan(v)
-                    else "unknown"
-                )
-            )
+            _z_safe, _z_distress = _z_zone_thresholds()
+
+            def _classify_zone(v: float) -> str:
+                """One zone label per Z score, using the config-aware cut-offs.
+
+                Extracted from a nested lambda so the thresholds are read once
+                for the whole series rather than per row.
+                """
+                if np.isnan(v):
+                    return "unknown"
+                if v >= _z_safe:
+                    return "safe"
+                return "distress" if v <= _z_distress else "grey"
+
+            cache["fh_altman_z_zone"] = z_result.z_score_series.apply(_classify_zone)
             result.columns_added.extend(["fh_altman_z_score", "fh_altman_z_zone"])
     except Exception as exc:
         logger.warning("Altman Z-Score failed: %s", exc)
@@ -1367,7 +1397,7 @@ def compute_financial_health(
         _has_debt = "total_debt" in cache.columns
         if _has_debt and _has_vol:
             _total_debt = cache["total_debt"].fillna(0)
-            _equity_vol = cache["volatility_21d"].fillna(0.01) * np.sqrt(252)  # annualize
+            _equity_vol = cache["volatility_21d"].fillna(0.01) * get_vol_annualization()
             # Estimate market cap: close * shares_outstanding, or use total_equity as proxy
             if _has_mcap:
                 _mcap = (cache["close"] * cache["shares_outstanding"]).fillna(0)

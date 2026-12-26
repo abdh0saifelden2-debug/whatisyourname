@@ -370,6 +370,9 @@ def _compute_semi_markov_exit(
                 mean_total = scale * gamma_fn(1.0 + 1.0 / max(shape, 0.1))
                 expected_remaining.iloc[i] = max(mean_total - d, 0.0)
         except Exception:
+            # INTENTIONAL per-row guard: a single window whose Weibull fit is degenerate
+            # (shape -> 0, gamma overflow) must not lose the other windows' estimates. The row
+            # keeps its previous value; a blanket raise would discard the whole series.
             continue
 
     expected_remaining.name = "expected_remaining_days_in_mode"

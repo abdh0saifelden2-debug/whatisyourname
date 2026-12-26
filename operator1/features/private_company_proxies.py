@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from operator1.estimation.fill_safe import ffill_bfill_within
+from operator1.freq_constants import get_vol_annualization
 
 logger = logging.getLogger(__name__)
 
@@ -190,9 +191,11 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
     # --- Financial volatility (proxy for volatility_21d) ---
     if "equity_change_rate" in cache.columns:
         ecr = cache["equity_change_rate"]
-        cache["financial_volatility"] = ecr.rolling(window=63, min_periods=10).std() * np.sqrt(252)
+        cache["financial_volatility"] = (
+            ecr.rolling(window=63, min_periods=10).std() * get_vol_annualization()
+        )
         cache["financial_volatility"] = cache["financial_volatility"].fillna(
-            ecr.expanding(min_periods=5).std() * np.sqrt(252)
+            ecr.expanding(min_periods=5).std() * get_vol_annualization()
         )
         logger.info(
             "  financial_volatility: %d non-NaN values", cache["financial_volatility"].notna().sum()
@@ -284,11 +287,11 @@ def compute_private_company_proxies(cache: pd.DataFrame) -> pd.DataFrame:
         quarterly_ni = ni.where(is_new_ni | (ni.index == ni.first_valid_index()))
         ni_smooth = ffill_bfill_within(quarterly_ni.interpolate(method="time"))
         ni_pct = ni_smooth.pct_change(fill_method=None).fillna(0.0).clip(-0.5, 0.5)
-        cache["earnings_volatility"] = ni_pct.rolling(window=63, min_periods=10).std() * np.sqrt(
-            252
+        cache["earnings_volatility"] = (
+            ni_pct.rolling(window=63, min_periods=10).std() * get_vol_annualization()
         )
         cache["earnings_volatility"] = cache["earnings_volatility"].fillna(
-            ni_pct.expanding(min_periods=5).std() * np.sqrt(252)
+            ni_pct.expanding(min_periods=5).std() * get_vol_annualization()
         )
         logger.info("  earnings_volatility: computed")
 

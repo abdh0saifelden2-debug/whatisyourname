@@ -103,8 +103,8 @@ class DashboardState:
                 for k, v in data.items():
                     if hasattr(self, k):
                         setattr(self, k, v)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Run-state file unreadable; keeping defaults (optional): %s", exc)
         if _HISTORY_FILE.exists():
             try:
                 self.history = json.loads(_HISTORY_FILE.read_text())
@@ -315,6 +315,59 @@ def get_markets_for_region(region: str) -> list[dict]:
         return []
 
 
+def quarter_end_dates(now: datetime | None = None, years: int = 3) -> list[str]:
+    """Quarter-end dates that a filing can actually carry, newest first.
+
+    The dashboard's date picker must offer dates a *filing* can have, not arbitrary calendar
+    days: financial statements are period-end dated, so every option is a quarter end
+    (Mar 31 / Jun 30 / Sep 30 / Dec 31). The newest option is the most recently COMPLETED
+    quarter -- the quarter we are inside has not been filed yet, so offering it would invite a
+    date no data can exist for.
+
+    The quarter-end convention is shared with `clients/filing_discoverer.py`, which maps a
+    period like "4-2025" to `2025-12-31` using the same four dates; this function is the single
+    place the *list* is built so the two cannot drift.
+
+    Parameters
+    ----------
+    now:
+        Reference instant, defaults to `datetime.now(UTC)`. Injectable so the output is
+        testable without freezing the clock.
+    years:
+        How many years of history to offer (default 3 = 12 quarters).
+
+    Returns
+    -------
+    Date strings in ISO form, newest first. Always non-empty.
+    """
+    ref = now or datetime.now(UTC)
+    # The most recent COMPLETED quarter end. `(ref.month - 1) // 3` counts completed quarters in
+    # the current year (0..3); subtracting 1 steps back to the last finished one, which is why
+    # January maps to December of the previous year.
+    completed_index = (ref.month - 1) // 3 - 1
+    year = ref.year
+    if completed_index < 0:
+        completed_index = 3  # Q4 of the previous year
+        year -= 1
+
+    out: list[str] = []
+    for _ in range(years * 4):
+        quarter = completed_index + 1  # 1..4
+        month = quarter * 3
+        # Every quarter end is a 31st except Jun 30 and Sep 30, so the mapping is a constant --
+        # simpler and faster than a calendar lookup, and it cannot disagree with the convention
+        # `clients/filing_discoverer.py` already uses.
+        from operator1.freq_constants import QUARTER_END_DAYS as _qe
+
+        last_day = next(d for (m, d) in _qe.values() if m == month)
+        out.append(f"{year:04d}-{month:02d}-{last_day:02d}")
+        completed_index -= 1
+        if completed_index < 0:
+            completed_index = 3
+            year -= 1
+    return out
+
+
 def get_llm_providers(keys: dict) -> list[dict]:
     providers = []
     if keys.get("GEMINI_API_KEY"):
@@ -456,6 +509,9 @@ def create_main_layout():
                     s.close()
                     return elapsed
                 except Exception:
+                    # INTENTIONAL: tries three probe hosts in turn; a blocked/offline host falls
+                    # through so the next one can answer, and the caller handles an all-hosts failure
+                    # as latency_ms=None.
                     continue
             return None
 
@@ -490,8 +546,8 @@ def create_main_layout():
             t = hdata.get("total_markets", 25)
             health_badge.text = f"{h}/{t} OK"
             health_badge._props["color"] = "green" if h == t else "orange" if h > t - 3 else "red"
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Wrapper-health badge unreadable; leaving it unset (optional): %s", exc)
 
     # Browser-style tab bar (static, non-closable tabs)
     with ui.tabs().classes("w-full bg-monokai-surface") as tabs:
@@ -506,7 +562,7 @@ def create_main_layout():
 
     with ui.tab_panels(tabs, value=tab_home).classes("w-full flex-grow"):
         with ui.tab_panel(tab_home).classes("p-6"):
-            render_home()
+            render_home(tabs=tabs)
         with ui.tab_panel(tab_analyze).classes("p-6"):
             render_analyze()
         with ui.tab_panel(tab_report).classes("p-6"):
@@ -528,8 +584,17 @@ def create_main_layout():
 # ---------------------------------------------------------------------------
 
 
-def render_home():
-    """Home page -- last analysis or welcome screen."""
+def render_home(tabs=None):
+    """Home page -- last analysis or welcome screen.
+
+    ``tabs`` is the tab bar from `create_main_layout`, passed so the two welcome-screen
+    buttons can switch tabs. Both had `on_click=lambda: None` -- vulture flagged the dead
+    lambda only via the unused `interactive` argument in main.py, but reading the two
+    handlers showed **"Start New Analysis" and "Configure API Keys" did nothing at all**
+    (ledger R115). The targets already existed: the `New Analysis` tab and the Settings tab
+    whose `render_config()` IS the API-keys screen (verified: it lists GEMINI/ANTHROPIC/
+    OPENROUTER/EDGAR/COMPANIES_HOUSE/JQUANTS/DART/FRED).
+    """
     _render_live_run_banner()
 
     # Check for previous analysis
@@ -1101,8 +1166,8 @@ def render_home():
                     ui.table(columns=columns, rows=rows).classes("w-full mt-2")
 
             return
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Profile table render failed (optional): %s", exc)
 
     # Welcome screen
     ui.label("Welcome to Operator 1").classes("text-3xl font-bold")
@@ -1111,12 +1176,16 @@ def render_home():
     ui.label("25 markets | $95T+ coverage | 25+ math models").classes("text-gray-500")
 
     with ui.row().classes("gap-4 mt-6"):
-        ui.button("Start New Analysis", icon="search", on_click=lambda: None).classes(
-            "bg-monokai-purple"
-        )
-        ui.button("Configure API Keys", icon="key", on_click=lambda: None).classes(
-            "bg-monokai-surface"
-        )
+        ui.button(
+            "Start New Analysis",
+            icon="search",
+            on_click=(lambda: tabs.set_value("New Analysis")) if tabs else None,
+        ).classes("bg-monokai-purple")
+        ui.button(
+            "Configure API Keys",
+            icon="key",
+            on_click=(lambda: tabs.set_value("Settings")) if tabs else None,
+        ).classes("bg-monokai-surface")
 
     # History table
     if state.history:
@@ -1450,11 +1519,18 @@ def render_analyze():
 
     # Company
     ui.label("Company").classes("text-lg font-bold mt-4")
+    # Ticker only. The market AND the company's country are now derived from the ticker
+    # (`operator1.clients.ticker_resolver`): the market from the exchange the shares trade on, the
+    # country from the company's own metadata. So the market selector above is an OVERRIDE, not a
+    # prerequisite, and this field takes the bare ticker (suffixes like `.T`/`.SW` are fine).
     ui.input(
-        label="Company name or ticker",
+        label="Ticker (e.g. AAPL, 7203.T, NESN.SW)",
         value=state.company,
         on_change=lambda e: setattr(state, "company", e.value),
     ).classes("w-96")
+    ui.label(
+        "Market and country are resolved from the ticker. Use the Market selector only to override."
+    ).classes("text-xs text-gray-400")
 
     ui.separator()
 
@@ -1529,11 +1605,29 @@ def render_analyze():
             ).classes("w-24")
         with ui.row().classes("items-center gap-4"):
             ui.label("End date (backtest)").classes("w-40 text-sm")
-            ui.input(
-                value="",
-                placeholder="YYYY-MM-DD (empty = today)",
-                on_change=lambda e: _adv.update({"end_date": e.value}),
-            ).classes("w-48")
+            # Date choices are QUARTER ENDS ONLY, because financial statements are period-end
+            # dated: a filing's date is always Mar 31 / Jun 30 / Sep 30 / Dec 31, so offering a
+            # free-text calendar date invited dates no filing can carry. The list is collapsed
+            # inside an expansion so 12 quarters do not dominate the panel, and the newest entry
+            # is the last COMPLETED quarter (the quarter we are in has not been filed yet).
+            _quarters = quarter_end_dates()
+            with ui.expansion(f"{_quarters[0]} (latest quarter)", icon="event").classes("w-64"):
+                # The "no override" state must be an ACTUAL option. Passing `value=""` when ""
+                # is not in `options` raises `ValueError: Invalid value: ` inside NiceGUI, which
+                # returned HTTP 500 for the whole page -- caught by booting the dashboard, not by
+                # any static test. A sentinel label keeps "use today" selectable and obvious.
+                _TODAY_OPT = "(use today)"
+                ui.select(
+                    options=[_TODAY_OPT, *_quarters],
+                    value=_TODAY_OPT,
+                    label="Quarter end",
+                    on_change=lambda e: _adv.update(
+                        {"end_date": "" if e.value == _TODAY_OPT else e.value}
+                    ),
+                ).classes("w-56")
+                ui.label("Filing period ends only. Newest = last completed quarter.").classes(
+                    "text-xs text-gray-400"
+                )
         with ui.row().classes("items-center gap-4"):
             ui.label("PIT alignment").classes("w-40 text-sm")
             # There is no longer a switch: `main.py` removed `--pit-mode` and
@@ -1604,15 +1698,40 @@ def render_analyze():
 
     def run_pipeline():
         state.save()
-        if not state.company or not state.market_id:
-            ui.notify("Please select a market and enter a company", type="warning")
+        if not state.company:
+            ui.notify("Enter a ticker to analyse.", type="warning")
             return
+        # The market is an OVERRIDE, not a prerequisite: if the selector is empty we resolve it
+        # from the ticker, which is the whole point of ticker-only entry. `main.py` does the same
+        # when `--market` is omitted, so the dashboard and the CLI now agree.
+        _explicit_market = bool(state.market_id)
+        if not _explicit_market:
+            from operator1.clients.ticker_resolver import resolve_ticker
 
+            _res = resolve_ticker(state.company)
+            if not _res.resolved:
+                ui.notify(
+                    f"Could not resolve a market for '{state.company}'. Pick one explicitly.",
+                    type="warning",
+                    timeout=8000,
+                )
+                return
+            # Report the resolution for the user, but do NOT persist it as an explicit choice:
+            # `main.py` resolves the same ticker to the same market, so leaving `--market` off
+            # keeps one code path and would surface a resolver regression instead of hiding it.
+            ui.notify(
+                f"Resolved {state.company} -> {_res.market_id} ({_res.source})",
+                type="info",
+                timeout=5000,
+            )
+
+        # `--market` is passed ONLY when the user picked one explicitly. Omitting it makes
+        # `main.py` resolve the market from the ticker itself, so the dashboard and the CLI share
+        # one resolution path instead of the dashboard pre-empting it. Resolution above guarantees
+        # `state.market_id` is set, but passing it would mask a resolver regression from the CLI.
         cmd = [
             sys.executable,
             "main.py",
-            "--market",
-            state.market_id,
             "--company",
             state.company,
             "--years",
@@ -1620,6 +1739,8 @@ def render_analyze():
             "--output-dir",
             _adv.get("output_dir", "cache"),
         ]
+        if _explicit_market:
+            cmd.extend(["--market", state.market_id])
         if state.skip_linked:
             cmd.append("--skip-linked")
         if state.skip_models:
@@ -1655,9 +1776,23 @@ def render_analyze():
                     timeout=8000,
                 )
                 return
-            if not state.market_id or not state.company:
-                ui.notify("Select a market and company first.", type="warning")
+            if not state.company:
+                ui.notify("Enter a ticker first.", type="warning")
                 return
+            if not state.market_id:
+                # Same resolution rule as the local path, so GitHub dispatch cannot demand a
+                # market the local path would have inferred.
+                from operator1.clients.ticker_resolver import resolve_ticker
+
+                _res = resolve_ticker(state.company)
+                if not _res.resolved:
+                    ui.notify(
+                        f"Could not resolve a market for '{state.company}'. Pick one explicitly.",
+                        type="warning",
+                        timeout=8000,
+                    )
+                    return
+                state.market_id = _res.market_id
             # The pipeline workflow takes the same arguments main.py takes.
             # It is separate from tests.yml, which only runs the suite.
             gh_cmd = [
@@ -1718,6 +1853,13 @@ def render_analyze():
             )
             return
 
+        # RULE-6 OUTCOME (ledger R109): this 59-line block is the ONLY Kaggle dispatch path
+        # and it is behind `if False` because Kaggle mode is switched off above (upstream
+        # Kaggle/kaggle-cli#1169 never dispatches the queue). It is dead code kept as the
+        # reference for when that issue closes -- NOT an oversight. vulture reports it at
+        # 100% confidence ("unsatisfiable 'if'"), which is correct and is why it is stated
+        # here rather than left to a comment nobody reads. When the upstream issue closes,
+        # the fix is to delete the guard above and this `if False` together.
         if False:  # pragma: no cover - retained Kaggle dispatch, unreachable by design
             job_dir = Path("cache/kaggle")
             job_dir.mkdir(parents=True, exist_ok=True)
@@ -1820,14 +1962,21 @@ def render_analyze():
 
 
 def _update_markets(region: str, market_select):
+    """Populate the market list for a region, WITHOUT preselecting one.
+
+    This used to force `state.market_id` to the first option. That was fine when the market was
+    mandatory and the user was the source of truth for the country — but it makes ticker-only
+    entry impossible, because the resolution in `run_pipeline` only fires when the market is
+    EMPTY. Preselecting silently answered a question the ticker should answer, and answered it
+    with whichever market happened to sort first.
+    """
     state.region = region
     markets = get_markets_for_region(region)
     options = {m["id"]: m["label"] for m in markets}
     market_select.options = options
-    if options:
-        first_id = next(iter(options))
-        market_select.value = state.market_id if state.market_id in options else first_id
-        state.market_id = market_select.value
+    # Keep a market the user already chose; otherwise leave it unset so the ticker decides.
+    if state.market_id and state.market_id in options:
+        market_select.value = state.market_id
     market_select.update()
 
 
@@ -1878,7 +2027,10 @@ def _load_metric_history() -> list[dict]:
                 continue
             try:
                 entry = json.loads(line)
-            except ValueError:
+            except ValueError as exc:
+                # INTENTIONAL: a torn final history line is skipped, so the entry is LOST from the
+                # rendered history.
+                logger.debug("dashboard: skipping malformed history line: %s", exc)
                 continue  # a truncated final line must not lose the history
             if isinstance(entry, dict):
                 out.append(entry)
@@ -2218,8 +2370,8 @@ def render_report():
                             for title, value, sub, icon in _extra_cards:
                                 _card(title, value, sub, icon)
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Advanced-analytics cards render failed (optional): %s", exc)
 
         # Interactive plotly dashboard tab (embedded via iframe)
         if interactive_path.exists():
@@ -2264,8 +2416,8 @@ def render_report():
                     if z_score is not None:
                         render_meter("Z-Score", float(z_score), 5.0)
 
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Survival/Altman meters render failed (optional): %s", exc)
 
                 # 5-tier radar chart (from DearPyGui polar plot concept)
                 render_radar_chart()
@@ -3003,6 +3155,13 @@ def render_health():
                 ).classes("text-gray-400 mt-4")
             else:
                 _render_market_table(markets)
+                # R138: the per-step deep-probe detail. `health_check` records a `steps`
+                # list per market (step_name/method/passed/latency_ms/detail/error) and R134
+                # made it survive serialisation, but the table only renders the summary
+                # columns (Pattern / Deep Probe / Drift) -- so the step detail that explains
+                # WHY a market is `restructured` or `waf_blocked` was reachable and shown
+                # nowhere. Collapsed behind an expansion so it does not bury the table.
+                _render_probe_steps(markets)
 
         with ui.tab_panel(tab_healthy):
             markets = health_data.get("markets", {})
@@ -3116,6 +3275,47 @@ def _render_market_table(markets: dict):
         )
 
     ui.table(columns=columns, rows=rows, row_key="market").classes("w-full")
+
+
+def _render_probe_steps(markets: dict) -> None:
+    """Per-market deep-probe step detail, collapsed behind an expansion (R138).
+
+    Reads `data["probes"][*]["steps"]`, the same payload `_health_card` renders as cards.
+    Collapsed because a 25-market report carries ~6 steps each. Renders nothing when no
+    market has step data, so an older report without probes looks unchanged.
+    """
+    rows = []
+    for mid, data in sorted(markets.items()):
+        for probe in data.get("probes", []) or []:
+            if not isinstance(probe, dict) or probe.get("level") != "L4_deep":
+                continue
+            for step in probe.get("steps", []) or []:
+                if not isinstance(step, dict):
+                    continue
+                rows.append(
+                    {
+                        "market": mid,
+                        "step": step.get("step_name", "?"),
+                        "method": step.get("method", ""),
+                        "passed": "yes" if step.get("passed") else "NO",
+                        "ms": step.get("latency_ms", 0),
+                        "detail": (step.get("error") or step.get("detail") or "")[:120],
+                    }
+                )
+    if not rows:
+        return
+    with ui.expansion(f"Deep probe steps ({len(rows)} recorded)", icon="troubleshoot").classes(
+        "w-full mt-4"
+    ):
+        columns = [
+            {"name": "market", "label": "Market", "field": "market", "sortable": True},
+            {"name": "step", "label": "Step", "field": "step", "sortable": True},
+            {"name": "method", "label": "Method", "field": "method", "sortable": True},
+            {"name": "passed", "label": "Passed", "field": "passed", "sortable": True},
+            {"name": "ms", "label": "Latency (ms)", "field": "ms", "sortable": True},
+            {"name": "detail", "label": "Detail", "field": "detail"},
+        ]
+        ui.table(columns=columns, rows=rows, row_key="step").classes("w-full")
 
 
 def _health_card(market_id: str, data: dict):
@@ -3415,7 +3615,7 @@ def render_model_tests():
     async def _run_all_tests():
         """Run all model smoke tests asynchronously."""
         if _test_state["running"]:
-            ui.notify("Tests already running", type="warning")
+            _safe_notify("Tests already running", type="warning")
             return
 
         _test_state["running"] = True
@@ -3464,13 +3664,13 @@ def render_model_tests():
 
             ok = sum(1 for r in results if r.status == "ok")
             if ok == total:
-                ui.notify(f"All {total} models passed!", type="positive")
+                _safe_notify(f"All {total} models passed!", type="positive")
             else:
                 fail = sum(1 for r in results if r.status == "fail")
-                ui.notify(f"{ok} passed, {fail} failed out of {total}", type="warning")
+                _safe_notify(f"{ok} passed, {fail} failed out of {total}", type="warning")
 
         except Exception as exc:
-            ui.notify(f"Test runner error: {exc}", type="negative")
+            _safe_notify(f"Test runner error: {exc}", type="negative")
             progress_label.text = f"Error: {exc}"
         finally:
             _test_state["running"] = False
@@ -3478,7 +3678,7 @@ def render_model_tests():
     async def _run_layer_tests(layer: str):
         """Run tests for a single layer."""
         if _test_state["running"]:
-            ui.notify("Tests already running", type="warning")
+            _safe_notify("Tests already running", type="warning")
             return
 
         _test_state["running"] = True
@@ -3524,7 +3724,7 @@ def render_model_tests():
             _render_results(results)
 
         except Exception as exc:
-            ui.notify(f"Test runner error: {exc}", type="negative")
+            _safe_notify(f"Test runner error: {exc}", type="negative")
         finally:
             _test_state["running"] = False
 
@@ -3621,7 +3821,7 @@ def render_config():
 # ---------------------------------------------------------------------------
 
 
-def render_candlestick_chart(container=None):
+def render_candlestick_chart():
     """Render an OHLCV candlestick chart with volume bars and regime bands.
 
     Ported concept from DearPyGui's real-time candlestick plot.
@@ -3637,8 +3837,10 @@ def render_candlestick_chart(container=None):
 
             ohlcv_data = _pd.read_parquet(parquet)
             break
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "ohlcv quotes.parquet read", exc
+            )
 
     if ohlcv_data is None or ohlcv_data.empty:
         ui.label("No OHLCV data available").classes("text-gray-400")
@@ -3912,8 +4114,10 @@ def create_command_palette():
                             ):
                                 ui.icon("flag").classes("text-green-400")
                                 ui.label(f"{minfo.country} ({mid})")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "%s step %r failed and was skipped: %s", __name__, "pit_registry", exc
+                    )
 
         search_input.on("update:model-value", on_search)
 
@@ -3932,19 +4136,29 @@ def create_command_palette():
 # ---------------------------------------------------------------------------
 
 
+# R138: these three call `_safe_notify`, not `ui.notify`. They had zero callers since they
+# were added (03ed590) and were the ONLY ported dashboard feature never wired (the other
+# five sections are: candlestick, radar, status bar, command palette, meter). Calling
+# `ui.notify` directly from an async task raises RuntimeError on a closed page -- exactly
+# the R137 defect -- so an unreferenced wrapper that does it is a trap: the next person who
+# wires it into a background task reintroduces the bug. Routing through `_safe_notify`
+# makes them safe to wire, and the R137 guard now also flags an async caller of an
+# unguarded notify wrapper (it previously only matched the literal `notify` call).
+
+
 def toast_success(msg: str):
     """Green success toast (from ttkbootstrap's Toast widget concept)."""
-    ui.notify(msg, type="positive", position="bottom-right", timeout=3000)
+    _safe_notify(msg, type="positive", position="bottom-right", timeout=3000)
 
 
 def toast_warning(msg: str):
     """Yellow warning toast."""
-    ui.notify(msg, type="warning", position="bottom-right", timeout=5000)
+    _safe_notify(msg, type="warning", position="bottom-right", timeout=5000)
 
 
 def toast_error(msg: str):
     """Red error toast that stays longer."""
-    ui.notify(msg, type="negative", position="bottom-right", timeout=8000)
+    _safe_notify(msg, type="negative", position="bottom-right", timeout=8000)
 
 
 # ---------------------------------------------------------------------------

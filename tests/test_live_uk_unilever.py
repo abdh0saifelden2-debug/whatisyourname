@@ -60,6 +60,8 @@ class TestUKFullPipeline(unittest.TestCase):
                     if profile and profile.get("name"):
                         self.__class__._profile = profile
                         return
+                # INTENTIONAL:  tries several identifiers against the live ESEF endpoint; one that
+                # to the next, and an all-identifiers failure ends in skipTest with the reason
                 except Exception:
                     continue
             self.skipTest("ESEF: neither LEI nor name search found Unilever")

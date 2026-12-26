@@ -53,6 +53,8 @@ import warnings
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 # Module prefixes whose classes we persist deliberately.
@@ -60,9 +62,13 @@ logger = logging.getLogger(__name__)
 # Only *prefixes* are listed: a specific class is not trusted because it is
 # named, but because it comes from a module we ship. `torch` and `sklearn` are
 # string prefixes so this module imports cleanly where they are not installed.
+# R220: `builtins` is NOT a trusted module *prefix* -- it would admit every
+# builtin, including exec/eval/__import__/open, which are exactly the
+# code-execution vectors this allowlist exists to refuse (measured:
+# `_is_allowed("builtins", "exec")` was True). The safe builtins are enumerated
+# one by one in `_ALLOWED_EXACT` below; that is the intended granularity.
 _ALLOWED_MODULE_PREFIXES = (
     "operator1",
-    "builtins",
     "collections",
     "copyreg",
     "datetime",
@@ -107,6 +113,13 @@ class RestrictedUnpicklingError(pickle.UnpicklingError):
 
 
 def _is_allowed(module: str, name: str) -> bool:
+    # R220: the Rust port is primary when the extension is installed; the body
+    # below is the fallback and is kept behaviourally identical. The allowlist
+    # itself stays HERE (single source of truth for the security-critical data).
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.is_allowed(module, name, _ALLOWED_MODULE_PREFIXES, _ALLOWED_EXACT)
+
     qualified = f"{module}.{name}"
     if qualified in _ALLOWED_EXACT:
         return True
@@ -122,7 +135,10 @@ class RestrictedUnpickler(pickle.Unpickler):
         if _is_allowed(module, name):
             return super().find_class(module, name)
         raise RestrictedUnpicklingError(
-            f"Refusing to unpickle global {module}.{name!r}: its module is not on "
+            # R247: `{name!r}` printed `os.'system'` -- repr quotes around a plain
+            # identifier. The message is the only place a user learns WHICH global was
+            # refused, so it must read as `os.system`.
+            f"Refusing to unpickle global {module}.{name}: its module is not on "
             "the allowlist in operator1/safe_pickle.py. If this artifact is "
             "genuinely trusted and you reviewed its contents, set "
             "OP1_UNSAFE_PICKLE=1 or call load_trusted(). Loading an artifact from "

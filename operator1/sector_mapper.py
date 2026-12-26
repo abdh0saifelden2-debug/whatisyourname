@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 # Keyword patterns mapped to standardized sector names.
@@ -56,6 +58,11 @@ _KEYWORD_TO_SECTOR: list[tuple[str, str]] = [
     ("dental", "healthcare"),
     # Energy
     ("oil", "energy"),
+    # R233: "gas util" must precede the bare "gas" row. This table is first-match-wins,
+    # and every "gas util..." label ("Gas Utilities", a GICS sub-industry under Utilities)
+    # also contains "gas" -- so with "gas" first the utilities row was unreachable and
+    # Gas Utilities resolved to `energy` (measured: 1 of 74 rows was shadowed this way).
+    ("gas util", "utilities"),
     ("gas", "energy"),
     ("petroleum", "energy"),
     ("crude", "energy"),
@@ -91,7 +98,6 @@ _KEYWORD_TO_SECTOR: list[tuple[str, str]] = [
     ("trucking", "industrials"),
     # Utilities
     ("electric util", "utilities"),
-    ("gas util", "utilities"),
     ("water supply", "utilities"),
     ("utility", "utilities"),
     # Materials
@@ -114,6 +120,13 @@ def normalize_sector(raw_sector: str) -> str:
     industrials, utilities, materials, or the original string lowercased
     if no match is found.
     """
+    # R219: the Rust port is the primary path when the extension is installed;
+    # the body below is the fallback and is kept behaviourally identical. The
+    # keyword table is passed IN, so the mapping stays single-sourced here.
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.normalize_sector(raw_sector, _KEYWORD_TO_SECTOR)
+
     if not raw_sector:
         return ""
 

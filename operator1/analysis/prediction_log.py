@@ -25,13 +25,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from operator1 import jsonl_log
 
 logger = logging.getLogger(__name__)
 
@@ -76,27 +77,21 @@ def _load_log() -> list[dict]:
 def _save_log(records: list[dict]) -> None:
     """Write the log atomically.
 
-    Writes to a temporary file and renames it into place.  A plain
-    ``open(path, "w")`` truncates the live file first, so a crash (or a full
-    disk) mid-write would lose every prediction recorded so far -- the log is
-    the only durable record of past forecasts.
+    Delegates to :mod:`operator1.jsonl_log`, which writes to a temporary file,
+    fsyncs and renames it into place. A plain ``open(path, "w")`` truncates the
+    live file first, so a crash (or a full disk) mid-write would lose every
+    prediction recorded so far -- this log is the only durable record of past
+    forecasts.
+
+    ``strict=False``: this artifact is read only by Python
+    (``_load_log`` and ``apply_prediction_log_feedback``), so a bare ``NaN``
+    token is acceptable and keeps "not computable" distinguishable from a real
+    0. The dashboard does not parse this file.
     """
-    _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _LOG_PATH.with_suffix(_LOG_PATH.suffix + ".tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            for rec in records:
-                f.write(json.dumps(rec, default=str) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, _LOG_PATH)
+        jsonl_log.atomic_write_jsonl(records, _LOG_PATH, strict=False)
     except Exception as exc:
         logger.warning("Failed to save prediction log: %s", exc)
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
 
 
 def store_predictions(
@@ -265,6 +260,7 @@ def fill_actuals(
     n_filled = 0
     n_hits = 0
     n_total = 0
+    _unparseable_dates = 0
 
     for rec in records:
         if rec.get("ticker") != ticker:
@@ -284,7 +280,12 @@ def fill_actuals(
         # Find the target date (run_date + horizon)
         try:
             rd = datetime.strptime(run_date_str, "%Y-%m-%d").date()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as exc:
+            # A record with an unparseable run_date can never be filled, so skipping it is
+            # correct -- but skipping it SILENTLY is not: the caller sees a lower n_total and
+            # cannot tell "nothing to fill" from "some records are corrupt". Count and report.
+            _unparseable_dates += 1
+            logger.debug("Skipping record with unparseable run_date %r: %s", run_date_str, exc)
             continue
 
         # Check if we have enough data to evaluate
@@ -362,6 +363,10 @@ def fill_actuals(
         "coverage": round(coverage, 4),
         "coverage_n": len(banded),
         "total_predictions": len([r for r in records if r.get("ticker") == ticker]),
+        # Records this call could not even consider, because their `run_date` will not parse.
+        # Surfaced with its own name (the `coverage_n` precedent) so a shrunken denominator is
+        # attributable rather than looking like a ticker with fewer predictions.
+        "unparseable_dates": _unparseable_dates,
     }
 
     if n_filled > 0:
@@ -380,15 +385,21 @@ def fill_actuals(
 def _parse_horizon_days(horizon: str) -> int:
     """Parse horizon string to business days."""
     h = horizon.lower().strip()
+    # The two `pass` clauses below are INTENTIONAL: this is a parse CHAIN, not error handling.
+    # `"5x"` fails the day branch, falls through to the week branch, fails that too, and returns 0.
+    # Suppressing each failure IS the control flow -- there is no error to report, because a
+    # horizon that matches neither pattern is answered by the final `return 0`.
     if h.endswith("d"):
         try:
             return int(h[:-1])
         except ValueError:
+            # INTENTIONAL: fall through to the week branch -- this is a parse CHAIN.
             pass
     if h.endswith("w"):
         try:
             return int(h[:-1]) * 5
         except ValueError:
+            # INTENTIONAL: neither pattern matched; the `return 0` below answers it.
             pass
     return 0
 
@@ -410,8 +421,18 @@ def _compute_actual_return(cache: pd.DataFrame, run_date: date, h_days: int) -> 
     start_val = close[start_idx]
 
     # Find the value h_days later
-    rd_ts + pd.Timedelta(days=int(h_days * 1.5))
-    end_mask = close.index >= start_idx + pd.Timedelta(days=h_days)
+    # R332: the target is 1.5x the horizon in CALENDAR days -- the convention the rest of
+    # this module already uses (`target_date = rd + timedelta(days=int(h_days * 1.5))` in
+    # `fill_actuals`, and `_lookup_actual`'s `target_ts`). This function used the bare
+    # `h_days` instead, and the line that computed the intended `1.5x` value was a
+    # no-op expression whose result was discarded. Measured on a 100 -> 150 rising close
+    # series at h=21: this returned **6.12%** while the 1.5x window gives **14.29%** --
+    # and `fill_actuals` only admits a record once `target_date` (the 1.5x date) has
+    # passed, so the stored `actual_value` for every `return*` variable measured a
+    # SHORTER window than the one the record was released against. `actual_value` feeds
+    # `realized_ic` and the ensemble weight adjustment in
+    # `prediction_aggregator.py:844`.
+    end_mask = close.index >= start_idx + pd.Timedelta(days=int(h_days * 1.5))
     if not end_mask.any():
         return None
     end_idx = close.index[end_mask][0]

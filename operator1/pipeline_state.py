@@ -317,8 +317,8 @@ class PipelineState:
                             "Salvaged %s by stripping non-picklable sub-fields",
                             k,
                         )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Skipped _cleaned (optional): %s", exc)
                 if not _salvaged:
                     logger.warning("Skipping non-picklable key: %s (%s)", k, exc)
 

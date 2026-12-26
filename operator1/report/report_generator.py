@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import re
 import shutil
 import subprocess
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -405,23 +408,39 @@ _FALLBACK_TEMPLATE = """\
 
 
 def _fmt(val: Any, fmt: str = ".2f") -> str:
-    """Format a numeric value or return 'N/A' for None."""
+    """Format a numeric value, or 'N/A' for None, NaN and +/-inf.
+
+    Ledger R189: `f"{float(nan):.2f}"` is the string ``'nan'``, so a NaN used to be
+    rendered INTO the report as text -- measured on `_build_key_indicators_table`, a
+    NaN volatility printed as the cell ``nan%``. `html`/`markdown` readers cannot tell
+    that from a real measurement, which is the same "silence reads as data" class as
+    F09. `operator1/json_safe.safe_float` already maps NaN/inf to None when a value is
+    written INTO the profile, so this closes the other end: values computed inside the
+    report (a mean of an empty slice, a ratio with a zero denominator) never reach a
+    cell as the word 'nan'.
+    """
     if val is None:
         return "N/A"
     try:
-        return f"{float(val):{fmt}}"
+        f = float(val)
     except (TypeError, ValueError):
         return str(val)
+    if not math.isfinite(f):
+        return "N/A"
+    return f"{f:{fmt}}"
 
 
 def _pct(val: Any) -> str:
-    """Format as percentage string."""
+    """Format as a percentage string, with the same NaN/inf rule as :func:`_fmt`."""
     if val is None:
         return "N/A"
     try:
-        return f"{float(val) * 100:.1f}%"
+        f = float(val)
     except (TypeError, ValueError):
         return str(val)
+    if not math.isfinite(f):
+        return "N/A"
+    return f"{f * 100:.1f}%"
 
 
 # ---------------------------------------------------------------------------
@@ -1097,6 +1116,38 @@ def _build_risk_assessment(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _window_span_suffix(date_range: dict[str, Any]) -> str:
+    """Describe the window's actual length, or say nothing when it cannot be measured.
+
+    Ledger R190: this line hardcoded "(approximately 2 years)". Measured, a
+    `--years 5` run covering 2020-01-01..2026-12-31 was still described as
+    "approximately 2 years" -- the LIMITATIONS section stated the wrong window, which is
+    the one section a reader consults precisely to know what the analysis did NOT cover.
+    The span is now computed from the same dates printed beside it, and an unparseable or
+    absent range yields no claim at all rather than a default.
+    """
+    start, end = date_range.get("start"), date_range.get("end")
+    if not start or not end:
+        return ""
+    try:
+        _start = date.fromisoformat(str(start)[:10])
+        _end = date.fromisoformat(str(end)[:10])
+    except (TypeError, ValueError):
+        return ""
+    days = (_end - _start).days
+    if days <= 0:
+        return ""
+    years = days / 365.25
+    if years < 1.0:
+        months = round(days / 30.44)
+        # R394: a window shorter than half a month rounded to "(0 months)", which is
+        # the one claim this function exists to keep true -- state the days instead.
+        if months < 1:
+            return f" ({days} day{'s' if days != 1 else ''})"
+        return f" ({months} month{'s' if months != 1 else ''})"
+    return f" (approximately {years:.1f} years)"
+
+
 def _build_limitations(profile: dict[str, Any]) -> str:
     """Build the required LIMITATIONS section.
 
@@ -1107,19 +1158,20 @@ def _build_limitations(profile: dict[str, Any]) -> str:
     - Data missingness summary
     - Failed modules and mitigations
     """
-    meta = profile.get("meta", {})
-    date_range = meta.get("date_range", {})
-    quality = profile.get("data_quality", {})
-    failed = profile.get("failed_modules", [])
-    estimation = profile.get("estimation", {})
+    # R214: `or {}` / `or []` so a section recorded as None does not raise.
+    meta = profile.get("meta") or {}
+    date_range = meta.get("date_range") or {}
+    quality = profile.get("data_quality") or {}
+    failed = profile.get("failed_modules") or []
+    estimation = profile.get("estimation") or {}
 
     lines = [
         "This analysis is subject to the following limitations:",
         "",
         "### Data Window",
         "",
-        f"- Analysis covers **{date_range.get('start', 'N/A')}** to "
-        f"**{date_range.get('end', 'N/A')}** (approximately 2 years).",
+        f"- Analysis covers **{date_range.get('start') or 'N/A'}** to "
+        f"**{date_range.get('end') or 'N/A'}**{_window_span_suffix(date_range)}.",
         "- Historical patterns may not predict future performance.",
         "- All financial statement data is aligned using as-of logic "
         "(latest report as of each trading day).",
@@ -1204,21 +1256,33 @@ def _build_limitations(profile: dict[str, Any]) -> str:
     # Data missingness
     lines.extend(["### Data Missingness", ""])
     if quality.get("available"):
-        coverage = quality.get("variable_coverage", {})
+        # Ledger R191: this read `quality["variable_coverage"]`, a key NOTHING writes --
+        # the producer (`quality/data_quality.py:79`) emits
+        # `target["coverage_per_variable"]` as a flat `{var: fraction 0..1}` map. Measured
+        # on the committed profile: `variable_coverage` absent, so the branch below fell
+        # to "Variable-level coverage data not available." on EVERY run and the
+        # "less than 80% coverage" list was never rendered. The old shape also expected a
+        # nested dict per variable with `coverage_pct` in percent (0-100), while the real
+        # value is a bare fraction -- so both the key and the scale were wrong.
+        _dq_target = quality.get("target", {}) or {}
+        coverage = _dq_target.get("coverage_per_variable", {}) or {}
         if coverage:
-            low_coverage = [
-                (var, info)
-                for var, info in coverage.items()
-                if isinstance(info, dict) and (info.get("coverage_pct", 100) or 100) < 80
-            ]
+            low_coverage = sorted(
+                (var, float(frac))
+                for var, frac in coverage.items()
+                if isinstance(frac, (int, float)) and float(frac) * 100 < 80
+            )
             if low_coverage:
                 lines.append(f"- **{len(low_coverage)}** variable(s) have less than 80% coverage:")
                 lines.extend(
-                    f"  - {var}: {_fmt(info.get('coverage_pct'), '.1f')}%"
-                    for var, info in sorted(low_coverage, key=lambda x: x[1].get("coverage_pct", 0))
+                    f"  - {var}: {_pct(frac)}"
+                    for var, frac in sorted(low_coverage, key=lambda x: x[1])
                 )
             else:
                 lines.append("- All variables have 80%+ coverage.")
+            _overall = _dq_target.get("overall_coverage_pct")
+            if _overall is not None:
+                lines.append(f"- Overall variable coverage: {_fmt(_overall, '.1f')}%.")
         else:
             lines.append("- Variable-level coverage data not available.")
     else:
@@ -1250,6 +1314,10 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
     cs = profile.get("current_state", {})
     if not cs.get("available"):
         return "*Current state snapshot unavailable.*"
+
+    # R211: the listing currency, not a hardcoded dollar sign.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
 
     lines: list[str] = []
     lines.append(f"**As of:** {cs.get('date', 'N/A')}")
@@ -1286,7 +1354,9 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
             "tier3_stability",
             "Tier 3: Market Stability",
             {
-                "volatility_21d": ("21-Day Volatility (annualised)", ".1%"),
+                # R215: this column is the 21-day standard deviation of DAILY
+                # returns (derived_variables.py:311), not an annualised figure.
+                "volatility_21d": ("21-Day Volatility (daily)", ".1%"),
                 "drawdown_252d": ("Maximum Drawdown (1-year)", ".1%"),
                 "beta_252d": ("Market Beta (252-day)", ".2f"),
                 "close": ("Current Share Price", ".2f"),
@@ -1340,15 +1410,20 @@ def _build_current_state_snapshot(profile: dict[str, Any]) -> str:
                 except (TypeError, ValueError):
                     formatted = str(val)
             else:
-                # Auto-format large numbers
+                # Auto-format large numbers. R211: this used a hardcoded `$`
+                # for the >=1e6 branches only, and the profile already knows the
+                # listing currency (the committed one is CAD), so a CAD listing
+                # was presented in dollars and a small value lost its unit
+                # entirely -- two formats in one column.
                 try:
                     v = float(val)
+                    _p = _ccy
                     if abs(v) >= 1e9:
-                        formatted = f"${v / 1e9:,.1f}B"
+                        formatted = f"{_p}{v / 1e9:,.1f}B"
                     elif abs(v) >= 1e6:
-                        formatted = f"${v / 1e6:,.1f}M"
+                        formatted = f"{_p}{v / 1e6:,.1f}M"
                     else:
-                        formatted = f"{v:,.2f}"
+                        formatted = f"{_p}{v:,.2f}"
                 except (TypeError, ValueError):
                     formatted = str(val)
 
@@ -1436,15 +1511,28 @@ def _build_predictions_forecasts(profile: dict[str, Any]) -> str:
 
         lines.append("")
 
-    # Monte Carlo
-    mc = preds.get("monte_carlo", {})
-    if mc:
+    # Monte Carlo -- a separate profile section, not a key under `predictions`.
+    # R197: this read `predictions.monte_carlo` (never written) and then
+    # `n_scenarios`/`p5`/`p50`/`p95`; the section exposes `n_paths` and the
+    # survival-probability percentiles, so the block never rendered and would
+    # have printed "N/A" for every row if it had.
+    mc = profile.get("monte_carlo", {})
+    if mc and mc.get("available"):
         lines.append("### Monte Carlo Uncertainty")
         lines.append("")
-        lines.append(f"- Scenarios simulated: {mc.get('n_scenarios', 'N/A')}")
-        lines.append(f"- Tail risk (5th percentile): {_fmt(mc.get('p5'))}")
-        lines.append(f"- Base case (50th percentile): {_fmt(mc.get('p50'))}")
-        lines.append(f"- Upside (95th percentile): {_fmt(mc.get('p95'))}")
+        lines.append(f"- Paths simulated: {mc.get('n_paths', 'N/A')}")
+        lines.append(
+            f"- Survival probability: {_fmt(mc.get('survival_probability_mean'), '.1%')} "
+            f"(mean across horizons)"
+        )
+        lines.append(
+            f"- Tail risk (5th percentile): {_fmt(mc.get('survival_probability_p5'), '.1%')}"
+        )
+        lines.append(
+            f"- Upside (95th percentile): {_fmt(mc.get('survival_probability_p95'), '.1%')}"
+        )
+        if mc.get("importance_sampling_used"):
+            lines.append("- Importance sampling: applied (rare-event survival paths oversampled)")
 
     # Conformal prediction intervals
     conformal = profile.get("extended_models", {}).get("conformal_prediction", {})
@@ -1766,8 +1854,15 @@ def _build_investment_recommendation(profile: dict[str, Any]) -> str:
         score -= 1
         factors.append("negative market sentiment")
 
-    # Map score to recommendation
-    if score >= 3:
+    # Map score to recommendation.
+    # R208: with no inputs at all, `score` stays at its 0 default and the chain
+    # below turns that into a published HOLD at Low confidence -- a verdict on
+    # a buy/sell scale with zero evidence behind it. When nothing scored, say
+    # so instead of picking the middle rung.
+    if not factors:
+        recommendation = "INSUFFICIENT DATA"
+        confidence = "N/A"
+    elif score >= 3:
         recommendation = "BUY"
         confidence = "Medium-High"
     elif score >= 1:
@@ -1977,8 +2072,14 @@ def _build_appendix(profile: dict[str, Any]) -> str:
         "- **Multi-Model Forecasting**: Ensemble of Kalman filter, ARIMA, VAR, GARCH, "
         "gradient boosted trees, LSTM, and Transformer models -- weighted by inverse validation error"
     )
+    # R209: the path count in this description was hardcoded at 10,000 ("fixed
+    # seed, 10,000 paths" reads as method). The run's real count is available
+    # and the adaptive tuning path can change it, so state the run's number and
+    # describe the method without promising a fixed one.
+    _mc_paths = profile.get("monte_carlo", {}).get("n_paths")
+    _paths_txt = f"{_mc_paths:,}-path" if isinstance(_mc_paths, (int, float)) else "randomised-path"
     lines.append(
-        "- **Monte Carlo Simulation**: 10,000-path simulation for survival probability "
+        f"- **Monte Carlo Simulation**: {_paths_txt} simulation for survival probability "
         "and Value-at-Risk estimation under current regime conditions"
     )
     lines.append(
@@ -2341,6 +2442,16 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
     lines.append(f"| Primary Horizon | {uss.get('primary_horizon', 'N/A')} |")
     lines.append(f"| Active Variables | {uss.get('n_active_variables', 0)} |")
     lines.append(f"| Frozen Variables | {uss.get('n_frozen_variables', 0)} |")
+    # The classification alone does not tell a reader whether anything happened:
+    # n_frozen_variables counts variables the triage froze, which before F09 were
+    # then fitted by every model anyway. Report enforcement separately so those
+    # two very different situations cannot be confused.
+    if uss.get("frozen_enforced"):
+        lines.append(
+            f"| Frozen Variables Carried Forward | {uss.get('n_frozen_carried_forward', 0)} |"
+        )
+    else:
+        lines.append("| Frozen Variables Enforced | no (classified only) |")
     lines.append(f"| Priority Variables | {uss.get('n_priority_variables', 0)} |")
     lines.append(
         f"| Correlation Override | {uss.get('correlation_override', 'None (empirical)')} |"
@@ -2361,18 +2472,25 @@ def _build_unified_survival_system_section(profile: dict[str, Any]) -> str:
 
     mc = uss.get("model_config", {})
     if mc and is_survival:
+        # Ledger R155: of the nine values this table used to print, ONE reaches a
+        # model. Printing the rest as "Model Reconfiguration" told the reader the
+        # pipeline had changed something it never changed. The block now separates
+        # what is in force from what is only recorded, using the profile's own
+        # `model_config_applied` (derived from the measured consumer table).
+        applied = uss.get("model_config_applied", {})
+        wired = set(applied.get("fields", []))
         lines.append("\n**Model Reconfiguration:**\n")
-        lines.append(
-            f"- Kalman noise: {mc.get('kalman_process_noise_mult', 1.0):.1f}x process, "
-            f"{mc.get('kalman_obs_noise_mult', 1.0):.1f}x observation"
-        )
-        cap = mc.get("nn_lookback_cap")
-        if cap:
-            lines.append(f"- NN lookback capped at {cap} days")
-        lines.append(
-            f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths, "
-            f"P{mc.get('mc_stress_percentile', 0.95) * 100:.0f} stress"
-        )
+        if "mc_n_paths" in wired or not wired:
+            lines.append(f"- MC simulation: {mc.get('mc_n_paths', 10000):,} paths")
+        unwired = applied.get("unwired_fields", [])
+        if unwired:
+            lines.append(
+                f"- Recorded but NOT applied by any model ({len(unwired)} of "
+                f"{len(unwired) + len(wired)} fields): regime multipliers and caps "
+                "are computed, interpolated across regime switches and stored in the "
+                "profile, but no consumer reads them -- see "
+                "`survival_regime_controller.MODEL_CONFIG_CONSUMERS`"
+            )
 
     return "\n".join(lines) + "\n"
 
@@ -2421,27 +2539,21 @@ def _build_scenario_analysis_section(profile: dict[str, Any]) -> str:
 
     # Reverse stress test (SLSQP optimization -- what breaks the company?)
     rev = sa.get("reverse_stress")
-    if isinstance(rev, dict) and rev.get("converged"):
+    # R198: the block gated on `converged`/`shocks`/`distance`, none of which
+    # the producer writes -- it stores one shock per variable plus the variable
+    # that triggers first, so the section never rendered.
+    if isinstance(rev, dict) and rev.get("available"):
         lines.extend(["", "### Reverse Stress Test", ""])
-        lines.append("*Finds the minimum shock required to trigger survival mode:*")
+        lines.append("*Minimum joint shock that would trigger survival mode:*")
         lines.append("")
-        shocks = rev.get("shocks", {})
-        if shocks:
-            lines.append("| Variable | Required Shock |")
-            lines.append("|----------|---------------|")
-            lines.extend(
-                f"| {var} | {shock:+.1%} |"
-                for var, shock in sorted(shocks.items(), key=lambda x: abs(x[1]), reverse=True)
-            )
-        dist = rev.get("distance")
-        if dist is not None:
-            lines.append(
-                f"\n- **Distance to failure**: {dist:.3f} (Euclidean norm of shock vector)"
-            )
-            if dist < 0.5:
-                lines.append(
-                    "  *Very close to failure -- small shocks could trigger survival mode.*"
-                )
+        lines.append("| Shock | Magnitude |")
+        lines.append("|-------|-----------|")
+        lines.append(f"| Revenue | {_fmt(rev.get('revenue_shock_pct'), '+.1%')} |")
+        lines.append(f"| Operating margin | {_fmt(rev.get('margin_shock_pp'), '+.1f')} pp |")
+        lines.append(f"| Interest rate | {_fmt(rev.get('rate_shock_bps'), '+.0f')} bps |")
+        if rev.get("triggered_variable"):
+            lines.append("")
+            lines.append(f"**Triggers first:** {rev['triggered_variable']}")
 
     return "\n".join(lines) + "\n"
 
@@ -2517,6 +2629,8 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
                         "Diversification benefits hold up reasonably well in crises.*"
                     )
             except (TypeError, ValueError):
+                # INTENTIONAL: the tail-dependence interpretation is advisory prose; a non-numeric
+                # coefficient only omits the commentary.
                 pass
         lines.append(f"- **Best-fit distribution model**: {copula_type}")
         lines.append("")
@@ -2983,6 +3097,91 @@ def _build_advanced_insights(profile: dict[str, Any]) -> str:
         )
         lines.append("")
 
+    # --- Advanced hedge-fund methods (R38) ---------------------------------
+    # These are computed on every HF run and serialized into `hf["advanced"]` by `asdict()`, but
+    # a hand-check found 12 of the 27 outputs had NO reader anywhere in the repo: real analysis,
+    # sized and stored, then discarded. This section is titled "Advanced Quantitative Insights",
+    # so it is where a reader looks for them. Each block is guarded on its own `available` flag,
+    # so a method whose inputs were absent prints nothing rather than a row of defaults.
+    _hf = profile.get("hedge_fund", {})
+    _adv = _hf.get("advanced", {}) if isinstance(_hf, dict) else {}
+    if _adv.get("available"):
+        _adv_lines: list[str] = []
+
+        moat = _adv.get("moat", {})
+        if moat.get("available") and moat.get("moat_score") is not None:
+            _adv_lines.append(
+                f"**Economic Moat:** {moat['moat_score']:.0f}/100 "
+                f"({moat.get('moat_type', 'none')}, {moat.get('moat_trend', 'stable')})"
+            )
+            _dur = moat.get("moat_durability_years")
+            # R203: no analyzer computes a moat lifespan, so this read never
+            # matched. The moat result does publish its per-source components,
+            # which say how the composite was reached.
+            if isinstance(_dur, (int, float)):
+                _adv_lines.append(f"  - Estimated durability: ~{_dur:.0f} years")
+            _moat_parts = moat.get("components") or {}
+            if _moat_parts:
+                _adv_lines.append(
+                    "  - Moat sources: "
+                    + ", ".join(
+                        f"{k}={v:.0f}"
+                        for k, v in sorted(_moat_parts.items(), key=lambda kv: -kv[1])
+                    )
+                )
+
+        alloc = _adv.get("capital_allocation", {})
+        if alloc.get("available") and alloc.get("capital_allocation_score") is not None:
+            _adv_lines.append(
+                f"**Capital Allocation Quality:** {alloc['capital_allocation_score']:.0f}/100"
+            )
+            _rs = alloc.get("reinvestment_spread")
+            if isinstance(_rs, (int, float)):
+                _adv_lines.append(
+                    f"  - Reinvestment spread (ROIC - WACC): {_rs:+.1%}"
+                    if abs(_rs) < 1
+                    else f"  - Reinvestment spread: {_rs:+.3f}"
+                )
+
+        ins = _adv.get("insider_alignment", {})
+        if ins.get("available") and ins.get("score") is not None:
+            _adv_lines.append(
+                f"**Insider Alignment:** {ins['score']:.0f}/100 ({ins.get('label', 'n/a')})"
+            )
+
+        eqd = _adv.get("equity_duration", {})
+        if eqd.get("available") and eqd.get("equity_duration") is not None:
+            _shock = eqd.get("rate_shock_impact_pct")
+            _shock_txt = f" ({_shock:+.1f}% per 100bps)" if isinstance(_shock, (int, float)) else ""
+            _adv_lines.append(
+                f"**Equity Duration:** {eqd['equity_duration']:.1f}y "
+                f"({eqd.get('rate_sensitivity_label', 'n/a')}){_shock_txt}"
+            )
+
+        fe = _adv.get("factor_exposure", {})
+        if fe.get("available") and fe.get("dominant_factor"):
+            _adv_lines.append(
+                f"**Dominant Factor Exposure:** {fe['dominant_factor']} "
+                f"(R²={fe.get('factor_r_squared', 0):.2f})"
+            )
+            _mv = fe.get("macro_vulnerability_score")
+            if isinstance(_mv, (int, float)) and _mv > 0:
+                _adv_lines.append(f"  - Macro vulnerability score: {_mv:.3f}")
+
+        mert = _adv.get("merton_term_structure", {})
+        if mert.get("default_probability") is not None:
+            _pd = mert.get("default_probability")
+            _dd = mert.get("distance_to_default")
+            _dd_txt = f", DD={_dd:.2f}" if isinstance(_dd, (int, float)) else ""
+            _adv_lines.append(f"**Merton Default Probability:** {_pd:.2%}{_dd_txt}")
+
+        if _adv_lines:
+            if lines:
+                lines.append("")
+            lines.append("### Advanced Hedge Fund Methods")
+            lines.append("")
+            lines.extend(_adv_lines)
+
     if not lines:
         return "*No advanced quantitative models were run for this analysis.*"
 
@@ -3063,7 +3262,7 @@ def _build_key_indicators_table(
     # The profile stores current state under "current_state" with values
     # nested inside tier sub-dicts (tier1_liquidity, tier2_solvency, etc.).
     # Flatten all tier sub-dicts into a single lookup dict.
-    cs = profile.get("current_state", {})
+    cs = profile.get("current_state") or {}  # R213: a None section must not raise
     snapshot: dict[str, Any] = {}
     for key, val in cs.items():
         if isinstance(val, dict):
@@ -3071,7 +3270,7 @@ def _build_key_indicators_table(
             snapshot.update(val)
         else:
             snapshot[key] = val
-    fh = profile.get("financial_health", {})
+    fh = profile.get("financial_health") or {}  # R213: tolerate a None section
 
     # Indicator definitions: (label, value_key, format, learn_explanation)
     _INDICATORS: list[tuple[str, str, str, str]] = [
@@ -4092,38 +4291,27 @@ def _build_multi_frequency_section(profile: dict[str, Any]) -> str:
 
     if mf.get("cointegrated"):
         lines.append(
-            f"**Cointegration:** Frequencies are cointegrated "
-            f"(ECT = {mf.get('cointegration_ect', 0):.4f})\n"
+            "**Cointegration:** Frequencies are cointegrated "
+            f"(ECT = {_fmt(mf.get('cointegration_ect'), '.4f')})\n"
         )
 
-    # Cross-frequency momentum (Moskowitz, Ooi & Pedersen 2012)
+    # Cross-frequency momentum (Moskowitz, Ooi & Pedersen 2012).
+    # R196: the result carries a score, a direction-agreement ratio and a
+    # regime vote-weight map -- not the per-frequency momentum table or the
+    # leading-frequency/regime labels this block used to look for, none of
+    # which any producer computes.
     cfm_score = mf.get("cross_freq_momentum_score")
-    cfm_agreement = mf.get("cross_freq_momentum_agreement")
-    cfm_leading = mf.get("momentum_leading_frequency")
-    cfm_regime = mf.get("momentum_regime_label")
-    if cfm_score is not None:
+    cfm_agreement = mf.get("cross_freq_direction_agreement")
+    # A score of exactly 0.0 is also the dataclass default, so it means "no
+    # directional signal" rather than a measured neutral reading. Publishing
+    # "Momentum Score: +0.000" would present an absence as a result.
+    if cfm_score:
         lines.append("### Cross-Frequency Momentum\n")
         lines.append(f"**Momentum Score:** {cfm_score:+.3f}")
         if cfm_agreement is not None:
             lines.append(f"**Agreement Ratio:** {cfm_agreement:.0%}")
-        if cfm_leading:
-            _freq_labels = {
-                "A": "Annual",
-                "Q": "Quarterly",
-                "M": "Monthly",
-                "W": "Weekly",
-                "D": "Daily",
-            }
-            lines.append(f"**Leading Frequency:** {_freq_labels.get(cfm_leading, cfm_leading)}")
-        if cfm_regime:
-            lines.append(f"**Momentum Regime:** {cfm_regime}")
-        cfm_scores = mf.get("cross_freq_momentum_scores", {})
-        if cfm_scores:
-            lines.append("\n| Frequency | Momentum |")
-            lines.append("|-----------|----------|")
-            for f, s in cfm_scores.items():
-                label = _freq_labels.get(f, f)
-                lines.append(f"| {label} | {s:+.3f} |")
+        if mf.get("potential_reversal_flag"):
+            lines.append("**Reversal Flag:** long-term and short-term trends disagree")
         lines.append("")
 
     return "\n".join(lines)
@@ -4272,7 +4460,7 @@ def _build_signal_ic_section(profile: dict[str, Any]) -> str:
             lines.append(header)
             lines.append(sep)
 
-            speed_map = ic_data.get("signal_speed", {})
+            speed_map = ic_data.get("signal_speeds", ic_data.get("signal_speed", {}))
             # Sort by absolute IC of first horizon
             sorted_signals = sorted(
                 ic_matrix.items(),
@@ -4543,6 +4731,14 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
         )
         if gq.get("organic_fraction") is not None:
             lines.append(f"  Organic fraction: {gq['organic_fraction']:.0%}")
+        # Ledger R169: `margin_adjusted_growth` is computed by `_compute_growth_quality`
+        # (revenue growth plus the net-margin change over the same window). Rendering it
+        # here is what makes it a real input rather than a write-only field.
+        if gq.get("margin_adjusted_growth") is not None:
+            lines.append(
+                f"  Margin-adjusted growth: {gq['margin_adjusted_growth']:+.1%} "
+                "(growth net of the margin change that came with it)"
+            )
     es = hf.get("earnings_surprise", {})
     if es.get("available"):
         lines.append("\n**Earnings Surprise Probability:**")
@@ -4562,6 +4758,7 @@ def _build_hf_inflection(profile: dict[str, Any]) -> str:
         cc = adv.get("capital_cycle", {})
         if cc.get("available"):
             lines.append(f"**Capital Cycle Position:** {cc.get('cycle_position', 'unknown')}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -4571,6 +4768,10 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
     if not hf.get("available"):
         return "*Hedge fund analysis not available.*\n"
     lines = ["DCF Monte Carlo valuation, quality-value matrix, and PEG composite.\n"]
+    # R211: the DCF rows carried a hardcoded `$` while the report states the
+    # listing currency elsewhere (identity.currency). Use the same unit.
+    _ccy = profile.get("identity", {}).get("currency") or ""
+    _ccy = f"{_ccy} " if _ccy else ""
     dcf = hf.get("dcf", {})
     if dcf.get("available"):
         lines.append("**DCF Monte Carlo Intrinsic Value:**\n")
@@ -4585,9 +4786,9 @@ def _build_hf_valuation(profile: dict[str, Any]) -> str:
         ):
             val = dcf.get(p)
             label = p.replace("intrinsic_", "").upper()
-            lines.append(f"| {label} | {f'${val:.2f}' if val else 'N/A'} |")
+            lines.append(f"| {label} | {f'{_ccy}{val:.2f}' if val else 'N/A'} |")
         if dcf.get("current_price"):
-            lines.append(f"\n**Current Price:** ${dcf['current_price']:.2f}")
+            lines.append(f"\n**Current Price:** {_ccy}{dcf['current_price']:.2f}")
         if dcf.get("upside_pct") is not None:
             lines.append(f"**Upside/Downside:** {dcf['upside_pct']:+.1f}%")
     vq = hf.get("valuation_quality", {})
@@ -4629,14 +4830,45 @@ def _build_hf_scorecard(profile: dict[str, Any]) -> str:
     lines.append(
         f"**Investment Grade: {sc.get('investment_grade', 'N/A')}** | Conviction: {sc.get('conviction', 0)}/10\n"
     )
-    lines.append("| Tier | Score | Label |")
-    lines.append("|------|-------|-------|")
+    # Catalyst-aware tier weighting is opt-in; when it ran, say so and show the weights that
+    # were actually used, because they are not the ones in the config and the tier table below
+    # would otherwise look inconsistent with the grade. `catalyst_regime` is "" when the opt-in
+    # never ran and "normal" when it ran and found no re-weighting to do -- different facts.
+    #
+    # When no weights were applied (the default, and also the `normal` case) the table is left
+    # EXACTLY as it was, so a profile from a default run renders byte-identically to before.
+    _applied = sc.get("catalyst_tier_weights") or {}
+    _regime = sc.get("catalyst_regime", "")
+    if _applied:
+        _parts = ", ".join(
+            f"{k.replace('_', ' ').title()} {v:.0%}" for k, v in sorted(_applied.items())
+        )
+        lines.append(f"**Catalyst regime**: {_regime} -- tier weights re-balanced to {_parts}\n")
+    elif _regime:
+        lines.append(f"**Catalyst regime**: {_regime} (no re-weighting applied)\n")
+
+    if _applied:
+        lines.append("| Tier | Score | Label | Weight |")
+        lines.append("|------|-------|-------|--------|")
+    else:
+        lines.append("| Tier | Score | Label |")
+        lines.append("|------|-------|-------|")
     for tier_key in ("earnings_quality", "cash_flow", "balance_sheet", "inflection", "valuation"):
         t = sc.get(tier_key, {})
         name = tier_key.replace("_", " ").title()
         score = t.get("score", 50)
         label = t.get("label", "fair")
-        lines.append(f"| {name} | {score:.0f}/100 | {label} |")
+        if _applied:
+            # the weight actually used, which is the applied one, not the configured base weight.
+            # A tier missing from the applied dict still gets a cell, so the table stays
+            # well-formed (a 3-cell row under a 4-column header renders as broken Markdown).
+            _w = _applied.get(tier_key)
+            lines.append(
+                f"| {name} | {score:.0f}/100 | {label} | "
+                f"{f'{_w:.0%}' if _w is not None else '--'} |"
+            )
+        else:
+            lines.append(f"| {name} | {score:.0f}/100 | {label} |")
     return "\n".join(lines) + "\n"
 
 
@@ -4656,33 +4888,47 @@ def _build_product_segments_section(profile: dict[str, Any]) -> str:
         f"**Dominant segment**: {ps.get('dominant_segment', 'N/A')} "
         f"({ps.get('dominant_segment_pct', 0):.0%} of revenue)"
     )
-    hhi = ps.get("hhi", 0)
-    conc_label = (
-        "Low" if hhi < 0.25 else "Moderate" if hhi < 0.5 else "High" if hhi < 0.75 else "Very High"
-    )
-    lines.append(f"**Revenue concentration (HHI)**: {hhi:.3f} ({conc_label})")
+    hhi = ps.get("hhi", ps.get("segment_hhi"))
+    # R205: `_compute_hhi` returns 1.0 when there is no segment revenue ("no
+    # data -> assume concentrated"), so a company with 0 product lines was
+    # published as "HHI 1.000 (Very High)". With no segments there is no
+    # concentration to report, so render nothing rather than the sentinel.
+    if hhi is not None and ps.get("n_segments"):
+        conc_label = (
+            "Low"
+            if hhi < 0.25
+            else "Moderate"
+            if hhi < 0.5
+            else "High"
+            if hhi < 0.75
+            else "Very High"
+        )
+        lines.append(f"**Revenue concentration (HHI)**: {_fmt(hhi, '.3f')} ({conc_label})")
 
-    # Lifecycle
-    stage = ps.get("lifecycle_stage", "unknown")
-    runway = ps.get("growth_runway_quarters", 0)
-    lines.append(f"\n**Product Lifecycle**: {stage.title()}")
-    if runway > 0:
-        lines.append(f"- Estimated growth runway: ~{runway} quarters until peak adoption")
-    elif stage == "maturity":
-        lines.append("- Product at maturity -- growth deceleration expected")
-    elif stage == "decline":
-        lines.append("- Product in decline -- revenue erosion likely without new launches")
+    # Lifecycle -- no analyzer produces a lifecycle stage, so this block only
+    # renders when a section actually carries one (R192).
+    stage = ps.get("lifecycle_stage")
+    runway = ps.get("growth_runway_quarters")
+    if stage or runway:
+        lines.append(f"\n**Product Lifecycle**: {str(stage or 'unknown').title()}")
+        if runway:
+            lines.append(f"- Estimated growth runway: ~{runway} quarters until peak adoption")
+        elif stage == "maturity":
+            lines.append("- Product at maturity -- growth deceleration expected")
+        elif stage == "decline":
+            lines.append("- Product in decline -- revenue erosion likely without new launches")
 
-    # Pricing power
-    pp = ps.get("pricing_power", 0)
-    pp_label = (
-        "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
-    )
-    lines.append(f"\n**Pricing Power**: {pp:.3f} ({pp_label})")
-    if pp > 0:
-        lines.append("- Company can raise prices above inflation -- moat indicator")
-    else:
-        lines.append("- Revenue growth depends on volume, not pricing -- margin pressure risk")
+    # Pricing power -- likewise unpopulated today (R192).
+    pp = ps.get("pricing_power")
+    if pp is not None:
+        pp_label = (
+            "Strong" if pp > 0.3 else "Moderate" if pp > 0 else "Weak" if pp > -0.3 else "Negative"
+        )
+        lines.append(f"\n**Pricing Power**: {pp:.3f} ({pp_label})")
+        if pp > 0:
+            lines.append("- Company can raise prices above inflation -- moat indicator")
+        else:
+            lines.append("- Revenue growth depends on volume, not pricing -- margin pressure risk")
 
     # Cannibalization
     cr = ps.get("cannibalization_rate", 0)
@@ -5145,13 +5391,14 @@ def _build_recursive_predictions_section(profile: dict[str, Any]) -> str:
     lines.append(
         "Autoregressive chaining: each day's prediction feeds as input to the next day's model.\n"
     )
-    n_days = rp.get("n_days_predicted", 0)
+    n_days = rp.get("total_steps", rp.get("n_days_predicted", 0))
     method = rp.get("method", "recursive_chaining")
     lines.append(f"**Days predicted:** {n_days}")
     lines.append(f"**Method:** {method}\n")
-    if rp.get("confidence_decay"):
+    if rp.get("confidence_decay_rate"):
         lines.append(
-            f"**Confidence decay:** Bands widen by approximately {rp.get('confidence_decay_rate', 'N/A')} per step\n"
+            f"**Confidence decay:** Bands widen by approximately "
+            f"{rp.get('confidence_decay_rate')} per step\n"
         )
     lines.append("")
     return "\n".join(lines) + "\n"
@@ -5174,98 +5421,176 @@ def _build_fallback_report(
         Report mode controlling explanation depth (Learn vs Results).
     """
     # Map section numbers to their rendered content
-    _section_builders: dict[int, tuple[str, str]] = {
+    # R213: these used to be called eagerly while the dict literal was being
+    # built, so ONE section raising (a single None section is enough --
+    # profile_schema reports exactly that as an issue) destroyed the whole
+    # report. Defer the call and contain the failure per section.
+    _section_builders: dict[int, tuple[str, Callable[[], str]]] = {
         # section_num: (heading, content)
-        1: ("1. Executive Summary", _build_executive_summary(profile)),
-        2: ("2. Company Overview", _build_company_overview(profile)),
-        3: ("3. Historical Performance Analysis", _build_historical_performance(profile)),
-        4: ("4. Current Financial Snapshot (Tier-by-Tier)", _build_current_state_snapshot(profile)),
-        5: ("5. Financial Health Scoring", _build_financial_health(profile)),
-        6: ("6. Survival Mode Analysis", _build_survival_analysis(profile)),
-        65: ("6.5. Enriched Survival Timeline", _build_enriched_survival_timeline_section(profile)),
-        7: ("7. Linked Variables & Market Context", _build_linked_entities_section(profile)),
-        75: ("7.5. Economic Position & Industry Classification", _build_economic_position(profile)),
-        8: ("8. Temporal Analysis & Model Insights", _build_regime_analysis(profile)),
-        9: ("9. Predictions & Forecasts", _build_predictions_forecasts(profile)),
-        10: ("10. Technical Patterns & Chart Analysis", _build_technical_patterns(profile)),
-        11: ("11. Ethical Filter Assessment", _build_ethical_filters_section(profile)),
-        12: ("12. Supply Chain & Contagion Risk", _build_graph_risk_section(profile)),
-        13: ("13. Competitive Landscape", _build_game_theory_section(profile)),
-        14: ("14. Regulatory & Government Protection", _build_fuzzy_protection_section(profile)),
-        15: ("15. Model Calibration & Adaptive Learning", _build_pid_section(profile)),
-        16: ("16. Market Sentiment & News Flow", _build_sentiment_analysis_section(profile)),
-        17: ("17. Peer Comparison & Relative Valuation", _build_peer_ranking_section(profile)),
-        18: ("18. Macroeconomic Environment", _build_macro_quadrant_section(profile)),
-        19: ("19. Advanced Quantitative Insights", _build_advanced_insights(profile)),
-        195: ("19.5. Geopolitical & Conflict Risk", _build_geopolitical_risk_section(profile)),
-        196: ("19.6. SIX Swiss Exchange Analysis", _build_six_swiss_exchange_section(profile)),
-        197: ("19.7. Institutional / Major Holders", _build_institutional_holders_section(profile)),
+        1: ("1. Executive Summary", lambda: _build_executive_summary(profile)),
+        2: ("2. Company Overview", lambda: _build_company_overview(profile)),
+        3: ("3. Historical Performance Analysis", lambda: _build_historical_performance(profile)),
+        4: (
+            "4. Current Financial Snapshot (Tier-by-Tier)",
+            lambda: _build_current_state_snapshot(profile),
+        ),
+        5: ("5. Financial Health Scoring", lambda: _build_financial_health(profile)),
+        6: ("6. Survival Mode Analysis", lambda: _build_survival_analysis(profile)),
+        65: (
+            "6.5. Enriched Survival Timeline",
+            lambda: _build_enriched_survival_timeline_section(profile),
+        ),
+        7: (
+            "7. Linked Variables & Market Context",
+            lambda: _build_linked_entities_section(profile),
+        ),
+        75: (
+            "7.5. Economic Position & Industry Classification",
+            lambda: _build_economic_position(profile),
+        ),
+        8: ("8. Temporal Analysis & Model Insights", lambda: _build_regime_analysis(profile)),
+        9: ("9. Predictions & Forecasts", lambda: _build_predictions_forecasts(profile)),
+        10: ("10. Technical Patterns & Chart Analysis", lambda: _build_technical_patterns(profile)),
+        11: ("11. Ethical Filter Assessment", lambda: _build_ethical_filters_section(profile)),
+        12: ("12. Supply Chain & Contagion Risk", lambda: _build_graph_risk_section(profile)),
+        13: ("13. Competitive Landscape", lambda: _build_game_theory_section(profile)),
+        14: (
+            "14. Regulatory & Government Protection",
+            lambda: _build_fuzzy_protection_section(profile),
+        ),
+        15: ("15. Model Calibration & Adaptive Learning", lambda: _build_pid_section(profile)),
+        16: (
+            "16. Market Sentiment & News Flow",
+            lambda: _build_sentiment_analysis_section(profile),
+        ),
+        17: (
+            "17. Peer Comparison & Relative Valuation",
+            lambda: _build_peer_ranking_section(profile),
+        ),
+        18: ("18. Macroeconomic Environment", lambda: _build_macro_quadrant_section(profile)),
+        19: ("19. Advanced Quantitative Insights", lambda: _build_advanced_insights(profile)),
+        195: (
+            "19.5. Geopolitical & Conflict Risk",
+            lambda: _build_geopolitical_risk_section(profile),
+        ),
+        196: (
+            "19.6. SIX Swiss Exchange Analysis",
+            lambda: _build_six_swiss_exchange_section(profile),
+        ),
+        197: (
+            "19.7. Institutional / Major Holders",
+            lambda: _build_institutional_holders_section(profile),
+        ),
         198: (
             "19.8. Institutional Ownership Deep Analysis",
-            _build_institutional_ownership_deep_section(profile),
+            lambda: _build_institutional_ownership_deep_section(profile),
         ),
-        199: ("19.9. Market Demand & Buying Power", _build_market_buying_power_section(profile)),
+        199: (
+            "19.9. Market Demand & Buying Power",
+            lambda: _build_market_buying_power_section(profile),
+        ),
         1995: (
             "19.10. Product Catalysts & Forward Signals",
-            _build_product_catalysts_section(profile),
+            lambda: _build_product_catalysts_section(profile),
         ),
-        1996: ("19.11. Unified Survival System", _build_unified_survival_system_section(profile)),
-        1997: ("19.12. Scenario Analysis", _build_scenario_analysis_section(profile)),
+        1996: (
+            "19.11. Unified Survival System",
+            lambda: _build_unified_survival_system_section(profile),
+        ),
+        1997: ("19.12. Scenario Analysis", lambda: _build_scenario_analysis_section(profile)),
         20: (
             "20. Risk Factors & Limitations",
-            (
+            lambda: (
                 _build_risk_assessment(profile)
                 + "\n\n### 20.1 LIMITATIONS\n\n"
                 + _build_limitations(profile)
             ),
         ),
-        21: ("21. Investment Recommendation", _build_investment_recommendation(profile)),
-        1998: ("21.5. Model Robustness Diagnostics", _build_model_diagnostics_section(profile)),
-        2006: ("21.12. Investment Thesis Scorecard", _build_investment_thesis_scorecard(profile)),
-        2007: ("21.13. Position Signal & Conviction", _build_position_signal_section(profile)),
-        2008: ("21.14. Signal IC Analysis", _build_signal_ic_section(profile)),
-        1999: ("21.6. Corporate Structure", _build_corporate_structure_section(profile)),
-        2001: ("21.7. Filing Calendar & Data Freshness", _build_filing_calendar_section(profile)),
-        2002: ("21.8. Macro Indicator Summary", _build_macro_indicators_section(profile)),
-        2003: ("21.9. Supply Chain Stress Assessment", _build_supply_chain_stress_section(profile)),
-        2004: ("21.10. Model Synergies Applied", _build_synergies_section(profile)),
-        2005: ("21.11. Multi-Frequency Analysis", _build_multi_frequency_section(profile)),
+        21: ("21. Investment Recommendation", lambda: _build_investment_recommendation(profile)),
+        1998: (
+            "21.5. Model Robustness Diagnostics",
+            lambda: _build_model_diagnostics_section(profile),
+        ),
+        2006: (
+            "21.12. Investment Thesis Scorecard",
+            lambda: _build_investment_thesis_scorecard(profile),
+        ),
+        2007: (
+            "21.13. Position Signal & Conviction",
+            lambda: _build_position_signal_section(profile),
+        ),
+        2008: ("21.14. Signal IC Analysis", lambda: _build_signal_ic_section(profile)),
+        1999: ("21.6. Corporate Structure", lambda: _build_corporate_structure_section(profile)),
+        2001: (
+            "21.7. Filing Calendar & Data Freshness",
+            lambda: _build_filing_calendar_section(profile),
+        ),
+        2002: ("21.8. Macro Indicator Summary", lambda: _build_macro_indicators_section(profile)),
+        2003: (
+            "21.9. Supply Chain Stress Assessment",
+            lambda: _build_supply_chain_stress_section(profile),
+        ),
+        2004: ("21.10. Model Synergies Applied", lambda: _build_synergies_section(profile)),
+        2005: ("21.11. Multi-Frequency Analysis", lambda: _build_multi_frequency_section(profile)),
         # Hedge Fund Analysis sections (23-29)
-        2023: ("23. Hedge Fund Thesis: Earnings Quality", _build_hf_earnings_quality(profile)),
-        2024: ("24. Hedge Fund Thesis: Cash Flow Stress", _build_hf_cash_flow(profile)),
-        2025: ("25. Hedge Fund Thesis: Balance Sheet Risk", _build_hf_balance_sheet(profile)),
-        2026: ("26. Hedge Fund Thesis: Inflection Detection", _build_hf_inflection(profile)),
-        2027: ("27. Hedge Fund Thesis: Valuation", _build_hf_valuation(profile)),
-        2028: ("28. Investment Thesis Scorecard (HF)", _build_hf_scorecard(profile)),
-        2029: ("29. Position Signal & Sizing (HF)", _build_hf_position(profile)),
-        2030: ("30. Product Portfolio Analysis", _build_product_segments_section(profile)),
-        2031: ("31. Options-Derived Forward Signals", _build_options_signals_section(profile)),
+        2023: (
+            "23. Hedge Fund Thesis: Earnings Quality",
+            lambda: _build_hf_earnings_quality(profile),
+        ),
+        2024: ("24. Hedge Fund Thesis: Cash Flow Stress", lambda: _build_hf_cash_flow(profile)),
+        2025: (
+            "25. Hedge Fund Thesis: Balance Sheet Risk",
+            lambda: _build_hf_balance_sheet(profile),
+        ),
+        2026: (
+            "26. Hedge Fund Thesis: Inflection Detection",
+            lambda: _build_hf_inflection(profile),
+        ),
+        2027: ("27. Hedge Fund Thesis: Valuation", lambda: _build_hf_valuation(profile)),
+        2028: ("28. Investment Thesis Scorecard (HF)", lambda: _build_hf_scorecard(profile)),
+        2029: ("29. Position Signal & Sizing (HF)", lambda: _build_hf_position(profile)),
+        2030: ("30. Product Portfolio Analysis", lambda: _build_product_segments_section(profile)),
+        2031: (
+            "31. Options-Derived Forward Signals",
+            lambda: _build_options_signals_section(profile),
+        ),
         2032: (
             "32. Cross-Asset Sector Rotation Signals",
-            _build_cross_asset_signals_section(profile),
+            lambda: _build_cross_asset_signals_section(profile),
         ),
         2033: (
             "33. Upcoming Events & Uncertainty Calendar",
-            _build_event_calendar_section(profile),
+            lambda: _build_event_calendar_section(profile),
         ),
-        2034: ("34. Predicted Regime Shifts", _build_predicted_regime_shifts_section(profile)),
-        2035: ("35. Behavioral Finance Signals", _build_behavioral_signals_section(profile)),
-        2036: ("36. Time-Series Complexity Analysis", _build_complexity_signals_section(profile)),
-        2037: ("37. Feature Selection Results", _build_feature_selection_section(profile)),
+        2034: (
+            "34. Predicted Regime Shifts",
+            lambda: _build_predicted_regime_shifts_section(profile),
+        ),
+        2035: (
+            "35. Behavioral Finance Signals",
+            lambda: _build_behavioral_signals_section(profile),
+        ),
+        2036: (
+            "36. Time-Series Complexity Analysis",
+            lambda: _build_complexity_signals_section(profile),
+        ),
+        2037: ("37. Feature Selection Results", lambda: _build_feature_selection_section(profile)),
         2038: (
             "38. Recursive Day-by-Day Predictions",
-            _build_recursive_predictions_section(profile),
+            lambda: _build_recursive_predictions_section(profile),
         ),
-        22: ("22. Appendix & Methodology", _build_appendix(profile)),
+        22: ("22. Appendix & Methodology", lambda: _build_appendix(profile)),
     }
 
     included = TIER_SECTIONS.get(tier, TIER_SECTIONS[ReportTier.PREMIUM])
 
-    generated_at = profile.get("meta", {}).get(
+    # R213: `or {}` so a section recorded as None degrades the header instead of
+    # aborting the whole report (profile_schema reports None sections as issues).
+    generated_at = (profile.get("meta") or {}).get(
         "generated_at",
         datetime.now(UTC).isoformat(),
     )
-    identity = profile.get("identity", {})
+    identity = profile.get("identity") or {}
     company_name = identity.get("name", "Unknown Company")
     ticker = identity.get("ticker", "")
 
@@ -5287,8 +5612,13 @@ def _build_fallback_report(
         lines.append("")
 
     for section_num in sorted(included):
-        heading, content = _section_builders.get(section_num, ("", ""))
-        if heading:
+        heading, build = _section_builders.get(section_num, ("", None))
+        if heading and build is not None:
+            try:
+                content = build()
+            except Exception as exc:
+                logger.warning("Report section %s failed to render: %s", heading, exc)
+                content = f"*This section could not be generated ({type(exc).__name__}).*"
             lines.append(f"## {heading}")
             lines.append("")
             lines.append(content)
@@ -5380,6 +5710,28 @@ _REQUIRED_SECTIONS: list[str] = [
     "appendix",
 ]
 
+#: Matches a Markdown heading line (any level) and captures its text.
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+
+
+def _has_section(markdown: str, section_name: str) -> bool:
+    """True when *section_name* appears as a Markdown HEADING.
+
+    Deliberately not `section_name in markdown.lower()`. That substring test passes when the
+    phrase merely occurs in prose -- a report that says "our analysis has several limitations"
+    satisfied the LIMITATIONS check while containing no LIMITATIONS section, and the
+    "all 16 required sections present" check could likewise pass on a report missing them.
+    A section must be a heading to count as present.
+    """
+    needle = section_name.strip().lower()
+    for heading in _HEADING_RE.findall(markdown):
+        text = heading.strip().lower()
+        # allow numbered headings like "20. Risk Factors & Limitations"
+        text = re.sub(r"^[\d.\s]+", "", text)
+        if text == needle or text.startswith(needle):
+            return True
+    return False
+
 
 def validate_gemini_report(
     markdown: str,
@@ -5413,7 +5765,7 @@ def validate_gemini_report(
     issues.extend(
         f"Missing section: '{section_name}'"
         for section_name in _REQUIRED_SECTIONS
-        if section_name.lower() not in md_lower
+        if not _has_section(markdown, section_name)
     )
 
     # Check 2: Investment recommendation keyword
@@ -5422,12 +5774,12 @@ def validate_gemini_report(
     if not has_recommendation:
         issues.append("No investment recommendation keyword (BUY/HOLD/SELL) found")
 
-    # Check 3: LIMITATIONS section specifically
-    if "limitations" not in md_lower:
+    # Check 3: LIMITATIONS section specifically (heading, not the word)
+    if not _has_section(markdown, "limitations"):
         issues.append("LIMITATIONS section is missing")
 
     # Check 4: Spot-check key metrics against profile data
-    identity = profile.get("identity", {})
+    identity = profile.get("identity") or {}
     company_name = identity.get("name", "")
     if company_name and company_name.lower() not in md_lower:
         issues.append(f"Company name '{company_name}' not found in report")
@@ -5437,23 +5789,21 @@ def validate_gemini_report(
     if ticker and ticker.upper() not in markdown.upper():
         issues.append(f"Ticker '{ticker}' not found in report")
 
-    # Check survival mode is mentioned if active
-    survival = profile.get("survival", {})
+    # Check survival mode is MENTIONED if active. Deliberately a substring test, NOT
+    # `_has_section`: the requirement is that the narrative says something about the company
+    # being in survival mode, anywhere. Do not "fix" this into a heading check -- that would
+    # report a genuine mention as missing. (The heading check is for section presence, which
+    # is a different question.)
+    survival = profile.get("survival") or {}
     if survival.get("company_survival_mode_flag") and "survival" not in md_lower:
         issues.append("Company is in survival mode but report does not mention survival")
 
-    # Check debt-to-equity if available (spot-check for hallucination)
-    # Profile stores hierarchy_weights in survival section, not tier2_solvency
-    d2e = None
-    if d2e is not None and not isinstance(d2e, str):
-        d2e_str = f"{d2e:.1f}"
-        # Allow some flexibility in formatting
-        if d2e_str not in markdown and f"{d2e:.2f}" not in markdown:
-            # Not a hard failure, just a warning
-            issues.append(
-                f"Debt-to-equity ({d2e_str}) not found verbatim in report "
-                "(possible formatting difference, not necessarily an error)"
-            )
+    # REMOVED: a debt-to-equity spot-check that could never run. It read
+    # `d2e = None` and then tested `if d2e is not None`, so the branch was dead for its whole
+    # life -- the profile stores hierarchy weights under `survival`, not `tier2_solvency`, and
+    # nobody wired the value. `is_valid` even filtered its message out, so it could not have
+    # failed the validation either. Reinstating it means naming the real profile path first;
+    # leaving a dead check that LOOKS like a hallucination guard is the F15/F09 defect class.
 
     is_valid = len([i for i in issues if "not necessarily" not in i]) == 0
 
@@ -5515,6 +5865,8 @@ def generate_charts(
                     logger.debug("Chart: converted '%s' column to DatetimeIndex", _date_col)
                     break
                 except Exception:
+                    # INTENTIONAL: tries each candidate date column in turn, with an explicit `else:`
+                    # clause that logs a WARNING when none converts.
                     continue
         else:
             try:
@@ -5582,6 +5934,11 @@ def generate_charts(
     # Retrieve company name for chart titles
     identity = profile.get("identity", {})
     company = identity.get("name", identity.get("ticker", ""))
+    # R216: axis labels below hardcoded "$" while the profile knows the listing
+    # currency (the committed one is CAD). Build the unit once, here.
+    _ccy = identity.get("currency") or ""
+    _price_unit = f"Price ({_ccy})" if _ccy else "Price"
+    _equity_unit = f"Total Equity ({_ccy})" if _ccy else "Total Equity"
 
     # Check whether OHLCV price data is available.
     # If not, skip price-dependent charts (price history, volatility, OHLC predictions)
@@ -5598,7 +5955,7 @@ def generate_charts(
             if len(ev) > 0:
                 ax.plot(ev.index, ev, linewidth=1.5, color=_CHART_ACCENT, zorder=3)
                 _apply_brand_style(fig, ax, f"{company} -- Book Equity Value (2Y)")
-                ax.set_ylabel("Total Equity ($)", color=_CHART_FG)
+                ax.set_ylabel(_equity_unit, color=_CHART_FG)
 
                 # Regime shading if available
                 if "regime_label" in cache.columns:
@@ -5638,7 +5995,7 @@ def generate_charts(
             fig, ax = plt.subplots(figsize=(16, 7))
             ax.plot(cache.index, cache["close"], linewidth=1.5, color=_CHART_ACCENT, zorder=3)
             _apply_brand_style(fig, ax, f"{company} -- Closing Price (2Y)")
-            ax.set_ylabel("Price ($)", color=_CHART_FG)
+            ax.set_ylabel(_price_unit, color=_CHART_FG)
 
             # Next-day Low estimate annotation (Technical Alpha)
             ta = profile.get("predictions", {}).get("technical_alpha", {})
@@ -5756,7 +6113,8 @@ def generate_charts(
             )
             ax.plot(cache.index, cache["volatility_21d"], linewidth=1.2, color=_CHART_RED)
             _apply_brand_style(fig, ax, f"{company} -- 21-Day Realized Volatility")
-            ax.set_ylabel("Annualized Volatility", color=_CHART_FG)
+            # R215: the series is daily-return volatility, not annualised.
+            ax.set_ylabel("Daily Volatility (21-day, not annualised)", color=_CHART_FG)
             ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:.0%}"))
             fig.tight_layout()
             path = str(out / "volatility.png")
@@ -5892,7 +6250,7 @@ def generate_charts(
                 _apply_brand_style(
                     fig, ax, f"{company} -- Predicted Price (Next Month)", use_date_axis=False
                 )
-                ax.set_ylabel("Price ($)", color=_CHART_FG)
+                ax.set_ylabel(_price_unit, color=_CHART_FG)
                 ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
                 # Add predicted return annotation
@@ -5939,7 +6297,7 @@ def generate_charts(
             _apply_brand_style(
                 fig, ax, f"{company} -- Predicted Price (Next Week)", use_date_axis=False
             )
-            ax.set_ylabel("Price ($)", color=_CHART_FG)
+            ax.set_ylabel(_price_unit, color=_CHART_FG)
             ax.set_xlabel("Trading Days Ahead", color=_CHART_FG)
 
             week_ret = next_week.get("predicted_return")
@@ -6029,7 +6387,7 @@ def generate_charts(
                     f"{company} -- Predicted Price (Next Year, Weekly)",
                     use_date_axis=False,
                 )
-                ax.set_ylabel("Price ($)", color=_CHART_FG)
+                ax.set_ylabel(_price_unit, color=_CHART_FG)
                 ax.set_xlabel("Weeks Ahead", color=_CHART_FG)
 
                 year_ret = next_year.get("predicted_return")
@@ -6499,8 +6857,10 @@ def generate_report(
         markdown = _build_fallback_report(profile, tier=tier, mode=mode)
         logger.info("%s (%s mode) generated using local template.", tier.label, mode.label)
 
-    # Ensure LIMITATIONS section exists (append if LLM missed it)
-    if "LIMITATIONS" not in markdown.upper():
+    # Ensure LIMITATIONS section exists (append if LLM missed it).
+    # Heading-aware: the old `"LIMITATIONS" not in markdown.upper()` matched the WORD, so an
+    # LLM report that merely mentioned limitations in prose suppressed the real section.
+    if not _has_section(markdown, "limitations"):
         limitations = _build_limitations(profile)
         markdown += "\n\n---\n\n## LIMITATIONS\n\n" + limitations
         logger.info("Appended LIMITATIONS section to report.")
@@ -6515,29 +6875,42 @@ def generate_report(
                 len(validation_issues),
             )
             # Auto-patch: append missing sections from fallback template
-            _patch_builders: dict[str, str] = {
-                "executive summary": _build_executive_summary(profile),
-                "company overview": _build_company_overview(profile),
-                "historical performance": _build_historical_performance(profile),
-                "financial health": _build_financial_health(profile),
-                "survival": _build_survival_analysis(profile),
-                "linked variables": _build_linked_entities_section(profile),
-                "temporal analysis": _build_regime_analysis(profile),
-                "predictions": _build_predictions_forecasts(profile),
-                "technical patterns": _build_technical_patterns(profile),
-                "ethical filter": _build_ethical_filters_section(profile),
-                "supply chain": _build_graph_risk_section(profile),
-                "competitive": _build_game_theory_section(profile),
-                "risk factors": _build_risk_assessment(profile),
-                "limitations": _build_limitations(profile),
-                "investment recommendation": _build_investment_recommendation(profile),
-                "appendix": _build_appendix(profile),
+            # R214: this literal was evaluated eagerly, so every builder ran
+            # even for the sections the LLM already wrote -- and outside the
+            # R213 per-section containment, so one bad section aborted the
+            # whole LLM report. Defer and contain per section here too.
+            _patch_builders: dict[str, Callable[[], str]] = {
+                "executive summary": lambda: _build_executive_summary(profile),
+                "company overview": lambda: _build_company_overview(profile),
+                "historical performance": lambda: _build_historical_performance(profile),
+                "financial health": lambda: _build_financial_health(profile),
+                "survival": lambda: _build_survival_analysis(profile),
+                "linked variables": lambda: _build_linked_entities_section(profile),
+                "temporal analysis": lambda: _build_regime_analysis(profile),
+                "predictions": lambda: _build_predictions_forecasts(profile),
+                "technical patterns": lambda: _build_technical_patterns(profile),
+                "ethical filter": lambda: _build_ethical_filters_section(profile),
+                "supply chain": lambda: _build_graph_risk_section(profile),
+                "competitive": lambda: _build_game_theory_section(profile),
+                "risk factors": lambda: _build_risk_assessment(profile),
+                "limitations": lambda: _build_limitations(profile),
+                "investment recommendation": lambda: _build_investment_recommendation(profile),
+                "appendix": lambda: _build_appendix(profile),
             }
             for issue in validation_issues:
                 if issue.startswith("Missing section:"):
                     section_name = issue.replace("Missing section: '", "").rstrip("'")
-                    content = _patch_builders.get(section_name.lower())
-                    if content:
+                    build = _patch_builders.get(section_name.lower())
+                    if build is not None:
+                        try:
+                            content = build()
+                        except Exception as exc:
+                            logger.warning(
+                                "Auto-patch for section %r failed: %s", section_name, exc
+                            )
+                            content = (
+                                f"*This section could not be generated ({type(exc).__name__}).*"
+                            )
                         markdown += f"\n\n---\n\n## {section_name.title()}\n\n{content}\n"
                         logger.info("Auto-patched missing section: %s", section_name)
                     else:

@@ -62,6 +62,11 @@ def run_6_1_transformer(state: PipelineState) -> None:
                                 else 0.01
                             ),
                             fitted=True,
+                            # The forecaster emits one step ahead. Record it here
+                            # so this model is visible to BMA and the ensemble
+                            # weights like every other attempt; without it the
+                            # transformer existed only in `forecasts`.
+                            forecast={"1d": float(val)},
                         )
                     )
                 for var in state.transformer_result.forecasts:
@@ -153,8 +158,8 @@ def run_6_3_conformal(state: PipelineState) -> None:
                         _regime_vols = cache.groupby("regime_label")["return_1d"].std()
                         if len(_regime_vols) >= 2:
                             _vol_ratio = float(_regime_vols.max() / max(_regime_vols.min(), 1e-8))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _rl (optional): %s", exc)
 
             # Extract event + geo data for interval widening
             _event_prem = None
@@ -211,8 +216,13 @@ def run_6_3_conformal(state: PipelineState) -> None:
                                                 _np.percentile(_mc_prices, 95)
                                             )
                         logger.info("MC path intervals applied for 21d+ horizons")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "%s step %r failed and was skipped: %s",
+                        __name__,
+                        "import numpy as _np",
+                        exc,
+                    )
 
             # G1: Quantile Regression for asymmetric intervals
             try:
@@ -248,8 +258,8 @@ def run_6_3_conformal(state: PipelineState) -> None:
                                         _n += 1
                     if _n > 0:
                         logger.info("G1 asymmetric intervals applied: %d", _n)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("%s step %r failed and was skipped: %s", __name__, "conformal", exc)
     except Exception as exc:
         logger.warning("Conformal prediction failed: %s", exc)
 
@@ -354,8 +364,10 @@ def run_6_5_aggregation(state: PipelineState) -> None:
                                 _n += 1
             if _n > 0:
                 logger.info("USS: bounded %d aggregated predictions", _n)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "survival_regime_controller", exc
+            )
 
 
 def run_6_6_shap(state: PipelineState) -> None:
@@ -443,8 +455,8 @@ def run_6_7_sobol(state: PipelineState) -> None:
         _adj = adjust_hierarchy_from_sobol(state.sobol_result, state.weights)
         if _adj != state.weights:
             state.weights = _adj
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "sensitivity", exc)
 
 
 def run_6_8_tv_granger_mv_mc(state: PipelineState) -> None:
@@ -463,8 +475,8 @@ def run_6_8_tv_granger_mv_mc(state: PipelineState) -> None:
         ][:15]
         if _gc_vars:
             state.tv_granger_result = compute_time_varying_granger(cache, variables=_gc_vars)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "granger_causality", exc)
 
     # Multivariate MC
     try:
@@ -486,8 +498,8 @@ def run_6_8_tv_granger_mv_mc(state: PipelineState) -> None:
                     ]
                 )
         state.mv_mc_result = run_multivariate_monte_carlo(cache, copula_correlation=_copula_corr)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "monte_carlo", exc)
 
 
 def run_6_9_genetic(state: PipelineState) -> None:
@@ -547,8 +559,10 @@ def run_6_10_ohlc(state: PipelineState) -> None:
                 _pred_patterns = detect_patterns_on_predicted_ohlc(state.ohlc_result, _last_candle)
                 if _pred_patterns and state.pattern_result is not None:
                     state.pattern_result.predicted_patterns_week = _pred_patterns
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "pattern_detector", exc
+                )
     except Exception as exc:
         logger.warning("OHLC prediction failed: %s", exc)
 

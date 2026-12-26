@@ -179,7 +179,7 @@ class TestLiveKRDart:
             # Known issue: direct API needs corp_code, not stock_code.
             # dart-fss handles the mapping; without it, profile lookup
             # may fail. Income statement works via different path.
-            pytest.skip("DART profile lookup needs dart-fss for stock_code->corp_code mapping")
+            pytest.skip("not available: DART profile lookup requires the optional dart-fss package")
 
     def test_get_income_statement_samsung(self):
         from operator1.clients.kr_dart_wrapper import KRDartClient

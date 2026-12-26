@@ -36,6 +36,8 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.json_safe import safe_float
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,6 +61,12 @@ class OptionsSignalResult:
     n_puts: int = 0
     nearest_expiry: str = ""
     error: str = ""
+    # Options-implied tail probability (Carr & Wu 2011). RISK-NEUTRAL, so deliberately not named
+    # `default_probability` -- that is Merton's structural quantity and the two read different
+    # surfaces. None when the chain had no usable deep-OTM puts.
+    implied_pd_tail: float | None = None
+    implied_pd_strike: float | None = None
+    implied_pd_n_strikes: int = 0
 
     def to_profile_dict(self) -> dict[str, Any]:
         """Convert to profile-ready dict."""
@@ -73,20 +81,15 @@ class OptionsSignalResult:
             "n_calls": self.n_calls,
             "n_puts": self.n_puts,
             "nearest_expiry": self.nearest_expiry,
+            "implied_pd_tail": _safe_float(self.implied_pd_tail),
+            "implied_pd_strike": _safe_float(self.implied_pd_strike),
+            "implied_pd_n_strikes": self.implied_pd_n_strikes,
         }
 
 
-def _safe_float(val: float | None) -> float | None:
-    """Return None for NaN/Inf, else rounded float."""
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return round(f, 6)
-    except (TypeError, ValueError):
-        return None
+# Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies existed
+# and disagreed on precision: this one ROUNDED to 6 decimals. One rule now.
+_safe_float = safe_float
 
 
 # ---------------------------------------------------------------------------
@@ -301,6 +304,133 @@ def _compute_iv_skew(
     return round(otm_iv / atm_iv, 4)
 
 
+# ---------------------------------------------------------------------------
+# Options-implied default probability (Carr & Wu 2011)
+# ---------------------------------------------------------------------------
+#
+# Deep-OTM put prices embed a risk-neutral probability of a large fall, so they carry
+# default-relevant information that a structural (Merton) model cannot see: Merton reads the
+# equity surface, puts read the OPTION surface. Ported from `py_vollib`'s structure -- see
+# `plans/hf-1.3-options-implied-pd-plan.md` for the donor comparison and the ripple analysis.
+#
+# The donor's two transferable ideas, neither needing its dependency:
+#   1. price -> sigma is an INVERSION, not a fit (we consume the vendor's impliedVolatility
+#      instead, because the chain already carries it);
+#   2. RANGE-REJECT before trusting a quote: a put price outside [0, K*D] is bad data, and the
+#      donor says so explicitly rather than returning a number.
+#
+# Deliberately NOT a physical default frequency: `implied_pd_tail` is risk-neutral and carries a
+# risk premium. It is named so it cannot be confused with Merton's `default_probability`.
+
+#: Annual risk-free rate used for discounting. A documented constant, matching the default of
+#: `_bs_delta_call` above, NOT a fitted parameter -- recorded because it is an assumption.
+_PD_RISK_FREE_RATE = 0.05
+
+#: A strike counts as "deep OTM" below this fraction of spot. 0.90 keeps the sample to puts whose
+#: payoff requires a real decline, which is the quantity Carr & Wu relate to credit risk.
+_PD_OTM_MONEYNESS = 0.90
+
+#: Minimum open interest for a quote to be trusted; illiquid strikes carry stale prices.
+_PD_MIN_OPEN_INTEREST = 1
+
+
+def _compute_implied_default_probability(
+    puts_df: pd.DataFrame,
+    spot: float,
+    T: float,
+) -> dict[str, float | int | None]:
+    """Risk-neutral probability of finishing below the deep-OTM put strikes.
+
+    A put's payoff is at most its strike, so its price can never exceed the discounted strike.
+    Under a risk-neutral measure the price IS the discounted expected payoff, so
+    ``price / (K * D)`` is the market-implied probability that the underlying finishes below
+    ``K``. Averaging that across the deepest liquid strikes gives one tail probability.
+
+    Parameters
+    ----------
+    puts_df : raw put chain (needs ``strike``, ``lastPrice`` or ``bid``, and ``openInterest``
+        when present). The chain is passed through untouched by ``_load_options_inputs``, which
+        is what makes this computable here rather than after the surface has been discarded.
+    spot : current underlying price; used only to select the OTM subset.
+    T : time to expiry in years.
+
+    Returns
+    -------
+    dict with ``implied_pd_tail`` (0-1 or None), ``implied_pd_strike`` (the strike the mean
+    refers to, or None) and ``implied_pd_n_strikes``. Never raises: a malformed or thin chain
+    yields ``None`` values, because a step that crashes on bad vendor data is worse than one that
+    reports it could not measure.
+    """
+    out: dict[str, float | int | None] = {
+        "implied_pd_tail": None,
+        "implied_pd_strike": None,
+        "implied_pd_n_strikes": 0,
+    }
+    try:
+        if puts_df is None or not isinstance(puts_df, pd.DataFrame) or puts_df.empty:
+            return out
+        if not (spot and spot > 0) or not (T and T > 0):
+            return out
+        if "strike" not in puts_df.columns:
+            return out
+
+        # Prefer a traded price; fall back to the bid, then to the mid of bid/ask.
+        price_col = None
+        for candidate in ("lastPrice", "bid"):
+            if candidate in puts_df.columns and puts_df[candidate].notna().any():
+                price_col = candidate
+                break
+        if price_col is None:
+            return out
+
+        df = puts_df[puts_df["strike"].notna() & puts_df[price_col].notna()].copy()
+        if df.empty:
+            return out
+        df["strike"] = df["strike"].astype(float)
+        df = df[df["strike"] > 0]
+        if df.empty:
+            return out
+
+        # Deep OTM only: these are the strikes whose payoff requires a genuine decline.
+        otm = df[df["strike"] < spot * _PD_OTM_MONEYNESS]
+        if otm.empty:
+            return out
+
+        if "openInterest" in otm.columns:
+            liquid = otm[otm["openInterest"].fillna(0) >= _PD_MIN_OPEN_INTEREST]
+            if not liquid.empty:
+                otm = liquid
+
+        discount = math.exp(-_PD_RISK_FREE_RATE * T)
+        if discount <= 0:
+            return out
+
+        probs: list[float] = []
+        # `strict=True`: both arrays come from the same frame, so unequal lengths would mean the
+        # frame changed underneath us — a bug worth raising, not tolerating.
+        for strike, price in zip(otm["strike"].to_numpy(), otm[price_col].to_numpy(), strict=True):
+            k = float(strike)
+            p = float(price)
+            cap = k * discount
+            # RANGE-REJECT (the donor's discipline): a price outside [0, K*D] is not a
+            # probability problem, it is bad data. Skip it rather than let one stale quote move
+            # the average.
+            if cap <= 0 or p < 0 or p > cap:
+                continue
+            probs.append(p / cap)
+
+        if not probs:
+            return out
+
+        out["implied_pd_tail"] = round(sum(probs) / len(probs), 6)
+        out["implied_pd_strike"] = round(float(otm["strike"].min()), 4)
+        out["implied_pd_n_strikes"] = len(probs)
+        return out
+    except Exception as exc:  # a measurement helper must not break the step
+        logger.debug("Implied default probability unavailable: %s", exc)
+        return out
+
+
 def _fetch_vix_term_structure() -> float | None:
     """Fetch VIX term structure: VIX / VIX3M ratio.
 
@@ -407,10 +537,87 @@ def _compute_variance_risk_premium(
 # ---------------------------------------------------------------------------
 
 
+@dataclass
+class OptionsInputs:
+    """Everything :func:`compute_options_signals` needs from outside the frame.
+
+    This is the injection seam. The step's *fetch* half produces one of these; the *compute*
+    half consumes it. Splitting them is what makes the step reproducible, because the compute
+    half is then a pure function of ``(cache, inputs)`` -- the same shape as a Qlib
+    ``Processor``, which transforms a frame it is handed and never fetches.
+
+    ``time_to_expiry`` is part of the payload rather than derived inside the step because the
+    fetch path derives it from ``datetime.now()``; carrying it makes the injection pin the
+    clock as well as the network.
+    """
+
+    nearest_expiry: str = ""
+    calls: pd.DataFrame = None  # type: ignore[assignment]
+    puts: pd.DataFrame = None  # type: ignore[assignment]
+    time_to_expiry: float = 0.001
+    vix_term_structure: float | None = None
+    skew_index: float | None = None
+
+    def __post_init__(self) -> None:
+        # Empty frames, not None: the compute half calls ``.empty`` on both immediately, and a
+        # bare None here would be an AttributeError instead of the "empty options chain" result
+        # the pre-seam code produced.
+        if self.calls is None:
+            self.calls = pd.DataFrame()
+        if self.puts is None:
+            self.puts = pd.DataFrame()
+
+
+def _load_options_inputs(ticker: str) -> OptionsInputs | None:
+    """Fetch the options inputs for *ticker* -- the step's I/O half.
+
+    Takes no frame: the fetch needs none (the spot price comes from the cache in the compute
+    half). An earlier draft passed ``cache`` and never read it, which is the kind of unused
+    parameter that later invites a caller to assume it matters.
+
+    Returns ``None`` when yfinance is unavailable (the pre-seam behaviour: log and return the
+    cache unchanged). Raises for a fetch/parse failure, which the caller records on the result
+    exactly as the pre-seam ``except`` did.
+    """
+    try:
+        import yfinance as yf
+    except ImportError:
+        logger.debug("yfinance not available for options signals")
+        return None
+
+    tick = yf.Ticker(ticker)
+
+    expirations = tick.options
+    if not expirations:
+        raise ValueError("no options expirations available")
+
+    # Use the nearest expiration (most liquid, most informative)
+    nearest_exp = expirations[0]
+
+    # Compute time to expiry in years
+    from datetime import datetime
+
+    exp_date = datetime.strptime(nearest_exp, "%Y-%m-%d")
+    now = datetime.now()
+    T = max((exp_date - now).days / 365.0, 0.001)
+
+    chain = tick.option_chain(nearest_exp)
+
+    return OptionsInputs(
+        nearest_expiry=nearest_exp,
+        calls=chain.calls,
+        puts=chain.puts,
+        time_to_expiry=T,
+        vix_term_structure=_fetch_vix_term_structure(),
+        skew_index=_fetch_skew_index(),
+    )
+
+
 def compute_options_signals(
     cache: pd.DataFrame,
     ticker: str,
     market_id: str = "",
+    options_data: OptionsInputs | None = None,
 ) -> tuple[pd.DataFrame, OptionsSignalResult]:
     """Compute options-derived forward-looking signals and inject into cache.
 
@@ -422,6 +629,15 @@ def compute_options_signals(
     cache : daily cache DataFrame
     ticker : stock ticker symbol (e.g. "AAPL")
     market_id : market identifier (options only available for US markets)
+    options_data : optional pre-loaded chain to compute on instead of fetching.
+
+        ``None`` (the default) fetches -- ``yf.Ticker``, ``option_chain``,
+        :func:`_fetch_vix_term_structure` and :func:`_fetch_skew_index` -- which is what
+        production does, so behaviour is unchanged. Supplying an :class:`OptionsInputs`
+        makes this step a *pure transform* with no network call and no wall-clock read,
+        which is what lets the byte-identical gate run it twice and get the same frame.
+        It also pins ``time_to_expiry``: the fetch path derives it from ``datetime.now()``,
+        so two runs on different days would otherwise differ even with identical chains.
 
     Returns
     -------
@@ -440,112 +656,111 @@ def compute_options_signals(
         return cache, result
 
     try:
-        import yfinance as yf
-    except ImportError:
-        logger.debug("yfinance not available for options signals")
-        return cache, result
-
-    try:
-        tick = yf.Ticker(ticker)
-
-        # Get available expiration dates
-        expirations = tick.options
-        if not expirations:
-            result.error = "no options expirations available"
-            return cache, result
-
-        # Use the nearest expiration (most liquid, most informative)
-        nearest_exp = expirations[0]
-        result.nearest_expiry = nearest_exp
-
-        # Compute time to expiry in years
-        from datetime import datetime
-
-        exp_date = datetime.strptime(nearest_exp, "%Y-%m-%d")
-        now = datetime.now()
-        T = max((exp_date - now).days / 365.0, 0.001)
-
-        # Fetch the options chain
-        chain = tick.option_chain(nearest_exp)
-        calls_df = chain.calls
-        puts_df = chain.puts
-
-        result.n_calls = len(calls_df)
-        result.n_puts = len(puts_df)
-
-        if calls_df.empty and puts_df.empty:
-            result.error = "empty options chain"
-            return cache, result
-
-        # Get current spot price from cache
-        spot = None
-        if "close" in cache.columns and cache["close"].notna().any():
-            spot = float(cache["close"].dropna().iloc[-1])
-
-        if spot is None or spot <= 0:
-            result.error = "no spot price available"
-            return cache, result
-
-        # ---- Compute all 6 signals ----
-
-        # 1. Put/Call Ratio
-        pcr = _compute_put_call_ratio(calls_df, puts_df)
-        result.put_call_ratio = pcr
-        if pcr is not None:
-            cache["put_call_ratio"] = pcr
-
-        # 2. Risk Reversal (25-delta)
-        rr = _compute_risk_reversal(calls_df, puts_df, spot, T)
-        result.risk_reversal_25d = rr
-        if rr is not None:
-            cache["risk_reversal_25d"] = rr
-
-        # 3. IV Skew (OTM put IV / ATM IV)
-        skew = _compute_iv_skew(puts_df, spot)
-        result.iv_skew = skew
-        if skew is not None:
-            cache["iv_skew"] = skew
-
-        # 4. VIX Term Structure
-        vts = _fetch_vix_term_structure()
-        result.vix_term_structure = vts
-        if vts is not None:
-            cache["vix_term_structure"] = vts
-
-        # 5. SKEW Index
-        skew_idx = _fetch_skew_index()
-        result.skew_index = skew_idx
-        if skew_idx is not None:
-            cache["skew_index"] = skew_idx
-
-        # 6. Variance Risk Premium
-        iv30 = None
-        if "iv30" in cache.columns and cache["iv30"].notna().any():
-            iv30 = float(cache["iv30"].dropna().iloc[-1])
-
-        rv = None
-        if "volatility_21d" in cache.columns and cache["volatility_21d"].notna().any():
-            rv = float(cache["volatility_21d"].dropna().iloc[-1])
-
-        vrp = _compute_variance_risk_premium(iv30, rv)
-        result.variance_risk_premium = vrp
-        if vrp is not None:
-            cache["variance_risk_premium"] = vrp
-
-        result.available = True
-        logger.info(
-            "Options signals computed for %s: PCR=%.2f, RR25d=%s, skew=%s, VTS=%s, SKEW=%s, VRP=%s",
-            ticker,
-            pcr if pcr is not None else 0,
-            f"{rr:.4f}" if rr is not None else "N/A",
-            f"{skew:.3f}" if skew is not None else "N/A",
-            f"{vts:.3f}" if vts is not None else "N/A",
-            f"{skew_idx:.1f}" if skew_idx is not None else "N/A",
-            f"{vrp:.6f}" if vrp is not None else "N/A",
-        )
-
+        inputs = options_data if options_data is not None else _load_options_inputs(ticker)
     except Exception as exc:
+        # Preserves the pre-seam contract: any fetch/parse failure was caught here and
+        # recorded on the result rather than raised.
         result.error = str(exc)
         logger.warning("Options signals failed for %s: %s", ticker, exc)
+        return cache, result
+
+    if inputs is None:
+        return cache, result
+
+    nearest_exp = inputs.nearest_expiry
+    result.nearest_expiry = nearest_exp
+    calls_df = inputs.calls
+    puts_df = inputs.puts
+    T = inputs.time_to_expiry
+
+    result.n_calls = len(calls_df)
+    result.n_puts = len(puts_df)
+
+    if calls_df.empty and puts_df.empty:
+        result.error = "empty options chain"
+        return cache, result
+
+    # Get current spot price from cache
+    spot = None
+    if "close" in cache.columns and cache["close"].notna().any():
+        spot = float(cache["close"].dropna().iloc[-1])
+
+    if spot is None or spot <= 0:
+        result.error = "no spot price available"
+        return cache, result
+
+    # ---- Compute all 6 signals ----
+
+    # 1. Put/Call Ratio
+    pcr = _compute_put_call_ratio(calls_df, puts_df)
+    result.put_call_ratio = pcr
+    if pcr is not None:
+        cache["put_call_ratio"] = pcr
+
+    # 2. Risk Reversal (25-delta)
+    rr = _compute_risk_reversal(calls_df, puts_df, spot, T)
+    result.risk_reversal_25d = rr
+    if rr is not None:
+        cache["risk_reversal_25d"] = rr
+
+    # 3. IV Skew (OTM put IV / ATM IV)
+    skew = _compute_iv_skew(puts_df, spot)
+    result.iv_skew = skew
+    if skew is not None:
+        cache["iv_skew"] = skew
+
+    # 4. VIX Term Structure
+    vts = inputs.vix_term_structure
+    result.vix_term_structure = vts
+    if vts is not None:
+        cache["vix_term_structure"] = vts
+
+    # 5. SKEW Index
+    skew_idx = inputs.skew_index
+    result.skew_index = skew_idx
+    if skew_idx is not None:
+        cache["skew_index"] = skew_idx
+
+    # 6. Variance Risk Premium
+    iv30 = None
+    if "iv30" in cache.columns and cache["iv30"].notna().any():
+        iv30 = float(cache["iv30"].dropna().iloc[-1])
+
+    rv = None
+    if "volatility_21d" in cache.columns and cache["volatility_21d"].notna().any():
+        rv = float(cache["volatility_21d"].dropna().iloc[-1])
+
+    vrp = _compute_variance_risk_premium(iv30, rv)
+    result.variance_risk_premium = vrp
+    if vrp is not None:
+        cache["variance_risk_premium"] = vrp
+
+    # 7. Options-implied tail probability (Carr & Wu 2011).
+    # Computed HERE, not in `advanced_methods.py` as the HF plan's own text says: the raw put
+    # surface is only alive inside this function (`_load_options_inputs` passes `chain.puts`
+    # untouched, and `OptionsSignalResult` keeps aggregates). Moving the computation later would
+    # mean the strikes and prices it needs no longer exist. See
+    # `plans/hf-1.3-options-implied-pd-plan.md` PART 1.
+    _pd = _compute_implied_default_probability(puts_df, spot, T)
+    result.implied_pd_tail = _pd["implied_pd_tail"]
+    result.implied_pd_strike = _pd["implied_pd_strike"]
+    result.implied_pd_n_strikes = int(_pd["implied_pd_n_strikes"] or 0)
+    if result.implied_pd_tail is not None:
+        cache["options_implied_pd_tail"] = float(result.implied_pd_tail)
+
+    result.available = True
+    logger.info(
+        "Options signals computed for %s: PCR=%.2f, RR25d=%s, skew=%s, VTS=%s, SKEW=%s, VRP=%s, "
+        "implied_PD=%s (%d strikes)",
+        ticker,
+        pcr if pcr is not None else 0,
+        f"{rr:.4f}" if rr is not None else "N/A",
+        f"{skew:.3f}" if skew is not None else "N/A",
+        f"{vts:.3f}" if vts is not None else "N/A",
+        f"{skew_idx:.1f}" if skew_idx is not None else "N/A",
+        f"{vrp:.6f}" if vrp is not None else "N/A",
+        f"{result.implied_pd_tail:.4%}" if result.implied_pd_tail is not None else "N/A",
+        result.implied_pd_n_strikes,
+    )
 
     return cache, result

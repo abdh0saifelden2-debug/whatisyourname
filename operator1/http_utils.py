@@ -1,7 +1,21 @@
 """Shared HTTP utilities with disk caching, retries, and request logging.
 
-Every API client in the pipeline routes requests through this module to get
-consistent retry logic, on-disk caching, and audit logging.
+Ledger R160 -- what is TRUE about the two claims this docstring used to make:
+
+* "**Every** API client in the pipeline routes requests through this module" is
+  false. Measured 2026-12-20: **6 of 59** files in `operator1/clients/` import
+  `operator1.http_utils`, while **26** call `requests.get/post/Session` directly
+  (4 do both). A client that does not route through here gets no retry policy, no
+  disk cache and no log entry.
+* "audit logging" is not delivered. The log is an in-memory list that is appended
+  to at four sites and then **never persisted**: `flush_request_log`,
+  `get_request_log` and `clear_request_log` have **0 production callers** (the only
+  callers are two tests). Nothing reads `cache/request_log.jsonl` because nothing
+  writes it.
+
+The logging API is kept as-is: it is a working capability with no consumer, and
+wiring it into the post-run artifacts changes what a run writes (rules 6-8).
+What is corrected here is the claim, so the next reader is not told the log exists.
 """
 
 from __future__ import annotations
@@ -18,6 +32,7 @@ import requests
 
 from operator1.config_loader import get_global_config
 from operator1.constants import CACHE_DIR
+from operator1.errors import ClientError
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +40,7 @@ logger = logging.getLogger(__name__)
 _request_log: list[dict[str, Any]] = []
 
 
-class HTTPError(Exception):
+class HTTPError(ClientError):
     """Raised when an HTTP request fails after all retries."""
 
     def __init__(self, url: str, status_code: int, detail: str = "") -> None:
@@ -86,12 +101,28 @@ def _write_cache(cache_dir: str, key: str, data: Any) -> None:
 
 
 def inject_api_key(url: str, api_key: str) -> str:
-    """Append ``apikey=<key>`` to *url* using the correct separator.
+    """Append ``apikey=<key>`` to *url* as a QUERY parameter.
 
-    If the URL already contains a ``?``, append with ``&``; otherwise ``?``.
+    R249: the key must be inserted into the query, before any ``#fragment``, and an
+    existing ``apikey`` must be replaced rather than duplicated:
+
+    * with a fragment, the old body appended INSIDE it (``.../data#section?apikey=K``)
+      and every HTTP client strips the fragment before sending -- the request carried
+      no key and the API answered 401 while the URL looked right in a log;
+    * a duplicated ``apikey`` is resolved first-seen-wins by most parsers, so the OLD
+      key would win over the new one.
+
+    No production caller today (measured: the only reference is a smoke test), but the
+    rule is stated by the clause in `tests/test_contracts_http_utils.py` so the function
+    is not left wrong for the first caller.
     """
-    sep = "&" if "?" in url else "?"
-    return f"{url}{sep}apikey={api_key}"
+    base, hash_sep, fragment = url.partition("#")
+    head, _query_sep, query = base.partition("?")
+    parts = [p for p in query.split("&") if p and not p.startswith("apikey=")]
+    parts.append(f"apikey={api_key}")
+    # The `?` is emitted whenever there is a query to attach -- `query_sep` is empty on
+    # the no-query branch, which dropped it and produced `.../dapikey=KEY` (measured).
+    return f"{head}?{'&'.join(parts)}{hash_sep}{fragment}"
 
 
 # ---------------------------------------------------------------------------
@@ -454,7 +485,13 @@ def cached_post(
 
 
 def get_request_log() -> list[dict[str, Any]]:
-    """Return the accumulated request log for metadata.json."""
+    """Return a copy of the accumulated request log.
+
+    Ledger R160: this docstring said "for metadata.json" and there is **no**
+    `metadata.json` producer anywhere in the tree (grep: the only mention of that
+    filename is this line). `flush_request_log` writes JSON-Lines instead, and it
+    has no production caller -- see the module docstring.
+    """
     return list(_request_log)
 
 
@@ -466,9 +503,15 @@ def clear_request_log() -> None:
 def flush_request_log(path: str = "cache/request_log.jsonl") -> None:
     """Persist the in-memory request log to disk as JSON-Lines.
 
-    Per spec Section D.4: store request metadata in ``cache/request_log.jsonl``
-    with fields: endpoint, params hash, timestamp, status, latency, retries,
-    error (if any).
+    Stores request metadata in ``cache/request_log.jsonl``.
+
+    Ledger R160: the docstring used to name "spec Section D.4" with the fields
+    "endpoint, params hash, timestamp, status, latency, retries, error". Measured
+    against the four append sites, the ACTUAL key set is
+    ``url, status, elapsed_s, attempt, cached`` (plus ``method`` for POST and
+    ``error`` on failure). There is no params hash, no timestamp and no retry
+    count -- ``attempt`` is the attempt index, not a total. No "Section D.4" exists
+    in any `plans/` document (grepped).
 
     Parameters
     ----------
@@ -496,8 +539,35 @@ def flush_request_log(path: str = "cache/request_log.jsonl") -> None:
 
 
 def _sanitise_url(url: str) -> str:
-    """Strip API keys from a URL before logging."""
-    # Remove apikey=... parameter value
+    """Strip API keys from a URL before logging.
+
+    R250: it knew ONE parameter name (`apikey=`). Measured against the names clients
+    actually use, `api_key=`, `token=`, `key=` and `crtfc_key=` were all left in clear
+    -- and `key=` is the live case: `clients/gemini.py` builds its URL as
+    `.../generateContent?key=<api_key>` and `clients/llm_base.py` logs
+    `_sanitise_url(url)` in its retry warning, so a Gemini key went to the log verbatim
+    (and `provenance._looks_like_secret` returns False for that key shape, so the
+    provenance redaction does not catch it either).
+
+    The rule is now stated as a property rather than a name list: any query parameter
+    whose NAME looks like a credential, or whose VALUE is long enough to be one, is
+    replaced -- so a new parameter name cannot silently re-open the hole. The
+    `#fragment` and the rest of the URL are preserved.
+    """
     import re
 
-    return re.sub(r"(apikey=)[^&]+", r"\1***", url)
+    _NAME = re.compile(
+        r"(?i)^(apikey|api_key|key|token|access_token|secret|password|passwd|crtfc_key|auth)$"
+    )
+    base, hash_sep, fragment = url.partition("#")
+    head, query_sep, query = base.partition("?")
+    if not query_sep:
+        return f"{head}{hash_sep}{fragment}"
+    parts: list[str] = []
+    for part in query.split("&"):
+        name, eq, value = part.partition("=")
+        if eq and (_NAME.match(name) or len(value) >= 20):
+            parts.append(f"{name}=***")
+        else:
+            parts.append(part)
+    return f"{head}?{'&'.join(parts)}{hash_sep}{fragment}"

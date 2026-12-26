@@ -540,21 +540,26 @@ def compute_graph_risk_metrics(
         # the strongest contagion channel.
         # Edge weights configurable via scoring_weights.yml graph_edge_weights
         try:
-            from operator1.scoring_weights import get_weight as _gw
+            # R124: the eight defaults below were typed here AND inside the then-dead
+            # `scoring_weights.get_graph_edge_weights()` -- two copies of one table, the
+            # drift class behind R103/R105/R110. Measured all 8 values equal before the
+            # swap, so the accessor is now the only source. It also merges per key
+            # (R119), so a partially-populated `graph_edge_weights` block falls back to
+            # the documented default instead of leaving a key undefined.
+            from operator1.scoring_weights import get_graph_edge_weights
 
+            _g = get_graph_edge_weights()
             _CORPORATE_STRUCTURE_WEIGHTS: dict[str, float] = {
-                "parent_companies": float(_gw("graph_edge_weights.parent_companies", 2.8)),
-                "subsidiaries": float(_gw("graph_edge_weights.subsidiaries", 2.3)),
+                "parent_companies": float(_g["parent_companies"]),
+                "subsidiaries": float(_g["subsidiaries"]),
             }
             _DEFAULT_GROUP_WEIGHTS: dict[str, float] = {
-                "competitors": float(_gw("graph_edge_weights.competitors", 1.0)),
-                "suppliers": float(_gw("graph_edge_weights.suppliers", 1.2)),
-                "customers": float(_gw("graph_edge_weights.customers", 1.1)),
-                "financial_institutions": float(
-                    _gw("graph_edge_weights.financial_institutions", 1.3)
-                ),
-                "logistics": float(_gw("graph_edge_weights.logistics", 0.8)),
-                "regulators": float(_gw("graph_edge_weights.regulators", 0.5)),
+                "competitors": float(_g["competitors"]),
+                "suppliers": float(_g["suppliers"]),
+                "customers": float(_g["customers"]),
+                "financial_institutions": float(_g["financial_institutions"]),
+                "logistics": float(_g["logistics"]),
+                "regulators": float(_g["regulators"]),
             }
         except Exception:
             _CORPORATE_STRUCTURE_WEIGHTS = {
