@@ -473,8 +473,9 @@ def compute_adaptive_participation_rate(
 
     # Transform to participation rate via logistic
     # amihud = 0 (very liquid) -> rate = 0.50
-    # amihud = 1e-6 (typical large-cap) -> rate ~0.40
-    # amihud = 1e-3 (typical small-cap) -> rate ~0.10
+    # amihud = 1.5e-7 (typical large-cap) -> rate = 0.40
+    # amihud = 9e-7 (typical small-cap) -> rate = 0.10
+    # amihud >= 1.9e-6 -> the raw rate hits the 0.05 floor (1e-3 gives 0.0476, clamped)
     rate = 1.0 / (1.0 + 10.0 * amihud * 1e6)
     rate = max(0.05, min(0.50, rate))
 
