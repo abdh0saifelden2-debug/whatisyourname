@@ -454,8 +454,8 @@ def _load_baseline(market_id: str) -> dict | None:
     if path.exists():
         try:
             return json.loads(path.read_text())
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Probe baseline for %s unreadable; treating as absent: %s", market_id, exc)
     return None
 
 
@@ -799,6 +799,17 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                         "json_path": "0",
                     },
                 },
+                # R92: the plain-vs-curl_cffi comparison. This probe can report
+                # "WAF active, bypass working" versus "no WAF detected" -- two different
+                # findings. The curl_cffi-only probe cannot distinguish them, which is why
+                # both are kept rather than one replacing the other.
+                {
+                    "fn": _probe_waf,
+                    "args": {
+                        "url": "https://data.sec.gov/files/company_tickers.json",
+                        "label": "waf_compare",
+                    },
+                },
             ],
         },
         "uk_companies_house": {
@@ -947,6 +958,18 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                         "expect_json_key": "recordCnt",
                     },
                 },
+                # R91: `_probe_date_window` bisects the accepted range across [7, 14, 30, 60]
+                # days. The session probe above uses one fixed window, so a silently narrowed
+                # range still returns recordCnt > 0 and reads as healthy. Pattern 1.
+                {
+                    "fn": _probe_date_window,
+                    "args": {
+                        "page_url": "https://www1.hkexnews.hk/search/titlesearch.xhtml",
+                        "api_url": "https://www1.hkexnews.hk/search/titleSearchServlet.do",
+                        "cookie_name": "JSESSIONID",
+                        "windows_days": [7, 14, 30, 60],
+                    },
+                },
             ],
         },
         "sg_sgx": {
@@ -999,6 +1022,30 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                             "Referer": "https://www.bseindia.com",
                         },
                         "params": {"Group": "A", "language": "en"},
+                    },
+                },
+                # R91: `_probe_referer` performs an A/B comparison (with AND without the
+                # Referer header) and asserts the body grows >2x. The curl_cffi probe above only
+                # sends the header, so it cannot distinguish "Referer required" from "Referer
+                # ignored" -- it passes either way. Both are kept: one measures reachability, this
+                # one measures whether the gate is actually enforced.
+                {
+                    "fn": _probe_referer,
+                    "args": {
+                        "url": "https://api.bseindia.com/BseIndiaAPI/api/GetSubCodesByGroup/w",
+                        "required_referer": "https://www.bseindia.com",
+                        "params": {"Group": "A", "language": "en"},
+                    },
+                },
+                # R92: the plain-vs-curl_cffi comparison. This probe can report
+                # "WAF active, bypass working" versus "no WAF detected" -- two different
+                # findings. The curl_cffi-only probe cannot distinguish them, which is why
+                # both are kept rather than one replacing the other.
+                {
+                    "fn": _probe_waf,
+                    "args": {
+                        "url": "https://api.bseindia.com/BseIndiaAPI/api/GetSubCodesByGroup/w",
+                        "label": "waf_compare",
                     },
                 },
             ],
@@ -1104,6 +1151,16 @@ def _build_probe_configs() -> dict[str, dict[str, Any]]:
                         "url": "https://www.bmv.com.mx/es/grupos-corporativos/informacion-financiera-702",
                         "market_id": "mx_bmv",
                         "headers": {"Accept": "text/html"},
+                    },
+                },
+                # R91: `_probe_token` walks the full lifecycle (session init -> GET token ->
+                # authenticated call). The probe above only hits the token endpoint, so a token
+                # that is ISSUED but then REJECTED looks healthy. Pattern 3 / WSO2.
+                {
+                    "fn": _probe_token,
+                    "args": {
+                        "token_url": "https://www.bmv.com.mx/rest/tokenservice/token",
+                        "api_url": "https://www.bmv.com.mx",
                     },
                 },
             ],

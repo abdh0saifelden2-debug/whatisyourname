@@ -19,6 +19,8 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from operator1.rust_extension import rust_extension
+
 if TYPE_CHECKING:
     from operator1.pipeline_state import PipelineState
 
@@ -81,6 +83,13 @@ def _parse_stage_spec(spec: str) -> tuple[str | None, str | None]:
 
     Returns (start, end) where each is a stage/sub-stage ID or None.
     """
+    # R224: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    _rust = rust_extension()
+    if _rust is not None:
+        start, end = _rust.parse_stage_spec(spec)
+        return start, end
+
     spec = spec.strip()
     if spec == "all":
         return (None, None)
@@ -100,6 +109,10 @@ def _matches_stage(sub_id: str, stage_spec: str) -> bool:
     """
     # Exact match, or a dotted prefix so spec "3" matches "3.1" and
     # spec "7.4" matches "7.4.0".
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.matches_stage(sub_id, stage_spec)
+
     return sub_id == stage_spec or sub_id.startswith(stage_spec + ".")
 
 

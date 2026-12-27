@@ -210,10 +210,10 @@ After line 2387 (`_rshift = _expected_daily * _rh`), add dampening:
 
 ## Execution Checklist
 
-- [ ] **Fix 1:** Edit [`forecasting.py`](operator1/models/forecasting.py) lines 2396-2412 -- adaptive momentum blend using `anchoring_52w_high`
-- [ ] **Fix 2:** Edit [`prediction_aggregator.py`](operator1/models/prediction_aggregator.py) after line 2687 -- MC percentile override for 21d+ RMSE fallback
-- [ ] **Fix 3:** Edit [`forecasting.py`](operator1/models/forecasting.py) after line 2387 -- regime shift dampening near extremes
-- [ ] Verify: import check passes
+- [x] **Fix 1:** adaptive momentum blend using `anchoring_52w_high` — **DONE, verified**: `forecasting.py:4306-4318`; the weight decays 0.30 -> 0.05 near a 52w extreme. Measured effect: at a high anchor vs mid-range, forecasts are 1d -0.56%, 5d -0.48%, 21d -1.52%, 252d -14.6% lower; with the weight reverted to a fixed 0.30 the two runs are **identical** (ratio exactly 1.000000). Test: `tests/test_prediction_accuracy_fixes.py`
+- [x] **Fix 2:** MC percentile override for 21d+ RMSE fallback — **DONE** (`prediction_aggregator.py`, `interval_source == "mc_percentile"`). **Verifying it found a real bug (R39):** this plan's intersection of the MC range with the existing bounds could produce a DISJOINT interval (`close/1d point=33.021 [33.021, 2.135]` on the real cache). Fixed by recentring on the clamped point plus a commit-point invariant. Coverage lives in `tests/test_interval_invariants.py` (17 tests), not duplicated here
+- [x] **Fix 3:** regime shift dampening near extremes — **DONE, verified**: `forecasting.py:4250-4265`; dampens the upward shift above anchoring 0.90 and again when `hurst < 0.45`. Test asserts the produced 21d forecast is strictly lower at a high anchor than mid-range, and that a mean-reverting Hurst never widens it
+- [x] Verify — **strengthened.** "import check passes" cannot observe any of the three behaviours. Replaced by `tests/test_prediction_accuracy_fixes.py` (9 tests driving `run_forecasting`), **2 of which are proven to fail** against the pre-fix code. Writing them also found **R41**: `run_forecasting` raised `UnboundLocalError: max_horizon` on any cache without `return_1d` — fixed by binding it unconditionally
 - [ ] Create branch `fix/prediction-accuracy-ath-bias`, commit, push, open PR
 
 ---

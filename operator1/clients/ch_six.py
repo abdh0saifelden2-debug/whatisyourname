@@ -40,7 +40,6 @@ Coverage: ~250+ listed companies on SIX, ~$1.8T market cap.
 from __future__ import annotations
 
 import io
-import json
 import logging
 import re
 from datetime import date, timedelta
@@ -49,6 +48,8 @@ from typing import Any
 
 import pandas as pd
 import requests
+
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 _CACHE_DIR = Path("cache/ch_six")
@@ -282,7 +283,8 @@ def _parse_shares_outstanding(text: str) -> int | None:
             raw = match.group(1).replace(",", "").replace(".", "").replace(" ", "").strip()
             try:
                 return int(raw)
-            except ValueError:
+            except ValueError:  # INTENTIONAL: falls through to the explicit
+                # `return None` below, which the caller already handles.
                 pass
     return None
 
@@ -463,7 +465,7 @@ def _infer_sector_from_six(profile: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-class CHSixClient:
+class CHSixClient(JsonCacheMixin):
     """PIT client for Swiss SIX equities.
 
     Uses three undocumented SIX APIs (no auth required):
@@ -476,30 +478,13 @@ class CHSixClient:
     membership and regulatory standard.
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -955,7 +940,9 @@ class CHSixClient:
                 identifier,
                 len(companies),
             )
-        except ImportError:
+        except ImportError:  # INTENTIONAL: optional EU ESEF cross-wrapper;
+            # segment search is a best-effort enrichment, and its absence
+            # must not fail the CH filing path.
             pass
         except Exception as exc:
             logger.debug("ESEF segment search failed: %s", exc)
@@ -975,8 +962,13 @@ class CHSixClient:
             yf.Ticker(self._yf_ticker(identifier))
             # yfinance doesn't directly provide annual report PDFs
             # but some companies have them linked
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s",
+                __name__,
+                "yfinance ticker probe for annual reports",
+                exc,
+            )
         return None
 
     def _extract_segments_from_notices(self, identifier: str) -> dict[str, Any]:
@@ -1101,6 +1093,8 @@ class CHSixClient:
                     if not any(s in name_lower for s in skip):
                         segments[name] = val
             except (ValueError, TypeError):
+                # INTENTIONAL: regex parse over free text; a non-matching line is
+                # expected here and is not data loss.
                 pass
 
         # Pattern 2: Tabular format "Name  12,345  11,234  +10%"
@@ -1134,6 +1128,8 @@ class CHSixClient:
                         if not any(s in name_lower for s in skip):
                             segments[name] = val
                 except (ValueError, TypeError):
+                    # INTENTIONAL: regex parse over free text; a non-matching line is
+                    # expected here and is not data loss.
                     pass
 
         return segments
@@ -1238,6 +1234,12 @@ class CHSixClient:
                     try:
                         pct = float(val) * 100 if float(val) < 1 else float(val)
                     except (ValueError, TypeError):
+                        logger.debug(
+                            "CH %s: major-holder row %r skipped, unparseable percentage: %r",
+                            identifier,
+                            breakdown,
+                            val,
+                        )
                         continue
 
                     if "insider" in breakdown:
@@ -1302,6 +1304,15 @@ class CHSixClient:
                 try:
                     fval = float(val)
                 except (ValueError, TypeError):
+                    # A major-holder row whose Value is not numeric is DROPPED.
+                    # That is real loss (the holder disappears from the
+                    # aggregate), so it must be visible, not silent.
+                    logger.debug(
+                        "CH %s: major-holder row %r dropped, Value not numeric: %r",
+                        identifier,
+                        breakdown,
+                        val,
+                    )
                     continue
 
                 if "institution" in breakdown and "percent" in breakdown:

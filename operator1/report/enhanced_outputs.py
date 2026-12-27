@@ -196,9 +196,9 @@ def generate_fpdf2_pdf(
                         pdf.ln(3)
                     else:
                         pdf.multi_cell(0, 4, stripped)
-                except Exception:
+                except Exception as exc:
                     # Skip any line that causes rendering issues
-                    pass
+                    logger.debug("PDF line render failed; line skipped (optional): %s", exc)
 
         # -- Chart pages --
         for chart_path in chart_paths:
@@ -345,8 +345,10 @@ def generate_mplfinance_charts(
                     addplots.append(
                         mpf.make_addplot(bb_lower, color=_GOLD, width=0.7, linestyle="--")
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "%s step %r failed and was skipped: %s", __name__, "bollinger addplot", exc
+                    )
 
             mpf.plot(
                 ohlcv,

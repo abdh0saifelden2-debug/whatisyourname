@@ -33,10 +33,13 @@ import json
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
+
+from operator1.json_safe import safe_float
 
 # ---------------------------------------------------------------------------
 # Early setup: configure logging before any operator1 imports
@@ -60,7 +63,24 @@ def _setup_logging() -> None:
 
     # Markdown file handler -- writes a fenced code block for easy reading
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
-    file_handler = logging.FileHandler(_LOG_FILE, mode="w", encoding="utf-8")
+
+    # R130: the header MUST be written before the FileHandler is created. The old order was
+    # `FileHandler(mode="w")` first (which opens the file, truncating it, and keeps its
+    # stream at position 0), then `open(_LOG_FILE, "w")` to write the header — a second
+    # handle on the same inode. The first log record was then written from position 0 and
+    # OVERWROTE the header. Measured on the real `_setup_logging()`: the file contained
+    #     `2026-12-19 ... | INFO | operator1.main | first log record after setup`
+    # and NO `# Operator 1 -- Pipeline Run Log`, no `**Started:**`, and no opening fence —
+    # so the "```" that `_finalize_log` later writes was an unmatched closing fence, and the
+    # log rendered as one line of prose instead of the fenced block the docstring promises.
+    # Appending after the header keeps the truncate-per-run behaviour (`mode="w"` on the
+    # header write) while giving the handler a position at the end of the header.
+    with open(_LOG_FILE, "w", encoding="utf-8") as f:
+        f.write("# Operator 1 -- Pipeline Run Log\n\n")
+        f.write(f"**Started:** {date.today().isoformat()}\n\n")
+        f.write("```\n")
+
+    file_handler = logging.FileHandler(_LOG_FILE, mode="a", encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(
         logging.Formatter(
@@ -70,12 +90,6 @@ def _setup_logging() -> None:
     )
     root_logger.addHandler(file_handler)
 
-    # Write markdown header
-    with open(_LOG_FILE, "w", encoding="utf-8") as f:
-        f.write("# Operator 1 -- Pipeline Run Log\n\n")
-        f.write(f"**Started:** {date.today().isoformat()}\n\n")
-        f.write("```\n")
-
 
 def _finalize_log() -> None:
     """Close the markdown fenced code block in the log file."""
@@ -83,8 +97,8 @@ def _finalize_log() -> None:
         with open(_LOG_FILE, "a", encoding="utf-8") as f:
             f.write("```\n\n")
             f.write(f"**Log saved to:** `{_LOG_FILE}`\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not append the end-of-run log footer (optional): %s", exc)
 
 
 _setup_logging()
@@ -104,6 +118,38 @@ except Exception:  # pragma: no cover - telemetry must never block startup
 
 
 logger = logging.getLogger("operator1.main")
+
+
+# Step health for the hand-written call sites.
+#
+# `main()` calls the 17 pipeline steps by hand at 17 sequential sites (plus one nested helper
+# that is not part of the sequence), so `run_steps`/`StepMonitor` are never used in production
+# and the `## Step health` report section could only ever print "Not recorded" (R34). This
+# recorder is the missing producer: each site reports its outcome where it already decides it,
+# which is additive -- the `except` still does exactly what it did, and the recorder cannot
+# raise.
+#
+# It is module-level, not local to `main()`, because `main()` returns an `int` exit code and the
+# reporter (`__main__` -> `_report_run_outcome`) runs outside it. One run per process, so a
+# singleton is the honest scope.
+try:
+    from operator1.features.steps import PIPELINE_TOLERATED as _PIPELINE_TOLERATED
+    from operator1.monitoring.step_monitor import SiteRecorder as _SiteRecorder
+
+    _STEP_SITES = _SiteRecorder(_PIPELINE_TOLERATED)
+except Exception:  # pragma: no cover - accounting must never block startup
+    _STEP_SITES = None
+
+
+def _record_step_site(name: str, *, ok: bool, exc: BaseException | None = None) -> None:
+    """Report one hand-written site's outcome. A no-op if the recorder could not be built.
+
+    Defined as a function rather than calling `_STEP_SITES.record` at each site so the 17 sites
+    stay readable and so a missing recorder cannot turn into an AttributeError at step 4 of 17.
+    """
+    if _STEP_SITES is None:
+        return
+    _STEP_SITES.record(name, ok=ok, exc=exc)
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +175,8 @@ def _select_region() -> str:
             if 0 <= idx < len(regions):
                 return regions[idx]
         except ValueError:
+            # INTENTIONAL: interactive menu: the user may type a region name instead of an index; the
+            # name-match block below is the intended fallback.
             pass
 
         # Try name match (case-insensitive partial)
@@ -164,6 +212,7 @@ def _select_market(region: str) -> str:
             if 0 <= idx < len(markets):
                 return markets[idx].market_id
         except ValueError:
+            # INTENTIONAL: same interactive fallback for the market menu.
             pass
 
         # Name match
@@ -221,6 +270,7 @@ def _select_company(pit_client) -> dict:
             if 0 <= sel_idx < len(display):
                 return display[sel_idx]
         except ValueError:
+            # INTENTIONAL: same interactive fallback for the company menu.
             pass
 
         # Match by ticker
@@ -334,7 +384,22 @@ def _run_personal_data_checks(
     secrets: dict,
     interactive: bool = False,
 ) -> None:
-    """Personal data guard removed -- API keys and emails are now prompted at startup."""
+    """NO-OP PLACEHOLDER: no personal-data guard is implemented (ledger R116).
+
+    The previous docstring claimed "API keys and emails are now prompted at startup".
+    Measured, that is false: `main.py` prompts only for region/market/company, and
+    `secrets_loader.load_secrets` reads `.env`, Kaggle secrets and env vars -- nothing
+    prompts for a key. `git show 03ed590:main.py` shows this body was `pass` from the
+    commit that added the file, so no guard was ever removed here either.
+
+    The caller at `main.py:780` still passes six computed arguments, including
+    `interactive=not args.company`, which is why vulture flags that parameter. The
+    market metadata a guard would use -- `personal_data_level` on `MarketInfo`, set on
+    5 markets in pit_registry.py -- is read by nothing.
+
+    Re-implementing a PII guard is a feature decision (what counts as personal data,
+    warn or block), not a fix to invent here; see plans/repo-wide-review-ledger.md R116.
+    """
 
 
 def _create_pit_client(market_id: str, secrets: dict):
@@ -377,15 +442,23 @@ Non-interactive examples:
         type=str,
         default="",
         help=(
-            "Market ID to use (e.g. us_sec_edgar, jp_jquants, kr_dart). "
-            "Use --list-markets to see all options."
+            "OPTIONAL market ID (e.g. us_sec_edgar, jp_jquants, kr_dart). "
+            "Omit it and the market + country are resolved from the ticker itself, using the "
+            "company's own metadata (yfinance) or, offline, its exchange suffix. "
+            "Passing it explicitly overrides the resolution. Use --list-markets to see all options."
         ),
     )
     parser.add_argument(
         "--company",
+        "--ticker",  # the ticker-only spelling; the user should not have to know "--company"
+        dest="company",
         type=str,
         default="",
-        help=("Company ticker or name to analyze. In interactive mode, you can search and browse."),
+        help=(
+            "Company TICKER to analyze (e.g. AAPL, 7203.T, NESN.SW, BRK.B). "
+            "The market and the company's country are resolved from the ticker, so --market is "
+            "not needed. A company NAME also works, but a ticker is the supported form."
+        ),
     )
     parser.add_argument(
         "--list-markets",
@@ -528,6 +601,10 @@ Non-interactive examples:
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
+    # Start the step-health window here (closed in `__main__`), so `elapsed` covers the pipeline.
+    if _STEP_SITES is not None:
+        _STEP_SITES.start()
+
     # Announce the run so the dashboard can reset its view and show a live
     # pid even when the pipeline was started outside the dashboard.
     _emit_telemetry(
@@ -552,6 +629,21 @@ Non-interactive examples:
                 "Backtest mode: end_date=%s (predictions target future from this date)",
                 _backtest_end_date,
             )
+            # Financial statements are PERIOD-END dated, so a reference date that is not a
+            # quarter end cannot correspond to a filing. The dashboard's picker only offers
+            # quarter ends; the CLI must not be silently more permissive than the UI, or a
+            # scripted run quietly uses a date no filing carries. Warn rather than refuse: an
+            # arbitrary date is still meaningful as a *market* reference (the price series is
+            # daily), so this is a caution, not an error.
+            from operator1.freq_constants import is_quarter_end as _is_quarter_end
+
+            if not _is_quarter_end(_backtest_end_date.month, _backtest_end_date.day):
+                logger.warning(
+                    "--end-date %s is not a quarter end, so no filing is dated to it. Filings are "
+                    "period-end dated (Mar 31 / Jun 30 / Sep 30 / Dec 31); the dashboard's picker "
+                    "offers only those.",
+                    _backtest_end_date,
+                )
         except ValueError:
             logger.error("Invalid --end-date format: %s (expected YYYY-MM-DD)", args.end_date)
             return 1
@@ -656,10 +748,40 @@ Non-interactive examples:
     logger.info("")
     logger.info("Step 1: Selecting data source and company...")
 
-    # Determine market (interactive or CLI)
+    # Determine market: the ticker first, the interactive menu only as a last resort.
+    #
+    # `--market` used to be required, which meant the USER was the source of truth for the
+    # company's country (see `yfinance_backed.yf_get_profile`, which writes
+    # `"country": country_code` straight from the market). Now a bare ticker is enough: if
+    # `--market` is absent we resolve it from the ticker, and only ask interactively when that
+    # fails. `--market` still overrides everything, because the user may know better.
     market_id = args.market
+    _resolution = None
+    if not market_id and args.company:
+        from operator1.clients.ticker_resolver import resolve_ticker
+
+        _resolution = resolve_ticker(args.company, market_override="")
+        if _resolution.resolved:
+            market_id = _resolution.market_id
+            logger.info(
+                "Resolved %s -> market=%s, country=%s (source: %s)",
+                args.company,
+                market_id,
+                _resolution.country or _resolution.country_code or "unknown",
+                _resolution.source,
+            )
+            if _resolution.source == "dataset":
+                # The offline path infers country from the LISTING VENUE, which is a proxy: a
+                # company can be listed in one country and domiciled in another. Say so rather
+                # than letting the report present a proxy as the company's domicile.
+                logger.warning(
+                    "Country for %s came from the ticker suffix (a listing-venue proxy, not the "
+                    "company's own metadata). Pass --market to override.",
+                    args.company,
+                )
+
     if not market_id:
-        # Interactive region selection
+        # Neither --market nor a resolvable ticker: fall back to the interactive menu.
         region = _select_region()
         market_id = _select_market(region)
 
@@ -728,7 +850,13 @@ Non-interactive examples:
             return 0
 
     ticker = company_info.get("ticker", "") or company_info.get("identifier", "")
-    company_name = company_info.get("name", ticker)
+    # Prefer the PIT client's name, then the RESOLVED company name, then the raw ticker. Without
+    # the middle step `TickerResolution.name` had no reader at all -- it was populated from
+    # yfinance and serialised by `as_dict()`, yet consumed by nothing, which is the F09
+    # "declared but unread" defect this repo already carries a guard for. A bare ticker as the
+    # displayed company name is also just worse output when a real name was available.
+    _resolved_name = getattr(_resolution, "name", "") if _resolution is not None else ""
+    company_name = company_info.get("name") or _resolved_name or ticker
     identifier = company_info.get("cik") or ticker or company_info.get("identifier", "")
 
     logger.info("Target: %s (%s) via %s", company_name, ticker, market_info.pit_api_name)
@@ -756,7 +884,18 @@ Non-interactive examples:
         target_profile = pit_client.get_profile(identifier)
         target_profile.setdefault("name", company_name)
         target_profile.setdefault("ticker", ticker)
-        target_profile.setdefault("country", market_info.country_code)
+        # Prefer the RESOLVED country when the ticker supplied one: it is the company's own
+        # domicile, whereas `market_info.country_code` is the listing venue's country. They differ
+        # for exactly the cases that matter -- `0700.HK` (Tencent) lists on HKG but is domiciled in
+        # China, and `BABA` lists on NYSE but is domiciled in China. `setdefault` keeps any value
+        # the PIT client already returned, so this only fills a gap.
+        _resolved_cc = ""
+        if _resolution is not None and _resolution.country_code:
+            _resolved_cc = _resolution.country_code
+        target_profile.setdefault("country", _resolved_cc or market_info.country_code)
+        if _resolution is not None and _resolution.country:
+            # The human-readable domicile, distinct from the venue's country, for reports.
+            target_profile.setdefault("domicile_country", _resolution.country)
         target_profile.setdefault("market_id", market_id)
         target_profile.setdefault("pit_api", market_info.pit_api_name)
         logger.info(
@@ -780,16 +919,13 @@ Non-interactive examples:
             existing_profile=target_profile,
         )
     except Exception as exc:
-        logger.debug("Supplement enrichment skipped: %s", exc)
-        target_profile = {
-            "name": company_name,
-            "ticker": ticker,
-            "country": market_info.country_code,
-            "market_id": market_id,
-            "pit_api": market_info.pit_api_name,
-            "sector": company_info.get("sector", ""),
-            "industry": company_info.get("industry", ""),
-        }
+        # Enrichment is additive. This except used to REBUILD `target_profile` from scratch, which
+        # threw away everything Step 2 had just fetched -- name, sector, industry, and the
+        # resolved DOMICILE country -- and replaced it with a skeleton carrying the VENUE's
+        # country. Two defects in one: total data loss from a failure in an *enrichment* step,
+        # and the venue/domicile distinction (R53) silently inverted on the failure path while the
+        # success path above keeps it. Just log and keep what we have.
+        logger.debug("Supplement enrichment skipped (profile kept): %s", exc)
 
     # Step 2b: Fetch institutional/major holders (US/UK/KR only)
     target_holders: list[dict] = []
@@ -1076,6 +1212,8 @@ Non-interactive examples:
                     cache["shares_outstanding"] = _shares_val
                     logger.info("Injected shares_outstanding from profile: %.0f", _shares_val)
             except (TypeError, ValueError):
+                # INTENTIONAL: profile shares_outstanding is an optional injection; if it is not
+                # numeric it stays unset and market_cap is computed from what is available below.
                 pass
 
     # Compute market_cap from close * shares_outstanding if not already present
@@ -1204,7 +1342,9 @@ Non-interactive examples:
                 if cross_asset_result.yield_curve_10y2y is not None
                 else "N/A",
             )
+        _record_step_site("compute_cross_asset_signals", ok=True)
     except Exception as exc:
+        _record_step_site("compute_cross_asset_signals", ok=False, exc=exc)
         logger.debug("Cross-asset signals skipped: %s", exc)
     # Step 4a.7: Options-derived forward-looking signals (Gap 1)
     # Fetches full options surface and computes 6 features: put/call ratio,
@@ -1232,7 +1372,9 @@ Non-interactive examples:
                 if options_signal_result.vix_term_structure is not None
                 else "N/A",
             )
+        _record_step_site("compute_options_signals", ok=True)
     except Exception as exc:
+        _record_step_site("compute_options_signals", ok=False, exc=exc)
         logger.debug("Options signals skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -1293,7 +1435,9 @@ Non-interactive examples:
                 getattr(macro_quadrant_result, "latest_quadrant", "N/A"),
                 getattr(macro_quadrant_result, "stability_score", 0.0),
             )
+            _record_step_site("compute_macro_quadrant", ok=True)
         except Exception as exc:
+            _record_step_site("compute_macro_quadrant", ok=False, exc=exc)
             logger.warning("Macro quadrant classification failed: %s", exc)
 
     # ------------------------------------------------------------------
@@ -1403,7 +1547,9 @@ Non-interactive examples:
                 buying_power_result.sector_demand_momentum,
                 buying_power_result.demand_risk_flag,
             )
+        _record_step_site("compute_market_buying_power", ok=True)
     except Exception as exc:
+        _record_step_site("compute_market_buying_power", ok=False, exc=exc)
         logger.warning("Market buying power failed: %s", exc)
 
     # ------------------------------------------------------------------
@@ -1442,7 +1588,9 @@ Non-interactive examples:
             # One copy here collapses the blocks; the writers keep their simple
             # in-place form.
             cache = cache.copy()
+            _record_step_site("compute_six_proxies", ok=True)
         except Exception as exc:
+            _record_step_site("compute_six_proxies", ok=False, exc=exc)
             logger.warning("SIX proxy module failed: %s", exc)
 
     # ------------------------------------------------------------------
@@ -1504,23 +1652,18 @@ Non-interactive examples:
             len(estimation_coverage.coverage_before) if estimation_coverage else 0,
         )
 
-        # Persist coverage report
+        # Persist coverage report. Ledger R179: this used to be an INLINE 2-key dict that
+        # duplicated `save_estimation_coverage` (0 callers) and DROPPED three computed
+        # fields -- `pass1_fills`, `pass2_estimates` and `coverage_per_tier` -- so the
+        # profile's `estimation` section reported "available" with no numbers behind it.
+        # One implementation now, and it writes `coverage.to_dict()`.
         if estimation_coverage is not None:
-            coverage_path = Path(args.output_dir) / "estimation_coverage.json"
-            coverage_path.parent.mkdir(parents=True, exist_ok=True)
-            import json as _json
+            from operator1.estimation.estimator import save_estimation_coverage
 
-            with open(coverage_path, "w", encoding="utf-8") as _f:
-                _json.dump(
-                    {
-                        "coverage_before": estimation_coverage.coverage_before,
-                        "coverage_after": estimation_coverage.coverage_after,
-                    },
-                    _f,
-                    indent=2,
-                    default=str,
-                )
-            logger.info("Estimation coverage saved: %s", coverage_path)
+            save_estimation_coverage(
+                estimation_coverage,
+                output_path=str(Path(args.output_dir) / "estimation_coverage.json"),
+            )
     except Exception as exc:
         logger.warning("Estimation failed (continuing with raw data): %s", exc)
 
@@ -1615,7 +1758,9 @@ Non-interactive examples:
             filing_calendar_result=filing_calendar_result,
             reference_date=_backtest_end_date,
         )
+        _record_step_site("compute_event_calendar_features", ok=True)
     except Exception as exc:
+        _record_step_site("compute_event_calendar_features", ok=False, exc=exc)
         logger.debug("Event calendar signals skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -1634,7 +1779,9 @@ Non-interactive examples:
     try:
         cache = compute_derived_variables(cache)
         logger.info("Features computed: %d columns", len(cache.columns))
+        _record_step_site("compute_derived_variables", ok=True)
     except Exception as exc:
+        _record_step_site("compute_derived_variables", ok=False, exc=exc)
         logger.warning("Feature engineering partially failed: %s", exc)
 
     # Step 5a: Private company proxy variables (when no OHLCV data)
@@ -1657,7 +1804,9 @@ Non-interactive examples:
                 "Private company mode ACTIVE -- proxy values resolved into "
                 "standard columns for transparent downstream consumption"
             )
+        _record_step_site("compute_private_company_proxies", ok=True)
     except Exception as exc:
+        _record_step_site("compute_private_company_proxies", ok=False, exc=exc)
         logger.warning("Private company proxy computation failed: %s", exc)
 
     # Step 5.inst: Institutional flow features (from inst_* cache columns)
@@ -1668,7 +1817,9 @@ Non-interactive examples:
         _n_inst = sum(1 for c in cache.columns if c.startswith("inst_") and cache[c].notna().any())
         if _n_inst > 0:
             logger.info("Institutional flow: %d inst_* columns with data", _n_inst)
+        _record_step_site("compute_institutional_flow", ok=True)
     except Exception as exc:
+        _record_step_site("compute_institutional_flow", ok=False, exc=exc)
         logger.debug("Institutional flow computation skipped: %s", exc)
 
     # Survival mode
@@ -1828,6 +1979,10 @@ Non-interactive examples:
         fuzzy_result = {
             "mean_degree": float(cache["fuzzy_protection_degree"].mean()),
             "sector_score": float(cache["fuzzy_sector_score"].iloc[0]),
+            # R201: the report renders a row per dimension; economic and
+            # policy were computed by the analyzer and then dropped here.
+            "economic_score": float(cache["fuzzy_economic_score"].mean()),
+            "policy_score": float(cache["fuzzy_policy_score"].mean()),
             "latest_label": cache["fuzzy_protection_label"].iloc[-1],
         }
         logger.info(
@@ -1902,7 +2057,23 @@ Non-interactive examples:
             else:
                 relationships = {}
             total_linked = sum(len(v) for v in relationships.values() if isinstance(v, list))
-            logger.info("Linked entities discovered: %d", total_linked)
+            # `dropped_low_score` records every entity the resolver could NOT confidently
+            # match. It was written by entity_discovery and read by nothing -- so the report
+            # showed "N linked entities" with no hint that M candidates had been rejected, and
+            # the network analyses (graph risk, contagion, conflict) ran on a smaller graph
+            # than the user would assume. Surfaced here; it is the F09 class (declared but
+            # never consumed).
+            _dropped = getattr(discovery_result, "dropped_low_score", None) or []
+            if _dropped:
+                logger.warning(
+                    "Linked entities discovered: %d, but %d candidate(s) were DROPPED for a "
+                    "low match score (network analyses see the smaller graph): %s",
+                    total_linked,
+                    len(_dropped),
+                    [d.get("query") for d in _dropped[:10] if isinstance(d, dict)],
+                )
+            else:
+                logger.info("Linked entities discovered: %d", total_linked)
         except Exception as exc:
             logger.warning("Entity discovery failed (continuing without): %s", exc)
 
@@ -2171,8 +2342,12 @@ Non-interactive examples:
                         _ch = pit_client.get_holders(_cid)
                         if _ch:
                             _competitor_holders[_cid] = _ch
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug(
+                            "Competitor holder fetch failed for %s: %s",
+                            _cid,
+                            exc,
+                        )
                 if _competitor_holders:
                     logger.info(
                         "Competitor holders fetched: %d/%d competitors",
@@ -2321,7 +2496,6 @@ Non-interactive examples:
 
             linked_conflict = assess_linked_entity_conflict(
                 linked_entities=relationships,
-                target_conflict=conflict_result,
             )
             if linked_conflict:
                 cache = inject_conflict_risk_into_cache(
@@ -2402,7 +2576,9 @@ Non-interactive examples:
                 _pr_result.n_peers,
                 _pr_result.n_variables_ranked,
             )
+            _record_step_site("compute_peer_ranking", ok=True)
         except Exception as exc:
+            _record_step_site("compute_peer_ranking", ok=False, exc=exc)
             logger.warning("Peer ranking failed: %s", exc)
 
     # Step 5i: News sentiment scoring (uses LLM for AI scoring, keyword fallback)
@@ -2441,7 +2617,9 @@ Non-interactive examples:
             )
         else:
             logger.info("Sentiment: no articles available for scoring")
+        _record_step_site("compute_news_sentiment", ok=True)
     except Exception as exc:
+        _record_step_site("compute_news_sentiment", ok=False, exc=exc)
         logger.warning("News sentiment scoring failed: %s", exc)
 
     # ------------------------------------------------------------------
@@ -2496,7 +2674,9 @@ Non-interactive examples:
                     from operator1.features.product_metrics import compute_product_metrics
 
                     cache = compute_product_metrics(cache, _seg_result)
+                    _record_step_site("compute_product_metrics", ok=True)
                 except Exception as _pm_exc:
+                    _record_step_site("compute_product_metrics", ok=False, exc=_pm_exc)
                     logger.debug("Product metrics computation failed: %s", _pm_exc)
 
                 # Geographic supply chain risk metrics (Gap 2)
@@ -2515,7 +2695,9 @@ Non-interactive examples:
                         geo_segments=_geo_segs,
                         subsidiaries=_sub_dicts,
                     )
+                    _record_step_site("compute_geographic_metrics", ok=True)
                 except Exception as _geo_exc:
+                    _record_step_site("compute_geographic_metrics", ok=False, exc=_geo_exc)
                     logger.debug("Geographic metrics computation failed: %s", _geo_exc)
     except Exception as _seg_exc:
         logger.debug("Segment extraction failed: %s", _seg_exc)
@@ -2527,7 +2709,9 @@ Non-interactive examples:
         from operator1.features.product_metrics import compute_operational_efficiency
 
         cache = compute_operational_efficiency(cache)
+        _record_step_site("compute_operational_efficiency", ok=True)
     except Exception as exc:
+        _record_step_site("compute_operational_efficiency", ok=False, exc=exc)
         logger.debug("Operational efficiency features skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -2537,7 +2721,9 @@ Non-interactive examples:
         from operator1.features.behavioral_signals import compute_behavioral_signals
 
         cache = compute_behavioral_signals(cache)
+        _record_step_site("compute_behavioral_signals", ok=True)
     except Exception as exc:
+        _record_step_site("compute_behavioral_signals", ok=False, exc=exc)
         logger.debug("Behavioral signals skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -2547,7 +2733,9 @@ Non-interactive examples:
         from operator1.features.complexity_signals import compute_complexity_signals
 
         cache = compute_complexity_signals(cache)
+        _record_step_site("compute_complexity_signals", ok=True)
     except Exception as exc:
+        _record_step_site("compute_complexity_signals", ok=False, exc=exc)
         logger.debug("Complexity signals skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -2557,7 +2745,9 @@ Non-interactive examples:
         from operator1.features.feature_normalization import compute_feature_normalization
 
         cache = compute_feature_normalization(cache)
+        _record_step_site("compute_feature_normalization", ok=True)
     except Exception as exc:
+        _record_step_site("compute_feature_normalization", ok=False, exc=exc)
         logger.debug("Feature normalization skipped: %s", exc)
 
     # ------------------------------------------------------------------
@@ -3144,19 +3334,9 @@ Non-interactive examples:
 
     from operator1.report.profile_builder import build_company_profile
 
-    def _safe_float(val) -> float | None:
-        """Convert to JSON-safe float (None for NaN/Inf/None)."""
-        import math as _math
-
-        if val is None:
-            return None
-        try:
-            f = float(val)
-            if _math.isnan(f) or _math.isinf(f):
-                return None
-            return round(f, 6)
-        except (TypeError, ValueError):
-            return None
+    # Delegates to `operator1.json_safe.safe_float` (ledger R106). Five copies
+    # existed and disagreed on precision: this one ROUNDED to 6 decimals. One rule now.
+    _safe_float = safe_float
 
     def _to_dict(obj):
         """Convert a dataclass or dict-like object to a plain dict."""
@@ -3167,8 +3347,8 @@ Non-interactive examples:
         if hasattr(obj, "__dataclass_fields__"):
             try:
                 return _asdict(obj)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("asdict() fallback failed; using __dict__ (optional): %s", exc)
         if hasattr(obj, "__dict__"):
             return obj.__dict__.copy()
         return None
@@ -3196,8 +3376,8 @@ Non-interactive examples:
                 "pelt_error": _rd.pelt_error,
                 "bcp_error": _rd.bcp_error,
             }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Regime-detector result serialisation failed (optional): %s", exc)
 
     # Run data quality audit (feeds into profile data_quality section)
     _quality_path = None
@@ -3443,6 +3623,8 @@ Non-interactive examples:
                 _total_rev = sum(_seg_rev.values()) if _seg_rev else 0
                 _dom_pct = _seg_rev.get(_dominant, 0) / _total_rev if _total_rev > 0 else 0
 
+                from operator1.report.profile_builder import product_segment_metrics
+
                 profile["product_segments"] = {
                     "available": True,
                     "segments": _seg_result.get("segments", {}),
@@ -3453,6 +3635,9 @@ Non-interactive examples:
                     "dominant_segment": _dominant,
                     "dominant_segment_pct": round(_dom_pct, 4),
                     "source": _seg_result.get("source", "unknown"),
+                    # R192: HHI and growth runway live in the cache, not in the
+                    # analyzer result, so the report section rendered zeros.
+                    **product_segment_metrics(cache),
                 }
             else:
                 profile["product_segments"] = {"available": False}
@@ -3791,6 +3976,15 @@ Non-interactive examples:
 
         # Inject Unified Survival System data into profile
         if survival_controller is not None:
+            # Record whether the triage was actually enforced this run, before
+            # building the profile dict. A frozen classification that nothing acted
+            # on is a different fact from variables being carried forward, and
+            # before F09 the report showed only the former -- which read as if the
+            # variables had been skipped. The logic lives on the controller so it
+            # is unit-testable rather than inline here.
+            survival_controller.apply_enforcement_outcome(
+                getattr(_ps, "forecast_result", None),
+            )
             profile["unified_survival_system"] = survival_controller.to_profile_dict()
         else:
             profile["unified_survival_system"] = {"available": False}
@@ -4173,9 +4367,103 @@ def _generate_report_only(args: argparse.Namespace, secrets: dict) -> int:
     return 0
 
 
+def _report_run_outcome(
+    exit_code: int,
+    exit_message: str,
+    started_at: str,
+    out_dir: Path | str | None = None,
+    step_health: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Post-run reporting, ported from Qlib's record shape.
+
+    The run declares its artifacts and the completion event carries the inventory (see
+    ``operator1/report/run_manifest.py``).
+
+    Extracted from the ``__main__`` block so a test can **execute** it: asserting substrings in
+    ``main.py``'s source proves a string exists, not that the path runs -- the audit skill's
+    "an artifact test is not a generator test".
+
+    Called on BOTH paths on purpose. A partial run is exactly when a reader most needs to know what
+    was produced before it stopped, and previously ``run_done`` carried only ``message="exit 0"``
+    -- no counts, no per-stage timing, none of the 27 artifacts.
+
+    step_health:
+        The pipeline spine's monitor summary (``StepRun.as_dict()``), or ``None``. Carried into
+        the manifest so the report can answer "which steps failed / degraded" — measured before
+        this existed, `failed_steps`, `degraded_steps` and `monitoring.step_monitor` had **0**
+        references anywhere in `operator1/report/` or `operator1/stages/`, i.e. the spine
+        recorded and nothing read it.
+
+    Returns the summary dict, empty when reporting itself failed (which must never mask the
+    original exit reason).
+    """
+    run_summary: dict[str, Any] = {}
+    try:
+        from operator1.constants import CACHE_DIR
+        from operator1.monitoring.stage_events import read_events
+        from operator1.report.run_manifest import (
+            build_run_manifest,
+            build_run_summary,
+            render_run_summary_markdown,
+        )
+
+        # `args` is local to main(), so it is not in scope here. The pipeline's own default is
+        # the CACHE_DIR constant, which is what --output-dir overrides.
+        target = Path(out_dir) if out_dir is not None else Path(CACHE_DIR)
+        manifest = build_run_manifest(target)
+        if step_health:
+            # Attached AFTER the filesystem scan: `build_run_manifest` is deliberately
+            # filesystem-derived, and step health is not a file — it is what the spine saw.
+            manifest.step_health = step_health
+        try:
+            events = read_events(limit=400)
+        except Exception:  # telemetry must never break reporting
+            events = []
+        run_summary = build_run_summary(
+            manifest,
+            status="done" if (exit_code == 0 and not exit_message) else "failed",
+            events=events,
+            started_at=started_at,
+        )
+        summary_path = target / "run_summary.md"
+        summary_path.write_text(render_run_summary_markdown(run_summary), encoding="utf-8")
+        logger.info("%s", manifest.step_health_summary())
+        logger.info(
+            "Run summary: %d artifact(s) produced, %d missing (%d required); %s",
+            run_summary["artifacts"]["n_produced"],
+            run_summary["artifacts"]["n_missing"],
+            run_summary["artifacts"]["n_missing_required"],
+            summary_path,
+        )
+    except Exception as summary_exc:  # never mask the original exit reason
+        logger.warning("Post-run summary failed: %s", summary_exc)
+
+    artifacts = (run_summary.get("artifacts") or {}) if run_summary else {}
+    if exit_code == 0 and not exit_message:
+        _emit_telemetry(
+            "run_done",
+            message="exit 0",
+            n_artifacts=artifacts.get("n_produced"),
+            artifacts_missing=artifacts.get("n_missing"),
+            artifacts_missing_required=artifacts.get("n_missing_required"),
+            stage_count=run_summary.get("n_stages_completed"),
+            stage_elapsed_s=run_summary.get("stage_elapsed_s"),
+        )
+    else:
+        _emit_telemetry(
+            "run_failed",
+            message=exit_message or f"exit {exit_code}",
+            n_artifacts=artifacts.get("n_produced"),
+            artifacts_missing=artifacts.get("n_missing"),
+        )
+    _finalize_log()
+    return run_summary
+
+
 if __name__ == "__main__":
     _exit_code = 1
     _exit_message = ""
+    _run_started_at = datetime.now(UTC).isoformat()
     try:
         _exit_code = main()
     except SystemExit as _exc:
@@ -4183,14 +4471,28 @@ if __name__ == "__main__":
         raise
     except BaseException as _exc:
         _exit_message = f"{type(_exc).__name__}: {_exc}"
+        # R129: the `raise` below sends the traceback to STDERR, but the durable artifact
+        # (`cache/pipeline_run.md`, the file `_finalize_log` tells the user "Log saved to")
+        # recorded only `ValueError: boom` -- no stack. Two reasons, both measured:
+        # (1) the exception is re-raised, so Python's excepthook prints the traceback outside
+        #     the logging system; and (2) `_finalize_log()` runs in the `finally`, which
+        #     closes the markdown fence BEFORE the exception leaves this frame, so even
+        #     `install_traceback_hook` (which fires at interpreter exit) would append its
+        #     record after the closed fence. Logging here is the only placement that puts
+        #     the stack inside the fenced block, which is what makes the log readable.
+        logger.error("Uncaught exception -- pipeline aborted", exc_info=_exc)
         raise
     finally:
-        if _exit_code == 0 and not _exit_message:
-            _emit_telemetry("run_done", message="exit 0")
-        else:
-            _emit_telemetry(
-                "run_failed",
-                message=_exit_message or f"exit {_exit_code}",
-            )
-        _finalize_log()
+        # Publish the step health the 17 hand-written sites recorded during the run. Before this
+        # argument existed the reporter accepted `step_health` and rendered a `## Step health`
+        # section, but nothing ever produced a value, so every real run printed "Not recorded"
+        # (R34). `finish()` closes the timing window so `elapsed` covers the whole pass.
+        if _STEP_SITES is not None:
+            _STEP_SITES.finish()
+        _report_run_outcome(
+            _exit_code,
+            _exit_message,
+            _run_started_at,
+            step_health=_STEP_SITES.as_dict() if _STEP_SITES is not None else None,
+        )
     sys.exit(_exit_code)

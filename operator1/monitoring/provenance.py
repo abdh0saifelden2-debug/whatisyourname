@@ -66,6 +66,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
@@ -131,6 +133,12 @@ def _run(cmd: list[str], *, timeout: float = 10.0) -> tuple[str, str]:
 
 def _looks_like_secret(token: str) -> bool:
     """Heuristic for a standalone credential on the command line."""
+    # R222: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.looks_like_secret(token)
+
     if len(token) < 32 or " " in token:
         return False
     has_upper = any(c.isupper() for c in token)
@@ -144,6 +152,11 @@ def _looks_like_secret(token: str) -> bool:
 
 def _redact_argv(argv: list[str] | None) -> tuple[list[str], bool]:
     """Return ``(safe_argv, was_redacted)``."""
+    _rust = rust_extension()
+    if _rust is not None:
+        out, redacted = _rust.redact_argv(argv)
+        return list(out), redacted
+
     if not argv:
         return [], False
     out: list[str] = []
@@ -255,8 +268,11 @@ def _package_versions() -> dict[str, str]:
         try:
             found[name] = version(name)
         except PackageNotFoundError:
+            # INTENTIONAL: an optional package that is not installed has no version to report; absence
+            # is the recorded fact.
             continue
         except Exception:  # pragma: no cover
+            # INTENTIONAL: defensive catch-all for the same version lookup.
             continue
     return found
 
@@ -367,13 +383,21 @@ def read_records(path: Path | str | None = None) -> list[dict[str, Any]]:
     if not target.exists():
         return []
     out: list[dict[str, Any]] = []
-    for line in target.read_text(encoding="utf-8").splitlines():
+    raw = target.read_text(encoding="utf-8").splitlines()
+    for lineno, line in enumerate(raw, start=1):
         line = line.strip()
         if not line:
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            # A malformed JSONL record is SKIPPED -- real data loss in a record
+            # reader, so the line number is named for inspection.
+            logger.debug(
+                "provenance: skipping malformed JSONL record at line %d: %s",
+                lineno,
+                exc,
+            )
             continue
         if isinstance(obj, dict):
             out.append(obj)

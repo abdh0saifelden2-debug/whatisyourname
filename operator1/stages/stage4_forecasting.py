@@ -44,6 +44,11 @@ def run_4_1_forecasting(state: PipelineState) -> None:
                 and getattr(state.adaptive_tier3, "adapted", False)
                 else None
             ),
+            # Consumed only when forecasting.survival_triage is enabled; with the
+            # default ("off") run_forecasting ignores it and the run is
+            # byte-identical. Passing it unconditionally keeps the decision in one
+            # place -- the config -- instead of duplicating it here.
+            survival_controller=getattr(state, "survival_controller", None),
         )
         state.cache = cache
         logger.info("Forecasting complete")

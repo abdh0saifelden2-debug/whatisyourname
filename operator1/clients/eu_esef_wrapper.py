@@ -37,6 +37,9 @@ from typing import Any, ClassVar
 import pandas as pd
 import requests
 
+from operator1.clients.json_cache import warn_unreadable_cache
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 _XBRL_API_BASE = "https://filings.xbrl.org/api"
@@ -127,7 +130,7 @@ _CASHFLOW_FIELDS = {
 }
 
 
-class EUEsefError(Exception):
+class EUEsefError(ClientError):
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -305,6 +308,7 @@ def _extract_ifrs_facts(
         try:
             value = float(value_str)
         except (ValueError, TypeError):
+            # INTENTIONAL: iXBRL fact value not numeric; skipped so a bogus figure is not published.
             continue
 
         # Parse period: instant ("2025-01-01T00:00:00") or
@@ -495,7 +499,8 @@ class EUEsefClient:
             if filename.endswith("_financials.json") and age_days > 30:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            warn_unreadable_cache(self._cache_path(identifier, filename), exc)
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: Any) -> None:
@@ -627,8 +632,8 @@ class EUEsefClient:
                     )
             if results:
                 return results
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped data (optional): %s", exc)
 
         # Path 3: Substring search in cached directory
         return self.list_companies(query=name)
@@ -773,8 +778,8 @@ class EUEsefClient:
             entities = data.get("data", [])
             if entities:
                 return str(entities[0].get("id", ""))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped data (optional): %s", exc)
 
         return ""
 
@@ -816,8 +821,8 @@ class EUEsefClient:
                         }
                         for f in fs
                     ]
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("ESEF filing-row mapping failed (optional): %s", exc)
 
             if filings:
                 # Convert to the format expected by _fetch_financials
@@ -850,8 +855,8 @@ class EUEsefClient:
             filings = data.get("data", [])
             if filings:
                 return filings
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped data (optional): %s", exc)
 
         return []
 
@@ -878,8 +883,8 @@ class EUEsefClient:
                         if col in df.columns:
                             df[col] = pd.to_datetime(df[col], errors="coerce")
                     return df
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped df (optional): %s", exc)
 
         entity_id = self._find_entity_id(identifier)
         if not entity_id:
@@ -997,8 +1002,8 @@ class EUEsefClient:
                         if col in df.columns:
                             df[col] = pd.to_datetime(df[col], errors="coerce")
                     return df
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped df (optional): %s", exc)
 
         try:
             from operator1.clients.bundesanzeiger_scraper import fetch_german_financials
@@ -1197,6 +1202,8 @@ class EUEsefClient:
             try:
                 value = float(value_str)
             except (ValueError, TypeError):
+                # INTENTIONAL: XBRL dimension value not numeric; same reasoning -- skipped, not
+                # coerced.
                 continue
 
             # Extract revenue per segment (operating or geographic)

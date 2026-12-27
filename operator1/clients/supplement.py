@@ -276,8 +276,8 @@ def twse_enrich(ticker: str) -> dict[str, Any]:
                         if len(parts) >= 2:
                             result["name"] = parts[1]
                         break
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped data (optional): %s", exc)
 
     # Try PBR/sector data
     from datetime import date
@@ -301,8 +301,8 @@ def twse_enrich(ticker: str) -> dict[str, Any]:
             if rows and fields:
                 # Extract sector from TWSE classification
                 result["sector"] = data.get("title", "").split("-")[0].strip()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Skipped data (optional): %s", exc)
 
     # Fallback: OpenFIGI with Taipei exchange
     if "sector" not in result or not result.get("sector"):

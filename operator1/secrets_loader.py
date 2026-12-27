@@ -48,6 +48,8 @@ def _merge_env_file(env_path: Path) -> None:
         logger.info("Loaded environment from %s", env_path)
         return
     except ImportError:
+        # INTENTIONAL: python-dotenv is an optional convenience; without it the process environment is
+        # used as-is.
         pass
     except Exception as exc:
         logger.warning("Failed to load %s: %s", env_path, exc)
@@ -157,8 +159,8 @@ def _load_from_kaggle() -> dict[str, str]:
                 value = client.get_secret(key)
                 if value:
                     secrets[key] = value.strip()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Key Vault secret unavailable (optional): %s", exc)
         return secrets
     except ImportError:
         return {}

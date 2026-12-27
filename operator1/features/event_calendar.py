@@ -44,6 +44,13 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
+#: Sentinel for ``compute_event_calendar_features(earnings_date_override=...)`` meaning
+#: "do not fetch: there is no earnings date". Needed because ``None`` is the "fetch it"
+#: default, so ``None`` cannot also mean "the lookup found nothing". It is a ``date``
+#: *instance* (not a subclass), compared by identity, so it can never collide with a real
+#: date a caller passes.
+NO_EARNINGS_DATE = date(1, 1, 1)
+
 _CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "event_calendar.json"
 
 
@@ -119,6 +126,8 @@ def _get_fomc_dates(config: dict) -> list[date]:
                 try:
                     dates.append(date.fromisoformat(d_str))
                 except (ValueError, TypeError):
+                    # INTENTIONAL: a FOMC date string that will not parse is skipped from the
+                    # calendar.
                     continue
     return sorted(dates)
 
@@ -229,6 +238,7 @@ def compute_event_calendar_features(
     ticker: str = "",
     filing_calendar_result: Any = None,
     reference_date: date | None = None,
+    earnings_date_override: date | None = None,
 ) -> tuple[pd.DataFrame, EventCalendarResult]:
     """Compute event calendar features and inject into cache.
 
@@ -238,6 +248,16 @@ def compute_event_calendar_features(
     ticker : stock ticker for earnings date lookup
     filing_calendar_result : from filing_calendar.py (has next_expected_filing)
     reference_date : override for backtesting (default: today)
+    earnings_date_override : optional earnings date to use instead of fetching it.
+
+        ``None`` (the default) fetches via :func:`_fetch_earnings_date` (``yf.Ticker``),
+        which is what production does, so behaviour is unchanged. Supplying a date removes the
+        network call -- and because ``None`` cannot double as "the lookup found nothing", use
+        :data:`NO_EARNINGS_DATE` for "looked, found no date".
+
+        This parameter alone does NOT make the step reproducible: ``ref_date`` still defaults to
+        ``date.today()`` above, so a run that overrides the earnings date but not
+        ``reference_date`` varies day to day. Both must be supplied. The gate passes both.
 
     Returns
     -------
@@ -266,10 +286,16 @@ def compute_event_calendar_features(
             d = date.fromisoformat(evt.get("date", ""))
             all_events.append((d, evt.get("type", "political")))
         except (ValueError, TypeError):
+            # INTENTIONAL: a political event with an unparseable date is skipped.
             continue
 
-    # Earnings date (dynamic from yfinance)
-    earnings_date = _fetch_earnings_date(ticker) if ticker else None
+    # Earnings date (dynamics from yfinance, unless the caller injected one)
+    if earnings_date_override is not None:
+        earnings_date = (
+            None if earnings_date_override is NO_EARNINGS_DATE else earnings_date_override
+        )
+    else:
+        earnings_date = _fetch_earnings_date(ticker) if ticker else None
     if earnings_date is not None:
         all_events.append((earnings_date, "earnings"))
 
@@ -282,8 +308,8 @@ def compute_event_calendar_features(
                 if pred_date:
                     d = date.fromisoformat(str(pred_date)[:10])
                     all_events.append((d, "filing"))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped nef (optional): %s", exc)
 
     # Sort all events
     all_events.sort(key=lambda x: x[0])

@@ -1,0 +1,106 @@
+# Ticker suffix -> market mapping for ticker-only company entry.
+#
+# Why this file exists
+# --------------------
+# The user should only have to type a ticker. Everything else -- which market, which country --
+# is derivable from the ticker's Yahoo Finance suffix, which is a closed, stable vocabulary.
+#
+# Where the numbers came from (measured, not guessed)
+# ---------------------------------------------------
+# Derived from the community dataset `Tejashv-dev/AllStocks` (stocks.csv, 24,144 rows, 1.0 MB)
+# by joining its `YF Suffix` column against `operator1.clients.pit_registry.MARKETS`. With the map
+# below, **23,676 of 24,144 rows (98.1%)** resolve to a market; the 468 uncovered rows use 14 odd
+# suffixes (`-SM.NS`, `.XC`, `.W`, `.U`, `.R`, ...) and fall through to the yfinance path.
+#
+# IMPORTANT: this map infers country from LISTING VENUE, which is a proxy, not a fact. A company
+# can be listed on one exchange and domiciled elsewhere. `ticker_resolver` therefore prefers
+# yfinance's own `info["country"]` and labels which source it used. Do not treat a `dataset`
+# result as authoritative domicile.
+#
+# To extend: add a suffix here; no code change is needed.
+
+#: Maps a Yahoo Finance ticker suffix to a `MARKETS` key.
+#: An empty suffix is the US convention (bare ticker like `AAPL`).
+suffix_to_market:
+  "": us_sec_edgar          # bare ticker = US listing
+  "None (US)": us_sec_edgar # the dataset spells the empty suffix this way in 11,300 rows
+
+  # Japan
+  ".T": jp_jquants
+
+  # India (BSE and NSE share one market entry)
+  ".NS": in_bse
+  ".BO": in_bse
+
+  # Korea
+  ".KS": kr_dart
+  ".KQ": kr_dart
+
+  # Germany (XETRA plus the regional exchanges)
+  ".DE": de_esef
+  ".F": de_esef
+  ".SG": de_esef
+  ".MU": de_esef
+  ".DU": de_esef
+  ".HM": de_esef
+
+  # United Kingdom
+  ".L": uk_companies_house
+  ".IL": uk_companies_house
+
+  # Switzerland
+  ".SW": ch_six
+
+  # Australia / New Zealand
+  ".AX": au_asx
+  ".NZ": au_asx
+
+  # Canada
+  ".TO": ca_sedar
+  ".V": ca_sedar
+
+  # Brazil / Mexico
+  ".SA": br_cvm
+  ".MX": mx_bmv
+
+  # South Africa
+  ".JO": za_jse
+
+  # Hong Kong / China / Taiwan
+  ".HK": hk_hkex
+  ".SS": cn_sse
+  ".SZ": cn_sse
+  ".TW": tw_mops
+  ".TWO": tw_mops
+
+  # Eurozone exchanges
+  ".PA": fr_esef
+  ".AS": nl_esef
+  ".MC": es_esef
+  ".AT": eu_esef          # Athens -> pan-EU ESEF entry
+  ".MI": it_esef          # Borsa Italiana (verified: ENEL.MI -> Italy/MIL)
+
+  # Other markets that had no ticker path until verified live against Yahoo:
+  ".SI": sg_sgx           # SGX (verified: D05.SI -> Singapore/SES)
+  ".ST": se_esef          # Nasdaq Stockholm (verified: VOLV-B.ST -> Sweden/STO)
+  ".SR": sa_tadawul       # Tadawul (verified: 2222.SR -> Saudi Arabia/SAU)
+  ".SN": cl_cmf           # Santiago (verified: SQM-B.SN -> Chile/SGO)
+
+#: Suffixes seen in the dataset that were deliberately NOT mapped, with the reason. Kept so a
+#: future reader does not "fix" them by guessing.
+unmapped_suffixes:
+  "-SM.NS": "dataset artefact: a market-cap tier marker glued to .NS, not a venue suffix"
+  "-RE.BO": "dataset artefact: REIT marker glued to .BO"
+  "-INDIA.NS": "dataset artefact, not a venue suffix"
+  "-MRO.NS": "dataset artefact, not a venue suffix"
+  ".XC": "Cboe Canada; no matching market in MARKETS"
+  ".W": "Cboe US (weeklys); no separate market entry"
+  ".U": "US OTC; no market entry"
+  ".R": "US OTC; no market entry"
+  ".A": "NYSE American; folded into us_sec_edgar normally, kept unmapped to avoid mislabelling"
+  ".B": "BATS; no market entry"
+  ".C": "Cboe US; no market entry"
+  ".WA": "Warsaw; no market entry"
+  ".HA": "Hanover; not mapped (regional German venues handled via .DE/.F/.SG/.MU/.DU/.HM)"
+  ".ST": "Stockholm -- NOW MAPPED to se_esef (verified live); entry kept only as history"
+  ".AE": "UAE/DFM: `FAB.AE` returned 404 and no working Yahoo suffix was found for DFM/ADX, so ae_dfm stays reachable only via --market"

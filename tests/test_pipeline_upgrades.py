@@ -29,6 +29,19 @@ class TestProfileSchema:
 
         profile = {key: {"available": True} for key in REQUIRED_PROFILE_KEYS}
         profile["meta"] = {"generated_at": "2025-01-01"}
+        # A section that reports available must also carry the sub-keys the
+        # report renders from it, so the fixture supplies the real shape.
+        profile["monte_carlo"] = {
+            "available": True,
+            "n_paths": 1000,
+            "survival_probability_mean": 0.9,
+        }
+        profile["financial_health"] = {"available": True, "latest_composite": 62.0}
+        profile["fuzzy_protection"] = {"available": True, "mean_degree": 0.3}
+        profile["signal_ic"] = {"available": True, "ic_matrix": {}, "signal_speeds": {}}
+        profile["product_segments"] = {"available": True, "n_segments": 3}
+        profile["multi_frequency"] = {"available": True, "n_frequencies_used": 4}
+        profile["current_state"] = {"available": True}
         # Schema also checks 'available' flag on these optional sections
         for opt_key in ("predicted_regime_shifts", "model_diagnostics", "supply_chain_stress"):
             profile[opt_key] = {"available": False}
@@ -57,6 +70,34 @@ class TestProfileSchema:
 
         issues = validate_profile(profile)
         assert any("None" in i and "survival" in i for i in issues)
+
+    def test_available_section_missing_a_contracted_field(self):
+        """R192-R203: a section that says available must carry what is rendered.
+
+        These were all silent: the report read a sub-key the producer never
+        wrote and printed a placeholder, a blank column, or nothing.
+        """
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
+
+        profile = {key: {"available": False} for key in REQUIRED_PROFILE_KEYS}
+        profile["meta"] = {"generated_at": "2025-01-01"}
+        # available, but the report reads signal_speeds and ic_matrix
+        profile["signal_ic"] = {"available": True, "n_signals": 3}
+
+        issues = validate_profile(profile)
+        assert any("signal_ic" in i and "signal_speeds" in i for i in issues), issues
+        assert any("ic_matrix" in i for i in issues), issues
+
+    def test_unavailable_section_carries_no_field_contract(self):
+        """A stub section is legitimate, so it must not be reported."""
+        from operator1.report.profile_schema import REQUIRED_PROFILE_KEYS, validate_profile
+
+        profile = {key: {"available": False} for key in REQUIRED_PROFILE_KEYS}
+        profile["meta"] = {"generated_at": "2025-01-01"}
+        profile["signal_ic"] = {"available": False}
+
+        issues = validate_profile(profile)
+        assert not any("signal_ic" in i for i in issues), issues
 
     def test_missing_available_flag(self):
         """Test that optional sections missing 'available' flag are caught."""

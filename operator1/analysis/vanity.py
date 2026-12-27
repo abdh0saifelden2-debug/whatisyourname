@@ -50,16 +50,25 @@ logger = logging.getLogger(__name__)
 def _load_vanity_weights() -> dict[str, float]:
     """Load vanity component weights from scoring_weights config."""
     try:
-        from operator1.scoring_weights import get_weight
+        # R123: `_FALLBACK_WEIGHTS` below was a second copy of the table that
+        # `scoring_weights.get_vanity_weights()` already holds, and that accessor had no
+        # caller at all. Measured identical to these five literals before the swap, so
+        # wiring it is a no-op at runtime and removes one of two copies -- the drift
+        # vector behind R103/R105/R110. The accessor merges the configured block over its
+        # own defaults per key, which is strictly more robust than the old
+        # `if configured and isinstance(configured, dict)` shape: a partially-populated
+        # `vanity_weights` block used to return a dict missing keys here.
+        from operator1.scoring_weights import get_vanity_weights
 
-        configured = get_weight("vanity_weights", None)
-        if configured and isinstance(configured, dict):
-            return {k: float(v) for k, v in configured.items()}
-    except Exception:
-        pass
-    return _FALLBACK_WEIGHTS
+        return {k: float(v) for k, v in get_vanity_weights().items()}
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc)
+    return dict(_FALLBACK_WEIGHTS)
 
 
+#: Last-resort fallback, reached only if importing `scoring_weights` itself fails.
+#: Kept rather than deleted because that import is the one thing the block above cannot
+#: recover from; it is no longer the primary source (R123).
 _FALLBACK_WEIGHTS: dict[str, float] = {
     "rnd_mismatch": 0.15,
     "sga_bloat": 0.25,
@@ -140,7 +149,7 @@ def _rnd_growth_mismatch(df: pd.DataFrame) -> pd.Series:
 # ---------------------------------------------------------------------------
 
 
-def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
+def _sga_bloat_v2(df: pd.DataFrame, sga_bloat_factor: float = 1.0) -> pd.Series:
     """Compute SGA bloat using peer-relative comparison.
 
     Score logic:
@@ -169,7 +178,14 @@ def _sga_bloat_v2(df: pd.DataFrame) -> pd.Series:
 
     # Base score: how much above the benchmark
     if industry_sga.notna().any():
-        excess_ratio = (sga_ratio / industry_sga.clip(lower=EPSILON) - 1.0).clip(lower=0)
+        # `sga_bloat_factor` is the "multiplier above the industry median" that
+        # `compute_vanity_percentage` has accepted (and documented) since it was written
+        # but never passed down -- ledger R112. Scaling the benchmark is what the
+        # parameter means: factor 1.0 == today's behaviour, 1.2 requires the company to
+        # be 20% above the median before any bloat is scored.
+        excess_ratio = (
+            sga_ratio / (industry_sga * max(sga_bloat_factor, EPSILON)).clip(lower=EPSILON) - 1.0
+        ).clip(lower=0)
     else:
         # Fallback: absolute threshold (SGA > 30% of revenue is high)
         excess_ratio = (sga_ratio - 0.30).clip(lower=0)
@@ -527,7 +543,7 @@ def compute_vanity_percentage(
         result,
         exec_comp_threshold,
     )
-    result["vanity_sga_bloat"] = _sga_bloat_v2(result)
+    result["vanity_sga_bloat"] = _sga_bloat_v2(result, sga_bloat_factor)
     result["vanity_buyback_waste"] = _buyback_waste(result)
     result["vanity_marketing_excess"] = _marketing_excess(
         result,
@@ -623,6 +639,8 @@ def compute_vanity_score(
 
     # Compute v2 components
     result["vanity_rnd_mismatch"] = _rnd_growth_mismatch(result)
+    # No factor argument here: `compute_vanity_score` is the v2 entry point and does not
+    # expose one, so the default (1.0) keeps its blend unchanged.
     result["vanity_sga_bloat_v2"] = _sga_bloat_v2(result)
     result["vanity_capital_misallocation"] = _capital_misallocation(result)
     result["vanity_competitive_decay"] = _competitive_decay(result)

@@ -199,6 +199,7 @@ def clear(path: Path | str | None = None) -> None:
     try:
         os.remove(target)
     except FileNotFoundError:
+        # INTENTIONAL: clear() on a log that does not exist is the desired end state.
         pass
     except OSError as exc:
         logger.warning("could not clear %s: %s", target, exc)

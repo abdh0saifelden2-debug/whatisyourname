@@ -57,6 +57,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from operator1.freq_constants import get_vol_annualization
+
 logger = logging.getLogger(__name__)
 
 _EPS = 1e-10
@@ -488,6 +490,8 @@ def _compute_dilution_risk(profile: dict[str, Any]) -> tuple[float, float]:
                 try:
                     amount = float(amount)
                 except (TypeError, ValueError):
+                    # INTENTIONAL: a capital amount that is not numeric is skipped rather than counted
+                    # as zero capital, which would understate dilution.
                     continue
 
                 if capital_type == "SHARE":
@@ -608,26 +612,54 @@ def _compute_liquidity_proxies(cache: pd.DataFrame) -> dict[str, pd.Series]:
 # ---------------------------------------------------------------------------
 
 
-def _compute_insider_proxies(profile: dict[str, Any]) -> dict[str, float]:
-    """Compute insider confidence score from SIX management transactions."""
+def _fetch_six_insider_items() -> list[dict[str, Any]]:
+    """Fetch the SIX management-transactions list -- the step's I/O half.
+
+    Split out so :func:`_compute_insider_proxies` can be given the items directly. Raises on
+    any failure; the caller has always recorded that as "no insider proxies" rather than
+    propagating it.
+    """
+    import requests
+
+    resp = requests.get(
+        "https://www.six-group.com/sheldon/management_transactions/v1/overview.json",
+        headers={"User-Agent": "Operator1/1.0", "Accept": "application/json"},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json().get("itemList", [])
+
+
+def _compute_insider_proxies(
+    profile: dict[str, Any],
+    insider_source: list[dict[str, Any]] | None = None,
+) -> dict[str, float]:
+    """Compute insider confidence score from SIX management transactions.
+
+    Parameters
+    ----------
+    profile : the target profile; the lookup is keyed on its ``isin``
+    insider_source : optional pre-loaded SIX transaction list, used instead of fetching.
+
+        ``None`` (the default) fetches over HTTPS, which is what production does, so behaviour
+        is unchanged. Supplying a list means no network call -- the same injection seam as the
+        other I/O-performing steps, and it exists because this fetch is invisible from the
+        outside: it is reached only when ``profile["market_id"] == "ch_six"`` and the profile
+        carries an ``isin``, so whether a run touches the network depends on the company's
+        market, not on any declared argument.
+
+        An empty list is a legitimate supplied value and yields no proxies (``total == 0``),
+        which is also what a fetch returning no matching transactions produces.
+    """
     results: dict[str, float] = {}
 
     try:
-        import requests
-
         isin = profile.get("isin", "")
         if not isin:
             return results
 
-        resp = requests.get(
-            "https://www.six-group.com/sheldon/management_transactions/v1/overview.json",
-            headers={"User-Agent": "Operator1/1.0", "Accept": "application/json"},
-            timeout=30,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        items = insider_source if insider_source is not None else _fetch_six_insider_items()
 
-        items = data.get("itemList", [])
         buys = 0
         sells = 0
         buy_amount = 0.0
@@ -702,12 +734,22 @@ def _set_with_confidence(
 def compute_six_proxies(
     cache: pd.DataFrame,
     profile: dict[str, Any],
+    insider_source: list[dict[str, Any]] | None = None,
 ) -> SixProxyResult:
     """Compute all SIX market-data-only proxy ratios.
 
     v3: No yfinance. All data from SIX PIT APIs + historic CSV.
     Decoupled: dividend-based proxies work even without price data.
     Injects proxy columns into the cache DataFrame in-place.
+
+    Parameters
+    ----------
+    cache : daily cache DataFrame
+    profile : the target profile (an ``isin`` in it keys the insider lookup)
+    insider_source : optional pre-loaded SIX transaction list; ``None`` fetches, which is what
+        production does. Supplying one removes this step's only network call -- see
+        :func:`_compute_insider_proxies`. Only relevant for ``market_id == "ch_six"``; the step
+        returns early for any other market, so for a non-SIX company no value is needed.
     """
     result = SixProxyResult()
 
@@ -985,8 +1027,8 @@ def compute_six_proxies(
                     )
                 ]
                 result.capital_action_count = len(capital_actions)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "ch_six", exc)
 
         # --- Improvement 6: Implied earnings ---
         if latest_div and shares and latest_close:
@@ -1312,7 +1354,7 @@ def compute_six_proxies(
                 close_data = cache.get("close")
                 if close_data is not None and close_data.notna().sum() >= 20:
                     daily_ret = close_data.pct_change(fill_method=None).dropna()
-                    eq_vol = float(daily_ret.std() * np.sqrt(252))
+                    eq_vol = float(daily_ret.std() * get_vol_annualization())
 
             merton = _merton_structural_debt(
                 equity_value=equity_val,
@@ -1407,7 +1449,7 @@ def compute_six_proxies(
         n_proxies += 1
 
         # --- Insider proxies ---
-        insider_proxies = _compute_insider_proxies(profile)
+        insider_proxies = _compute_insider_proxies(profile, insider_source)
         result.insider_confidence = insider_proxies.get("_insider_conviction")
 
         # --- Calibrated tier scores ---
@@ -1467,14 +1509,60 @@ def compute_six_proxies(
         if len(proxy_cols) >= 3:
             proxy_matrix = cache[proxy_cols].dropna().values
             if proxy_matrix.shape[0] >= 10 and proxy_matrix.shape[1] >= 3:
-                _marchenko_pastur_clean(proxy_matrix)
-                _set_with_confidence(
-                    cache,
-                    "six_proxy_mp_cleaned",
-                    1.0,
-                    0.75,
-                )
-                n_proxies += 1
+                # MEASURED, and it settles the question the old comment deferred.
+                #
+                # Marchenko-Pastur denoising needs a correlation matrix between things that
+                # VARY. These columns do not: measured on a real `ch_six` run, **9 of the 11
+                # `six_proxy_*` columns are constant** — each is a per-company scalar written
+                # with `pd.Series(value, index=cache.index)`, i.e. broadcast down the rows.
+                # Only `six_proxy_amihud_illiquidity` and `six_proxy_amihud_21d` vary.
+                #
+                # A correlation between two constants is 0/0. `np.corrcoef` therefore returns
+                # NaN (measured: 117 NaN entries in an 11x11 matrix) and `eigvalsh` raises
+                # `LinAlgError: Eigenvalues did not converge` -- which the denoiser's own
+                # `except` swallows, returning `np.corrcoef(...)` presumably at full noise.
+                #
+                # So this is not "computed then discarded" (the earlier reading). But the earlier
+                # conclusion -- "**inapplicable to this data**" -- was ALSO WRONG, and this note
+                # corrects it under standing rule 12 (no decision from data alone):
+                #
+                #   The real defect is the INPUT SELECTION, not the data. Marchenko-Pastur needs a
+                #   (T, N) matrix of series that VARY over time, and this call site hands it the
+                #   eleven `six_proxy_*` columns, nine of which are per-company scalars broadcast
+                #   down the rows -- so the correlation is 0/0 by construction. Measured on the
+                #   same cache: **146 of 341 numeric columns DO vary**, i.e. a legitimate (T, N)
+                #   input exists and was simply not the set chosen here. Denoising the varying
+                #   block is a real, implementable optimisation; it needs its own plan because it
+                #   changes model inputs (rules 6-8), and calling it "inapplicable" closed that
+                #   door without testing it.
+                #
+                # What this site does now is still correct for the input it has: report the skip
+                # with the count instead of computing a meaningless matrix.
+                #
+                # What remains is to SAY this once, with the count, rather than compute a
+                # meaningless NxN matrix on every run.
+                _varying = int(sum(1 for c in proxy_cols if cache[c].nunique(dropna=True) > 1))
+                if _varying < 3:
+                    logger.debug(
+                        "MP denoising skipped: only %d of %d six_proxy_* column(s) vary, and a "
+                        "correlation between constant columns is undefined (0/0). Marchenko-"
+                        "Pastur needs cross-sectional variance that this feature set does not "
+                        "have -- these are per-company scalars broadcast across rows.",
+                        _varying,
+                        len(proxy_cols),
+                    )
+                else:
+                    # Reachable only if the feature set ever gains varying proxy columns; kept
+                    # so the path is not silently dead if that changes.
+                    cleaned_corr = _marchenko_pastur_clean(proxy_matrix)
+                    logger.debug(
+                        "MP denoising evaluated on a %dx%d proxy matrix (%d of %d columns vary)",
+                        cleaned_corr.shape[0],
+                        cleaned_corr.shape[1],
+                        _varying,
+                        len(proxy_cols),
+                    )
+                    n_proxies += 1
 
         result.computed = True
         result.n_proxies = n_proxies
@@ -2934,7 +3022,14 @@ def _wasserstein_nearest_neighbor(
                     best_dist = dist
                     best_ticker = peer_ticker
 
-            except Exception:
+            except Exception as exc:
+                # INTENTIONAL: one peer ticker failed the Wasserstein distance computation and is
+                # excluded from the neighbour set.
+                logger.debug(
+                    "Six proxies: peer %s excluded from Wasserstein neighbours: %s",
+                    peer_ticker,
+                    exc,
+                )
                 continue
 
         if best_ticker:
@@ -3132,10 +3227,24 @@ def _dividend_entropy(dividends: pd.Series) -> dict[str, float]:
 def _marchenko_pastur_clean(
     proxy_matrix: np.ndarray,
 ) -> np.ndarray:
-    """Denoise a proxy correlation matrix using Marchenko-Pastur theory.
+    """Denoise a proxy CORRELATION matrix using Marchenko-Pastur theory.
 
     Eigenvalues within the MP bounds are noise -- replaced with their mean.
     Eigenvalues outside are signal -- kept as-is.
+
+    .. warning::
+       **This function's return shape depends on its input size, and that is a defect.**
+       Given a ``(T, N)`` value matrix it returns a ``(N, N)`` correlation in the fitted and
+       degenerate branches, but returns the ``(T, N)`` input unchanged from the
+       ``T < 3 or N < 2`` early exit. One function, two shapes, documented as one.
+
+       Its only caller passes a ``(T, N)`` proxy matrix and cannot use a ``(N, N)``
+       correlation, because there is no inverse map from a denoised correlation back to the
+       proxy series without a factor model. So the result is computed and applied to nothing.
+       The honest uses are to aggregate in correlation space, to drop the call, or to add a
+       factor model -- each recorded in ``plans/repo-wide-review-ledger.md`` (R10) rather than
+       guessed at here. See also the call site for why the ``six_proxy_mp_cleaned`` flag was
+       removed: it claimed this denoising had reached the data, and it never had.
     """
     T, N = proxy_matrix.shape
     if T < 3 or N < 2:
@@ -3416,6 +3525,8 @@ def _parse_adhoc_financials(profile: dict[str, Any]) -> dict[str, float]:
                                     nid,
                                 )
                             except ValueError:
+                                # INTENTIONAL: ad-hoc financial value not parseable; the loop keeps
+                                # scanning for a usable candidate (`if field_name in results`).
                                 pass
                     if field_name in results:
                         break

@@ -498,11 +498,12 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
         try:
             event_date = date.fromisoformat(event_date_str[:10])
         except (ValueError, TypeError):
+            # INTENTIONAL: political event with an unparseable date cannot be placed on the conflict
+            # timeline, so it is skipped.
             continue
 
         fatalities = int(event.get("best", event.get("best_est", 0)) or 0)
         violence_type = event.get("type_of_violence", 0)
-        violence_types.add(violence_type)
 
         if event_date >= cutoff_30:
             events_30d += 1
@@ -510,10 +511,18 @@ def _analyze_ucdp_events(events: list[dict]) -> dict[str, Any]:
         if event_date >= cutoff_90:
             events_90d += 1
             fatalities_90d += fatalities
+            # Ledger R186: types are collected ONLY inside the 90-day window the
+            # classification below keys on. Collecting them over the whole 365-day fetch
+            # let an OLD state-based event label a currently quiet country: measured, a
+            # single event 300 days ago gave events_90d=0 with conflict_type="civil_war"
+            # while the intensity score from those same numbers was 0.0 -- so the report
+            # printed "Civil War" beside an empty conflict. Types and counts must come
+            # from the same window.
+            violence_types.add(violence_type)
         elif event_date >= cutoff_prev_90:
             events_prev_90d += 1
 
-    # Classify conflict type based on UCDP violence types:
+    # Classify conflict type based on UCDP violence types IN THE LAST 90 DAYS:
     # 1 = state-based, 2 = non-state, 3 = one-sided
     if 1 in violence_types:
         conflict_type = "interstate_war" if events_90d > 50 else "civil_war"
@@ -759,12 +768,19 @@ def _compute_intensity_score(
     Returns float in [0.0, 1.0].
     """
     # Event intensity: 0 events = 0, 10+ events/30d = 0.5, 50+ = 0.8, 200+ = 1.0
+    #
+    # The middle ramp's denominator is 40, not 80. The ramp has to span the 40 events
+    # between the two documented anchors (0.5 at 10, 0.8 at 50 -> slope 0.0075), and the
+    # old 1/80 gave slope 0.0125: measured, 49 events scored **0.9875** and then 50 events
+    # dropped to **0.8000**, so the published intensity FELL from 0.219 to 0.177 as the
+    # event count rose. Both the docstring and the sentence above name the anchors, so the
+    # curve is pinned to them now.
     if events_30d == 0:
         event_score = 0.0
     elif events_30d < 10:
         event_score = events_30d / 20.0
     elif events_30d < 50:
-        event_score = 0.5 + (events_30d - 10) / 80.0
+        event_score = 0.5 + (events_30d - 10) * 0.3 / 40.0
     else:
         event_score = min(0.8 + (events_30d - 50) / 750.0, 1.0)
 
@@ -838,10 +854,19 @@ def _compute_intensity_score(
     # measured peace and drags an active war down to ~0.62. `_power_mean`
     # normalises by the weight total, so dropping the weights is all that is
     # needed. At least one dimension always remains: the static flags need no API.
-    _w_event = float(get_weight("conflict_weights.event_score", 0.40))
-    _w_fatality = float(get_weight("conflict_weights.fatality_score", 0.20))
-    _w_flag = float(get_weight("conflict_weights.flag_score", 0.25))
-    _w_news = float(get_weight("conflict_weights.news_score", 0.15))
+    # R121: these four defaults were also hardcoded here as inline literals while
+    # `scoring_weights.get_conflict_weights()` held the same four -- two copies of one table,
+    # which is the drift class that produced R103/R105/R110. The accessor is now the single
+    # source and was dead until this wiring. Verified equal to the literals it replaces
+    # (0.40 / 0.20 / 0.25 / 0.15) on the live config. `power`, `fatality_saturate_at` and
+    # `tone_influence` live in the same block and are read where they are used.
+    from operator1.scoring_weights import get_conflict_weights
+
+    _cw = get_conflict_weights()
+    _w_event = float(_cw["event_score"])
+    _w_fatality = float(_cw["fatality_score"])
+    _w_flag = float(_cw["flag_score"])
+    _w_news = float(_cw["news_score"])
     _aggregate_power = float(get_weight("conflict_weights.power", 0.5))
 
     components = [flag_score]
@@ -1063,7 +1088,6 @@ def assess_conflict_risk(
 
 def assess_linked_entity_conflict(
     linked_entities: dict[str, list[dict[str, Any]]],
-    target_conflict: ConflictRiskResult,
 ) -> dict[str, Any]:
     """Assess conflict risk propagation from linked entities.
 
@@ -1082,8 +1106,11 @@ def assess_linked_entity_conflict(
     linked_entities:
         Dict from entity discovery: {group_name: [entity_dict, ...]}.
         Each entity dict should have at minimum 'country' (ISO-2).
-    target_conflict:
-        The target company's own ConflictRiskResult.
+    (No target_conflict argument: the target's OWN conflict reaches the cache through
+    `inject_conflict_risk_into_cache(cache, conflict_result)` at main.py:1493, which runs
+    BEFORE this function. The parameter existed, was passed by the caller, and was never
+    read in this 149-line body -- removed 2026-12-18 (ledger R109) so the signature stops
+    claiming an input that does nothing.)
 
     Returns
     -------
@@ -1350,13 +1377,19 @@ def compute_supply_chain_stress(
     scores = []
 
     # Component 1: Geopolitical supply chain risk
+    #
+    # Ledger R184: this used to start with `if hasattr(conflict_result,
+    # "supply_chain_risk_score")` and read that attribute. `ConflictRiskResult` has NO
+    # such field (verified: `dataclasses.fields()` lists 20, none of them this) and the
+    # call site passes the object `assess_conflict_risk` returns, so the branch was
+    # ALWAYS false -- a decoy that read like a data path. `supply_chain_risk_score` is a
+    # key of the LINKED result dict (`assess_linked_entity_conflict`), not of this
+    # dataclass, and the linked path reaches this score through `linked_caches` below.
+    # The intensity fallback is therefore the only geo term, and it is what has always
+    # run: measured, a ConflictRiskResult with intensity 0.9 gives geo_score 0.45.
     geo_score = 0.0
     if conflict_result is not None:
-        if hasattr(conflict_result, "supply_chain_risk_score"):
-            geo_score = getattr(conflict_result, "supply_chain_risk_score", 0.0) or 0.0
-        if (geo_score == 0.0 and hasattr(conflict_result, "conflict_intensity_score")) and (
-            conflict_result.conflict_intensity_score > 0.5
-        ):
+        if conflict_result.conflict_intensity_score > 0.5:
             geo_score = conflict_result.conflict_intensity_score * 0.5
         if geo_score > 0.3:
             result["stress_sources"].append(f"geopolitical_risk ({geo_score:.2f})")
@@ -1453,7 +1486,15 @@ def compute_product_weighted_conflict_exposure(
             segment_shares.get(name, 0) * segment_geo_exposure.get(name, 0.5)
             for name in segment_shares
         )
-        return base_intensity * weighted
+        # Clamped to the documented 0-1 range (ledger R185). `weighted` is a sum of
+        # share x exposure, so it stays in [0, 1] only while the shares sum to 1 and each
+        # exposure is in [0, 1] -- neither is validated. Measured before the clamp:
+        # shares summing to 2 with exposure 1.0 returned **1.8**, and an exposure of 1.5
+        # returned **1.35**, both above the docstring's "Product-weighted conflict
+        # intensity (0-1)". Every well-formed input is unchanged (0.54 and 0.9 measured
+        # the same before and after), and the module already clamps the same way at
+        # `_compute_intensity_score` (``round(min(max(intensity, 0.0), 1.0), 3)``).
+        return min(max(base_intensity * weighted, 0.0), 1.0)
 
     # Default: uniform exposure (same as before product analysis)
     return base_intensity

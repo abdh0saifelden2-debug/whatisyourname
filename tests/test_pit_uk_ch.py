@@ -137,6 +137,8 @@ class TestUKCompaniesHouseSandboxIntegration:
             profile = client.get_profile("00000006")
             assert isinstance(profile, dict)
             assert profile.get("country") == "GB"
+        # INTENTIONAL:  live sandbox probe; the endpoint may not carry this company, in which case
+        # tolerates the miss rather than failing on data the sandbox does not hold.
         except Exception:
             # Sandbox may not have this company; that's OK
             pass

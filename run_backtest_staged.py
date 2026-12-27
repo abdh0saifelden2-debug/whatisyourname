@@ -310,8 +310,14 @@ def _load_progress(run_dir: str) -> dict:
         try:
             with open(path, encoding="utf-8") as f:
                 return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            pass
+        except (json.JSONDecodeError, OSError) as exc:
+            # A corrupt progress file silently resets every prior stage's
+            # results, so say so rather than swallowing it.
+            print(
+                _yellow(
+                    f"  Could not read {_PROGRESS_FILENAME} ({exc}); starting with no progress."
+                )
+            )
     return {}
 
 

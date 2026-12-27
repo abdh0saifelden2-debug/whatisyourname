@@ -28,6 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from operator1.rust_extension import rust_extension
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,6 +58,12 @@ def json_safe(value: Any) -> Any:
         json.dumps({"v": float("nan")}, default=str)  ->  '{"v": NaN}'   (invalid)
         json.dumps(json_safe({"v": float("nan")}))    ->  '{"v": null}'  (valid)
     """
+    # R221: the Rust port is primary when the extension is installed; the body
+    # below is the fallback and is kept behaviourally identical.
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.json_safe(value)
+
     if isinstance(value, float):
         return None if not math.isfinite(value) else value
     if isinstance(value, dict):

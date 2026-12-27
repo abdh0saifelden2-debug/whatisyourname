@@ -16,6 +16,8 @@ from typing import Any, Protocol, runtime_checkable
 
 import pandas as pd
 
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 
@@ -161,7 +163,7 @@ class PITClient(Protocol):
         ...
 
 
-class PITClientError(Exception):
+class PITClientError(ClientError):
     """Base exception for PIT client errors."""
 
     def __init__(self, market_id: str, endpoint: str, detail: str = "") -> None:

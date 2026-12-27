@@ -617,6 +617,14 @@ def _fuzzy_match_field(
     """Fuzzy match a German label to a canonical field name."""
     label_lower = label.lower().strip()
 
+    # R413: an EMPTY label is not a field. `"" in key` is True for every key, so the
+    # substring branch below matched the FIRST entry of field_map and returned it as a
+    # canonical name (measured: `_fuzzy_match_field("", {"umsatzerlöse": "revenue"})`
+    # returned "revenue"). The one caller guards with `len(label) < 3`, but the function
+    # itself must not answer a canonical field for a label it never read.
+    if not label_lower:
+        return ""
+
     # Exact match
     if label_lower in field_map:
         return field_map[label_lower]

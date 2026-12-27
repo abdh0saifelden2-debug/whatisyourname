@@ -395,6 +395,8 @@ def fetch_sector_leading_indicators(
                     ret.name = f"leader_{etf}_return"
                     returns_dict[etf] = ret
             except Exception:
+                # INTENTIONAL: one leading-ETF series could not be fetched or differed; the remaining
+                # sector indicators are still produced.
                 continue
 
         if returns_dict:

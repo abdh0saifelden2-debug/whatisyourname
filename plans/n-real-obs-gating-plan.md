@@ -243,6 +243,10 @@ demonstration of the gate instead of a contradiction.
 - `prediction_autocorrelation` is a property of the forecast sequence.
 - `cross_sectional_ic` is a property of the panel, and already guards on
   `min_instruments`.
+- `prediction_turnover` (added later, `plans/o4-prediction-turnover-plan.md`) is a
+  property of the forecast *sequence* like autocorrelation: it asks how much the
+  forecast churned, which is measurable from two observations regardless of how many
+  real filings back the series.
 
 Recorded here so none of them is "fixed" later by accident.
 

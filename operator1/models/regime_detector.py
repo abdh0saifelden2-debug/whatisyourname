@@ -137,6 +137,11 @@ class RegimeDetector:
         self.n_regimes = n_regimes
         self.random_state = random_state
         self._hmm_model: Any = None
+        # The row mask the fitted HMM's output aligns to. The orchestrator needs this:
+        # it assumed the 2-feature mask (`valid_ret & ~isnan(volatility)`), which is empty
+        # on the returns-only path, so a *successful* degraded fit then failed to align
+        # ("HMM output length mismatch (400 vs 0 valid)") and raised IndexError downstream.
+        self._hmm_mask: np.ndarray | None = None
         self._gmm_model: Any = None
         self._result = RegimeResult()
 
@@ -177,24 +182,59 @@ class RegimeDetector:
             self._result.hmm_error = msg
             return None, None
 
-        # Build feature matrix and drop NaN rows.
+        # Build the feature matrix, dropping rows the donor cannot accept.
+        #
+        # `GaussianHMM.fit` RAISES on NaN (measured: `ValueError: Input contains NaN`), so
+        # dropping incomplete rows is forced and correct.
+        #
+        # What was NOT correct: when an optional feature is unusable the mask can remove
+        # EVERY row. Measured before this fix, with `volatility_21d` absent from a 400-row
+        # cache: `X_clean = 0`, and the guard below reported "Insufficient observations for
+        # HMM (0 < 60)" while 400 valid returns were sitting right there. One absent optional
+        # column silently disabled regime detection, and the message blamed the data.
+        #
+        # The fix degrades to a RETURNS-ONLY HMM instead of returning nothing. That is the
+        # behaviour `fit_gmm` already has (it fits on returns alone, and was measured
+        # `fitted=True` with and without the column), so the HMM was the outlier.
+        feature_label = "returns+volatility"
         X = np.column_stack([returns, volatility])
         valid_mask = ~np.isnan(X).any(axis=1)
         X_clean = X[valid_mask]
+        used_mask = valid_mask
 
         if len(X_clean) < _MIN_OBS_HMM:
-            msg = f"Insufficient observations for HMM ({len(X_clean)} < {_MIN_OBS_HMM}) -- skipping"
-            logger.warning(msg)
-            self._result.hmm_error = msg
-            return None, None
+            # Retry on returns only, which is well-defined as long as the returns exist.
+            _ret_only = np.asarray(returns, dtype=float).reshape(-1, 1)
+            _ro_mask = ~np.isnan(_ret_only).any(axis=1)
+            _ro_clean = _ret_only[_ro_mask]
+            if len(_ro_clean) >= _MIN_OBS_HMM:
+                logger.warning(
+                    "HMM: the 2-feature matrix had only %d usable row(s) of %d "
+                    "(volatility missing or entirely NaN); degrading to a returns-only HMM "
+                    "with %d observation(s) instead of skipping",
+                    len(X_clean),
+                    len(returns),
+                    len(_ro_clean),
+                )
+                X_clean = _ro_clean
+                used_mask = _ro_mask
+                feature_label = "returns_only"
+            else:
+                # Genuinely too little data, and now the message says WHICH input was short.
+                msg = (
+                    f"Insufficient observations for HMM: {len(_ro_clean)} usable returns "
+                    f"< {_MIN_OBS_HMM} (2-feature rows: {len(X_clean)}; "
+                    f"volatility usable: {int(np.sum(~np.isnan(volatility)))}/{len(returns)})"
+                )
+                logger.warning(msg)
+                self._result.hmm_error = msg
+                return None, None
 
-        # Add small regularization to prevent singular covariance matrices.
-        # Near-zero variance in one feature (e.g., very low-vol regime)
-        # can cause 'covars must be symmetric, positive-definite' errors.
-        _epsilon = 1e-6
-        X_clean = X_clean + np.random.default_rng(self.random_state).normal(
-            0, _epsilon, size=X_clean.shape
-        )
+        # Covariance regularisation comes from the donor's own knob, `min_covar`, passed
+        # below. Previously we injected N(0, 1e-6) JITTER into the observations, which
+        # perturbs the data it is trying to model; `min_covar` exists for exactly this
+        # ("near-zero variance in one feature can cause covars must be positive-definite")
+        # without touching the values.
 
         # Try full covariance first, fall back to diagonal if singular.
         for cov_type in ("full", "diag"):
@@ -207,6 +247,9 @@ class RegimeDetector:
                         n_iter=200,
                         random_state=self.random_state,
                         verbose=False,
+                        # Donor's documented floor on the emission covariance
+                        # (hmmlearn default 0.001; 1e-6 is what the old jitter approximated).
+                        min_covar=1e-6,
                     )
                     model.fit(X_clean)
 
@@ -226,6 +269,7 @@ class RegimeDetector:
                         probs[:first_valid] = probs[first_valid]
 
                 self._hmm_model = model
+                self._hmm_mask = used_mask
                 self._result.hmm_regimes = regimes
                 self._result.hmm_probs = probs
                 self._result.hmm_fitted = True
@@ -235,9 +279,10 @@ class RegimeDetector:
                     getattr(monitor, "converged", "unknown") if monitor is not None else "unknown"
                 )
                 logger.info(
-                    "HMM fit: %d regimes, %d observations, cov=%s, converged=%s",
+                    "HMM fit: %d regimes, %d observations, features=%s, cov=%s, converged=%s",
                     self.n_regimes,
                     len(X_clean),
+                    feature_label,
                     cov_type,
                     converged,
                 )
@@ -695,8 +740,12 @@ def detect_regimes_and_breaks(
 
     cache["regime_hmm"] = np.nan
     if hmm_regimes is not None:
-        # Align back: valid_ret positions get the regime labels.
-        valid_both = valid_ret & ~np.isnan(volatility)
+        # Align back using the mask the fit ACTUALLY used. Previously this recomputed
+        # `valid_ret & ~isnan(volatility)`, which is empty on the returns-only path, so a
+        # successful degraded fit could not be assigned and raised IndexError downstream in
+        # `_order_regimes_by_mean_return` (size 0 vs 400).
+        _used = getattr(detector, "_hmm_mask", None)
+        valid_both = _used if _used is not None else (valid_ret & ~np.isnan(volatility))
         idx_clean = np.where(valid_both)[0]
 
         if len(idx_clean) == len(hmm_regimes):
@@ -776,7 +825,13 @@ def detect_regimes_and_breaks(
     # Regime labels (from HMM, with fallback to GMM)
     # ------------------------------------------------------------------
     if hmm_regimes is not None:
-        valid_both = valid_ret & ~np.isnan(volatility)
+        # Use the mask the fit actually used. This is the SECOND place that recomputed
+        # `valid_ret & ~isnan(volatility)`; on the returns-only path that mask is empty, so
+        # `returns_clean` was length 0 while `hmm_regimes` had 400 entries -- IndexError in
+        # `_order_regimes_by_mean_return` (size 0 vs 400). Fixing only the assignment site
+        # left this one live, which is why the first repair still raised.
+        _used_mask = getattr(detector, "_hmm_mask", None)
+        valid_both = _used_mask if _used_mask is not None else (valid_ret & ~np.isnan(volatility))
         returns_clean = returns[valid_both]
 
         label_map = _order_regimes_by_mean_return(

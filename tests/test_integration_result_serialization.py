@@ -39,6 +39,8 @@ def _discover_result_classes() -> list[tuple[str, type]]:
             mod_name = str(rel).replace(os.sep, ".").removesuffix(".py")
             try:
                 mod = importlib.import_module(mod_name)
+            # INTENTIONAL:  introspection over optional modules: one that fails to import is
+            # check rather than aborting it. The modules under test import cleanly -- asserted
             except Exception:
                 continue
             for name, obj in inspect.getmembers(mod, inspect.isclass):

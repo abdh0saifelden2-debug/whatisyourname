@@ -13,10 +13,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _dashboard_tree() -> ast.Module:
-    return ast.parse((REPO / "dashboard.py").read_text(encoding="utf-8"))
-
-
 def _function_source(name: str) -> str:
     source = (REPO / "dashboard.py").read_text(encoding="utf-8")
     tree = ast.parse(source)

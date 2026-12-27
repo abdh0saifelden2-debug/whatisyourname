@@ -74,6 +74,8 @@ def _parse_relationship_year(value: str) -> pd.Timestamp | None:
             try:
                 return pd.Timestamp(value)
             except ValueError:
+                # INTENTIONAL: tries full-date, then year-month, then year-only formats; an
+                # unparseable value falls through to the next format.
                 continue
         return pd.Timestamp(f"{int(value)}-01-01")
     except (ValueError, TypeError):

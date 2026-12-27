@@ -400,8 +400,7 @@ class TestLinkedEntityConflict:
                 {"name": "Ukrainian Steel Co", "country": "UA", "ticker": "UKRS"},
             ],
         }
-        target = ConflictRiskResult(country_iso2="DE")
-        result = assess_linked_entity_conflict(linked, target)
+        result = assess_linked_entity_conflict(linked)
 
         assert result["supply_chain_risk_score"] == 1.0  # UA is active war
         assert len(result["linked_entities_in_conflict"]) == 1
@@ -415,8 +414,7 @@ class TestLinkedEntityConflict:
                 {"name": "Russian Energy Corp", "country": "RU"},
             ],
         }
-        target = ConflictRiskResult(country_iso2="DE")
-        result = assess_linked_entity_conflict(linked, target)
+        result = assess_linked_entity_conflict(linked)
 
         assert result["revenue_exposure_score"] == 0.7  # RU is sanctioned (0.7)
         assert result["linked_entities_in_conflict"][0]["risk_type"] == "revenue"
@@ -428,16 +426,14 @@ class TestLinkedEntityConflict:
                 {"name": "Myanmar Metals", "country": "MM"},
             ],
         }
-        target = ConflictRiskResult(country_iso2="AU")
-        result = assess_linked_entity_conflict(linked, target)
+        result = assess_linked_entity_conflict(linked)
 
         assert result["competitive_advantage_score"] > 0
         assert "competitor" in result["linked_conflict_summary"].lower()
 
     def test_no_linked_entities(self):
         """Empty linked entities returns zeros."""
-        target = ConflictRiskResult(country_iso2="US")
-        result = assess_linked_entity_conflict({}, target)
+        result = assess_linked_entity_conflict({})
 
         assert result["supply_chain_risk_score"] == 0.0
         assert result["revenue_exposure_score"] == 0.0
@@ -454,8 +450,7 @@ class TestLinkedEntityConflict:
                 {"name": "German Auto", "country": "DE"},
             ],
         }
-        target = ConflictRiskResult(country_iso2="GB")
-        result = assess_linked_entity_conflict(linked, target)
+        result = assess_linked_entity_conflict(linked)
 
         assert result["supply_chain_risk_score"] == 0.0
         assert result["revenue_exposure_score"] == 0.0
@@ -476,8 +471,7 @@ class TestLinkedEntityConflict:
                 {"name": "Struggling Rival", "country": "UA"},  # Active war
             ],
         }
-        target = ConflictRiskResult(country_iso2="GB")
-        result = assess_linked_entity_conflict(linked, target)
+        result = assess_linked_entity_conflict(linked)
 
         assert result["supply_chain_risk_score"] == 1.0  # SY is active war
         assert result["revenue_exposure_score"] == 0.0  # US customer is fine

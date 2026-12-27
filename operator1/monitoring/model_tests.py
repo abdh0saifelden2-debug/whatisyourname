@@ -467,8 +467,15 @@ def run_model_tests(
     names : list[str], optional
         Specific test names. Defaults to all tests.
     max_workers : int
-        Parallelism level. Default 1 (sequential) since many models
-        share global state.
+        **Accepted and NOT READ** (ledger R178). The body is a plain `for` loop over
+        `names`, so this parameter neither parallelises nor validates anything -- an
+        AST scan of the function finds no `Load` of `max_workers`. Kept in the
+        signature because callers pass it by keyword; making it real means deciding
+        whether these smoke tests may run concurrently, which the docstring itself warns
+        against ("many models share global state"), so it is a decision, not a wiring
+        edit. The live way to run these tests is the dashboard, which calls
+        `run_single_test` per model in an executor (`dashboard.py:3628-3655`) and never
+        calls this function.
 
     Returns
     -------

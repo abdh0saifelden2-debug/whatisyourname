@@ -133,6 +133,7 @@ def _fetch_from_estat(api_key: str, years: int) -> dict[str, pd.Series]:
                     dates.append(dt)
                     values.append(float(val))
                 except (ValueError, TypeError):
+                    # INTENTIONAL: an e-Stat observation with an unparseable date/value is skipped.
                     continue
 
             if dates:

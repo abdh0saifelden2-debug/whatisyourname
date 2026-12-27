@@ -19,7 +19,6 @@ price feed can never fail a pipeline run.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import time
 from datetime import UTC, date, datetime
@@ -29,6 +28,7 @@ import pandas as pd
 
 from operator1.logging_setup import setup_logging
 from operator1.monitoring import prediction_ledger as pl
+from operator1.monitoring.analysis_record import AnalysisRecord
 
 logger = logging.getLogger(__name__)
 
@@ -269,6 +269,8 @@ def score_due(
             if date.fromisoformat(str(target)) > today:
                 continue
         except (TypeError, ValueError):
+            # INTENTIONAL: a due date that will not parse cannot be compared to today, so the row is
+            # not skipped as future-dated.
             continue
         attempts = int(r.get("score_attempts") or 0)
         if attempts >= max_attempts:
@@ -382,6 +384,56 @@ def score_due(
     return counts
 
 
+class LedgerReportRecord(AnalysisRecord):
+    """The scored-ledger accuracy report, with its outputs **declared**.
+
+    This is the port of Qlib's `RecordTemp`/`ACRecordTemp` contract (`workflow/
+    record_temp.py:29`, `:219`) onto our JSONL + files workflow. Before it, this
+    function wrote three files and declared nothing, so a refactor that dropped one
+    write would leave a stale or absent artifact and **nothing would fail** — the same
+    "produced but never verified" defect class as F09/F11/F24, in the reporting layer.
+
+    `list()` is the declaration; `AnalysisRecord.generate()` enforces it after saving,
+    so declaring an artifact and failing to write it raises `MissingArtifactError`.
+    """
+
+    #: Not used: `write_report` writes beside the ledger, which is a caller-chosen
+    #: location. Passing an empty artifact_path keeps `directory()` == root.
+    artifact_path = None
+    depend_cls = None
+
+    HISTORY = "prediction_metrics_history.jsonl"
+
+    def __init__(self, path: Path | str | None = None, **kw) -> None:
+        # The caller-facing path is the LEDGER path; artifacts land beside it.
+        self.ledger_path = path
+        super().__init__(**kw)
+
+    def list(self) -> list[str]:
+        """Declare exactly the three artifacts `write_report` has always written."""
+        return [METRICS_JSON.name, METRICS_MD.name, self.HISTORY]
+
+    def _generate(self, *args, **kwargs) -> dict[str, object]:
+        records = pl.read_ledger(self.ledger_path)
+        scored = [r for r in records if r.get("realised") is not None]
+        report = pl.summarise(scored)
+
+        self.write_json(METRICS_JSON.name, pl.json_safe(report))
+        self.write_text(METRICS_MD.name, pl.render_report_markdown(report))
+
+        # Append to the history so coverage can be tracked across scoring runs. A
+        # single number cannot distinguish a real fix from noise; the trend can.
+        pl.snapshot(report, self.get_path(self.HISTORY))
+
+        return {
+            METRICS_JSON.name: self.get_path(METRICS_JSON.name),
+            METRICS_MD.name: self.get_path(METRICS_MD.name),
+            self.HISTORY: self.get_path(self.HISTORY),
+            # Carried for the caller, not an artifact: `write_report` returns it.
+            "_report": report,
+        }
+
+
 def write_report(path: Path | str | None = None) -> dict:
     """Compute metrics from the ledger and write JSON + markdown.
 
@@ -389,27 +441,20 @@ def write_report(path: Path | str | None = None) -> dict:
     ``cache/`` path, so ``--output-dir`` runs keep their artifacts together.
     Writing to a hardcoded directory silently scattered output from runs that
     used a non-default output directory.
+
+    Delegates to :class:`LedgerReportRecord` so the three outputs are **declared and
+    verified** rather than written on trust. Signature and return value are unchanged.
     """
-    records = pl.read_ledger(path)
-    scored = [r for r in records if r.get("realised") is not None]
-    report = pl.summarise(scored)
-
     target_dir = Path(path).parent if path else METRICS_JSON.parent
-    target_dir.mkdir(parents=True, exist_ok=True)
-    metrics_json = target_dir / METRICS_JSON.name
-    metrics_md = target_dir / METRICS_MD.name
+    record = LedgerReportRecord(path=path, root=target_dir)
+    artifacts = record.generate()
 
-    metrics_json.write_text(
-        json.dumps(pl.json_safe(report), indent=2, default=str), encoding="utf-8"
+    report = artifacts.get("_report", {})
+    logger.info(
+        "Metrics written: %s and %s",
+        record.get_path(METRICS_JSON.name),
+        record.get_path(METRICS_MD.name),
     )
-    metrics_md.write_text(pl.render_report_markdown(report), encoding="utf-8")
-
-    # Append to the history so coverage can be tracked across scoring runs. A
-    # single number cannot distinguish a real fix from noise; the trend can.
-    # Written beside the ledger for the same reason as the files above.
-    pl.snapshot(report, target_dir / "prediction_metrics_history.jsonl")
-
-    logger.info("Metrics written: %s and %s", metrics_json, metrics_md)
     return report
 
 

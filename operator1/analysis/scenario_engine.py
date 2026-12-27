@@ -142,7 +142,16 @@ def _simulate_paths(
 
     clean = returns[np.isfinite(returns)]
     if len(clean) < 5:
-        return np.zeros((n_paths, horizon))
+        # R322: ONES, not zeros. These are CUMULATIVE RETURN MULTIPLIERS (the caller
+        # feeds them to `_survival_probability` and to `median(paths[:, -1]) - 1.0`), so
+        # a path of zeros is a path that lost 100% of its value -- measured through
+        # `run_scenario_engine` on a 25-row cache with 22 infinite returns, all three
+        # scenarios reported `survival_prob_90d=1.0` next to `median_return=-1.0` and
+        # `max_drawdown_median=0.0`, and the report table printed
+        # `| 9999d | 100.0% | 100.0% | -100.0% | 0.0% |`. A multiplier of 1.0 is the
+        # identity: no usable return history means no simulated change, so survival
+        # stays 1.0 and the return is 0.0 -- self-consistent.
+        return np.ones((n_paths, horizon))
 
     # Filter to percentile range
     lo = np.percentile(clean, percentile_range[0] * 100)
@@ -452,7 +461,12 @@ def compute_reverse_stress_test(
 
     latest_revenue = _get_latest("revenue", 0)
     latest_margin = _get_latest("operating_margin", 0)
-    _get_latest("operating_cash_flow", 0)
+    # NOTE: a call to `_get_latest("operating_cash_flow", 0)` used to sit here and its
+    # result was discarded -- `_get_latest` is pure, so it was a no-op. It is removed rather
+    # than left as a decoy. The objective below still FABRICATES its cash flow as
+    # `revenue * margin` and never reads the real column; switching it to the reported value
+    # would change every reverse-stress result, so it is a MODEL change and is recorded as
+    # such in `plans/repo-wide-review-ledger.md` rather than made silently here.
     latest_capex = abs(_get_latest("capex", 0))
     latest_mcap = _get_latest("market_cap", 1)
     latest_cr = _get_latest("current_ratio", 2.0)
@@ -484,31 +498,42 @@ def compute_reverse_stress_test(
         return float(x[0] ** 2 + x[1] ** 2 + (x[2] / 100) ** 2)
 
     def _survival_constraint(x: np.ndarray) -> float:
-        """Negative when any survival trigger fires (constraint violated)."""
-        rev_shock, margin_shock, _rate_shock = x
+        """Distance to the nearest survival trigger: NEGATIVE when one fires.
+
+        R323: this used to return a bare -1.0 / +1.0 step. A step function has no
+        gradient, so SLSQP stalled at the starting point with "Positive directional
+        derivative for linesearch" on every healthy company -- measured, 30/30 random
+        healthy companies -- and the `opt.fun < 10` fallback below then published a
+        shock magnitude of exactly 0.0 ("no shock at all triggers survival") for a
+        company that was nowhere near a trigger. Returning the normalised distance to
+        the closest trigger gives the solver the slope it needs; the sign is unchanged,
+        so the feasible set is the same.
+        """
+        rev_shock, margin_shock, rate_shock = x
         new_revenue = latest_revenue * (1 + rev_shock)
         new_margin = latest_margin + margin_shock
         new_ocf = new_revenue * max(new_margin, -0.5)
         new_fcf = new_ocf - latest_capex
         new_fcf_yield = new_fcf / max(latest_mcap, 1)
 
-        # Check triggers
-        if new_fcf_yield < fcf_threshold:
-            return -1.0  # triggered
+        # Each trigger as a normalised slack: negative means the trigger fires.
+        fcf_slack = (new_fcf_yield - fcf_threshold) / max(abs(fcf_threshold), 0.01)
         # Approximate: rate shock increases D/E via higher debt service
-        shock_dte = latest_dte * (1 + _rate_shock / 10000)
-        if shock_dte > dte_threshold:
-            return -1.0
+        shock_dte = latest_dte * (1 + rate_shock / 10000)
+        dte_slack = (dte_threshold - shock_dte) / max(abs(dte_threshold), 0.01)
         # CR deteriorates with revenue miss (less current assets)
         shock_cr = latest_cr * (1 + rev_shock * 0.5)
-        if shock_cr < cr_threshold:
-            return -1.0
-        return 1.0  # not triggered
+        cr_slack = (shock_cr - cr_threshold) / max(abs(cr_threshold), 0.01)
+        return float(min(fcf_slack, dte_slack, cr_slack))
 
     try:
         opt = _minimize(
             _objective,
-            x0=[0.0, 0.0, 0.0],
+            # R323: start from the LARGEST shock in the box. From [0, 0, 0] the solver
+            # sits on the feasible boundary and the line search fails; measured with the
+            # distance constraint, all three states converge from this corner (healthy
+            # 0.0396, marginal 0.0, distressed 0.0).
+            x0=[-0.50, -0.20, 0.0],
             method="SLSQP",
             bounds=[(-0.50, 0.0), (-0.20, 0.0), (0.0, 500.0)],
             constraints={"type": "ineq", "fun": lambda x: -_survival_constraint(x)},

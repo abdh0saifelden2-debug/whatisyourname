@@ -34,6 +34,10 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import warn_unreadable_cache
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 _MOPS_BASE = "https://mops.twse.com.tw"
@@ -50,7 +54,7 @@ _XBRL_URL = (
 _REQUEST_DELAY_S = 1.5
 
 
-class TWMopsError(Exception):
+class TWMopsError(ClientError):
     def __init__(self, endpoint: str, detail: str = "") -> None:
         self.endpoint = endpoint
         self.detail = detail
@@ -265,7 +269,8 @@ class TWMopsClient:
             if age_days > 1:
                 return None
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            warn_unreadable_cache(self._cache_path(identifier, filename), exc)
             return None
 
     def _write_cache(self, identifier: str, filename: str, data: dict) -> None:
@@ -339,8 +344,8 @@ class TWMopsClient:
                 matches = self.search_company(identifier)
                 if matches:
                     break
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped matches (optional): %s", exc)
             time.sleep(min(2 ** (attempt - 1), 4))
 
         raw_profile = {
@@ -739,8 +744,8 @@ class TWMopsClient:
                             _raw = _row.get("已發行普通股數或TDR原股發行股數", "0")
                             _total_shares = int(str(_raw).replace(",", "").strip() or 0)
                             break
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "curl_cffi", exc)
 
         # --- Path 1: TWSE t187ap11_L -- director/officer shareholdings ---
         try:
@@ -834,29 +839,14 @@ class TWMopsClient:
             except Exception as exc:
                 logger.debug("TWSE t187ap02 failed for %s: %s", identifier, exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -889,8 +879,8 @@ class TWMopsClient:
                                 _raw = _row.get("已發行普通股數或TDR原股發行股數", "0")
                                 _outstanding = int(str(_raw).replace(",", "").strip() or 0)
                                 break
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("%s step %r failed and was skipped: %s", __name__, "curl_cffi", exc)
 
             if _outstanding > 0:
                 ownership_pct = round(total_shares / _outstanding * 100, 4)

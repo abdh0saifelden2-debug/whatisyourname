@@ -960,8 +960,8 @@ def compute_cross_asset_regime(macro_data: dict | None) -> dict:
                     n_signals += 1
                     if danger:
                         n_danger += 1
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped danger (optional): %s", exc)
 
         if n_signals >= 3:
             danger_ratio = n_danger / n_signals

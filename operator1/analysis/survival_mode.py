@@ -58,21 +58,27 @@ def _load_company_thresholds() -> dict[str, float]:
     except Exception:
         # Fallback: direct config read (backward compat for tests/standalone usage)
         try:
-            from operator1.scoring_weights import get_weight
+            # R119: this block used to re-hardcode the six threshold keys with their
+            # defaults inline -- a THIRD copy of the same table (`scoring_weights.
+            # get_survival_thresholds` was the second, and dead; the YAML the first).
+            # Now it reads the one accessor and only renames the keys. Measured
+            # byte-identical to the inline version, keys and order.
+            #
+            # The accessor was NOT safe to wire until `get_weight_block` existed: with
+            # a partially-populated `survival_thresholds` block (e.g. only
+            # `current_ratio`), `get_weight(path, defaults)` returns a dict that lacks
+            # the other keys and the accessor raised KeyError. `get_weight_block`
+            # merges per key, so a missing key now falls back to its default instead.
+            from operator1.scoring_weights import get_survival_thresholds
 
+            t = get_survival_thresholds()
             return {
-                "current_ratio_lt": float(get_weight("survival_thresholds.current_ratio", 1.0)),
-                "debt_to_equity_abs_gt": float(
-                    get_weight("survival_thresholds.debt_to_equity", 3.0)
-                ),
-                "fcf_yield_lt": float(get_weight("survival_thresholds.fcf_yield", 0.0)),
-                "drawdown_252d_lt": float(get_weight("survival_thresholds.drawdown_252d", -0.40)),
-                "conflict_intensity_gt": float(
-                    get_weight("survival_thresholds.conflict_intensity", 0.70)
-                ),
-                "inst_flow_momentum_lt": float(
-                    get_weight("survival_thresholds.inst_flow_momentum", -0.15)
-                ),
+                "current_ratio_lt": float(t["current_ratio"]),
+                "debt_to_equity_abs_gt": float(t["debt_to_equity"]),
+                "fcf_yield_lt": float(t["fcf_yield"]),
+                "drawdown_252d_lt": float(t["drawdown_252d"]),
+                "conflict_intensity_gt": float(t["conflict_intensity"]),
+                "inst_flow_momentum_lt": float(t["inst_flow_momentum"]),
             }
         except Exception:
             return {
@@ -139,8 +145,10 @@ def compute_company_survival_flag(
                         t["fcf_yield_lt"] = float(v)
                 if _overrides:
                     logger.info("Sector override applied for '%s': %s", sector, _overrides)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc
+            )
 
     _native_ratio_freqs = {"Q", "A", "S"}
     _daily_freqs = {"D", "W"}
@@ -303,8 +311,8 @@ def compute_company_survival_flag(
                         _n_before,
                         int(non_liquidity_combined.sum()),
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped _cash (optional): %s", exc)
 
     # Final combined: liquidity (after cash floor) OR non-liquidity (always preserved)
     combined = liquidity_combined | non_liquidity_combined
@@ -356,7 +364,17 @@ def compute_survival_velocity(
     import numpy as np
 
     t = thresholds or _COMPANY_THRESHOLDS
-    _eps = 1e-10
+    # R321: the denominator floor is 0.01, not 1e-10. `fcf_yield_lt` defaults to 0.0, so
+    # `max(abs(threshold), 1e-10)` was 1e-10 and any move in fcf_yield produced a rate of
+    # ~1e9 (measured: -5_000_000_000.0 for a 0.5 drop in 2 days). `main.py:1863` writes
+    # that rate into the cache, `profile_builder.py:394` copies it into the profile and
+    # `report_generator.py:768` renders it as "{det_rate:.4f} per day", so the report
+    # said "-5000000000.0000 per day". This is the same module's own floor for the same
+    # division in `compute_survival_probability` (`max(abs(threshold), 0.01)`, line 453),
+    # so the two functions now normalize alike. Measured effect: the fcf_yield rate for
+    # that drop is -50.0, and the flag (rate < -0.30) is unchanged -- it was already
+    # firing at any non-zero move.
+    _eps = 0.01
 
     trigger_configs = [
         ("current_ratio", t.get("current_ratio_lt", 1.0), "below"),
@@ -451,10 +469,26 @@ def compute_survival_probability(
         distress_signals.append(dist)
 
     # Conflict/sanctions triggers
+    # R320: the column-presence test is not enough for a BOOLEAN trigger. A column of
+    # zeros -- which is what `conflict_risk.inject_conflict_risk_into_cache` writes for
+    # any country with no active conflict (`main.py:1504` injects it BEFORE survival
+    # mode) -- carries no distress evidence, but it used to contribute a signal of
+    # exactly 0.0, and the max() aggregation then pinned the probability at
+    # sigmoid(0) = 0.5. Measured on a healthy company (current_ratio 3.0, D/E 0.2,
+    # fcf_yield 0.10, drawdown -2%): 0.2822 with the four ratios alone, 0.5000 the
+    # moment a `sanctions_flag` or `country_conflict_flag` column of zeros exists --
+    # a 0.22 jump in the wrong direction. The trigger is an indicator, so it fires
+    # only where it is 1, the same rule the binary `compute_company_survival_flag`
+    # already applies (`cf == 1`); the 0.5 baseline stays reachable through the ratio
+    # terms (a company exactly on a threshold scores 0.5).
+    # PER ROW, not per column: a row whose flag is 0 has no distress evidence and must
+    # not contribute a 0.0 signal (which max() would use to floor the row at 0.5).
+    # `.where(flag > 0)` leaves NaN, and `max(axis=1)` skips NaN -- the same rule the
+    # ratio terms above follow ("don't contribute 0.5 for missing data").
     distress_signals.extend(
-        df[col].fillna(0).astype(float) * 3.0
+        (df[col].fillna(0).astype(float) * 3.0).where(df[col].fillna(0).astype(float) > 0)
         for col in ("country_conflict_flag", "sanctions_flag")
-        if col in df.columns
+        if col in df.columns and df[col].fillna(0).astype(float).gt(0).any()
     )
 
     if not distress_signals:
@@ -727,7 +761,8 @@ def compute_discrete_time_survival(
         model.fit(X_scaled, y)
 
         # Predict probability of distress for ALL rows in original df
-        full_X = df[covariates].fillna(method="ffill").fillna(0).values
+        # `.ffill()`: `fillna(method=...)` is deprecated in pandas 2.3 and will raise.
+        full_X = df[covariates].ffill().fillna(0).values
         full_X_scaled = scaler.transform(full_X)
         probs = model.predict_proba(full_X_scaled)[:, 1]
 

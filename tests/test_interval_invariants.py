@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from operator1.models.forecasting import HORIZONS
 from operator1.models.prediction_aggregator import (
     compute_uncertainty_bands,
     run_prediction_aggregation,
@@ -43,8 +44,15 @@ from tests.test_phase6_prediction_aggregator import (
     _make_mc_result,
 )
 
-# Horizons exercised by every property below.
-_HORIZON_LABELS = ["1d", "5d", "21d", "63d", "252d"]
+# Horizons exercised by every property below, DERIVED from the one declaration.
+#
+# This list used to be a literal that included "63d", which `HORIZONS` does not define (only
+# 1d/5d/21d/252d are declared). The parametrised bound test therefore hit `pytest.skip("no
+# prediction for 63d")` on every run: the 63-day case could never execute, could never fail, and
+# read as coverage in the pass count. Deriving the list from `HORIZONS` means a horizon that is
+# added or removed is exercised automatically, and a horizon that does not exist cannot be
+# requested at all.
+_HORIZON_LABELS = list(HORIZONS)
 
 
 def _half_width(pred) -> float:
@@ -67,8 +75,10 @@ def test_bounds_contain_point(h_label: str) -> None:
     fr = _make_forecast_result(["current_ratio"])
     result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
     pred = _preds(result).get(h_label)
-    if pred is None:
-        pytest.skip(f"no prediction for {h_label}")
+    assert pred is not None, (
+        f"{h_label} is a declared horizon (HORIZONS) but the aggregation produced no prediction "
+        "for it, so this case would be silently skipped instead of checked"
+    )
     assert pred.lower_ci <= pred.point_forecast <= pred.upper_ci, (
         f"{h_label}: point {pred.point_forecast} outside [{pred.lower_ci}, {pred.upper_ci}]"
     )
@@ -176,7 +186,7 @@ def test_width_is_not_a_constant_fraction_of_point() -> None:
         ratios[var] = _half_width(pred) / abs(pred.point_forecast)
 
     if len(ratios) < 2:
-        pytest.skip("need two variables with predictions to compare ratios")
+        pytest.skip("not available: need two variables with predictions to compare ratios")
 
     values = list(ratios.values())
     assert not all(abs(v - 0.5) < 1e-9 for v in values), (
@@ -274,3 +284,88 @@ def test_interval_source_records_survival_and_caps() -> None:
     assert all(isinstance(s, str) and s for s in sources), sources
     # The base rule is always present.
     assert any(s.startswith(("rmse", "conformal")) for s in sources), sources
+
+
+# ---------------------------------------------------------------------------
+# The invariant must hold at COMMIT time, after every later phase (R39)
+# ---------------------------------------------------------------------------
+#
+# `test_bounds_contain_point` above checks the horizons the fixture happens to produce. It MISSED
+# a real production inversion for three compounding reasons, all of which this block addresses:
+#
+# 1. it used `current_ratio`, whose P2 clamp and bounds agree, while the inversion needs the
+#    clamp and the bounds to disagree (which happens for `close`, a price);
+# 2. the fixture's `close` forecast is ~1.5 against a real price of ~88 -- the pathological
+#    combination needs the point to sit FAR outside the allowed range, which a realistic
+#    forecast never does;
+# 3. `63d` in the horizon list was a permanent skip (see `_HORIZON_LABELS`).
+#
+# The defect itself: the P2 clamp lifts the point into `[lower_bound, upper_bound]` and then
+# intersections narrowed the interval to a disjoint range, yielding `lower > upper`. Measured on
+# the committed 502x354 cache: `close/1d point=33.021 [33.021, 2.135]`. The Phase 3.9 guard runs
+# BEFORE the clamp, so it could not see it; the fix enforces the invariant where predictions are
+# committed, which makes the property independent of phase order.
+
+
+def _far_off_close_forecast(n: int = 120):
+    """A `close` forecast far below the last price -- the input that triggered the inversion.
+
+    Reproduces a mis-scaled forecast, which is not hypothetical: F25 recorded a pooled regression
+    producing ratios of -2365 and 554890 before it was fixed. The aggregator should not depend on
+    upstream scaling being correct to honour an invariant it claims to guarantee.
+    """
+    cache = _make_cache(n)
+    fr = _make_forecast_result(["close"])
+    last = float(cache["close"].dropna().iloc[-1])
+    # a forecast ~4% of the last price: far below `lower_bound`, so the clamp lifts it hard
+    fr.forecasts["close"] = dict.fromkeys(("1d", "5d", "21d", "252d"), last * 0.04)
+    return cache, fr, last
+
+
+def test_bounds_hold_when_the_point_is_clamped_far_from_the_last_price() -> None:
+    """The regression: every interval must contain its own point after the P2 clamp."""
+    cache, fr, _last = _far_off_close_forecast()
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
+
+    checked = 0
+    for var, horizons in result.predictions.items():
+        for h_label, pred in horizons.items():
+            if math.isnan(pred.point_forecast):
+                continue
+            assert pred.lower_ci <= pred.point_forecast <= pred.upper_ci, (
+                f"{var}/{h_label}: point {pred.point_forecast:.3f} outside "
+                f"[{pred.lower_ci:.3f}, {pred.upper_ci:.3f}] after the clamp"
+            )
+            checked += 1
+    assert checked > 0, "no predictions were produced"
+
+
+def test_no_horizon_of_any_variable_is_inverted_after_the_clamp() -> None:
+    """Belt and braces: scan every variable, not just the one the defect was seen on."""
+    cache, fr, _last = _far_off_close_forecast()
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
+    inverted = [
+        (var, h, p.lower_ci, p.point_forecast, p.upper_ci)
+        for var, horizons in result.predictions.items()
+        for h, p in horizons.items()
+        if not math.isnan(p.point_forecast) and p.lower_ci > p.upper_ci
+    ]
+    assert not inverted, f"inverted intervals: {inverted[:5]}"
+
+
+def test_the_clamp_still_bounds_the_point_it_clamped() -> None:
+    """The fix must not defeat the clamp's purpose: the point stays within max_pct of the last
+    observation, it is only the INTERVAL that is widened to contain it."""
+    cache, fr, last = _far_off_close_forecast()
+    result = run_prediction_aggregation(cache, fr, mc_result=_make_mc_result(), save_to_cache=False)
+    _max_pct = {1: 0.10, 5: 0.20, 21: 0.40, 252: 1.50}
+    for h_label, days in (("1d", 1), ("5d", 5), ("21d", 21), ("252d", 252)):
+        pred = result.predictions.get("close", {}).get(h_label)
+        if pred is None or math.isnan(pred.point_forecast):
+            continue
+        upper_bound = last * (1.0 + _max_pct[days])
+        lower_bound = last * (1.0 - _max_pct[days])
+        assert lower_bound <= pred.point_forecast <= upper_bound, (
+            f"close/{h_label}: the clamp stopped bounding the point "
+            f"({pred.point_forecast:.3f} outside [{lower_bound:.3f}, {upper_bound:.3f}])"
+        )

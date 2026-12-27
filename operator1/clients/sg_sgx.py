@@ -26,7 +26,6 @@ Coverage: ~700+ listed companies on SGX, ~$0.6T market cap.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
@@ -38,6 +37,8 @@ import pandas as pd
 import requests
 
 from operator1.clients.canonical_translator import translate_profile
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -466,6 +467,8 @@ def _scrape_sgx_announcement_page(
                 if 0.01 < pct < 100:
                     found_pcts.append(pct)
             except ValueError:
+                # INTENTIONAL: regex scrape for percentage patterns; a non-numeric capture is simply
+                # not one of the percentages it is collecting.
                 pass
 
     # Strategy 2: Parse tables for structured shareholder data
@@ -495,6 +498,8 @@ def _scrape_sgx_announcement_page(
                                     }
                                 )
                     except ValueError:
+                        # INTENTIONAL: same percentage scrape on the table path; a non-numeric cell
+                        # contributes nothing to the collected list.
                         pass
 
     # Combine regex-extracted names and percentages
@@ -685,7 +690,11 @@ def _parse_sgx_shareholding_text(
     # Pattern: Name followed by share numbers and percentage
     # Matches lines like: "Maju Holdings Pte. Ltd. 484,789,855 – 484,789,855 17.08"
     pat_shares_pct = _re.compile(
-        r"^([A-Z][A-Za-z\s&.,()'\-/]+?)"  # company name (starts with uppercase)
+        # R406: the name class used \s, which matches NEWLINES too, so the name
+        # swallowed the heading line above the table (measured:
+        # 'Statistics of Shareholdings\nMaju Holdings Pte. Ltd'). The class is
+        # now horizontal-only ([ \t]) so a name stays on one line.
+        r"^([A-Z][A-Za-z \t&.,()'\-/]+?)"  # company name (starts with uppercase)
         r"\s+"
         r"([\d,]+(?:\s+[\d,–\-]+)*)"  # one or more share number columns
         r"\s+"
@@ -700,6 +709,8 @@ def _parse_sgx_shareholding_text(
         try:
             pct = float(pct_str)
         except ValueError:
+            # INTENTIONAL: a matched shareholding line whose percentage is not numeric must not be
+            # admitted as a 0% holding.
             continue
         if not (0.5 < pct < 100):
             continue
@@ -729,7 +740,7 @@ def _parse_sgx_shareholding_text(
     # Format: "1 CITIBANK NOMINEES SINGAPORE  1,234,567  12.34"
     pat_top20 = _re.compile(
         r"^\s*(\d{1,2})\s+"  # rank number
-        r"([A-Z][A-Za-z\s&.,()'\-/]+?)"  # shareholder name
+        r"([A-Z][A-Za-z \t&.,()'\-/]+?)"  # shareholder name
         r"\s+"
         r"([\d,]+)"  # shares
         r"\s+"
@@ -749,6 +760,8 @@ def _parse_sgx_shareholding_text(
             pct = float(pct_str)
             shares = int(shares_str)
         except ValueError:
+            # INTENTIONAL: same for the second pattern: an unparseable percentage or share count means
+            # the row is skipped, never zero-filled.
             continue
         if not (0.01 < pct < 100):
             continue
@@ -767,7 +780,7 @@ def _parse_sgx_shareholding_text(
             )
 
 
-class SGSgxClient:
+class SGSgxClient(JsonCacheMixin):
     """PIT client for Singapore SGX equities.
 
     Uses the SGX Securities API for company search and profile.
@@ -776,30 +789,13 @@ class SGSgxClient:
     No yfinance dependency for search or profile.
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -1078,29 +1074,14 @@ class SGSgxClient:
             except Exception as exc:
                 logger.debug("SGX PDF shareholding fallback failed: %s", exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 

@@ -29,6 +29,9 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.errors import ClientError
+
 logger = logging.getLogger(__name__)
 
 _CACHE_DIR = Path("cache/jp_jquants")
@@ -98,7 +101,7 @@ _V2_CASHFLOW_MAP = {
 }
 
 
-class JPJquantsError(Exception):
+class JPJquantsError(ClientError):
     """Raised on Japan J-Quants wrapper failures."""
 
     def __init__(self, endpoint: str, detail: str = "") -> None:
@@ -178,8 +181,8 @@ class JPJquantsClient:
                         len(_jquants_eq_master_cache),
                     )
                     return _jquants_eq_master_cache
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _jquants_eq_master_cache (optional): %s", exc)
             # Cache expired but still return it if no client available
             elif not self._client:
                 try:
@@ -189,8 +192,8 @@ class JPJquantsClient:
                         len(_jquants_eq_master_cache),
                     )
                     return _jquants_eq_master_cache
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped _jquants_eq_master_cache (optional): %s", exc)
 
         # Fetch from API
         if not self._client:
@@ -563,9 +566,16 @@ class JPJquantsClient:
             _available = set(df_annual.columns) - _meta_cols
             _unmapped = _available - _all_mapped
             if _unmapped:
-                logger.debug(
-                    "J-Quants V2 unmapped columns (not in _V2_*_MAP): %s",
+                # WARNING, not DEBUG: an unmapped column never contributes a row, so the
+                # canonical field it represents is ABSENT from the statement -- and at DEBUG a
+                # caller at INFO saw a shorter statement with no explanation. Same data-loss
+                # class as the translator (R18) and cache_handler (R20) findings.
+                logger.warning(
+                    "J-Quants V2: %d column(s) are not in _V2_*_MAP, so their values are "
+                    "MISSING from the output: %s%s",
+                    len(_unmapped),
                     sorted(_unmapped)[:20],
+                    " ..." if len(_unmapped) > 20 else "",
                 )
 
             return {
@@ -678,8 +688,8 @@ class JPJquantsClient:
                 "using filing discovery fallback",
                 identifier,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped code (optional): %s", exc)
 
         # --- Path 2: Filing discovery + LLM/fuzzy extraction ---
         if not holders:
@@ -706,29 +716,14 @@ class JPJquantsClient:
             except Exception as exc:
                 logger.debug("JP filing discovery for holders failed: %s", exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 

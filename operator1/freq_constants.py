@@ -26,6 +26,10 @@ from __future__ import annotations
 
 import math
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from operator1.rust_extension import rust_extension
 
 # ---------------------------------------------------------------------------
 # Thread-local frequency context
@@ -42,6 +46,41 @@ def set_freq(freq: str) -> None:
 def get_freq() -> str:
     """Return the current pipeline frequency (default ``"D"``)."""
     return getattr(_freq_context, "freq", "D")
+
+
+@contextmanager
+def restore_freq() -> Iterator[str]:
+    """Save the current frequency and restore it when the block exits.
+
+    Ledger R154: ``run_single_frequency_pipeline`` called ``set_freq(freq)`` and
+    nothing restored it, so a main-thread ``--stage 7.4.1`` run left the context at
+    "A" and every later no-arg reader (``profile_builder`` divides by
+    ``get_periods_per_year()``) was off by 252/52 = 4.85x.
+
+    The state lives HERE, so the rule for scoping it lives here too. This is the
+    primitive both forms are built on: :func:`use_freq` for a known frequency, and a
+    decorator around a function that sets the frequency itself.
+
+    Restores the *previous* value rather than forcing "D", so nesting works: a caller
+    that deliberately set a frequency gets it back.
+    """
+    previous = get_freq()
+    try:
+        yield previous
+    finally:
+        set_freq(previous)
+
+
+@contextmanager
+def use_freq(freq: str) -> Iterator[str]:
+    """Run a block with ``freq`` set, restoring the previous value on exit.
+
+    The declaration half of the contract: a caller states the frequency it wants
+    rather than mutating the thread-local and hoping to put it back.
+    """
+    with restore_freq():
+        set_freq(freq)
+        yield get_freq()
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +104,40 @@ VOL_ANNUALIZATION: dict[str, float] = {
     "S": math.sqrt(2),
     "A": 1.0,
 }
+
+#: The four financial period ends, as ``(month, day)`` per quarter.
+#:
+#: ONE definition, because this convention was duplicated in four places with three different
+#: shapes -- ``{1: "03-31"}`` in `clients/filing_discoverer.py`, ``{1: (3, 31)}`` in
+#: `clients/us_edgar.py`, a bare tuple literal in `main.py`'s `--end-date` check, and
+#: ``{3: 31, 6: 30, 9: 30, 12: 31}`` in `dashboard.py`'s picker. They happened to agree when
+#: audited, but four copies of one fact drift silently: changing a period end in one place would
+#: leave the filing parser, the EDGAR reader, the CLI guard and the UI picker disagreeing about
+#: which dates a filing can carry.
+QUARTER_END_DAYS: dict[int, tuple[int, int]] = {
+    1: (3, 31),
+    2: (6, 30),
+    3: (9, 30),
+    4: (12, 31),
+}
+
+#: The same period ends as ``MM-DD`` strings, for the places that format a filing date.
+QUARTER_END_MMDD: dict[int, str] = {
+    quarter: f"{month:02d}-{day:02d}" for quarter, (month, day) in QUARTER_END_DAYS.items()
+}
+
+
+def is_quarter_end(month: int, day: int) -> bool:
+    """True when ``(month, day)`` is one of the four financial period ends."""
+    # R226: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical. The quarter-end table stays
+    # here and is passed in.
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.is_quarter_end(month, day, QUARTER_END_DAYS)
+
+    return (month, day) in QUARTER_END_DAYS.values()
+
 
 PERIODS_PER_QUARTER: dict[str, int] = {
     "D": 63,
@@ -118,6 +191,33 @@ SKIP_AT_FREQ: dict[str, set[str]] = {
 # ---------------------------------------------------------------------------
 
 
+#: Multiplier that converts a FLOW observation at this frequency to an annual scale.
+#:
+#: This rule was duplicated verbatim in `features/derived_variables.py` (`_ANNUALIZE_MULT`)
+#: and `models/financial_health.py` (`_annualize`) -- two live modules each carrying their
+#: own copy. They agreed when measured (2026-12-17), but agreement-by-coincidence is exactly
+#: the precondition that produced ledger R103: two copies of the same stated formula drifted
+#: apart (one used exp(-d/H), the other exp(-ln2*d/H)) and their models disagreed silently.
+#: One table, one accessor, so drift is impossible rather than merely unlikely.
+#:
+#: `D`/`W`/`M` are 1.0 on purpose and NOT a bug: on an interpolated daily cache the flow
+#: values are already at native filing scale, so re-annualising them would multiply a
+#: figure that was never a period rate.
+ANNUALIZE_MULT: dict[str, float] = {
+    "D": 1.0,
+    "W": 1.0,
+    "M": 1.0,
+    "Q": 4.0,
+    "S": 2.0,
+    "A": 1.0,
+}
+
+
+def get_annualize_mult(freq: str | None = None) -> float:
+    """Multiplier converting a flow value at *freq* to an annual scale."""
+    return ANNUALIZE_MULT.get(freq or get_freq(), 1.0)
+
+
 def get_periods_per_year(freq: str | None = None) -> int:
     """Trading periods per year for the given or current frequency."""
     return PERIODS_PER_YEAR.get(freq or get_freq(), 252)
@@ -166,6 +266,11 @@ def get_hurst_vol_annualization(
     Annualization factor ``periods_per_year ** hurst``.
     """
     ppy = get_periods_per_year(freq)
+    # R226: the Rust port is primary when installed; the body below is the
+    # fallback and kept behaviourally identical.
+    _rust = rust_extension()
+    if _rust is not None:
+        return _rust.hurst_vol_annualization(hurst, ppy)
     # Clamp H to [0.1, 0.9] for numerical safety
     h = max(0.1, min(0.9, hurst))
     return ppy**h

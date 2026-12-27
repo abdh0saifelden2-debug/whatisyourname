@@ -25,3 +25,41 @@ country_survival:
   unemployment_rise_months: 6
   yield_curve_slope: -0.5           # yield curve slope < -0.5%
   fx_volatility_pct: 20.0           # FX volatility > 20%
+
+# ---------------------------------------------------------------------------
+# Secondary survival triggers, rescued from config/country_survival_rules.yml
+# ---------------------------------------------------------------------------
+# That file was NEVER LOADED: `grep -rn country_survival_rules` over the codebase
+# returned zero references, and its own header claimed "loaded by
+# operator1/analysis/survival_mode.py" while that module loads THIS file instead
+# (survival_mode.py:781). Same defect class as F09/F11/F24 -- a declaration nothing
+# enforces.
+#
+# The five thresholds above were duplicated there verbatim (5.0 / 3.0 / -0.5 / 20.0),
+# so those are redundant. The entries BELOW existed in no live config, so deleting the
+# dead file without moving them would have silently dropped four thresholds. Measured
+# in plans/f18-config-leaf-triage.md.
+#
+# `required: false` means the trigger fires only when its input variable is present:
+# a company with no import-reserve data should not be flagged as depleted by absence.
+country_survival_secondary:
+  extreme_policy_rate:              # policy rate > 15%
+    variable: policy_rate
+    operator: ">"
+    threshold: 15.0
+    required: false
+  inflation_crisis:                 # inflation > 15% yoy
+    variable: inflation_rate_yoy
+    operator: ">"
+    threshold: 15.0
+    required: false
+  reserves_depleted:                # < 3 months of import cover
+    variable: reserves_months_of_imports
+    operator: "<"
+    threshold: 3.0
+    required: false
+  current_account_crisis:           # current account deficit > 8% of GDP
+    variable: current_account_balance_pct_gdp
+    operator: "<"
+    threshold: -8.0
+    required: false

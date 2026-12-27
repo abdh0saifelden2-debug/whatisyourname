@@ -101,6 +101,8 @@ def _run_mice(
         X_imputed = kernel.complete_data().values
         logger.info("MICE imputation via miceforest (LightGBM): %d cols", len(all_cols))
     except ImportError:
+        # INTENTIONAL: miceforest is optional; without it the estimator falls back to another
+        # imputation path instead of failing.
         pass
     except Exception as exc:
         logger.debug("miceforest failed, falling back to sklearn: %s", exc)

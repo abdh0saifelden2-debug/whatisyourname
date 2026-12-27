@@ -1,0 +1,19 @@
+//! Auto-generated module wiring for the Rust mirror.
+pub mod __init__;
+pub mod analysis_record;
+pub mod evaluation_charts;
+pub mod health_check;
+pub mod kaggle_push_guard;
+pub mod kaggle_registry;
+pub mod kaggle_runner;
+pub mod kaggle_tests;
+pub mod metrics_registry;
+pub mod model_diagnostics;
+pub mod model_tests;
+pub mod prediction_ledger;
+pub mod provenance;
+pub mod run_control;
+pub mod score_runs;
+pub mod stage_events;
+pub mod step_monitor;
+pub mod wrapper_probes;

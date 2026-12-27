@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 
 from operator1.models.forecasting import (
+    _HAR_SYNTHETIC_VAR,
     HORIZONS,
     ForecastResult,
     ModelMetrics,
@@ -134,9 +135,18 @@ def test_har_rv_actually_runs_and_registers() -> None:
     swallowed by a broad ``except`` at DEBUG level. HAR-RV therefore never ran at
     all, and no consumer that walks ``metrics`` could tell it was missing.
 
-    ``rmse`` stays NaN on purpose: arch fits variance in its own units and offers
-    no comparable error, so fabricating one would corrupt the inverse-RMSE
-    weights and claim precision that was never measured.
+    THIS TEST USED TO ASSERT THE OPPOSITE OF TWO THINGS, and both inversions are
+    deliberate (M3/O3/O5, `plans/m3-har-rv-correctness-plan.md`):
+
+    * it asserted ``np.isnan(rec.rmse)`` — "rmse must stay NaN: no comparable error
+      exists". That premise was **false**: ``forecast().mean`` is in the same units
+      as realized variance, so a rolling-origin holdout is directly comparable.
+      Because rmse was NaN, ``compute_ensemble_weights`` skipped the model, which is
+      the only reason its wrong quantity never reached a weighted mean.
+    * it asserted ``"volatility_har" in result.forecasts`` — the pseudo-key that let
+      the block **overwrite a real variable** of the same name. Measured: passing
+      ``variables=["close", "volatility_har"]`` left that variable with ``har_rv`` as
+      its only metrics record. The output now lives in ``har_vol_forecast``.
     """
     pytest.importorskip("arch")
 
@@ -158,10 +168,16 @@ def test_har_rv_actually_runs_and_registers() -> None:
 
     rec = har[0]
     assert rec.fitted is True
-    assert np.isnan(rec.rmse), "rmse must stay NaN: no comparable error exists"
     assert rec.forecast, "HAR-RV recorded no forecast"
     assert set(rec.forecast) == set(HORIZONS)
     assert all(np.isfinite(v) for v in rec.forecast.values())
-    # It also publishes under the volatility_har key it always used.
-    assert "volatility_har" in result.forecasts
-    assert result.model_used.get("volatility_har") == "har_rv"
+
+    # Inverted 1: a comparable error now exists and must be reported.
+    assert np.isfinite(rec.rmse), "HAR-RV must report a measured holdout RMSE"
+    assert rec.n_test >= 20, "the holdout did not run"
+
+    # Inverted 2: the output is no longer in the variable namespace.
+    assert "volatility_har" not in result.forecasts
+    assert "volatility_har" not in result.model_used
+    assert result.har_vol_forecast, "the HAR output was not published at all"
+    assert rec.variable == _HAR_SYNTHETIC_VAR, "the reserved name was not used"

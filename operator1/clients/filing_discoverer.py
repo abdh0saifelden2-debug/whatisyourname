@@ -1,7 +1,8 @@
 """Filing discoverer framework for Tier 2 markets.
 
-Discovers financial filing URLs from exchange announcement systems so the
-LLMFilingExtractor can download and extract structured data from them.
+Discovers financial filing URLs from exchange announcement systems; the
+downloaded PDFs are parsed by ``extract_financials_from_pdf`` (``extract_from_pdf``
+is not this package's extractor -- see R161).
 
 Each exchange has a different announcement API. The FilingDiscoverer protocol
 defines the common interface; per-market implementations handle the specifics.
@@ -417,8 +418,8 @@ class ASXFilingDiscoverer:
                         xid = str(item.get("xid", ""))
                         if xid:
                             return xid
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped resp (optional): %s", exc)
 
         # Path 2: company header
         try:
@@ -431,8 +432,8 @@ class ASXFilingDiscoverer:
                 xid = str(resp.json().get("data", {}).get("xid", ""))
                 if xid:
                     return xid
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped resp (optional): %s", exc)
 
         return ""
 
@@ -633,54 +634,12 @@ _HKEX_HEADERS = {
 }
 
 
-def _parse_hkex_report_date(title: str) -> str:
-    """Extract fiscal period end date from HKEX filing title.
-
-    Examples:
-      'Annual Results for the Year Ended 31 December 2025'
-      'Interim Results for the Six Months Ended 30 June 2025'
-    """
-    patterns = [
-        r"[Ee]nded\s+(\d{1,2})\s+(\w+)\s+(\d{4})",
-        r"[Ee]nded\s+(\w+)\s+(\d{1,2}),?\s+(\d{4})",
-    ]
-    months = {
-        "january": "01",
-        "february": "02",
-        "march": "03",
-        "april": "04",
-        "may": "05",
-        "june": "06",
-        "july": "07",
-        "august": "08",
-        "september": "09",
-        "october": "10",
-        "november": "11",
-        "december": "12",
-    }
-    for pattern in patterns:
-        match = re.search(pattern, title, re.IGNORECASE)
-        if match:
-            groups = match.groups()
-            if groups[1].lower() in months:
-                # "31 December 2025"
-                return f"{groups[2]}-{months[groups[1].lower()]}-{int(groups[0]):02d}"
-            elif groups[0].lower() in months:
-                # "December 31, 2025"
-                return f"{groups[2]}-{months[groups[0].lower()]}-{int(groups[1]):02d}"
-    return ""
-
-
-def _classify_hkex_filing_type(title: str) -> str:
-    """Classify HKEX filing as annual, interim, or quarterly."""
-    lower = title.lower()
-    if "annual" in lower or "year ended" in lower:
-        return "annual"
-    if "interim" in lower or "half" in lower or "six months" in lower:
-        return "interim"
-    if "quarter" in lower or "three months" in lower:
-        return "quarterly"
-    return "annual"
+# R131: `_parse_hkex_report_date` and `_classify_hkex_filing_type` lived here as
+# copies of `hkex_scraper._parse_report_date` / `_classify_filing_type`. Measured
+# behaviourally identical on 6 titles (dates and types all matched), and with ZERO
+# references anywhere -- HKEX discovery delegates to HKEXScraper (line ~720), which
+# derives both fields itself. Two copies of one rule is the drift vector this review
+# keeps finding (clause 14), and the live copy is the one to keep. Removed.
 
 
 class HKEXFilingDiscoverer:
@@ -833,8 +792,8 @@ class SGXFilingDiscoverer:
                 matches = _search_securities(ticker, directory, max_results=1)
                 if matches and matches[0].get("n"):
                     return matches[0]["n"]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "sg_sgx", exc)
         return ticker
 
     def discover_filings(
@@ -885,8 +844,8 @@ class SGXFilingDiscoverer:
                 )
                 resp2.raise_for_status()
                 items = resp2.json().get("data", [])
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped resp2 (optional): %s", exc)
 
         if not items:
             result.errors.append(f"No financial reports found on SGX for {company_name}")
@@ -910,6 +869,8 @@ class SGXFilingDiscoverer:
                     filing_date = dt.strftime("%Y-%m-%d")
                     report_date = filing_date  # SGX reports use fiscal year end
                 except (ValueError, OSError):
+                    # INTENTIONAL: a document date that will not convert leaves filing_date empty; the
+                    # date-range filter below then simply does not exclude the filing.
                     pass
 
             # Filter by date range
@@ -1521,8 +1482,8 @@ class JSEFilingDiscoverer:
 
                         dt = _dt.fromtimestamp(ts_ms / 1000, tz=UTC)
                         filing_date = dt.strftime("%Y-%m-%d")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Skipped ts_match (optional): %s", exc)
 
             # Apply date cutoff
             if filing_date and filing_date < cutoff.isoformat():
@@ -1790,7 +1751,11 @@ class BMVFilingDiscoverer:
                 quarter = int(period_match.group(1))
                 year = int(period_match.group(2))
                 # Map quarter to period end date
-                quarter_ends = {1: "03-31", 2: "06-30", 3: "09-30", 4: "12-31"}
+                # One canonical definition (`operator1.freq_constants`); this used to be a
+                # private copy, so a period-end change here could drift from the EDGAR reader,
+                # the CLI guard and the dashboard picker.
+                from operator1.freq_constants import QUARTER_END_MMDD as quarter_ends
+
                 report_date = f"{year}-{quarter_ends.get(quarter, '12-31')}"
             else:
                 year_match = re.search(r"\b(20\d{2})\b", title)
@@ -1848,8 +1813,8 @@ class BMVFilingDiscoverer:
                                 market_id="mx_bmv",
                             )
                             result.filings.append(filing)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped data_en (optional): %s", exc)
 
         # Dedup by document URL
         seen: set[str] = set()
@@ -2563,12 +2528,18 @@ def try_filing_extraction(
     statement_type: str = "income",
     llm_client: Any = None,
 ) -> pd.DataFrame:
-    """Attempt to extract financial data via filing discovery + LLM extraction.
+    """Attempt to extract financial data via filing discovery + fuzzy PDF parsing.
 
     This is the main integration point for Tier 2 clients. It:
+
     1. Discovers filings via the exchange's announcement API
     2. Downloads the filing PDF
-    3. Extracts structured data via LLMFilingExtractor
+    3. Extracts structured data with **`extract_financials_from_pdf`** (the fuzzy
+       PDF parser: camelot-py + pdfplumber + fuzzy matching). **No LLM is used.**
+       Ledger R161: this docstring used to say step 3 was
+       "Extracts structured data via **LLMFilingExtractor**", but that class appears
+       only in prose in this module (zero code references) and is never
+       instantiated in production (R90).
     4. Returns a canonical long-format DataFrame filtered by statement_type
 
     Uses a per-ticker cache so that multiple calls (income, balance,
@@ -2589,8 +2560,15 @@ def try_filing_extraction(
         extracted data to only return fields relevant to the requested
         statement type.
     llm_client:
-        Optional LLM client for PDF extraction.  If None, uses a
-        shared module-level client (created once, reused across threads).
+        **Accepted for call-site compatibility and NOT READ.** Ledger R161: this
+        parameter was documented as "Optional LLM client for PDF extraction. If
+        None, uses a shared module-level client (created once, reused across
+        threads)", but an AST scan of the body finds no reference to it, the
+        extraction path never consults an LLM, and `_get_shared_llm_client`
+        (``:2419``) has zero callers. Every caller currently passes ``None``
+        (``kr_dart_wrapper.py:1045`` adds "Will use factory default", which does
+        not happen). Kept in the signature because five clients pass it by
+        keyword; adding LLM extraction here would be a model change (rules 6-8).
     """
     import pandas as pd
 

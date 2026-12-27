@@ -118,9 +118,17 @@ class MarketHealth:
     probes: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d.pop("probes", None)
-        return d
+        # R134: `probes` used to be POPPED here. It is the only field the dashboard's
+        # market table reads for its Pattern / Deep Probe / Drift columns
+        # (`dashboard.py::_render_market_table` -> `data.get("probes", [])`), and the
+        # deep-probe step detail is rendered ONLY by `_health_card`, so stripping the
+        # field at serialisation made every one of those columns permanently blank —
+        # measured: a saved report's market dicts held 10 keys, none of them `probes`.
+        #
+        # Cost of keeping it, measured for the real 25-market shape with a full L4 probe
+        # (6 steps each): 5,767 -> 28,392 bytes. That is why the pop was not a size
+        # decision worth defending — it is a local file.
+        return asdict(self)
 
 
 @dataclass
@@ -495,7 +503,16 @@ def detect_latency_degradation(
     """Check if a market's latency has degraded significantly.
 
     Reads the JSONL history file and compares recent latency to the
-    historical median. Alerts when p95 exceeds threshold_multiplier * median.
+    historical median. Alerts when the **average of the last 3 checks**
+    exceeds ``threshold_multiplier * median``.
+
+    R355: the docstring used to say "p95" while the body has always averaged
+    the last 3 checks (its own comment is ``# last 3 checks`` and the returned
+    message says "recent avg"). Measured on 20 x 100ms plus one 1000ms spike:
+    the code alerts (recent avg 400ms vs median 100ms) while a p95 rule would
+    NOT (p95 is still 100ms). Corrected the wording rather than the metric --
+    changing which statistic alerts is a behaviour change, and "recent avg" is
+    what the function name and its message promise.
 
     Returns (is_degraded, message).
     """
@@ -790,8 +807,8 @@ def run_health_check(
                         mh.degraded_reason = msg
                         report.healthy -= 1
                         report.degraded += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Market degradation update failed (optional): %s", exc)
 
     # Run Kaggle-specific tests if requested
     if run_kaggle_tests:
@@ -1027,8 +1044,8 @@ def preflight_check(
             try:
                 last = datetime.fromisoformat(report.last_check)
                 age_hours = (datetime.now(UTC) - last).total_seconds() / 3600
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped last (optional): %s", exc)
 
             if age_hours < 24:
                 if health.status == "healthy":

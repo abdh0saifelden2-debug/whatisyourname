@@ -16,6 +16,8 @@ from typing import Any
 
 import pandas as pd
 
+from operator1.errors import LeakageRoot
+
 logger = logging.getLogger(__name__)
 
 
@@ -45,13 +47,12 @@ class VerifiedTarget:
     raw_profile: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
-class VerificationError(Exception):
-    """Raised when identifier verification fails."""
-
-    def __init__(self, source: str, detail: str) -> None:
-        self.source = source
-        self.detail = detail
-        super().__init__(f"[{source}] Verification failed: {detail}")
+# REMOVED: a second `VerificationError`, dead and incompatible.
+# `steps/verify_identifiers.py` defines the one the pipeline raises and the tests import
+# (zero importers referenced this copy, and it was absent from `__all__`). Keeping two classes
+# of one name with different signatures (this one took `source, detail`; that one takes
+# nothing) meant `except VerificationError` caught different things depending on import order.
+# Import it from `operator1.steps.verify_identifiers`, which is where it now lives.
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ class ExtractionResult:
 # ---------------------------------------------------------------------------
 
 
-class LookAheadError(Exception):
+class LookAheadError(LeakageRoot):
     """Raised when a financial statement leaks future data into a past day."""
 
     def __init__(self, entity: str, statement: str, day: str, report_date: str) -> None:
@@ -302,6 +303,12 @@ def resolve_field_name(raw_name: str) -> str:
     This is a faster alternative to the 3-module lookup chain.
     """
     alias_map = get_alias_map()
+
+    # R256: strip first. A column name from a CSV header or a vendor JSON key can carry
+    # padding, and the case-insensitive branch below normalises spaces to underscores
+    # but never trimmed the ends -- so `" revenue "` returned "" and
+    # `normalize_field_names` left the column un-renamed (measured).
+    raw_name = (raw_name or "").strip()
 
     # Exact match
     if raw_name in alias_map:

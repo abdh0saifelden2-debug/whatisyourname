@@ -260,6 +260,7 @@ def fill_actuals(
     n_filled = 0
     n_hits = 0
     n_total = 0
+    _unparseable_dates = 0
 
     for rec in records:
         if rec.get("ticker") != ticker:
@@ -279,7 +280,12 @@ def fill_actuals(
         # Find the target date (run_date + horizon)
         try:
             rd = datetime.strptime(run_date_str, "%Y-%m-%d").date()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as exc:
+            # A record with an unparseable run_date can never be filled, so skipping it is
+            # correct -- but skipping it SILENTLY is not: the caller sees a lower n_total and
+            # cannot tell "nothing to fill" from "some records are corrupt". Count and report.
+            _unparseable_dates += 1
+            logger.debug("Skipping record with unparseable run_date %r: %s", run_date_str, exc)
             continue
 
         # Check if we have enough data to evaluate
@@ -357,6 +363,10 @@ def fill_actuals(
         "coverage": round(coverage, 4),
         "coverage_n": len(banded),
         "total_predictions": len([r for r in records if r.get("ticker") == ticker]),
+        # Records this call could not even consider, because their `run_date` will not parse.
+        # Surfaced with its own name (the `coverage_n` precedent) so a shrunken denominator is
+        # attributable rather than looking like a ticker with fewer predictions.
+        "unparseable_dates": _unparseable_dates,
     }
 
     if n_filled > 0:
@@ -375,15 +385,21 @@ def fill_actuals(
 def _parse_horizon_days(horizon: str) -> int:
     """Parse horizon string to business days."""
     h = horizon.lower().strip()
+    # The two `pass` clauses below are INTENTIONAL: this is a parse CHAIN, not error handling.
+    # `"5x"` fails the day branch, falls through to the week branch, fails that too, and returns 0.
+    # Suppressing each failure IS the control flow -- there is no error to report, because a
+    # horizon that matches neither pattern is answered by the final `return 0`.
     if h.endswith("d"):
         try:
             return int(h[:-1])
         except ValueError:
+            # INTENTIONAL: fall through to the week branch -- this is a parse CHAIN.
             pass
     if h.endswith("w"):
         try:
             return int(h[:-1]) * 5
         except ValueError:
+            # INTENTIONAL: neither pattern matched; the `return 0` below answers it.
             pass
     return 0
 
@@ -405,8 +421,18 @@ def _compute_actual_return(cache: pd.DataFrame, run_date: date, h_days: int) -> 
     start_val = close[start_idx]
 
     # Find the value h_days later
-    rd_ts + pd.Timedelta(days=int(h_days * 1.5))
-    end_mask = close.index >= start_idx + pd.Timedelta(days=h_days)
+    # R332: the target is 1.5x the horizon in CALENDAR days -- the convention the rest of
+    # this module already uses (`target_date = rd + timedelta(days=int(h_days * 1.5))` in
+    # `fill_actuals`, and `_lookup_actual`'s `target_ts`). This function used the bare
+    # `h_days` instead, and the line that computed the intended `1.5x` value was a
+    # no-op expression whose result was discarded. Measured on a 100 -> 150 rising close
+    # series at h=21: this returned **6.12%** while the 1.5x window gives **14.29%** --
+    # and `fill_actuals` only admits a record once `target_date` (the 1.5x date) has
+    # passed, so the stored `actual_value` for every `return*` variable measured a
+    # SHORTER window than the one the record was released against. `actual_value` feeds
+    # `realized_ic` and the ensemble weight adjustment in
+    # `prediction_aggregator.py:844`.
+    end_mask = close.index >= start_idx + pd.Timedelta(days=int(h_days * 1.5))
     if not end_mask.any():
         return None
     end_idx = close.index[end_mask][0]

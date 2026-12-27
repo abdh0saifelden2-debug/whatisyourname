@@ -168,8 +168,8 @@ def _fit_clayton_copula(
                         cop.fit(pair)
                         thetas.append(float(cop.params))
                         lls.append(float(cop.log_lik(pair)))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Skipped pair (optional): %s", exc)
             if thetas:
                 return float(np.mean(thetas)), float(np.mean(lls))
             return 1.0, float("-inf")

@@ -174,8 +174,8 @@ def _init_extra_vars(state: PipelineState) -> None:
             from operator1.analysis.signal_ic import get_ic_weighted_signals
 
             state.extra_vars = get_ic_weighted_signals(state.signal_ic_result, state.extra_vars)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "signal_ic", exc)
 
     # Prefer normalized features over raw periodic: when both
     # `current_ratio` and `current_ratio_zscore_63d` exist, drop the raw
@@ -245,8 +245,10 @@ def run_3_2_dual_regime(state: PipelineState) -> None:
                 from operator1.analysis.adaptive_thresholds import threshold_set_to_regime_dict
 
                 _regime_thresholds = threshold_set_to_regime_dict(state.adaptive_thresholds)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "%s step %r failed and was skipped: %s", __name__, "adaptive_thresholds", exc
+                )
         state.dual_regime_result = compute_dual_regimes(
             state.cache,
             thresholds=_regime_thresholds,
@@ -347,8 +349,8 @@ def run_3_7_synergies(state: PipelineState) -> None:
             sector=state.target_profile.get("sector"),
             industry=state.target_profile.get("industry"),
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "economic_planes", exc)
 
     # Apply synergies
     try:

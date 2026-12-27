@@ -1,0 +1,4 @@
+# Rust build artifacts
+op1_core/target/
+op1_core/dist/
+op1_core/Cargo.lock

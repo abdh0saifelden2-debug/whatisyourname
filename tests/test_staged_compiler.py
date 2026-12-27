@@ -62,3 +62,30 @@ def test_runner_timeouts_are_advisory():
     assert "from concurrent.futures import" not in source
     assert "future.result(timeout=" not in source
     assert "_start_budget_watchdog" in source
+
+
+# ---------------------------------------------------------------------------
+# R195: _load_progress swallowed a corrupt file silently
+
+
+def test_load_progress_reports_a_corrupt_file(tmp_path, capsys):
+    """A corrupt progress file resets every prior stage's results, so the
+    reader must say so instead of discarding the error."""
+    (tmp_path / staged._PROGRESS_FILENAME).write_text("{not json", encoding="utf-8")
+    assert staged._load_progress(str(tmp_path)) == {}
+    out = capsys.readouterr().out
+    assert "Could not read" in out
+    assert staged._PROGRESS_FILENAME in out
+
+
+def test_load_progress_returns_saved_progress(tmp_path, capsys):
+    (tmp_path / staged._PROGRESS_FILENAME).write_text(
+        json.dumps({"stages": [{"stage": 1}]}), encoding="utf-8"
+    )
+    assert staged._load_progress(str(tmp_path)) == {"stages": [{"stage": 1}]}
+    assert capsys.readouterr().out == ""
+
+
+def test_load_progress_absent_file_is_silent(tmp_path, capsys):
+    assert staged._load_progress(str(tmp_path)) == {}
+    assert capsys.readouterr().out == ""

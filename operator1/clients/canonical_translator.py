@@ -910,16 +910,32 @@ def translate_financials(
     if statement_type:
         result["statement_type"] = statement_type
 
-    # 5. Log and drop rows where canonical_name is empty (unmapped concepts)
+    # 5. Drop rows where canonical_name is empty (unmapped concepts), but SAY SO.
+    #
+    # Measured: a concept the market map does not know was dropped at DEBUG, so a caller
+    # running at INFO saw 2 rows in and 1 row out with no message at all -- and the report
+    # then reads as complete. Dropping an unmapped concept is correct (it has no canonical
+    # name); dropping it *silently* is the F04/F09 defect class applied to data, which is
+    # worse than a code bug because a missing line item looks like a company with nothing to
+    # report. The maps are 25-85 entries per market while a filing can carry hundreds of
+    # concepts, so this is a live risk, not a theoretical one.
     if "canonical_name" in result.columns:
         _mask_empty = result["canonical_name"].astype(str).str.len() == 0
         if _mask_empty.any() and "concept" in result.columns:
             _unmapped = result.loc[_mask_empty, "concept"].unique().tolist()
-            logger.debug(
-                "Unmapped concepts dropped (%s, %s): %s",
+            _n_dropped = int(_mask_empty.sum())
+            _pct = 100.0 * _n_dropped / max(len(result), 1)
+            logger.warning(
+                "Dropped %d unmapped concept(s) of %d (%.0f%%) for market=%s statement=%s: "
+                "%s%s -- they have no canonical name, so they will be MISSING from the "
+                "output. Extend the market concept map if these matter.",
+                _n_dropped,
+                len(result),
+                _pct,
                 market_id,
                 statement_type,
                 _unmapped[:20],
+                " ..." if len(_unmapped) > 20 else "",
             )
         result = result[~_mask_empty]
 
@@ -1050,6 +1066,52 @@ def pivot_to_canonical_wide(
         subset=[date_col, "canonical_name"],
         keep="first",
     )
+
+    # --- Preserve period_type ACROSS the pivot (ledger R93) -------------------
+    # The pivot below is keyed on (date, concept) and can only emit one column per
+    # concept, so `period_type` -- a per-ROW attribute that is constant within a
+    # date -- had nowhere to go and was silently dropped. Downstream every consumer
+    # then assumed quarterly, and a table containing ANNUAL rows was summed as if
+    # they were quarters: measured on the real AAPL fixture, income_statement
+    # revenue held two annual totals (416B, 478B) among eight rows at uniform
+    # 91-day spacing, so a 4-row TTM summed to 843B against a real ~400B.
+    #
+    # `period_type` is constant within a report_date (verified: 5/5 or 0/5 of the
+    # flow columns agree on every one of the 8 real AAPL rows), so a per-date
+    # annotation is lossless. It is collapsed to one label per date and projected
+    # into the wide frame as its own column, which downstream can read.
+    period_type_by_date = None
+    if "period_type" in valid.columns:
+        _pt = valid[[date_col, "period_type"]].copy()
+        _pt["period_type"] = _pt["period_type"].astype(str).str.lower().str.strip()
+        # A date should carry exactly one label; if it somehow carries several,
+        # prefer the FINEST resolution (quarterly < semiannual < annual) so the
+        # frame never overstates a period it cannot prove.
+        _pt["_rank"] = (
+            _pt["period_type"]
+            .map(
+                {
+                    "quarterly": 0,
+                    "10-q": 0,
+                    "q": 0,
+                    "semiannual": 1,
+                    "semi-annual": 1,
+                    "h": 1,
+                    "annual": 2,
+                    "10-k": 2,
+                    "a": 2,
+                    "fy": 2,
+                }
+            )
+            .fillna(2)
+        )
+        period_type_by_date = (
+            _pt.sort_values("_rank")
+            .drop_duplicates(subset=[date_col], keep="first")
+            .drop(columns=["_rank"])
+            .rename(columns={"period_type": "period_type"})
+        )
+
     if "_pt_sort" in valid.columns:
         valid = valid.drop(columns=["_pt_sort"])
 
@@ -1062,6 +1124,12 @@ def pivot_to_canonical_wide(
             aggfunc="first",
         ).reset_index()
         wide = wide.sort_values(date_col, ascending=False)
+
+        # Attach the period annotation the pivot could not carry (R93). Downstream
+        # `extract_quarterly_series` and the DCF must be able to see it; without this
+        # column they cannot distinguish a 10-K total from a 10-Q quarter.
+        if period_type_by_date is not None and not period_type_by_date.empty:
+            wide = wide.merge(period_type_by_date, on=date_col, how="left")
 
         # Sum split SGA components (China CAS reports selling + admin separately)
         if "sga_selling" in wide.columns or "sga_admin" in wide.columns:

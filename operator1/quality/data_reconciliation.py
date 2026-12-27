@@ -126,6 +126,8 @@ def normalize_field_names(df: pd.DataFrame) -> pd.DataFrame:
                 if canonical and canonical not in df.columns and col not in rename_map:
                     rename_map[col] = canonical
         except ImportError:
+            # INTENTIONAL: resolve_field_name is the optional central registry; without it the alias
+            # map already applied above is still in force.
             pass
 
     if rename_map:

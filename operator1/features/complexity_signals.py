@@ -88,16 +88,23 @@ def _approx_entropy(x: np.ndarray, order: int = 2, r: float | None = None) -> fl
     n = len(x)
 
     def _phi(m: int) -> float:
-        templates = np.array([x[i : i + m] for i in range(n - m + 1)])
-        n_t = len(templates)
-        counts = np.zeros(n_t)
-        for i in range(n_t):
-            for j in range(n_t):
-                if np.max(np.abs(templates[i] - templates[j])) <= r:
-                    counts[i] += 1
+        # Chebyshev distance between every pair of templates, vectorised.
+        #
+        # This was a nested Python loop (`for i: for j: np.max(np.abs(...))`), i.e. one numpy
+        # dispatch per PAIR. Measured cost of the old form: ~94 ms at n=60, ~400 ms at n=126 --
+        # and `compute_complexity_signals` calls it once per row in a rolling window
+        # (`price_window=126`), so a 300-row frame spent ~2 minutes here and the rung-3 test
+        # appeared to hang. The arithmetic is unchanged; only the dispatch overhead is gone.
+        templates = np.lib.stride_tricks.sliding_window_view(x, m)[: n - m + 1]
+        # max over each window difference == Chebyshev distance between template pairs
+        dist = np.max(
+            np.abs(templates[:, None, :] - templates[None, :, :]),
+            axis=2,
+        )
+        counts = (dist <= r).sum(axis=1).astype(float)
         # Avoid log(0) -- if any count is 0 (shouldn't happen since self-match)
         counts = np.maximum(counts, 1)
-        return np.mean(np.log(counts / n_t))
+        return np.mean(np.log(counts / len(templates)))
 
     return abs(_phi(order) - _phi(order + 1))
 

@@ -21,15 +21,16 @@ must be obtained first before making API calls.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import time
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import requests
+
+from operator1.clients.holder_fallback import append_marketscreener_holders
+from operator1.clients.json_cache import JsonCacheMixin
 
 logger = logging.getLogger(__name__)
 
@@ -253,8 +254,10 @@ def _extract_companies(response: dict) -> list[dict[str, Any]]:
             for hit in emisoras_hits:
                 src = hit.get("_source", {})
                 companies.append(_parse_company_hit(src))
-        except (AttributeError, TypeError):
-            pass
+        except (AttributeError, TypeError) as exc:
+            # A malformed hit aborts the rest of the companies extraction, so the
+            # caller would otherwise see an empty list and read it as "none".
+            logger.debug("BMV: companies extraction aborted: %s", exc)
 
     # Dedup by (ticker, series) and prefer active equity instruments
     seen: set[str] = set()
@@ -332,8 +335,10 @@ def _extract_documents(response: dict) -> list[dict[str, Any]]:
                     "date": src.get("fecha_publicacion", ""),
                 }
             )
-    except (AttributeError, TypeError):
-        pass
+    except (AttributeError, TypeError) as exc:
+        # A malformed hit aborts the rest of the documents extraction, so the
+        # caller would otherwise see an empty list and read it as "none".
+        logger.debug("BMV: documents extraction aborted: %s", exc)
 
     return docs
 
@@ -343,7 +348,7 @@ def _extract_documents(response: dict) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-class MXBmvClient:
+class MXBmvClient(JsonCacheMixin):
     """PIT client for Mexican BMV equities.
 
     Uses the BMV WSO2 API Gateway for company search and profile,
@@ -353,30 +358,13 @@ class MXBmvClient:
     no yfinance dependency for ticker resolution.
     """
 
+    # Cache helpers delegated to `JsonCacheMixin` (ledger R105). This class used to carry
+    # its own byte-identical copy -- ten wrappers had ten copies of one I/O rule, which is
+    # the drift precondition behind R103, and all ten hid a corrupt cache file behind
+    # `except Exception: return None` so corruption was indistinguishable from a miss.
+
     def __init__(self, cache_dir: Path | str = _CACHE_DIR) -> None:
         self._cache_dir = Path(cache_dir)
-
-    def _cache_path(self, identifier: str, fn: str) -> Path:
-        return self._cache_dir / identifier.upper() / fn
-
-    def _read_cache(self, identifier: str, fn: str) -> dict | None:
-        p = self._cache_path(identifier, fn)
-        if not p.exists():
-            return None
-        try:
-            if (
-                fn == "profile.json"
-                and (date.today() - date.fromtimestamp(p.stat().st_mtime)).days > 7
-            ):
-                return None
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-    def _write_cache(self, identifier: str, fn: str, data: dict) -> None:
-        p = self._cache_path(identifier, fn)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, default=str, indent=2), encoding="utf-8")
 
     @property
     def market_id(self) -> str:
@@ -602,8 +590,8 @@ class MXBmvClient:
                     identifier,
                     len(df),
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Skipped df (optional): %s", exc)
 
         # --- Path 2: BMV filing discovery for holder disclosures ---
         if not holders:
@@ -638,29 +626,14 @@ class MXBmvClient:
             except Exception as exc:
                 logger.debug("BMV PDF shareholding fallback failed: %s", exc)
 
-        # --- MarketScreener fallback (global institutional shareholder data) ---
-        if not holders:
-            try:
-                from operator1.clients.marketscreener import fetch_shareholders
-
-                company_name = ""
-                if hasattr(self, "_read_cache"):
-                    profile = self._read_cache(identifier, "profile.json")
-                    if profile:
-                        company_name = profile.get("name", "")
-                if not company_name:
-                    company_name = identifier
-                ms_holders = fetch_shareholders(company_name)
-                if ms_holders:
-                    holders.extend(ms_holders)
-                    logger.info(
-                        "%s holders for %s: %d from MarketScreener (fallback)",
-                        self.market_id,
-                        identifier,
-                        len(ms_holders),
-                    )
-            except Exception as exc:
-                logger.debug("MarketScreener fallback failed for %s: %s", identifier, exc)
+        # MarketScreener fallback -- ONE shared implementation (ledger R110). This block
+        # was byte-identical in 16 wrappers; only the per-market logic above differs.
+        holders = append_marketscreener_holders(
+            holders,
+            identifier,
+            cache_reader=getattr(self, "_read_cache", None),
+            market_id=self.market_id,
+        )
 
         return holders
 
@@ -926,6 +899,13 @@ def _extract_xbrl_json(zip_bytes: bytes, concept_map: dict[str, str]) -> list[di
             try:
                 value = float(str(value).replace(",", ""))
             except (ValueError, TypeError):
+                # The fact is DROPPED from the result set. Missing is acceptable;
+                # silent is not, so name it at DEBUG.
+                logger.debug(
+                    "BMV XBRL: fact %r dropped, value not numeric: %r",
+                    fact.get("Concepto") or fact.get("Concept") or "?",
+                    value,
+                )
                 continue
 
             # Get period from context
@@ -1174,6 +1154,13 @@ def _extract_segments_from_xbrl_json(
             try:
                 num_val = float(str(value).replace(",", ""))
             except (ValueError, TypeError):
+                # The fact is DROPPED from the result set. Missing is acceptable;
+                # silent is not, so name it at DEBUG.
+                logger.debug(
+                    "BMV XBRL: revenue segment fact %r dropped, value not numeric: %r",
+                    fact.get("Concepto") or fact.get("Concept") or "?",
+                    value,
+                )
                 continue
 
             # Keep the largest revenue value per segment (avoid double-counting
@@ -1205,6 +1192,13 @@ def _extract_segments_from_xbrl_json(
             try:
                 num_val = float(str(value).replace(",", ""))
             except (ValueError, TypeError):
+                # The fact is DROPPED from the result set. Missing is acceptable;
+                # silent is not, so name it at DEBUG.
+                logger.debug(
+                    "BMV XBRL: segment fact %r dropped, value not numeric: %r",
+                    fact.get("Concepto") or fact.get("Concept") or "?",
+                    value,
+                )
                 continue
 
             if seg_name not in segment_details:
@@ -1366,7 +1360,8 @@ def extract_bmv_segment_data(
                 best_result["n_segments"],
                 ticker,
             )
-        except ImportError:
+        except ImportError:  # INTENTIONAL: the XBRL segment extractor is an
+            # optional enrichment; its absence falls back to PDF filing discovery.
             pass
 
     logger.info(

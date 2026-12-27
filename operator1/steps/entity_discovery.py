@@ -119,8 +119,13 @@ def _load_progress() -> dict[str, Any]:
         try:
             with open(_PROGRESS_PATH, encoding="utf-8") as fh:
                 return json.load(fh)
-        except (json.JSONDecodeError, OSError):
-            pass
+        except (json.JSONDecodeError, OSError) as exc:
+            # INTENTIONAL: a corrupt/unreadable progress file silently resets ALL prior resolution
+            # progress, so the loss must be visible.
+            logger.debug(
+                "Entity discovery: progress file unreadable, starting fresh: %s",
+                exc,
+            )
     return {"resolved": {}, "search_calls": 0}
 
 
@@ -168,8 +173,8 @@ def _resolve_entity(
                 candidates = pit_client.search_company(short_query)
             else:
                 candidates = pit_client.list_companies(short_query)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Short-query company search failed (optional): %s", exc)
 
     if not candidates:
         logger.debug("No search results for '%s'", query)
@@ -223,57 +228,121 @@ def _load_static_competitors(
         from operator1.config_loader import load_config
 
         registry = load_config("whale_competitors")
-    except (FileNotFoundError, Exception):
+    except FileNotFoundError:
+        # A missing registry is legitimate: the file is optional extra coverage,
+        # and the caller falls through to the PIT peer path.
+        logger.debug("whale_competitors.yml not present; skipping the static registry")
+        return []
+    except Exception as exc:
+        # A MALFORMED registry is a defect, not an absence. The previous
+        # `except (FileNotFoundError, Exception)` conflated the two, so a YAML
+        # syntax error produced the same silent [] as a missing file -- the same
+        # fallback-hides-a-defect shape as the HAR-RV model that never ran.
+        logger.warning(
+            "whale_competitors.yml is present but unreadable (%s: %s); "
+            "the static competitor registry is unavailable this run",
+            type(exc).__name__,
+            exc,
+        )
         return []
 
-    # Normalize sector/industry for matching
+    # Normalize sector/industry for matching.
+    #
+    # `industry_lower` is BOUND here, not merely computed. The previous version
+    # had this as a bare expression -- the normalised industry was built and
+    # discarded -- so the registry's industry dimension was dead and
+    # technology/semiconductors collapsed into technology/software.
     sector_lower = (target_sector or "").lower().replace(" ", "_").replace("&", "and")
-    (target_industry or "").lower().replace(" ", "_").replace("&", "and")
+    industry_lower = (target_industry or "").lower().replace(" ", "_").replace("&", "and")
     ticker_upper = (target_ticker or "").upper()
 
-    candidates: list[LinkedEntity] = []
+    # Scores are tiered so `match_score` carries information. Previously every
+    # static candidate claimed 85 whether the match was sector+industry or sector
+    # alone, which made the field useless for ranking.
+    _SCORE_BOTH = 85  # sector AND industry agree
+    _SCORE_SECTOR = 60  # only the sector agrees -- weaker evidence, lower score
+    _MAX_STATIC_COMPETITORS = 10
+
+    def _sector_matches(sector_key: str) -> bool:
+        """True when *sector_key* plausibly names the target's sector.
+
+        The `len(kw) > 3` guard is kept but now documented: it stops the short
+        fragments produced by splitting a sector name ("and", "of") from matching
+        everything. It is a heuristic, and it is why an industry-first match
+        below matters more than this.
+        """
+        key_parts = sector_key.lower().split("_")
+        if any(kw and kw in sector_lower for kw in key_parts):
+            return True
+        return any(kw in sector_key.lower() for kw in sector_lower.split("_") if len(kw) > 3)
+
+    def _industry_matches(industry_key: str) -> bool:
+        """True when the registry's industry bucket names the target's industry.
+
+        Requires a non-empty target industry: without one there is no evidence of
+        an industry match, and treating absence as agreement is what made every
+        candidate score 85.
+        """
+        if not industry_lower:
+            return False
+        parts = [p for p in industry_key.lower().split("_") if len(p) > 3]
+        return any(p in industry_lower for p in parts) or industry_key.lower() in industry_lower
+
+    # (score, sector_key, ticker, entity) -- ranked before the cap so that adding
+    # an entry cannot silently evict an unrelated one via YAML order.
+    ranked: list[tuple[int, str, str, LinkedEntity]] = []
 
     for sector_key, industries in registry.items():
         if not isinstance(industries, dict):
             continue
-        # Match by sector name (fuzzy)
-        sector_match = any(kw in sector_lower for kw in sector_key.lower().split("_")) or any(
-            kw in sector_key.lower() for kw in sector_lower.split("_") if len(kw) > 3
-        )
-
-        if not sector_match:
+        if not _sector_matches(sector_key):
             continue
 
-        for companies in industries.values():
+        for industry_key, companies in industries.items():
             if not isinstance(companies, list):
                 continue
+            _ind_match = _industry_matches(str(industry_key))
+            score = _SCORE_BOTH if _ind_match else _SCORE_SECTOR
             for comp in companies:
                 if not isinstance(comp, dict):
                     continue
                 comp_ticker = str(comp.get("ticker", "")).upper()
-                # Skip the target itself
                 if comp_ticker == ticker_upper:
                     continue
-                candidates.append(
-                    LinkedEntity(
-                        isin="",
-                        ticker=comp_ticker,
-                        name=comp.get("name", comp_ticker),
-                        country="",
-                        sector=sector_key,
-                        relationship_group="competitors",
-                        match_score=85,  # high confidence (static registry)
-                        market_cap=None,
+                ranked.append(
+                    (
+                        score,
+                        sector_key,
+                        comp_ticker,
+                        LinkedEntity(
+                            isin="",
+                            ticker=comp_ticker,
+                            name=comp.get("name", comp_ticker),
+                            country="",
+                            sector=sector_key,
+                            relationship_group="competitors",
+                            match_score=score,
+                            market_cap=None,
+                        ),
                     )
                 )
 
+    # Rank: highest score first, then ticker for determinism.
+    ranked.sort(key=lambda item: (-item[0], item[2]))
+    candidates = [entity for _score, _sector, _ticker, entity in ranked]
+
     if candidates:
+        _top = ranked[0][0]
         logger.info(
-            "Static competitor registry: %d competitors loaded for sector '%s'",
+            "Static competitor registry: %d candidate(s) for sector '%s' industry '%s' "
+            "(best match score %d, %s)",
             len(candidates),
             target_sector,
+            target_industry,
+            _top,
+            "sector+industry" if _top == _SCORE_BOTH else "sector only",
         )
-    return candidates[:10]  # cap at 10
+    return candidates[:_MAX_STATIC_COMPETITORS]
 
 
 def _fallback_sector_peers(
@@ -313,6 +382,8 @@ def _fallback_sector_peers(
                     )
                 )
             except (PITClientError, Exception):
+                # INTENTIONAL: one peer whose profile lookup failed is skipped; the loop keeps
+                # counting peers until `count` is reached.
                 continue
             if len(peers) >= count:
                 break
@@ -433,7 +504,10 @@ def _resolve_entity_cross_region(
                             for f in futures:
                                 f.cancel()
                             return result
-                    except Exception:
+                    except Exception as exc:
+                        # INTENTIONAL: a resolution future raised; the loop moves to the next one, but
+                        # if every future fails the caller silently gets None.
+                        logger.debug("Entity discovery: resolve attempt failed: %s", exc)
                         continue
 
     return None
@@ -841,8 +915,8 @@ def discover_linked_entities(
             from operator1.clients.pit_registry import get_market_summary_for_llm
 
             _available_markets = get_market_summary_for_llm()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("%s step %r failed and was skipped: %s", __name__, "pit_registry", exc)
 
         # Single-call discovery. The 3-call strategy (international + local +
         # gap-fill) is intentionally NOT used: with free-tier LLM providers the

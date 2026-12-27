@@ -56,6 +56,20 @@ forecasting:
   - 4
   - 5
   lstm_enabled: true
+  # Survival-triage enforcement (F09).
+  #   off    -- the survival triage classifies variables but nothing acts on it
+  #             (this was the behaviour for the whole life of the triage, and
+  #             remains the default until someone deliberately enables it)
+  #   frozen -- a variable the triage classifies "frozen" is carried forward from
+  #             its last observed value instead of being fitted. That is what the
+  #             triage's own docstring says frozen means.
+  # Read as a string, not via bool(): bool("false") is True, so a YAML ""false""
+  # would silently enable the gate. Recognised: off|false|no -> off,
+  # frozen|on|true|yes -> on; anything else warns and stays off.
+  # Enabling this changes WHICH variables receive forecasts, so it is opt-in and
+  # the default path is byte-identical. Only consulted when a caller passes a
+  # SurvivalRegimeController; stage 4 does, but the gate ignores it while off.
+  survival_triage: "off"
   distributional_vars:
   - close
   - return_1d

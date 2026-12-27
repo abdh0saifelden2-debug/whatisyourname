@@ -20,6 +20,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from operator1.config_loader import get_global_config
@@ -139,10 +140,18 @@ class SignalICResult:
             "n_strong_signals": len(self.strong_signals),
             "n_weak_signals": len(self.weak_signals),
             "strong_signals": self.strong_signals[:10],
+            # R202: only the *count* of weak signals was serialised, so the
+            # report's "Weak/noisy signals (N): ..." line -- which reads this
+            # list -- never rendered.
+            "weak_signals": self.weak_signals[:10],
             "ic_matrix": {
                 s: {h: round(v, 4) for h, v in horizons.items()}
                 for s, horizons in list(self.ic_matrix.items())[:20]
             },
+            # R200: the speeds were computed onto the result (line 344) but
+            # never serialised, and the report read a singular `signal_speed`,
+            # so its Decay column was always blank.
+            "signal_speeds": self.signal_speeds,
         }
 
 
@@ -273,11 +282,23 @@ def compute_signal_ic(
 
             ranked_sig = signal[both_valid].rank()
             ranked_fr = fr[both_valid].rank()
+            # NOTE: a hand-written numpy rolling-Pearson (`cumsum` moments) was tried here and
+            # REVERTED. It is 1.6-3.2x faster PER CALL yet measured 0.78-0.94x at function level
+            # across 9 reps, because building and re-indexing a Series per call added ~2,000
+            # `Series.__init__` calls that outweighed the saving. Keeping pandas means one code
+            # path instead of two, for no measured loss. The real defect at this site was the
+            # non-finite guard below, not the algorithm.
             rolling_ic = ranked_sig.rolling(
                 rolling_window,
                 min_periods=min_observations // 2,
             ).corr(ranked_fr)
-            rolling_ic = rolling_ic.dropna()
+            # Keep only FINITE correlations. Measured on the real cache: for
+            # `sentiment_volatility_21d` pandas emits one **inf** (a window where one side has
+            # zero variance), and a single inf makes `mean_ic` inf/nan and therefore ICIR
+            # inf/nan -- so the signal is classified on a value that is not a correlation at all.
+            # `dropna()` alone does not remove inf. A |r| > 1 is impossible, so this is a guard
+            # against a misclassification bug, not a cosmetic filter.
+            rolling_ic = rolling_ic.replace([np.inf, -np.inf], np.nan).dropna()
 
             if len(rolling_ic) > 0:
                 mean_ic = float(rolling_ic.mean())

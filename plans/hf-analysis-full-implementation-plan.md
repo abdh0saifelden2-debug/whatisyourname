@@ -2,6 +2,128 @@
 
 *Created: 2026-05-06. Combines upgrade plan + GitHub research + debug scan of all connection points.*
 
+> **Status re-verified against the code 2026-12-17 — and this header was itself out of date, which
+> is exactly the failure it warns about.** Two corrections measured today:
+> * **28 -> 29 of the 30 are implemented.** The header below lists **1.3 Options-Implied PD** as
+>   genuinely absent; it is now **implemented and wired**: `implied_pd_tail` exists on
+>   `OptionsSignalResult` (`options_signals.py:65`), is computed at `:431`
+>   (`out["implied_pd_tail"] = round(sum(probs) / len(probs), 6)`), assigned at `:751`, and cached
+>   at `:755`, with 23 passing tests in `tests/test_options_implied_pd.py`. **The remaining
+>   genuinely-absent method is 7.4 FX Translation Risk only** (no symbol under any name variant).
+> * All 14 symbols this header names as implemented were re-checked by `grep -rl` and are
+>   **present**: `compute_dechow_f_score`, `compute_real_activities_manipulation`,
+>   `dechow_f_score`, `real_manipulation_score`, `beneish_m5_score`,
+>   `_compute_merton_term_structure`, `_compute_credit_migration`, `_compute_moat_score`,
+>   `_compute_factor_exposure`, `_compute_equity_duration`, `_compute_governance_score`,
+>   `_compute_capital_allocation_quality`, `compute_capital_cycle`, `hrp_weights`.
+> * The `- [ ]` boxes below remain stale for the same reason as before: a plan that keeps an
+>   unchecked box next to shipped code reads as pending work but is not. Same class as ledger R71.
+>
+>
+> #### 7.4 measured again 2026-12-17 — TWO blockers, and they are data, not shape alone
+>
+> The note below (corrected once already) said the limiter was "shape, not absence", citing 16 of
+> 25 markets with a home-currency FX source. Re-measuring found the picture is worse than that and
+> the correction is recorded rather than quietly dropped:
+>
+> 1. **`geo_segments` is never persisted.** It is *produced* (`fuzzy_pdf_parser.py:2275`
+>    `_extract_geo_segments_from_text`, `:2342` `_extract_geo_segments_from_text` accumulator;
+>    `us_edgar.py:686`) and **read by nothing** -- the F09/F11/F24 "computed then dropped" pattern
+>    again. So the multi-region revenue shares 7.4 needs are not on the profile at all. That is a
+>    *data-plumbing* change before any model can be written, exactly as 1.3 was.
+> 2. **FRED carries 7 country FX series, not 16.** `_FRED_COUNTRY_SERIES` holds
+>    `AU, CA, CN, HK, IN, SG, ZA`. The 16/25 figure earlier in this header pooled *several*
+>    clients (estat, ons, bcch, sdmx/ECB) whose per-country series are not reachable through one
+>    interface, so a single call site cannot cover them.
+>
+> **Conclusion: 7.4 is a design task with its own plan, not a fix.** Implementing it now would move
+> model inputs (standing rules 6-8) without donor research at source, which is the thing rule 7
+> forbids. Left explicitly open, with both blockers named, instead of being marked "blocked on data"
+> (imprecise) or attempted quietly (worse).
+
+> #### Correction: "implemented" and "wired" are NOT the same claim — measured 2026-12-17
+>
+> The header below says 28 of 30 are "implemented **and wired**". Three of them are implemented and
+> **not wired into the score they were written to improve**, so the stronger word was wrong:
+>
+> | method | computed? | reaches the score? | where it stops |
+> |---|---|---|---|
+> | 2.1 Dechow F-Score | yes (`accruals_forensics.py:218`) | **no** | `dechow_f_score` is write-only; no `dechow_*` weight exists |
+> | 2.2 Real Activities Manipulation | yes (`:231`) | **no** | same: `real_manipulation_score` write-only |
+> | 3.1 Stochastic DCF | **partly** | n/a | `engine.py:857` still uses independent `rng.normal(wacc_mean, wacc_std)`; `multivariate_normal` appears nowhere; `stochastic_wacc_*`, `growth_wacc_correlation`, `riv_*` are **declared-only** (10 unreferenced fields on `DCFResult`) |
+>
+> `composite` in `accruals_forensics.py:194-199` has exactly **five** terms and the weight map holds
+> only `sloan/jones/ni_ocf_divergence/working_capital/one_time_charges`. The two new scores surface
+> **only as prose** in `narrative` (rendered at `report_generator.py:4502`) and in the profile JSON
+> via `asdict`. So a reader of the report sees "Dechow F-Score flags misstatement risk" while the
+> 0-100 red-flag number beside it contains none of that signal.
+>
+> **This is recorded as a decision, not silently patched.** Adding a 6th/7th weight moves
+> `red_flag_score` -> `label` -> `engine.py:1403` blend -> ranking, i.e. a model-input change that
+> standing rules 6-8 require a plan and donor research for. The defect was the *claim*.
+>
+> **Original header follows (do not read the unchecked boxes below as outstanding work).** A per-method probe found **28 of the 30** methods implemented and wired
+> (`_compute_merton_term_structure`, `_compute_credit_migration`, `_compute_moat_score`,
+> `_compute_factor_exposure`, `_compute_equity_duration`, `_compute_governance_score`,
+> `_compute_capital_allocation_quality`, `compute_capital_cycle`, `hrp_weights`, Brier
+> calibration, and the rest). The two genuinely absent are **1.3 Options-Implied PD** and
+> **7.4 FX Translation Risk** — neither has any symbol in the package (checked under nine name
+> variants plus the configs).
+>
+> **Their prerequisites, measured — 1.3 is blocked on data plumbing, 7.4 is half-plumbed:**
+>
+> * **1.3 Options-Implied PD.** Needs deep-OTM **put prices and strikes** (Carr & Wu 2011).
+>   Measured: `compute_options_signals` **does** load `calls_df`/`puts_df` as locals, but
+>   `OptionsSignalResult` persists only **7 aggregates** (`put_call_ratio`,
+>   `risk_reversal_25d`, `iv_skew`, `vix_term_structure`, `skew_index`,
+>   `variance_risk_premium`, plus counts) and `to_profile_dict()` exposes no price or strike.
+>   So the raw chain is **discarded, not merely un-threaded**: this method is blocked on a
+>   *data-plumbing* change (retain the OTM put surface, or compute the PD inside
+>   `compute_options_signals` where the chain is still live) **before** the model can be written.
+>   Corrected here after measuring — an earlier revision of this note said the value "exists in
+>   the pipeline", which the field list disproves.
+> > > * **7.4 FX Translation Risk.** Needs per-region revenue shares **plus** an FX rate per region.
+>   **My earlier note said "no per-region rate exists at all". That was WRONG, and re-reading the
+>   five macro clients shows it:** per-country FX series are present and fetchable today —
+>   `macro_fredapi._FRED_COUNTRY_SERIES` carries `DEXCAUS`/`DEXUSAL`/`DEXHKUS`/`DEXSIUS`/
+>   `DEXSFUS`/`DEXCHUS`/`DEXINUS`, and `fetch_macro_fred_country(iso2)` takes **any** ISO-2;
+>   `macro_estat` has `DEXJPUS`, `macro_ons` `DEXUSUK`, `macro_bcch` `DEXCHUS`, and `macro_sdmx`
+>   queries ECB `EXR` for the eurozone. Measured coverage: **16 of 25 markets (64%)** have a
+>   home-currency FX source today (`gb, eu, fr, de, jp, cl, ca, au, in, cn, hk, sg, za, nl, es,
+>   it`). `eu_esef_wrapper._COUNTRY_CURRENCY` already mints per-country codes for the EU subset.
+>   So the real limiter is **shape, not absence**: the multi-region side needs one
+>   `fetch_macro_fred_country` call per *revenue* region (not just the home market), and
+>   `geo_segments` keys are free-text with aggregations (`EMEA`, `rest of world`) that map to no
+>   single currency — so the method must report a **coverage fraction** rather than silently
+>   dropping the unmapped share. That is a design task with its own plan, and it is *not* a
+>   data-blocked task. Recording the corrected conclusion because leaving "blocked" in place
+>   would have closed a door that is open.
+> **Standing rule 7 — the donor order, exhausted and recorded.** Qlib at source (vendored, 14
+> files) contains **nothing** on options-implied default probability or FX translation exposure;
+> `tf-quant-finance` is neither installed nor vendored; of the named third-party candidates
+> (`py_vollib`, `QuantLib`, `mibian`, `empyrical`, `pyfolio`) **none is installed**, and the
+> installed set (`arch`, `MAPIE`, `scikit-learn`, `scipy`, `statsmodels`, `scikit-fuzzy`) supplies
+> statistical primitives but no Carr&Wu or FX-translation *structure* to port.
+>
+> One donor WAS read at source as the prerequisite for 1.3's core operation: `py_vollib`'s
+> `vollib/black_scholes/implied_volatility.py` (fetched from the repository, 105 lines), which
+> inverts price→vol via `lets_be_rational`'s rational guess after undiscounting
+> (`price / exp(-r·t)`) and rejecting out-of-range prices with `PriceIsAboveMaximum` /
+> `PriceIsBelowIntrinsic`. That is the vol-inversion half; Carr & Wu's PD link also needs the
+> retained put surface above.
+>
+> Both are therefore recorded as *specified, not implemented*, and deliberately not written here:
+> a model authored from a paper citation rather than a ported structure is the failure mode rules
+> 6–8 exist to prevent.
+>
+> Separately, R38 found that 12 of the 27 `AdvancedMethodsResult` outputs were computed and
+> consumed by nothing; readers are now wired for the six highest-value ones and the population is
+> recorded in `plans/repo-wide-review-ledger.md`. So "the method exists" was never the same
+> question as "the method is read" — both were measured.
+>
+> The checkboxes below are retained as the historical plan rather than flipped wholesale, because
+> flipping them without per-item evidence is how this document came to misdescribe its own state.
+
 ---
 
 ## Part 1: Complete File Map (What We Edit, Where, Why)
@@ -319,6 +441,15 @@ HedgeFundResult.to_profile_dict()
   - Input: cache (return_1d), income_df
 
 ### Phase 9: Fusion Upgrade (3 methods)
+
+> **⚠ 9.1-9.3 are computed-and-dropped as written (R80, measured 2026-12-17).** Each item below
+> specifies an *Output field* and stops; **none names a consumer**, and measurement confirms none
+> exists. `hrp_weights`/`signal_clustering` are assigned once (`fusion.py:987`) and read by neither
+> the engine nor the report; `calibrated_conviction`/`overconfidence_flag`/`calibration_reliability`
+> likewise (`:990`); `adaptive_tier_weights` is **declared-only** (`types.py:426`, zero producers).
+> They do reach the profile JSON via `asdict`, so they are *unreported* data, not lost data.
+> **A future session must add the consumer line before calling any of these done** -- consuming them
+> changes position sizing / scores, which needs its own plan under rules 6-8.
 
 - [ ] **9.1 HRP Signal Combination** -- [`fusion.py`](operator1/hedge_fund/fusion.py)
   - Add `compute_hrp_weights()` function after existing 8 methods

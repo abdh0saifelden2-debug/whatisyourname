@@ -18,6 +18,7 @@ probability, and forecast bounds.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from dataclasses import dataclass, field
@@ -83,6 +84,17 @@ class FrequencyResult:
 
     # Data source tracking -- "raw_filings", "resampled_daily", or "daily_native"
     data_source: str = "unknown"
+
+    #: Per-step failures for THIS frequency, ``{step_name: reason}``.
+    #:
+    #: Before this existed, each step caught its own exception and logged at DEBUG, so a
+    #: frequency whose regime detection / forecasting / walk-forward / Monte-Carlo ALL failed
+    #: was indistinguishable from a healthy one: it carried ``forecast_summary={}``,
+    #: ``walk_forward_mae=None`` and ``survival_probability=1.0`` -- exactly the defaults a
+    #: successful run with nothing to report also produces. A reader of the multi-frequency
+    #: result therefore could not tell "this frequency was analysed and found nothing" from
+    #: "this frequency was never analysed". Same data-loss class as R18-R20, one level up.
+    failed_steps: dict[str, str] = field(default_factory=dict)
 
     # Context to pass to next frequency
     context_for_next: FrequencyContext = field(default_factory=FrequencyContext)
@@ -161,6 +173,37 @@ def _extract_forecast_bounds(cache: pd.DataFrame) -> dict[str, tuple[float, floa
     return bounds
 
 
+def _restores_frequency(func):
+    """Run `func` with the freq_constants context set, then restore it (R154).
+
+    `run_single_frequency_pipeline` calls `set_freq(freq)` so downstream models read the
+    right constants, but NOTHING restored it afterwards. Measured consequence: a
+    `--stage 7.4.1` run executes the annual leg in the MAIN thread and leaves the context
+    at "A"; `main.py` then continues to Step 7, where `profile_builder` calls
+    `get_periods_per_year()` with no argument and computes
+    `years = trading_days / periods_per_year` -- 3.0 years became **14.54** (252 -> 52) in
+    the simulation, and `get_vol_annualization()` would scale volatility by sqrt(1)
+    instead of the daily factor (ledger R154). The stage-2 thread-pool path was
+    accidentally safe (each worker
+    has its own thread-local), so only the main-thread paths leaked.
+
+    Restoring the PREVIOUS value (rather than forcing "D") keeps nesting correct: a caller
+    that had deliberately set a frequency gets it back.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        # The save/restore rule lives in `freq_constants` (it owns the state); this
+        # only applies it. `restore_freq` is the same primitive `use_freq` is built on.
+        from operator1.freq_constants import restore_freq
+
+        with restore_freq():
+            return func(*args, **kwargs)
+
+    return wrapper
+
+
+@_restores_frequency
 def run_single_frequency_pipeline(
     resampled: ResampledCache,
     prior_context: FrequencyContext | None = None,
@@ -190,6 +233,29 @@ def run_single_frequency_pipeline(
     skip_models:
         Skip temporal models (forecasting, MC, etc.).
     """
+
+    # Per-step failures for this frequency. Recorded structurally, not just logged: a
+    # frequency that fails everything must not look like one that found nothing (see
+    # FrequencyResult.failed_steps).
+    _step_failures: dict[str, str] = {}
+
+    def _record_step_failure(step: str, frequency: str, exc: Exception) -> None:
+        """Record a step failure for this frequency and make it visible.
+
+        DEBUG was the wrong level: at INFO a caller saw a FrequencyResult with empty
+        forecast_summary and survival_probability=1.0, i.e. a healthy-looking frequency that
+        had done no work. A failure means the numbers for this frequency are ABSENT, which a
+        consumer must be able to distinguish from "present and unremarkable".
+        """
+        _step_failures[step] = f"{type(exc).__name__}: {exc}"
+        logger.warning(
+            "[%s] %s FAILED, so this frequency's %s output is absent: %s",
+            frequency,
+            step,
+            step,
+            exc,
+        )
+
     start_time = time.time()
     cache = resampled.cache
     freq = resampled.frequency
@@ -267,8 +333,19 @@ def run_single_frequency_pipeline(
                         cache["survival_probability"] = (
                             0.5 * cache["survival_probability"] + 0.5 * _dts
                         ).clip(0, 1)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    # NOT silent. This branch swaps discrete-time survival in for Cox PH at
+                    # Q/A/S frequencies because (per the comment above) continuous-time Cox
+                    # "breaks down with <10 observations". Swallowing the failure means those
+                    # frequencies quietly keep a survival number the code just decided was
+                    # unreliable, and nothing said so.
+                    _step_failures["discrete_time_survival"] = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "[%s] discrete-time survival FAILED, so this frequency keeps the Cox PH "
+                        "value the discrete model was meant to replace: %s",
+                        freq,
+                        exc,
+                    )
             cache = compute_hierarchy_weights(cache)
             if "survival_probability" in cache.columns:
                 sp = cache["survival_probability"].dropna()
@@ -301,7 +378,7 @@ def run_single_frequency_pipeline(
                             regime_label = str(rl.iloc[-1])
                     logger.info("[%s] Regime detection: current=%s", freq, regime_label)
         except Exception as exc:
-            logger.debug("[%s] Regime detection skipped: %s", freq, exc)
+            _record_step_failure("regime_detection", freq, exc)
 
     # Step 4: Forecasting (skip for annual and quarterly -- insufficient points for most models)
     forecast_summary = {}
@@ -318,7 +395,7 @@ def run_single_frequency_pipeline(
                             forecast_summary[f"{var}_{h}"] = float(val) if val is not None else None
                 logger.info("[%s] Forecasting: %d variables", freq, len(forecast_result.forecasts))
         except Exception as exc:
-            logger.debug("[%s] Forecasting skipped: %s", freq, exc)
+            _record_step_failure("forecasting", freq, exc)
 
     # Step 4b: Walk-forward evaluation (need at least 30 periods)
     if resampled.n_periods >= 30 and not skip_models and forecast_summary:
@@ -346,7 +423,7 @@ def run_single_frequency_pipeline(
                 walk_forward_mae = _wf_result.overall_mae
                 logger.info("[%s] Walk-forward MAE: %.6f", freq, walk_forward_mae)
         except Exception as exc:
-            logger.debug("[%s] Walk-forward skipped: %s", freq, exc)
+            _record_step_failure("walk_forward", freq, exc)
 
     # Step 5: Monte Carlo (need at least 15 periods)
     mc_survival = None
@@ -370,8 +447,18 @@ def run_single_frequency_pipeline(
                         if "market_cap" in cache.columns and cache["market_cap"].notna().any():
                             _mcap = float(cache["market_cap"].dropna().iloc[-1])
                         anchor_mc_survival(mc_result, market_cap=_mcap)
-                    except (ImportError, Exception):
-                        pass
+                    except Exception as exc:
+                        # `except (ImportError, Exception)` was also redundant: Exception
+                        # already contains ImportError. Anchoring MC survival to the market cap
+                        # MOVES the reported survival number, so a silent failure here means
+                        # the figure is not what the pipeline believes it is.
+                        _step_failures["mc_survival_anchoring"] = f"{type(exc).__name__}: {exc}"
+                        logger.warning(
+                            "[%s] MC survival anchoring FAILED, so the reported survival is "
+                            "NOT anchored to market cap: %s",
+                            freq,
+                            exc,
+                        )
                 if mc_result and hasattr(mc_result, "survival_probability"):
                     mc_survival = mc_result.survival_probability
                     # survival_probability is a dict keyed by horizon
@@ -392,7 +479,7 @@ def run_single_frequency_pipeline(
                         )
                     logger.info("[%s] Monte Carlo: survival=%s", freq, preview or "n/a")
         except Exception as exc:
-            logger.debug("[%s] Monte Carlo skipped: %s", freq, exc)
+            _record_step_failure("monte_carlo", freq, exc)
 
     # Log prior context disagreements (informational only)
     if prior_context is not None:
@@ -429,6 +516,7 @@ def run_single_frequency_pipeline(
         walk_forward_mae=walk_forward_mae,
         data_source=_data_source,
         context_for_next=context_for_next,
+        failed_steps=dict(_step_failures),
     )
 
     # Write modified cache back to the resampled object so callers
@@ -702,14 +790,40 @@ def run_multi_frequency_pipeline(
         total_elapsed,
     )
     # result.label carries the frequency name, so the dict key is not needed here.
+    #
+    # The per-frequency line used to report periods/trend/survival only, which is exactly what
+    # a healthy frequency looks like -- so a frequency whose forecasting, walk-forward and
+    # Monte-Carlo had all FAILED printed the same line as one that succeeded (survival would
+    # simply read its 1.0 default). Failures are now printed with the healthy numbers, and the
+    # overall line says how many frequencies were degraded.
+    _degraded = {f: r.failed_steps for f, r in results.items() if r.failed_steps}
     for result in results.values():
-        logger.info(
-            "  %s: %d periods, trend=%s, survival=%.3f (%.1fs)",
-            result.label,
-            result.n_periods,
-            result.trend_direction,
-            result.survival_probability,
-            result.elapsed_seconds,
+        if result.failed_steps:
+            logger.warning(
+                "  %s: %d periods, trend=%s, survival=%.3f (%.1fs) -- DEGRADED: %s",
+                result.label,
+                result.n_periods,
+                result.trend_direction,
+                result.survival_probability,
+                result.elapsed_seconds,
+                ", ".join(sorted(result.failed_steps)),
+            )
+        else:
+            logger.info(
+                "  %s: %d periods, trend=%s, survival=%.3f (%.1fs)",
+                result.label,
+                result.n_periods,
+                result.trend_direction,
+                result.survival_probability,
+                result.elapsed_seconds,
+            )
+    if _degraded:
+        logger.warning(
+            "%d of %d frequencies were DEGRADED (their outputs are absent, not merely "
+            "unremarkable): %s",
+            len(_degraded),
+            len(results),
+            {f: sorted(v) for f, v in _degraded.items()},
         )
     logger.info("=" * 60)
 

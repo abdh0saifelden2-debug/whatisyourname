@@ -350,6 +350,21 @@ total_equity:
     - ShareholderFunds
     - CalledUpShareCapital
 
+ppe_net:
+  statement_type: balance
+  variable_type: stock
+  tier: 2
+  aliases:
+    - property_plant_equipment
+    - PropertyPlantAndEquipmentNet
+    - propertyPlantAndEquipmentNet
+    - net_ppe
+    - fixed_assets
+    # Registered 2026-12-17 (ledger R81). The field was ALREADY flowing: it is a canonical
+    # name in `canonical_translator.py:79` and present in every row of the real
+    # `cache/raw/AAPL/balance_sheet.parquet`. It was simply absent from this registry, so
+    # the Dechow F-Score could not subtract it (see the fix in accruals_forensics.py).
+
 cash_and_equivalents:
   statement_type: balance
   variable_type: stock

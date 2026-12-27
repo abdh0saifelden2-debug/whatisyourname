@@ -103,7 +103,9 @@ def _get_horizon_weights() -> dict[str, dict[str, float]]:
             if isinstance(freq_weights, dict):
                 merged[horizon] = {k: float(v) for k, v in freq_weights.items() if v}
         return merged
-    return _DEFAULT_HORIZON_WEIGHTS
+    # dict(...) for the same reason as the configured branch: a caller must not be able to
+    # mutate the shared default through the return value.
+    return dict(_DEFAULT_HORIZON_WEIGHTS)
 
 
 # ---------------------------------------------------------------------------
@@ -251,6 +253,19 @@ class FrequencyFusionResult:
             "degraded_frequencies": self.degraded_frequencies,
             "meta_learner_weights": {k: round(v, 4) for k, v in self.meta_learner_weights.items()},
             "cointegrated": self.cointegrated,
+            # R196: these four were on the result but never serialised, so the
+            # report's Cross-Frequency Momentum block (gated on the score) and
+            # its cointegration ECT read could never render.
+            #
+            # `regime_vote_weights` is NOT serialised: nothing in the tree ever
+            # assigns it (verified by AST -- the only reference was the
+            # read inside this dict), so publishing it would put a permanent
+            # empty table in the report and hide the fact that no per-frequency
+            # voting is computed. It stays a recorded dead field instead.
+            "cointegration_ect": round(self.cointegration_ect, 6),
+            "cross_freq_momentum_score": round(self.cross_freq_momentum_score, 6),
+            "cross_freq_direction_agreement": round(self.cross_freq_direction_agreement, 6),
+            "potential_reversal_flag": self.potential_reversal_flag,
             "methods_applied": self.methods_applied,
         }
 
@@ -356,8 +371,8 @@ def _m1_break_alignment(results: dict[str, Any]) -> list[BreakConfirmation]:
                         if diff <= tolerance:
                             n_confirming += 1
                             break
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.debug("Frequency confirmation date diff failed (optional): %s", exc)
 
             conf = "high" if n_confirming >= 2 else "medium" if n_confirming == 1 else "low"
             confirmed.append(
@@ -1363,8 +1378,8 @@ def fuse_multi_frequency_results(
                             break
         if _n_constrained > 0:
             methods_applied.append(f"F2:constrained={_n_constrained}")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("F2 constraint pass skipped for this method (optional): %s", exc)
 
     # ---------------------------------------------------------------
     # Build frequency summary + collect degraded frequencies

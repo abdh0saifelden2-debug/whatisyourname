@@ -69,8 +69,8 @@ def fetch_ohlcv_pykrx(
                     # if the ticker is found on KOSDAQ, retry with
                     # the standard call (pykrx should resolve it).
                     logger.debug("pykrx: ticker %s confirmed on KOSDAQ", clean_ticker)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipped df (optional): %s", exc)
 
         if df is None or df.empty:
             return pd.DataFrame()

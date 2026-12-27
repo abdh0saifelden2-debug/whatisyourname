@@ -6,7 +6,6 @@ collects them into ``HedgeFundResult`` which is stored in the profile.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,14 +15,14 @@ from typing import Any
 
 
 def _sf(val: Any) -> float | None:
-    """Safe float for JSON serialization (None for NaN/Inf/None)."""
-    if val is None:
-        return None
-    try:
-        f = float(val)
-        return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-    except (TypeError, ValueError):
-        return None
+    """Safe float for JSON serialization (None for NaN/Inf/None).
+
+    R227: delegating to the single implementation in ``operator1.json_safe``.
+    This body was a third copy of the R106 helper; the rule now lives once.
+    """
+    from operator1.json_safe import safe_float
+
+    return safe_float(val)
 
 
 def _score_label(score: float) -> str:
@@ -421,9 +420,19 @@ class ThesisScorecard:
     data_sufficiency: float = 1.0  # fraction of metrics computed from real data (0-1)
     n_defaulted: int = 0  # number of metrics that hit defaults (score=50)
     # Phase 9: Adaptive scorecard weights (rolling IC-based)
+    # NOTE: reserved for method 9.3 (rolling 252-day IC of each tier vs forward 21-day return),
+    # NOT for the catalyst regime weighting below -- two different mechanisms, two fields.
     adaptive_tier_weights: dict = field(default_factory=dict)  # {tier_name: weight}
     weight_stability: float | None = None  # how stable are IC-derived weights
     dominant_tier: str = ""  # tier with highest IC
+    # Catalyst-aware tier weighting (opt-in: OP1_CATALYST_TIER_WEIGHTING=1).
+    # Both stay at their empty defaults when the opt-in is off, so a scorecard built without it
+    # is indistinguishable from, and serialises identically to, one built before this existed.
+    #: normal/pre_catalyst/catalyst_zone/post_catalyst when the opt-in ran, or "" when it did
+    #: not. The empty string is deliberate and distinct from "normal": "" means "never
+    #: evaluated", "normal" means "evaluated, and no re-weighting was warranted".
+    catalyst_regime: str = ""
+    catalyst_tier_weights: dict = field(default_factory=dict)  # {tier_name: weight} as applied
 
 
 @dataclass

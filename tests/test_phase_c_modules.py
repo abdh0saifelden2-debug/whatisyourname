@@ -6,6 +6,7 @@ import unittest
 
 import numpy as np
 import pandas as pd
+import pytest
 
 
 def _make_ohlc_cache(days: int = 100) -> pd.DataFrame:
@@ -37,6 +38,12 @@ def _make_ohlc_cache(days: int = 100) -> pd.DataFrame:
 
 
 class TestPatternDetector(unittest.TestCase):
+    # Measured 60.00s -- the slowest test in the suite. Marked so the fast CI pass skips it
+    # and the slow pass runs it. Ported structure: microsoft/qlib tests/pytest.ini declares
+    # `slow: marks tests as slow (deselect with '-m "not slow"')` and CI runs both passes
+    # (test_qlib_from_source.yml:153, test_qlib_from_source_slow.yml:101). Unmarked, our slow
+    # pass collected 0 tests and pytest exited 5 -- a permanently red CI step.
+    @pytest.mark.slow
     def test_detect_returns_result(self):
         from operator1.models.pattern_detector import detect_patterns
 

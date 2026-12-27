@@ -12,12 +12,13 @@ from typing import Any
 
 from operator1.clients.equity_provider import EquityProvider
 from operator1.clients.pit_base import PITClientError
+from operator1.errors import StepError
 from operator1.types import VerifiedTarget  # canonical definition in types.py
 
 logger = logging.getLogger(__name__)
 
 
-class VerificationError(Exception):
+class VerificationError(StepError):
     """Raised when identifier verification fails.
 
     The pipeline should halt immediately when this is raised.

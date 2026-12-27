@@ -13,7 +13,9 @@ Methods implemented:
    sigmoid survival models by inverse prediction variance.
 
 3. **Lambda PID Tuning** (Dahlin 1968): auto-tunes PID gains from the
-   error series autocorrelation half-life. Per-variable, non-oscillating.
+   error series' autocorrelation DECAY TIME (`-1/ln(acf1)` = the AR(1) time
+   constant, not its half-life -- see the R148 note on `compute_pid_gains`).
+   Per-variable, non-oscillating.
 
 4. **Copula Tail Contagion** (Joe 2014): derives edge-specific contagion
    probabilities from copula lower tail dependence.
@@ -101,8 +103,25 @@ def compute_effective_sample_size(
 ) -> float:
     """Compute Kish effective sample size weighted by interpolation confidence.
 
-    A series with 500 daily rows but only 4 real filings (interpolation
-    confidence ~0.3 for most days) will have n_eff of ~20, not 500.
+    R142 — the claim that used to be here was FALSE and I measured it:
+
+        "A series with 500 daily rows but only 4 real filings (interpolation
+         confidence ~0.3 for most days) will have n_eff of ~20, not 500."
+
+    Kish's n_eff is ``(sum w)^2 / sum(w^2)``, which is **scale-invariant** — multiplying
+    every weight by a constant leaves it unchanged, so a *near-uniform* confidence column
+    cannot lower it. Measured on the real generator
+    (`cache_handler._compute_interpolation_confidence`, 500 business days / 4 quarterly
+    filings, conf in [0.255, 0.850], mean 0.444): **n_eff = 416.4**, not ~20. On a clean
+    series it is exactly n (500). It only drops when the weights genuinely differ — four
+    high-confidence days among 496 low ones gives 158.3.
+
+    So this returns "how uneven are the confidence weights", NOT "how many real
+    observations". `monitoring/prediction_ledger.estimate_n_real_obs` already says this in
+    its own docstring and is what the ledger uses instead. Kept as-is because two live
+    callers (`main.py:3088`, `backtest_runner.py:1714`) feed the value to
+    `compute_nn_hyperparams` as a data-size proxy; changing the formula would move that
+    model's shape, which is a plan item.
 
     Parameters
     ----------
@@ -122,15 +141,26 @@ def compute_effective_sample_size(
     if conf_col in cache.columns:
         w = cache[conf_col].fillna(0.5).values
     elif metric in cache.columns:
-        # No confidence data -- estimate from uniqueness ratio
+        # No confidence data -- estimate from the series' own structure.
+        #
+        # R142: this branch used to be `w = np.full(len(series), ratio)`, i.e. UNIFORM
+        # weights scaled by ratio. Kish's n_eff is scale-invariant, so that is a no-op:
+        # measured, a series of 5 distinct values repeated to 500 rows returned **500.0**
+        # where the comment right above claimed "n_eff much less". The weights have to
+        # DIFFER for Kish to see anything, so a change point (a row that starts a new
+        # value — a real filing) is weighted 1.0 and a repeated row carries `ratio`.
+        # Measured on the docstring's own shape (4 distinct values over 500 rows):
+        # n_eff = 15.7 instead of 500.0. For an OHLCV column every row is unique, so
+        # ratio == 1.0 and every weight is 1.0 — n_eff == n, unchanged, which is why the
+        # two live callers (`main.py:3088`, `backtest_runner.py:1714`, both on "close")
+        # see no change.
         series = cache[metric].dropna()
         if len(series) < 2:
             return float(len(series))
         n_unique = len(np.unique(series.values))
         ratio = n_unique / len(series)
-        # If all values are unique (OHLCV), ratio=1.0, n_eff=n
-        # If mostly repeated (interpolated), ratio=0.01, n_eff much less
-        w = np.full(len(series), ratio)
+        changed = series.ne(series.shift()).to_numpy()
+        w = np.where(changed, 1.0, ratio)
     else:
         return 0.0
 
@@ -148,10 +178,23 @@ def compute_adaptive_min_obs(
     cache: pd.DataFrame,
     metric: str = "close",
 ) -> int:
-    """Compute adaptive minimum observations for a model type.
+    """Compute the minimum observations a model type needs, from the MODEL alone.
 
-    Uses Kish effective sample size when interpolation confidence is
-    available, falls back to filing-count-based EDoF (Satterthwaite 1946).
+    R142: the return value used to be `n_eff * multiplier` — i.e. the requirement was a
+    multiple of the data's OWN effective sample size. Measured: for a 504-row clean cache
+    `compute_effective_sample_size` returns 504, so "kalman" required **1512** observations
+    while 504 existed, and the same ratio holds for every size (50 -> 150, 200 -> 600,
+    1000 -> 3000, 5000 -> 15000). A threshold proportional to the data it judges can never
+    be met, so the function was unusable and is called by nothing.
+
+    The requirement is now a property of the MODEL only — the `_MODEL_MULTIPLIERS` comment
+    says "how much data each model needs per EDoF", and the floor table is the model's
+    absolute minimum — so `required = floor * multiplier`. Two consequences stated plainly:
+    it is *data-independent* (the invariant this function must have), and it is NOT wired
+    because it disagrees with the hand-tuned `_MIN_OBS_*` constants that live in
+    `models/forecasting.py` for 3 of the 6 overlapping models (garch 100 vs 60, var 60 vs
+    50, lstm 240 vs 100; kalman 30, tree 30, baseline 1 agree). Wiring it is therefore a
+    model-behaviour change and a plan item, not a switch to flip here.
 
     Parameters
     ----------
@@ -159,29 +202,22 @@ def compute_adaptive_min_obs(
         One of: kalman, garch, var, lstm, tree, hmm, gmm, pelt,
         transformer, estimator, baseline.
     cache:
-        Daily cache DataFrame.
+        Daily cache DataFrame. Accepted for signature compatibility; the value returned no
+        longer depends on it (see the R142 note above).
     metric:
-        Primary metric the model will be fitted on.
+        Primary metric the model will be fitted on. Unused for the same reason.
 
     Returns
     -------
     int
-        Minimum observations required. Never below the model's
+        Minimum observations required for that model. Never below the model's
         absolute floor.
     """
-    n_eff = compute_effective_sample_size(cache, metric)
-
     multiplier = _MODEL_MULTIPLIERS.get(model_type, 3.0)
     floor = _MODEL_FLOORS.get(model_type, 10)
 
-    if n_eff > 0:
-        required = int(n_eff * multiplier)
-    else:
-        # Fallback: use actual row count with standard multiplier
-        n_rows = len(cache[metric].dropna()) if metric in cache.columns else 0
-        required = int(n_rows * 0.3)  # assume 30% are informative
-
-    return max(required, floor)
+    # Model-derived requirement, independent of the data being judged.
+    return max(int(floor * multiplier), floor)
 
 
 # ---------------------------------------------------------------------------
@@ -229,8 +265,8 @@ def compute_blend_weights(
             w_sig = float(get_weight("survival_blend.sigmoid_weight", 0.4))
             w_cox = float(get_weight("survival_blend.cox_weight", 0.6))
             return w_sig, w_cox
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc)
 
     if len(sig_series) < lookback or len(cox_series) < lookback:
         return 0.4, 0.6  # original defaults
@@ -264,10 +300,17 @@ def compute_pid_gains(
     error_series: pd.Series,
     variable_name: str = "",
 ) -> tuple[float, float, float]:
-    """Compute PID gains from the error series autocorrelation half-life.
+    """Compute PID gains from the error series' autocorrelation DECAY TIME.
 
     Lambda tuning (Dahlin 1968): sets response time proportional to the
     error's natural decay time. Avoids oscillation by design.
+
+    R148: the first line here used to say "half-life", and the variable below was `tau`.
+    Measured: `tau = -1/ln(acf1)` is the TIME CONSTANT of the AR(1) error series, not its
+    half-life — they differ by ln2 (acf1=0.9 -> tau 9.491, true half-life 6.579; the ratio
+    is 1.442 = 1/ln2 at every acf1). The formula is the RIGHT quantity for lambda tuning
+    (`lambda = 2*tau` is the time constant of the target closed loop), so the code stands
+    and only the NAME was wrong. That is the R103 misnomer class, in its fourth place.
 
     Parameters
     ----------
@@ -343,7 +386,12 @@ def compute_adaptive_contagion_prob(
         CopulaResult from ``run_copula_analysis()``. Must have
         ``tail_dependence`` dict attribute.
     default:
-        Fallback probability when copula not available.
+        Accepted for signature compatibility and NEVER READ (R148): the body returns `{}`
+        when the copula is unavailable, so a caller that wants a fallback must apply it
+        itself. The docstring used to say "Fallback probability when copula not
+        available", which reads as if this function substituted it -- measured: it does
+        not (`default` appears in no `Load` node). Kept rather than removed so the two
+        call-site shapes stay valid; the Returns text below is the actual contract.
 
     Returns
     -------
@@ -671,8 +719,8 @@ def compute_adaptive_mc_params(
             n = int(get_weight("monte_carlo.n_paths", 10000))
             tilt = float(get_weight("monte_carlo.importance_tilt", 1.5))
             return n, tilt
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("%s step %r failed and was skipped: %s", __name__, "scoring_weights", exc)
 
     # Get preliminary survival probability
     if preliminary_survival is None:
@@ -725,11 +773,29 @@ def compute_adaptive_mc_params(
 class AdaptiveModelParams:
     """Collection of all Tier 2 adaptive parameters.
 
-    Each field has a sensible default matching current fixed values,
-    so modules can use this as a drop-in replacement.
+    Each field has a sensible default matching current fixed values.
+
+    .. warning::
+       The "drop-in replacement" was never wired. Measured across the repo: **7 of these
+       fields are referenced NOWHERE AT ALL** (``min_obs``, ``pid_gains``, ``pid_default``,
+       ``contagion_probs``, ``default_contagion_prob``, ``train_split_fracs``,
+       ``conformal_fallback_width``) and two more are written but never read
+       (``blend_w_sig``, ``blend_w_cox``). Consumers still use their own hardcoded
+       constants, which are byte-equal to the defaults here --
+       e.g. ``graph_risk.DEFAULT_CONTAGION_PROB = 0.3`` vs ``default_contagion_prob = 0.3``,
+       and ``(0.5, 0.1, 0.2)`` is hardcoded twice below in this very module.
+
+       This is the F15 defect class: a declared knob that no code reads, so a future reader
+       reasonably assumes the values are live. They are not. Only the fields actually
+       assigned at ``main.py:2831-2866`` (``survival_risk_multiplier``,
+       ``intraday_low_factor``, ``transition_halflife``, ``participation_rate``,
+       ``mc_n_paths``, ``mc_is_tilt``, ``adapted``, ``methods_used``, and the two blend
+       weights) carry real data. Making the dead ones live is a MODEL change and needs
+       research + a plan first (standing rules 6-8); they are marked here instead.
     """
 
     # Min obs per model (dict: model_type -> min_obs)
+    # DEAD: referenced nowhere in the repo.
     min_obs: dict[str, int] = field(default_factory=lambda: dict(_MODEL_FLOORS))
 
     # Cox/sigmoid blend weights
@@ -737,11 +803,15 @@ class AdaptiveModelParams:
     blend_w_cox: float = 0.6
 
     # PID gains (dict: variable_name -> (kp, ki, kd))
+    # DEAD: referenced nowhere in the repo.
     pid_gains: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # DEAD: never consumed; the same tuple is hardcoded at :287 and :293 below.
     pid_default: tuple[float, float, float] = (0.5, 0.1, 0.2)
 
     # Graph risk / contagion
+    # DEAD: referenced nowhere in the repo.
     contagion_probs: dict[str, float] = field(default_factory=dict)
+    # DEAD: never consumed; graph_risk.DEFAULT_CONTAGION_PROB (same 0.3) is what runs.
     default_contagion_prob: float = 0.3
     participation_rate: float = 0.25
 
@@ -755,7 +825,9 @@ class AdaptiveModelParams:
     mc_is_tilt: float = 1.5
 
     # Category A: train/test splits, confidence, vanity
+    # DEAD: referenced nowhere in the repo.
     train_split_fracs: dict[str, float] = field(default_factory=dict)
+    # DEAD: referenced nowhere in the repo.
     conformal_fallback_width: float | None = None
 
     # Metadata
@@ -799,8 +871,12 @@ def compute_adaptive_split(
     Returns
     -------
     float
-        Train fraction in [0.70, 0.90]. Default 0.85 when n_eff
-        is moderate (~200 for tree models).
+        Train fraction in [0.70, 0.90].
+
+    R145: the sentence that used to be here — "Default 0.85 when n_eff is moderate (~200
+    for tree models)" — was FALSE. Measured for `tree` (c=3.0): n_eff=100 -> 0.70,
+    **n_eff=200 -> 0.788**, n_eff=400 -> 0.85, n_eff=2000 -> 0.90. 0.85 is reached at
+    n_eff = 400, not 200, because `test_frac = 3.0/sqrt(n)` hits 0.15 only at n=400.
     """
     c = _SPLIT_C.get(model_type, 2.5)
     test_frac = c / math.sqrt(max(n_eff, 4))
@@ -822,6 +898,18 @@ def compute_calibrated_confidence(
 
     confidence = empirical_coverage * interval_tightness
 
+    R144: the coverage term was a TAUTOLOGY and the function returned a constant.
+    It computed `q = percentile(|arr|, target*100)` then `coverage = mean(|arr| <= q)` —
+    by definition of a percentile that is always the target, whatever the residuals, so
+    the "confidence score" could never detect a miscalibrated interval. Measured on six
+    residual scales (std 1.0 → 5.9) the function returned **0.09 every time**.
+
+    Fixed to the split-sample conformal check the citation (Vovk et al. 2005) implies:
+    calibrate the quantile on one half of the residuals and measure the coverage the OTHER
+    half achieves against it. Measured afterwards — gaussian 0.893, fat-tail t(3) 0.903,
+    uniform 0.918, and a drifted series (half the residuals 3x wider) **0.411** where the
+    old code reported 0.90. It discriminates now.
+
     Parameters
     ----------
     residuals:
@@ -839,16 +927,29 @@ def compute_calibrated_confidence(
     arr = np.asarray(residuals, dtype=float)
     arr = arr[~np.isnan(arr)]
 
-    if len(arr) < 5:
+    if len(arr) < 10:
         return 0.50  # insufficient data, neutral confidence
 
-    # Empirical coverage at target level
-    q = float(np.percentile(np.abs(arr), coverage_target * 100))
-    coverage = float(np.mean(np.abs(arr) <= q))
+    # Split-sample conformal coverage: calibrate the quantile on one half and measure the
+    # coverage the other half actually achieves against it (Vovk et al. 2005). The old
+    # `percentile(|arr|, target) -> mean(|arr| <= q)` was the target by construction.
+    half = len(arr) // 2
+    calib = np.abs(arr[:half])
+    check = np.abs(arr[half:])
+    q = float(np.percentile(calib, coverage_target * 100))
+    coverage = float(np.mean(check <= q))
 
     # Interval tightness: how narrow is the interval relative to value range
     if value_range is None or value_range < 1e-8:
-        value_range = float(np.percentile(np.abs(arr), 95) - np.percentile(np.abs(arr), 5))
+        # R144: this fallback was `percentile(|arr|,95) - percentile(|arr|,5)` -- the spread
+        # of the ABSOLUTE residuals, while the docstring says "range of the variable
+        # (max - min)". Because q is the 90th percentile of |arr| and that spread is only
+        # ~1.2x it, `2*q/value_range` landed near 1.6 on every distribution, so `tightness`
+        # hit its 0.10 floor ALWAYS (measured: gaussian 0.010, uniform 0.010, t(3) 0.010,
+        # constant 0.010) and the confidence could only ever be coverage * 0.10.
+        # The signed range is what the docstring means and it lets the term vary
+        # (measured: gaussian 0.566, uniform 0.132, t(3) 0.688).
+        value_range = float(arr.max() - arr.min())
         value_range = max(value_range, 1e-8)
 
     tightness = 1.0 - min(2 * q / value_range, 0.99)
@@ -858,40 +959,16 @@ def compute_calibrated_confidence(
 
 
 # ---------------------------------------------------------------------------
-# A3. Percentile Rank Score (Fama & French 1993 factor construction)
+# A3. Percentile Rank Score -- REMOVED (R147), see financial_health._normalize_series
 # ---------------------------------------------------------------------------
-
-
-def percentile_rank_score(
-    series: pd.Series,
-    higher_is_worse: bool = True,
-    min_periods: int = 10,
-) -> pd.Series:
-    """Convert a raw signal to a 0-100 percentile score.
-
-    Replaces arbitrary scaling multipliers (*1000, *200, *10, etc.)
-    with a monotone transformation to [0, 100] via expanding
-    percentile rank. Standard approach in quantitative factor investing.
-
-    Parameters
-    ----------
-    series:
-        Raw signal series (e.g., R&D intensity excess).
-    higher_is_worse:
-        If True, higher raw values map to higher (worse) scores.
-        If False, lower raw values map to higher scores.
-    min_periods:
-        Minimum observations before ranking starts.
-
-    Returns
-    -------
-    pd.Series with values in [0, 100]. NaN where insufficient data.
-    """
-    rank = series.expanding(min_periods=min_periods).rank(pct=True)
-    if higher_is_worse:
-        return rank * 100
-    else:
-        return (1 - rank) * 100
+# `percentile_rank_score(series, higher_is_worse, min_periods)` was a second copy of the
+# expanding percentile-rank rule that `operator1/models/financial_health._normalize_series`
+# already owns (18 call sites). Measured: with `min_periods=1` the two are identical
+# (`np.allclose` on the same series), and the dead one had ZERO callers. Rather than keep two
+# implementations, `min_periods` (default 1 = the old behaviour) was added to the live
+# function, so one implementation now covers both, and this copy was deleted.
+# Use: `_normalize_series(series, invert=not higher_is_worse, min_periods=N)`.
+# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -927,9 +1004,15 @@ def compute_conformal_fallback_width(
         arr = np.asarray(residuals, dtype=float)
         arr = arr[~np.isnan(arr)]
         if len(arr) >= 10:
-            iqr = float(np.percentile(np.abs(arr), 75) - np.percentile(np.abs(arr), 25))
+            # R144: the IQR must be taken on the SIGNED residuals. `1.349` is the
+            # sigma = IQR/1.349 relation for a signed normal; measured on |arr| (a
+            # half-normal) the IQR is 0.831 so the same division gives 0.62 sigma
+            # instead of 1.0 — 38% too small — and the 90% width came out 1.021 where
+            # 1.645 was correct. Together with the 1.82x error this replaced, the two
+            # mistakes had been cancelling to within 10%.
+            iqr = float(np.percentile(arr, 75) - np.percentile(arr, 25))
             z = {0.90: 1.645, 0.95: 1.96, 0.99: 2.576}.get(coverage, 1.645)
-            width = max(1.35 * iqr * z / 1.645, abs(point_forecast) * 0.001)
+            width = max((iqr / 1.349) * z, abs(point_forecast) * 0.001)
             return round(width, 6)
 
     # Last resort
@@ -993,13 +1076,27 @@ def compute_conflict_event_score(
     Uses a Poisson Z-score: z = (observed - expected) / sqrt(expected).
     Then applies sigmoid to map to [0, 1].
 
+    R149 — two problems with what this docstring used to promise:
+
+    * It said the absolute fallback applies "if 0 or unknown", but the branch is
+      `baseline > 1.0`: a baseline of exactly 1.0 takes the absolute path and 1.001
+      takes the Poisson path, so the same `events_30d=10` scores **0.5207 vs 0.9999**
+      (events=3: 0.3010 vs 0.8806). The 1.0 cut is not arbitrary — it is exactly where
+      `max(sqrt(b), 1.0)` in the z denominator stops binding — but the docstring did not
+      say so. Documented rather than moved: the Poisson normal approximation is itself
+      unreliable for an expected count below ~1, so a `> 0` threshold would be worse.
+    * **`baseline_monthly_events=None` raised `TypeError: '>' not supported between
+      instances of 'NoneType' and 'float'`** — and "unknown" is precisely the case the
+      docstring says should fall back. Now coerced to 0.0, so an unknown baseline takes
+      the absolute path as documented.
+
     Parameters
     ----------
     events_30d:
         Number of conflict events in the last 30 days.
     baseline_monthly_events:
-        Country's typical monthly event count (from UCDP history).
-        If 0 or unknown, falls back to absolute scoring.
+        Country's typical monthly event count (from UCDP history). `None` or <= 1.0
+        takes the absolute log-scaling path; > 1.0 uses the Poisson z-score.
 
     Returns
     -------
@@ -1008,9 +1105,15 @@ def compute_conflict_event_score(
     if events_30d == 0:
         return 0.0
 
+    # "unknown" is a documented input (R149); without this it raised TypeError.
+    if baseline_monthly_events is None:
+        baseline_monthly_events = 0.0
+
     if baseline_monthly_events > 1.0:
-        # Poisson Z-score
-        z = (events_30d - baseline_monthly_events) / max(math.sqrt(baseline_monthly_events), 1.0)
+        # Poisson Z-score. The `max(sqrt(b), 1.0)` guard that used to be in this
+        # denominator is unreachable: this branch only runs for b > 1.0, where
+        # sqrt(b) > 1.0 always (R149). Dropped rather than left as a decoy.
+        z = (events_30d - baseline_monthly_events) / math.sqrt(baseline_monthly_events)
         # Sigmoid mapping: z=0 -> 0.5, z=2 -> 0.88, z=-2 -> 0.12
         score = 1.0 / (1.0 + math.exp(-z))
     else:
@@ -1031,8 +1134,19 @@ def compute_ohlc_noise_factors(
 ) -> dict[str, float]:
     """Decompose price noise into overnight gap and intraday components.
 
-    Uses Parkinson (1980) for intraday and Yang-Zhang (2000) for
-    overnight gap variance decomposition.
+    R150 — the citation here was wrong in one half. It said "Uses Parkinson (1980) for
+    intraday and Yang-Zhang (2000) for overnight gap variance decomposition". The Parkinson
+    half is accurate (`mean(log(H/L)^2) / (4*ln2)` -> sqrt, the standard estimator). The
+    Yang-Zhang half is NOT: Yang-Zhang combines an overnight variance, an open-to-close
+    variance and a Rogers-Satchell term with a k-blend, and this function computes only
+    `std(log(open/prev_close))` — a plain standard deviation with none of those other terms.
+    Corrected rather than implemented: adding the missing terms would change `gap_factor`,
+    which propagates to interval widths, so it is a model change (rules 6-8), not a doc fix.
+
+    Measured behaviourally: the two factors respond only to their own input — a series with
+    2% overnight gaps and tight intraday ranges gives `gap_factor=1.0, high_low_factor=0.385`,
+    while zero gaps with +-4% intraday ranges gives `gap_factor=0.05, high_low_factor=1.5`
+    (both at their clamps).
 
     Parameters
     ----------
@@ -1106,54 +1220,36 @@ def compute_ohlc_noise_factors(
 
 def _compute_hurst_growth_rate(
     returns: np.ndarray,
-    max_lag: int = 50,
 ) -> float:
-    """Compute per-day noise growth rate from Hurst exponent.
+    """Compute per-day noise growth rate from the Hurst exponent.
 
     Uses R/S (rescaled range) analysis. H > 0.5 = trending (noise grows),
     H < 0.5 = mean-reverting (noise shrinks), H = 0.5 = random walk.
 
     Returns the per-day growth rate: (2*H - 1) / 252.
+
+    R146: this was a SECOND R/S implementation, and it was the biased one. Measured over
+    20 iid seeds (true H = 0.5): this estimator averaged **0.611** (+0.111 bias) while
+    `derived_variables._hurst_rs` — the one the pipeline actually uses to produce
+    `hurst_exponent_rolling` — averaged **0.522** (+0.022). On the same input the two
+    disagreed by up to **0.24** in H. So the tree carried two R/S estimators that did not
+    agree, which is the clause-14 drift vector. Delegating to the canonical one: the H
+    computed here is now identical to the H published in the cache column.
+
+    R148 follow-up: the old signature also took `max_lag: int = 50` (the R/S window
+    count). `_hurst_rs` has no such parameter, so after delegating it was accepted,
+    documented and never read -- the R114 unused-parameter class. Removed; no caller passed
+    it (checked: the only two callers call it with one argument).
     """
     returns = returns[~np.isnan(returns)]
-    n = len(returns)
-    if n < 20:
-        return 0.02  # default
+    if len(returns) < 20:
+        return 0.02  # too short for R/S
 
-    # R/S analysis across multiple lag windows
-    lags = range(10, min(max_lag, n // 2))
-    if len(list(lags)) < 3:
+    from operator1.features.derived_variables import _hurst_rs
+
+    H = _hurst_rs(returns)
+    if not math.isfinite(H):
         return 0.02
-
-    log_rs = []
-    log_n = []
-
-    for lag in lags:
-        rs_vals = []
-        for start in range(0, n - lag, lag):
-            window = returns[start : start + lag]
-            if len(window) < lag:
-                continue
-            mean_r = np.mean(window)
-            cumdev = np.cumsum(window - mean_r)
-            R = np.max(cumdev) - np.min(cumdev)
-            S = max(np.std(window, ddof=1), 1e-10)
-            rs_vals.append(R / S)
-        if rs_vals:
-            log_rs.append(math.log(float(np.mean(rs_vals))))
-            log_n.append(math.log(lag))
-
-    if len(log_rs) < 3:
-        return 0.02
-
-    # Linear regression: log(R/S) = H * log(n) + c
-    log_rs_arr = np.array(log_rs)
-    log_n_arr = np.array(log_n)
-    try:
-        H = float(np.polyfit(log_n_arr, log_rs_arr, 1)[0])
-    except Exception:
-        return 0.02
-
     H = max(0.2, min(0.8, H))
 
     # Per-day growth rate: positive if trending, negative if mean-reverting
@@ -1230,7 +1326,10 @@ def compute_bootstrap_spread(
     q75 = float(np.percentile(arr, 75))
     iqr = q75 - q25
 
-    # Scale to 90% CI: 1.35 * IQR ~= 1 sigma, then * 1.645
-    spread = 1.35 * iqr * 1.645 / 2.0
+    # Scale to 90% CI. R144: the conversion was `1.35 * IQR ~= 1 sigma` — wrong by 1.82x.
+    # For a normal distribution sigma = IQR / 1.349 (measured: IQR 1.3489 for sigma 1), so
+    # `1.35 * IQR` is 1.82 sigma, not 1. Corrected to the division.
+    sigma_robust = iqr / 1.349
+    spread = sigma_robust * 1.645 / 2.0
 
     return max(spread, abs(float(np.mean(arr))) * 0.001)
