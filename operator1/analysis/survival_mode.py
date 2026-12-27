@@ -752,8 +752,9 @@ def compute_discrete_time_survival(
         # Logistic regression with complementary log-log approximation:
         # P(event at t | survived to t) ~ 1 - exp(-exp(beta'X))
         # Approximated by logistic regression for simplicity
+        # sklearn 1.8 deprecated `penalty="l2"` (it is the default; use
+        # l1_ratio=0 for the same L2 behaviour). Omitting it keeps the same fit.
         model = LogisticRegression(
-            penalty="l2",
             C=1.0,
             max_iter=200,
             class_weight="balanced",  # handle imbalanced classes
