@@ -1530,6 +1530,45 @@ def _build_scorecard(hf: HedgeFundResult) -> ThesisScorecard:
     return sc
 
 
+def _derive_forward_alpha(
+    forecast_result: Any,
+    cache: pd.DataFrame | None,
+    horizon: str = "5d",
+) -> float | None:
+    """Return the forward return over ``horizon``, or None when it cannot be derived.
+
+    ``return_5d`` is a *derived cache column* produced by
+    ``features/derived_variables.py`` (``close.pct_change(5)``); it is never a
+    forecast target -- ``_init_extra_vars`` admits no ``return_*`` prefix and the
+    survival tiers list only ``close``/``return_1d``. So reading
+    ``forecasts["return_5d"]`` always yielded {}, and the position signal fell
+    through to the hardcoded grade table on every run.
+
+    The honest source is the ``close`` forecast, which IS a price level keyed by
+    horizon: the forward return is ``fwd_close / last_close - 1``.
+
+    Returns None (never 0.0) when no price forecast or no cache is available, so
+    "not measurable" stays distinguishable from "measured as flat".
+    """
+    if forecast_result is None or cache is None:
+        return None
+    forecasts = getattr(forecast_result, "forecasts", None)
+    if not isinstance(forecasts, dict):
+        return None
+    fwd_close = (forecasts.get("close") or {}).get(horizon)
+    if not isinstance(fwd_close, (int, float)) or not np.isfinite(fwd_close):
+        return None
+    if "close" not in getattr(cache, "columns", ()):
+        return None
+    close_series = pd.to_numeric(cache["close"], errors="coerce").dropna()
+    if close_series.empty:
+        return None
+    last_close = float(close_series.iloc[-1])
+    if not np.isfinite(last_close) or last_close <= 0:
+        return None
+    return float(fwd_close) / last_close - 1.0
+
+
 def _compute_position_signal(
     hf: HedgeFundResult,
     cache: pd.DataFrame | None = None,
@@ -1545,14 +1584,14 @@ def _compute_position_signal(
         if not hf.scorecard.available:
             return result
 
-        # Alpha base from forecast OR fallback from scorecard
+        # Alpha base from the price forecast, else from the scorecard grade.
+        # NOTE: this used to read forecasts["return_5d"], which no model writes
+        # (return_5d is a derived cache column, never a forecast target), so
+        # alpha was permanently 0.0 and the grade table below always won.
         alpha = 0.0
-        if forecast_result is not None and hasattr(forecast_result, "forecasts"):
-            r5d = forecast_result.forecasts.get("return_5d", {})
-            if isinstance(r5d, dict):
-                val = r5d.get("5d")
-                if val is not None:
-                    alpha = float(val) if isinstance(val, (int, float)) else 0.0
+        _fwd_alpha = _derive_forward_alpha(forecast_result, cache, "5d")
+        if _fwd_alpha is not None:
+            alpha = _fwd_alpha
 
         # B5 FIX: Fallback alpha from scorecard grade when no forecast
         if abs(alpha) < 1e-8 and hf.scorecard.available:
@@ -2009,13 +2048,11 @@ def run_hedge_fund_analysis(
         from operator1.hedge_fund.fusion import run_fusion
 
         _hf_profile = hf.to_profile_dict()
-        _main_signal = 0.0
-        if forecast_result is not None and hasattr(forecast_result, "forecasts"):
-            r5d = forecast_result.forecasts.get("return_5d", {})
-            if isinstance(r5d, dict):
-                val = r5d.get("5d")
-                if val is not None and isinstance(val, (int, float)):
-                    _main_signal = float(val) * 100  # scale to -1/+1 range
+        # Fusion's "main" signal is the pipeline's own forward view. It used to
+        # read forecasts["return_5d"], which no model writes, so fusion received
+        # a hardcoded 0.0 on every run and the cross-pipeline blend was blind to
+        # this pipeline. Derive it from the close forecast instead.
+        _main_signal = _derive_forward_alpha(forecast_result, cache, "5d") or 0.0
 
         fusion_result = run_fusion(
             hf_profile=_hf_profile,

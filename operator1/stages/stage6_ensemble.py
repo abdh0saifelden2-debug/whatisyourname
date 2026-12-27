@@ -62,6 +62,11 @@ def run_6_1_transformer(state: PipelineState) -> None:
                                 else 0.01
                             ),
                             fitted=True,
+                            # The forecaster emits one step ahead. Record it here
+                            # so this model is visible to BMA and the ensemble
+                            # weights like every other attempt; without it the
+                            # transformer existed only in `forecasts`.
+                            forecast={"1d": float(val)},
                         )
                     )
                 for var in state.transformer_result.forecasts:

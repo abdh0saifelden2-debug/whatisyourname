@@ -118,6 +118,16 @@ class ModelMetrics:
     # data-driven band width instead of fixed RMSE * sqrt(h).
     conditional_sigma: float | None = None
 
+    # --- Per-model forecast value (the ensemble's missing half) ---
+
+    # Per-horizon point forecast this model produced, before any ensemble is
+    # applied. ``ForecastResult.forecasts`` holds only the WINNER's value, so
+    # without this field a model's prediction is unrecoverable from a run --
+    # which made ``compute_bma_between_model_std`` read one dict for every model
+    # and return an exact 0.0, and left ``ensemble_weights`` unable to multiply
+    # anything. Keyed by horizon label; empty when the model did not run.
+    forecast: dict[str, float] = field(default_factory=dict)
+
 
 @dataclass
 class ForecastResult:
@@ -200,6 +210,22 @@ def _split_train_test(
     n = len(series)
     split = max(1, int(n * (1 - test_frac)))
     return series[:split], series[split:]
+
+
+def _horizon_values(forecast: np.ndarray | None) -> dict[str, float]:
+    """Slice a fitted forecast array to the horizon labels.
+
+    Every ``fit_*`` model returns ``(forecast_array, ModelMetrics)`` and forecasts
+    ``max(HORIZONS)`` steps once, so the per-horizon values are a slice of that
+    one array. This exists so the slicing rule lives in one place: it was
+    previously inlined at the winner's assignment and nowhere else, which is why
+    non-winning models had no recorded forecast at all.
+
+    Returns ``{}`` for a missing or empty forecast, never a dict of NaNs.
+    """
+    if forecast is None or len(forecast) == 0:
+        return {}
+    return {label: float(forecast[min(h - 1, len(forecast) - 1)]) for label, h in HORIZONS.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -2746,6 +2772,7 @@ def _forecast_single_variable(
     if tier_num in fast_tiers and var_name not in fast_path_excluded:
         fcast, met = _fit_fast_ensemble(series, n_forecast=max_horizon)
         met.variable = var_name
+        met.forecast = _horizon_values(fcast)
         metrics_list.append(met)
         if fcast is not None:
             best_forecast = fcast
@@ -2761,6 +2788,7 @@ def _forecast_single_variable(
         if best_forecast is None:
             fcast, met = fit_baseline(series, n_forecast=max_horizon)
             met.variable = var_name
+            met.forecast = _horizon_values(fcast)
             metrics_list.append(met)
             best_forecast = fcast
             best_model_name = met.model_name
@@ -2799,6 +2827,7 @@ def _forecast_single_variable(
         else:
             fcast, met = fit_kalman(series, n_forecast=max_horizon)
         met.variable = var_name
+        met.forecast = _horizon_values(fcast)
         metrics_list.append(met)
         if fcast is not None:
             best_forecast = fcast
@@ -2814,6 +2843,7 @@ def _forecast_single_variable(
         if var_df is not None and not var_df.empty:
             fcast, met = fit_var(var_df, var_name, n_forecast=max_horizon)
             met.variable = var_name
+            met.forecast = _horizon_values(fcast)
             metrics_list.append(met)
             if fcast is not None:
                 best_forecast = fcast
@@ -2834,6 +2864,7 @@ def _forecast_single_variable(
                 random_state=random_state,
             )
             met.variable = var_name
+            met.forecast = _horizon_values(fcast)
             metrics_list.append(met)
             if fcast is not None:
                 best_forecast = fcast
@@ -2852,6 +2883,7 @@ def _forecast_single_variable(
     if best_forecast is None:
         fcast, met = fit_baseline(series, n_forecast=max_horizon)
         met.variable = var_name
+        met.forecast = _horizon_values(fcast)
         metrics_list.append(met)
         best_forecast = fcast
         best_model_name = met.model_name
@@ -2875,6 +2907,13 @@ def _forecast_single_variable(
         ):
             best_forecast = burnout_fcast
             best_model_name = f"{best_model_name}_burnout"
+            # Record the winner's forecast on the record that already exists in
+            # metrics_list. Deliberately NOT appended again: ``best_metrics`` is
+            # one of the entries already extended into result.metrics, so adding
+            # it a second time would double-count this model in every consumer
+            # that walks the list (BMA, ensemble weights, the ledger).
+            burnout_met.variable = var_name
+            burnout_met.forecast = _horizon_values(burnout_fcast)
             best_metrics = burnout_met
 
     return {
@@ -3152,6 +3191,7 @@ def run_forecasting(
             extra_variables=extra_variables,
         )
         garch_met.variable = "volatility_21d"
+        garch_met.forecast = _horizon_values(garch_fcast)
         result.metrics.append(garch_met)
         if garch_fcast is None:
             result.model_failed_garch = True
@@ -3183,6 +3223,7 @@ def run_forecasting(
                     n_forecast=max_horizon,
                 )
                 _midas_met.variable = "volatility_21d"
+                _midas_met.forecast = _horizon_values(_midas_fcast)
                 result.metrics.append(_midas_met)
                 if _midas_fcast is not None and not result.model_failed_garch:
                     result.forecasts["volatility_garch_midas"] = {
@@ -3200,10 +3241,22 @@ def run_forecasting(
         # Uses daily, weekly, and monthly RV as regressors. Captures long-memory
         # of volatility that single-regime GARCH misses. Often outperforms GARCH
         # in empirical tests.
+        #
+        # This model used to write result.forecasts directly and register NO
+        # ModelMetrics at all, so it was invisible to every consumer that walks
+        # `metrics`: ensemble weights, BMA, the ledger and the profile's
+        # model_metrics section all described a model set that excluded it.
         try:
             from arch.univariate import HARX  # type: ignore[import-untyped]
 
-            _rv = returns.dropna() ** 2  # daily realized variance proxy
+            # returns is a numpy array (_extract_series returns cache[var].values),
+            # so this must not call Series methods on it. The previous
+            # `returns.dropna()` raised AttributeError on every run, the broad
+            # except below swallowed it at DEBUG level, and HAR-RV therefore never
+            # produced a forecast at all -- a silently dead model.
+            _rv_arr = np.asarray(returns, dtype=float)
+            _rv_arr = _rv_arr[np.isfinite(_rv_arr)]
+            _rv = pd.Series(_rv_arr**2, dtype=float)  # daily realized variance proxy
             if len(_rv) >= 63:
                 har_model = HARX(_rv * 10000, lags=[1, 5, 22])
                 with warnings.catch_warnings():
@@ -3212,11 +3265,25 @@ def run_forecasting(
                 har_fcast = har_res.forecast(horizon=max(HORIZONS.values()))
                 if har_fcast is not None and har_fcast.variance is not None:
                     _har_var = har_fcast.variance.iloc[-1].values / 10000
-                    result.forecasts["volatility_har"] = {
+                    _har_values = {
                         label: float(np.sqrt(max(_har_var[min(h - 1, len(_har_var) - 1)], 0)))
                         for label, h in HORIZONS.items()
                     }
+                    result.forecasts["volatility_har"] = _har_values
                     result.model_used["volatility_har"] = "har_rv"
+                    # fitted=True: the fit really happened. rmse stays NaN on
+                    # purpose -- HAR fits variance in arch's internal units and
+                    # returns no comparable error, so inventing one would corrupt
+                    # the inverse-RMSE weights (compute_ensemble_weights skips
+                    # NaN rmse) and claim a precision that was never measured.
+                    result.metrics.append(
+                        ModelMetrics(
+                            model_name="har_rv",
+                            variable="volatility_har",
+                            fitted=True,
+                            forecast=dict(_har_values),
+                        )
+                    )
                     logger.debug("HAR-RV volatility forecast computed")
         except Exception as _har_exc:
             logger.debug("HAR-RV forecast skipped: %s", _har_exc)
@@ -3640,6 +3707,7 @@ def run_forecasting(
                         model_name="batched_lstm",
                         variable=_lv,
                         fitted=True,
+                        forecast=dict(_lf),
                     )
                 )
                 _n_lstm_injected += 1
@@ -3671,6 +3739,7 @@ def run_forecasting(
                         model_name="global_lightgbm",
                         variable=_gv,
                         fitted=True,
+                        forecast=dict(_gf),
                     )
                 )
                 _n_lgbm_injected += 1
@@ -3692,6 +3761,9 @@ def run_forecasting(
             try:
                 _dfcast, _dmet = fit_distributional(_ddf, _dv, random_state=random_state)
                 _dmet.variable = _dv
+                # fit_distributional's forecast column is a conditional sigma,
+                # not a point path, so only record it when a value came back.
+                _dmet.forecast = _horizon_values(_dfcast)
                 return _dmet if _dmet.fitted else None
             except Exception:
                 return None
@@ -3750,6 +3822,7 @@ def run_forecasting(
                         )
                         _pt_met.variable = _ptv
                         _pt_met.model_name = "tree_parallel"
+                        _pt_met.forecast = _horizon_values(_pt_fcast)
                         result.metrics.append(_pt_met)
                         if _pt_fcast is not None and _pt_met.fitted:
                             # Store as secondary forecast channel (does not
