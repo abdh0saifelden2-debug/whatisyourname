@@ -30,7 +30,17 @@ import pandas as pd
 
 from operator1.config_loader import get_global_config
 from operator1.constants import CACHE_DIR, DATE_END, DATE_START
-from operator1.types import EntityData, ExtractionResult, LookAheadError
+from operator1.types import (
+    CONFLICT_RISK_FIELDS,
+    MACRO_INDICATOR_FIELDS,
+    PROFILE_FIELDS,
+    PROTECTION_SCORE_FIELDS,
+    QUOTE_FIELDS,
+    STATEMENT_FIELDS,
+    EntityData,
+    ExtractionResult,
+    LookAheadError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -435,104 +445,17 @@ def summarise(result: MergeResult) -> dict[str, Any]:
 # Column registries, the date index, and cache assembly.
 # ==========================================================================
 
-PROFILE_FIELDS = (
-    "isin",
-    "ticker",
-    "exchange",
-    "currency",
-    "country",
-    "sector",
-    "industry",
-    "sub_industry",
-)
+# PROFILE_FIELDS, QUOTE_FIELDS, STATEMENT_FIELDS, MACRO_INDICATOR_FIELDS,
+# PROTECTION_SCORE_FIELDS and CONFLICT_RISK_FIELDS live in ``operator1.types``,
+# which declares itself the single import location for them. They were duplicated
+# here when this module was assembled from cache_builder.py; the copy is gone and
+# the import at the top of this file re-exports the same objects, so the
+# long-standing ``from operator1.steps.cache_handler import QUOTE_FIELDS`` path
+# still works while there is exactly one definition. Two copies of one contract
+# is how the point-in-time rule drifted six times before the cache merge.
+#
+# The three registries below are NOT duplicated anywhere and stay here.
 
-QUOTE_FIELDS = (
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-    "adjusted_close",
-    "vwap",
-    "market_cap",
-    "shares_outstanding",
-)
-
-STATEMENT_FIELDS = (
-    "revenue",
-    "cost_of_revenue",
-    "gross_profit",
-    "operating_income",
-    "ebit",
-    "ebitda",
-    "net_income",
-    "interest_expense",
-    "taxes",
-    "total_assets",
-    "total_liabilities",
-    "total_equity",
-    "current_assets",
-    "current_liabilities",
-    "cash_and_equivalents",
-    "short_term_debt",
-    "long_term_debt",
-    "total_debt",
-    "retained_earnings",
-    "goodwill",
-    "intangible_assets",
-    "receivables",
-    "inventory",
-    "payables",
-    "operating_cash_flow",
-    "capex",
-    "free_cash_flow",
-    "investing_cf",
-    "financing_cf",
-    "dividends_paid",
-    "stock_buybacks",
-    "sga_expenses",
-    "rd_expenses",
-    "eps",
-    "eps_diluted",
-)
-
-MACRO_INDICATOR_FIELDS = (
-    "gdp_growth",
-    "gdp_current_usd",
-    "inflation_rate_yoy",
-    "inflation_rate_daily_equivalent",
-    "real_interest_rate",
-    "lending_interest_rate",
-    "unemployment_rate",
-    "official_exchange_rate_lcu_per_usd",
-    "credit_spread",
-    "yield_curve_slope",
-    "fx_volatility",
-    "real_return_1d",
-)
-
-PROTECTION_SCORE_FIELDS = (
-    "company_survival_mode_flag",
-    "country_survival_mode_flag",
-    "country_protected_flag",
-    "fuzzy_protection_degree",
-    "fuzzy_sector_score",
-    "fuzzy_economic_score",
-    "fuzzy_policy_score",
-    "sector_strategicness",
-)
-
-CONFLICT_RISK_FIELDS = (
-    "country_conflict_flag",
-    "company_conflict_flag",
-    "conflict_intensity_score",
-    "sanctions_flag",
-    "fragile_state_flag",
-    "conflict_type",
-    "supply_chain_risk_score",
-    "revenue_exposure_score",
-    "competitive_advantage_score",
-)
 
 COLUMN_NAMESPACES: dict[str, tuple[str, ...]] = {
     "core": (

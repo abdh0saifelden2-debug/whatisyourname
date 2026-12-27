@@ -25,13 +25,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from operator1 import jsonl_log
 
 logger = logging.getLogger(__name__)
 
@@ -76,27 +77,21 @@ def _load_log() -> list[dict]:
 def _save_log(records: list[dict]) -> None:
     """Write the log atomically.
 
-    Writes to a temporary file and renames it into place.  A plain
-    ``open(path, "w")`` truncates the live file first, so a crash (or a full
-    disk) mid-write would lose every prediction recorded so far -- the log is
-    the only durable record of past forecasts.
+    Delegates to :mod:`operator1.jsonl_log`, which writes to a temporary file,
+    fsyncs and renames it into place. A plain ``open(path, "w")`` truncates the
+    live file first, so a crash (or a full disk) mid-write would lose every
+    prediction recorded so far -- this log is the only durable record of past
+    forecasts.
+
+    ``strict=False``: this artifact is read only by Python
+    (``_load_log`` and ``apply_prediction_log_feedback``), so a bare ``NaN``
+    token is acceptable and keeps "not computable" distinguishable from a real
+    0. The dashboard does not parse this file.
     """
-    _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _LOG_PATH.with_suffix(_LOG_PATH.suffix + ".tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            for rec in records:
-                f.write(json.dumps(rec, default=str) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, _LOG_PATH)
+        jsonl_log.atomic_write_jsonl(records, _LOG_PATH, strict=False)
     except Exception as exc:
         logger.warning("Failed to save prediction log: %s", exc)
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
 
 
 def store_predictions(
