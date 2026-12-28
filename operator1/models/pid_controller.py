@@ -158,6 +158,9 @@ class PIDController:
         self._prev_error: float = 0.0
         self._error_history: list[float] = []
         self._n_updates: int = 0
+        # R485: the multiplier last computed by update(); `.state` reports it
+        # instead of re-computing (which mutated the controller on a read).
+        self._last_output: float = 1.0
 
     def update(self, error: float) -> float:
         """Feed a new prediction error and get the updated multiplier.
@@ -201,6 +204,7 @@ class PIDController:
         self._prev_error = e
         self._error_history.append(error)
         self._n_updates += 1
+        self._last_output = output
 
         return output
 
@@ -210,10 +214,18 @@ class PIDController:
         self._prev_error = 0.0
         self._error_history.clear()
         self._n_updates = 0
+        self._last_output = 1.0
 
     @property
     def state(self) -> PIDState:
-        """Return a snapshot of the current state."""
+        """Return a snapshot of the current state.
+
+        R485: this is a READ.  It used to call ``self.update(self._prev_error)``
+        to fill ``output``, so every read appended to the error history, bumped
+        ``_n_updates``, moved the integral and returned a *different* value each
+        time (measured: n_updates 3 -> 4 -> 5 on two reads, output 1.24 -> 1.27).
+        ``output`` is now the last computed multiplier, cached on update.
+        """
         e = abs(self._prev_error)
         return PIDState(
             variable=self.variable,
@@ -221,7 +233,7 @@ class PIDController:
             integral=self.ki * self._integral,
             derivative=self.kd
             * (e - abs(self._error_history[-2]) if len(self._error_history) >= 2 else 0.0),
-            output=self.update(self._prev_error) if self._n_updates > 0 else 1.0,
+            output=self._last_output if self._n_updates > 0 else 1.0,
             error_history=list(self._error_history[-50:]),  # last 50 for memory
             n_updates=self._n_updates,
         )
@@ -232,6 +244,26 @@ class PIDController:
 # ---------------------------------------------------------------------------
 
 
+def _tier_scale(weight: float | None) -> float:
+    """Gain scale for one tier weight.
+
+    R485: the previous body looped over EVERY value of ``tier_weights`` and
+    kept the last one, so (a) every variable got the SAME scale whatever its
+    tier, and (b) the answer depended on the dict's insertion order -- measured
+    ``{"tier1": 0.5, "tier5": 0.05}`` gives kp 0.4 and the same dict reversed
+    gives 0.6.  The production caller passes ``{"tier1": 20.0, ..., "tier5":
+    20.0}``, where every value > 0.25, so ALL variables silently got the
+    "important" 1.2 scale.  A weight is now looked up per variable.
+    """
+    if weight is None:
+        return 1.0
+    if weight > 0.25:
+        return 1.2
+    if weight > 0.15:
+        return 1.0
+    return 0.8
+
+
 def create_pid_bank(
     variables: list[str],
     *,
@@ -239,6 +271,7 @@ def create_pid_bank(
     ki: float = DEFAULT_KI,
     kd: float = DEFAULT_KD,
     tier_weights: dict[str, float] | None = None,
+    variable_tiers: dict[str, str] | None = None,
 ) -> dict[str, PIDController]:
     """Create a bank of PID controllers, one per variable.
 
@@ -249,8 +282,11 @@ def create_pid_bank(
     kp, ki, kd:
         Base PID gains.
     tier_weights:
-        Optional mapping of tier name -> weight.  Higher-tier
-        variables get slightly more aggressive gains.
+        Optional mapping of tier name -> weight (``{"tier1": ...}``).
+    variable_tiers:
+        Optional mapping of variable name -> tier key.  **Required for
+        `tier_weights` to mean anything per variable** (R485): without it the
+        per-variable weight is unknown and every controller keeps scale 1.0.
 
     Returns
     -------
@@ -259,17 +295,10 @@ def create_pid_bank(
     bank: dict[str, PIDController] = {}
 
     for var in variables:
-        # Scale gains by tier importance (higher tier = more responsive)
-        scale = 1.0
-        if tier_weights:
-            for weight in tier_weights.values():
-                # Higher weights = more important = more responsive PID
-                if weight > 0.25:
-                    scale = 1.2
-                elif weight > 0.15:
-                    scale = 1.0
-                else:
-                    scale = 0.8
+        # Scale gains by THIS variable's tier importance (R485)
+        tier_key = (variable_tiers or {}).get(var)
+        weight = tier_weights.get(tier_key) if (tier_weights and tier_key) else None
+        scale = _tier_scale(weight)
 
         bank[var] = PIDController(
             variable=var,

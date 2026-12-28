@@ -6289,7 +6289,15 @@ def run_forward_pass(
     # Create PID controllers for adaptive learning rates
     pid_bank = None
     if _pid_available and all_vars:
-        pid_bank = create_pid_bank(all_vars, tier_weights=hierarchy_weights)
+        # R485: pass each variable's tier so the per-variable gain scale can be
+        # resolved (create_pid_bank's old loop read the last tier weight for
+        # every variable -- for the default {tier1..tier5: 20.0} that meant the
+        # 1.2 "important" scale was applied to all of them).
+        pid_bank = create_pid_bank(
+            all_vars,
+            tier_weights=hierarchy_weights,
+            variable_tiers={v: f"tier{var_to_tier[v]}" for v in all_vars},
+        )
         logger.info("PID bank initialised for %d variables", len(all_vars))
     for var_name in all_vars:
         tier_key = f"tier{var_to_tier[var_name]}"
