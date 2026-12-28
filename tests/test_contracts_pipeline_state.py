@@ -98,12 +98,12 @@ def test_the_set_holds_no_unexplained_name():
 
 
 def test_the_counts_in_the_docstring_still_hold():
-    """`Verified: all 13 exist ... A fresh state has 97 attributes; 84 persist`."""
+    """`Verified: all 13 exist ... A fresh state has 98 attributes; 85 persist`."""
     fresh = PipelineState()
     excluded = PipelineState.PICKLE_EXCLUDED
     assert len(excluded) == 13, len(excluded)
-    assert len(fresh.__dict__) == 97, len(fresh.__dict__)
-    assert len(fresh.__dict__) - len(excluded) == 84
+    assert len(fresh.__dict__) == 98, len(fresh.__dict__)
+    assert len(fresh.__dict__) - len(excluded) == 85
 
 
 def test_save_actually_skips_the_excluded_names(tmp_path):

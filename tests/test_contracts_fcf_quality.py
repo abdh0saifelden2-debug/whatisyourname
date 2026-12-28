@@ -140,8 +140,12 @@ def test_the_contract_refuses_the_open_polyfit_mutation():
             return None
 
     got = open_polyfit(_FLAT8, window=8)
-    # the pre-fix noise, and of a sign that reads as a downturn
-    assert got != 0.0 and got < 0.0
+    # The pre-fix noise is non-zero; its SIGN is platform-dependent (measured
+    # -4.8e-15 locally, +2.09e-15 on the CI runner), so the assertion is
+    # "non-zero", not "negative".  That is exactly why the noise is a defect:
+    # which way it falls decides whether `degradation_flag` fires.
+    assert got is not None and got != 0.0
+    assert abs(got) < 1e-12  # float noise, not a real slope
     try:
         _SLOPE_CONTRACT.check(open_polyfit)
     except ContractViolation:

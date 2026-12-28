@@ -42,7 +42,8 @@ class PipelineState:
     # in ``save()`` so the policy has one home and a name.
     #
     # Verified: all 13 exist on a fresh instance, so none is a stale name that
-    # silently does nothing. A fresh state has 97 attributes; 84 persist.
+    # silently does nothing. A fresh state has 98 attributes; 85 persist.
+    # (R484 added `reconciliation_result`; was 97/84.)
     # ------------------------------------------------------------------
     PICKLE_EXCLUDED: frozenset[str] = frozenset(
         {
