@@ -67,30 +67,24 @@ def _build_temporal_summing_matrix(
 
     # Bottom level is the highest frequency (most periods per year)
     n_bottom = max(periods)
-    frequencies[periods.index(n_bottom)]
 
-    # Build S: each row maps a bottom-level forecast to an aggregate
+    # R484: the matrix is LEVEL-LEVEL, because that is the shape of the input.
+    # `reconcile_temporal_forecasts` receives ONE forecast per level (the first
+    # horizon), so the bottom vector is a single value and the mapping from it
+    # to a level is a FACTOR, not a 0/1 block: a per-period quarterly forecast
+    # scaled by 4 IS the annual, a monthly one by 12.  The previous version
+    # built the period-level textbook matrix ((1 + n_Q + n_M) x n_M = 17 x 12
+    # for [A, Q, M]) while the base vector held one entry per frequency, so the
+    # `W.shape[0] == S.shape[0] == len(base_vector)` guard could NEVER hold
+    # (17 != 3) and the function was a no-op for every input.
     rows = []
-
     for freq in frequencies:
         n_periods = PERIODS_PER_YEAR.get(freq, 1)
-        if n_periods == n_bottom:
-            # Bottom level: identity rows
-            for i in range(n_bottom):
-                row = np.zeros(n_bottom)
-                row[i] = 1.0
-                rows.append(row)
-        else:
-            # Aggregate level: sum groups of bottom periods
-            group_size = n_bottom // n_periods
-            for g in range(n_periods):
-                row = np.zeros(n_bottom)
-                start = g * group_size
-                end = start + group_size
-                row[start:end] = 1.0
-                rows.append(row)
+        # bottom_periods / this_level_periods: how many of this level's periods
+        # fit in one bottom period (annual = 12 monthly -> the annual row is 12)
+        rows.append([n_bottom / n_periods])
 
-    return np.array(rows)
+    return np.array(rows, dtype=float)
 
 
 # ---------------------------------------------------------------------------
@@ -101,8 +95,16 @@ def _build_temporal_summing_matrix(
 def _estimate_covariance(
     residuals: dict[str, list[float]],
     method: str = "mint_shrink",
+    levels: list[str] | None = None,
 ) -> np.ndarray:
     """Estimate the error covariance matrix W for reconciliation.
+
+    R484: W is a **level-by-level** matrix (one row per frequency), because the
+    base vector holds one forecast per level and
+    ``P = (S'WS)^{-1} S'W^{-1}`` has to multiply it.  The previous version sized
+    W by the number of OBSERVATIONS (`sum(len(r) for r in residuals.values())`),
+    e.g. 17 for [A, Q, M], so the caller's shape guard could never hold and the
+    reconciliation was a no-op.
 
     Parameters
     ----------
@@ -111,45 +113,39 @@ def _estimate_covariance(
     method:
         One of "ols" (identity), "wls_var" (diagonal variance),
         "mint_shrink" (Schaefer-Strimmer shrinkage).
+    levels:
+        The frequency labels in base-vector order.  When omitted the sorted
+        residual keys are used.
 
     Returns
     -------
-    Positive-definite covariance matrix W.
+    Positive-definite covariance matrix W (n_levels x n_levels).
     """
-    # Flatten residuals into a matrix (n_obs x n_series)
-    all_residuals = []
-    for _freq, res_list in sorted(residuals.items()):
-        if res_list:
-            all_residuals.append(np.array(res_list))
+    level_keys = list(levels) if levels is not None else sorted(residuals.keys())
+    n_levels = len(level_keys) or 1
 
-    if not all_residuals:
-        # No residuals: fall back to identity (OLS)
-        n = sum(len(r) for r in residuals.values()) or 1
-        return np.eye(n)
+    if method == "ols" or not residuals:
+        # No residuals: fall back to identity (OLS) over the levels
+        return np.eye(n_levels)
 
-    if method == "ols":
-        n = sum(len(r) for r in all_residuals)
-        return np.eye(n)
+    cols = [np.asarray(residuals.get(k) or [], dtype=float) for k in level_keys]
+
+    if not any(len(c) for c in cols):
+        return np.eye(n_levels)
 
     if method == "wls_var":
-        # Diagonal: variance of each series' residuals
-        variances = []
-        for r in all_residuals:
-            v = np.var(r) if len(r) > 1 else 1.0
-            variances.append(max(v, 1e-10))
+        # Diagonal: variance of each level's residuals (1.0 where it has none)
+        variances = [max(float(np.var(c)), 1e-10) if len(c) > 1 else 1.0 for c in cols]
         return np.diag(variances)
 
     # mint_shrink: Schaefer-Strimmer shrinkage
     # Shrinks sample covariance toward diagonal target
     try:
-        # Stack residuals into matrix
-        max_len = max(len(r) for r in all_residuals)
-        n_series = len(all_residuals)
-
-        # Pad shorter series with zeros
-        R = np.zeros((max_len, n_series))
-        for i, r in enumerate(all_residuals):
-            R[: len(r), i] = r
+        # Stack residuals into a matrix (n_obs x n_levels), zero-padding
+        max_len = max(len(c) for c in cols)
+        R = np.zeros((max_len, n_levels))
+        for i, c in enumerate(cols):
+            R[: len(c), i] = c
 
         # Sample covariance
         S = np.cov(R.T)
@@ -183,8 +179,7 @@ def _estimate_covariance(
 
     except Exception as exc:
         logger.warning("Covariance estimation failed: %s -- falling back to OLS", exc)
-        n = sum(len(r) for r in all_residuals)
-        return np.eye(max(n, 1))
+        return np.eye(n_levels)
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +267,7 @@ def reconcile_temporal_forecasts(
                     if f in residuals:
                         var_residuals[f] = residuals[f]
 
-            W = _estimate_covariance(var_residuals or {}, method=method)
+            W = _estimate_covariance(var_residuals or {}, method=method, levels=freq_list)
 
             # Reconciliation: P = (S'WS)^{-1} S'W^{-1}
             # Use solve instead of inverse for numerical stability

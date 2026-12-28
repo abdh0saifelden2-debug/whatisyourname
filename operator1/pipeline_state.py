@@ -189,6 +189,7 @@ class PipelineState:
         self.retro_params: Any = None
         self.model_diagnostics_result: Any = None
         self.multi_frequency_result: Any = None
+        self.reconciliation_result: Any = None
         self.hf_result: Any = None
 
         # ---- Stage 8: Output ----

@@ -588,15 +588,29 @@ def run_7_4_7_hierarchical_reconciliation(state: PipelineState) -> None:
     try:
         from operator1.models.hierarchical_reconciliation import reconcile_temporal_forecasts
 
-        # Collect per-frequency forecasts from MF results
-        forecasts = {}
-        residuals = {}
+        # R484: `FrequencyResult` carries `forecast_summary` ({"{var}_{h}": value}),
+        # NOT a `forecasts` attribute -- the old `hasattr(result, "forecasts")`
+        # test was False for every frequency, so `forecasts` stayed empty, this
+        # sub-stage always logged "Not enough frequencies", and the reconciled
+        # result was discarded even when it did compute.  Build the nested
+        # {frequency: {var: {horizon: value}}} shape from what the result has.
+        forecasts: dict[str, dict[str, dict[str, float]]] = {}
+        residuals: dict[str, list[float]] = {}
         for freq in state.list_mf_results():
             result = state.load_mf_result(freq)
-            if result is not None and hasattr(result, "forecasts") and result.forecasts:
-                forecasts[freq] = result.forecasts
-            if result is not None and hasattr(result, "residuals") and result.residuals:
-                residuals[freq] = result.residuals
+            if result is None:
+                continue
+            summary = getattr(result, "forecast_summary", None) or {}
+            per_var: dict[str, dict[str, float]] = {}
+            for key, val in summary.items():
+                if val is None:
+                    continue
+                var, _, horizon = str(key).rpartition("_")
+                if not var:
+                    continue
+                per_var.setdefault(var, {})[horizon] = float(val)
+            if per_var:
+                forecasts[freq] = per_var
 
         if len(forecasts) >= 2:
             reconciled = reconcile_temporal_forecasts(
@@ -604,9 +618,17 @@ def run_7_4_7_hierarchical_reconciliation(state: PipelineState) -> None:
                 residuals=residuals if residuals else None,
                 method="mint_shrink",
             )
+            state.reconciliation_result = reconciled
+            n_changed = sum(
+                1
+                for freq, per_var in reconciled.items()
+                for var, horizons in per_var.items()
+                if forecasts.get(freq, {}).get(var) != horizons
+            )
             logger.info(
-                "Hierarchical reconciliation: %d frequencies reconciled",
+                "Hierarchical reconciliation: %d frequencies reconciled, %d series adjusted",
                 len(reconciled),
+                n_changed,
             )
         else:
             logger.info("Not enough frequencies for reconciliation (%d)", len(forecasts))
