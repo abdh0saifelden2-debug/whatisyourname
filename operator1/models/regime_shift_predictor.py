@@ -338,14 +338,25 @@ def _estimate_transition_matrix(
         return None, unique
 
     idx_map = {r: i for i, r in enumerate(unique)}
-    counts = np.zeros((n, n), dtype=np.float64)
+    # R486: Laplace smoothing (1.0 per cell), matching the sibling estimator
+    # `monte_carlo.estimate_transition_matrix`, whose matrix this function is
+    # documented to be a fallback for ("Row-stochastic transition matrix from
+    # monte_carlo.estimate_transition_matrix()").  A zero-filled count matrix
+    # left any state that never appears as a SOURCE (e.g. the newest regime,
+    # which by definition occurs only at the end of the series) with an
+    # all-zero row: measured `T.sum(axis=1) == [1.0, 1.0, 0.0]`, which made
+    # `predict_regime_shifts` report p_exit_5d = p_exit_21d = 1.0,
+    # expected_days_to_shift = 1.0 and an EMPTY most_probable_next_regime for a
+    # regime that had just appeared.  The `np.maximum(row_sums, 1e-10)` below
+    # could not fix it: 0 / 1e-10 is still 0.
+    counts = np.full((n, n), 1.0, dtype=np.float64)
 
     for t in range(len(clean) - 1):
         i = idx_map[clean[t]]
         j = idx_map[clean[t + 1]]
         counts[i, j] += 1
 
-    # Row-normalize (add small epsilon to avoid zero rows)
+    # Row-normalize
     row_sums = counts.sum(axis=1, keepdims=True)
     row_sums = np.maximum(row_sums, 1e-10)
     T = counts / row_sums
