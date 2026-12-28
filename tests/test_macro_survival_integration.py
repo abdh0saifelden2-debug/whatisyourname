@@ -145,7 +145,9 @@ def _make_2yr_cache_with_macro(
     gdp_growth = np.full(days, 2.5)
     gdp_current_usd = np.full(days, 25_000_000_000_000.0)
     inflation_rate_yoy = np.full(days, 2.8)
-    inflation_daily_eq = inflation_rate_yoy / 365.0
+    # R477: inflation_rate_yoy is percent/yr and the return is a fraction, so
+    # the daily equivalent needs the /100 as well as the /365.
+    inflation_daily_eq = inflation_rate_yoy / 100.0 / 365.0
     real_interest_rate = np.full(days, 1.5)
     lending_interest_rate = np.full(days, 5.0)
     unemployment_rate = np.full(days, 4.0)
@@ -285,14 +287,16 @@ class TestMacroAlignmentToTwoYearCache(unittest.TestCase):
         self.assertTrue((result["is_missing_unemployment_rate"] == 1).all())
 
     def test_inflation_daily_equivalent_computed(self):
-        """inflation_rate_daily_equivalent = inflation_rate_yoy / 365."""
+        """inflation_rate_daily_equivalent = inflation_rate_yoy / 100 / 365."""
         from operator1.features.macro_alignment import align_macro_to_daily
 
         daily_index = _make_daily_index(20)
         ds = _make_macro_dataset(inflation=[3.0, 3.0, 3.0, 3.0])
         result = align_macro_to_daily(ds, daily_index)
 
-        expected = 3.0 / 365.0
+        # R477: the yoy value is percent/yr; the return it is subtracted from is
+        # a fraction, so the daily equivalent is /100/365.
+        expected = 3.0 / 100.0 / 365.0
         self.assertAlmostEqual(
             result["inflation_rate_daily_equivalent"].iloc[0],
             expected,

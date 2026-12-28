@@ -665,8 +665,9 @@ class TestMacroAlignment(unittest.TestCase):
         ds = self._make_macro_dataset()
         result = align_macro_to_daily(ds, daily_index)
 
-        # inflation_rate_daily_equivalent = 2.5 / 365
-        expected = 2.5 / 365.0
+        # R477: inflation_rate_yoy is percent/yr; the daily equivalent is
+        # /100/365 so it is in the same fraction units as return_1d.
+        expected = 2.5 / 100.0 / 365.0
         self.assertAlmostEqual(
             result["inflation_rate_daily_equivalent"].iloc[0],
             expected,
@@ -717,8 +718,8 @@ class TestMacroAlignment(unittest.TestCase):
 
         merged = merge_macro_onto_target(target, macro_aligned)
 
-        # real_return = 0.01 - (2.5/365) ~= 0.003151
-        expected = 0.01 - 2.5 / 365.0
+        # R477: real_return = 0.01 - (2.5/100/365) ~= 0.0099315
+        expected = 0.01 - 2.5 / 100.0 / 365.0
         self.assertAlmostEqual(
             merged["real_return_1d"].iloc[0],
             expected,

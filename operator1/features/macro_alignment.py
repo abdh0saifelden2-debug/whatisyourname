@@ -160,11 +160,24 @@ def _compute_inflation_daily(
 ) -> pd.DataFrame:
     """Compute inflation_rate_daily_equivalent and real_return_1d.
 
-    ``inflation_rate_daily_equivalent = inflation_rate_yoy / 365``
+    ``inflation_rate_daily_equivalent = inflation_rate_yoy / 100 / 365``
     ``real_return_1d = return_1d - inflation_rate_daily_equivalent``
+
+    R477: the ``/ 100`` is required because the two sides carry different units.
+    ``inflation_rate_yoy`` is a **percent per year** -- every producer
+    (``clients/macro_fredapi.py`` converts the CPI index with ``* 100`` "we need
+    the inflation rate ~2.7% (YoY % change)", the World Bank series is
+    ``FP.CPI.TOTL.ZG``, ``macro_quadrant`` compares it to a ``2.0`` percent
+    target).  ``return_1d`` is a **fraction** (``close.pct_change()`` in
+    ``features/derived_variables.py``).  Subtracting a percent-derived daily
+    value from a fractional return overstated the inflation drag 100x: a 2.5%
+    year against a +10%/yr stock produced ``real_return_1d`` = -0.0064 instead
+    of +0.00033, i.e. **58x the daily return and the wrong sign**.  The
+    consumer ``analysis/ethical_filters.py`` sums ``real_return_1d`` and turns a
+    positive real return into a FAIL.
     """
     if "inflation_rate_yoy" in aligned.columns:
-        aligned["inflation_rate_daily_equivalent"] = aligned["inflation_rate_yoy"] / 365.0
+        aligned["inflation_rate_daily_equivalent"] = aligned["inflation_rate_yoy"] / 100.0 / 365.0
         aligned["is_missing_inflation_rate_daily_equivalent"] = (
             aligned["inflation_rate_daily_equivalent"].isna().astype(int)
         )
