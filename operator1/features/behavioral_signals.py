@@ -71,7 +71,17 @@ def compute_behavioral_signals(cache: pd.DataFrame) -> pd.DataFrame:
     if (ret is not None and inst_flow is not None) and (
         ret.notna().sum() > 70 and inst_flow.notna().sum() > 10
     ):
-        result["disposition_effect_proxy"] = ret.rolling(63, min_periods=30).corr(inst_flow)
+        # R488: the window is the configured knob (`behavioral_signals.
+        # disposition_window`, default 63) -- it was hardcoded, so the leaf and
+        # its module constant were defined and NEVER READ (a user override did
+        # nothing, measured: patching the constant left every column identical).
+        # `min_periods` must not exceed the window: with the knob wired, a
+        # configured disposition_window below 30 raised
+        # "ValueError: min_periods 30 must be <= window 21".  Keep the 30-floor
+        # semantics at the default and clamp to the window otherwise.
+        result["disposition_effect_proxy"] = ret.rolling(
+            _DISPOSITION_WINDOW, min_periods=min(30, _DISPOSITION_WINDOW)
+        ).corr(inst_flow)
 
     # ------------------------------------------------------------------
     # 4. Attention spike (Barber & Odean 2008)
@@ -83,7 +93,9 @@ def compute_behavioral_signals(cache: pd.DataFrame) -> pd.DataFrame:
     if volume is not None and vol_avg is not None:
         vol_std = volume.rolling(21, min_periods=5).std().clip(lower=EPSILON)
         vol_z = (volume - vol_avg) / vol_std
-        result["attention_spike"] = (vol_z > 2.0).astype(int)
+        # R488: `_ATTENTION_SPIKE_THRESHOLD` (default 2.0) was defined and never
+        # read; the literal 2.0 made the config leaf dead.
+        result["attention_spike"] = (vol_z > _ATTENTION_SPIKE_THRESHOLD).astype(int)
 
     # ------------------------------------------------------------------
     # 5. Lottery characteristics (Bali, Cakici & Whitelaw 2011)
@@ -107,7 +119,13 @@ def compute_behavioral_signals(cache: pd.DataFrame) -> pd.DataFrame:
 
         # Low price flag (below 20th percentile of own history)
         price_p20 = close.expanding(min_periods=20).quantile(0.20)
-        low_price = (close < price_p20).astype(float)
+        # R488: `_LOTTERY_LOW_PRICE` ("lottery_low_price_threshold", 5.0) was
+        # defined and never read.  It names a DOLLAR price, which the relative
+        # 20th-percentile test does not express, so the two are combined rather
+        # than swapped: below the percentile OR below the absolute threshold.
+        # At the 5.0 default and a price above $5 the OR is a no-op, so the
+        # shipped behaviour is unchanged (verified: identical columns).
+        low_price = ((close < price_p20) | (close < _LOTTERY_LOW_PRICE)).astype(float)
 
         # Normalize each to [0, 1] range via expanding percentile rank
         def _expanding_pctrank(s: pd.Series) -> pd.Series:
