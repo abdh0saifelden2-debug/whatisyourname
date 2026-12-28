@@ -129,9 +129,11 @@ def get_filing_change_derivative(
 ) -> str:
     """Create a filing-change derivative column for a forward-filled variable.
 
-    The derivative is the absolute change on filing days, zero between
-    filings. Useful for VAR and Tree models that need non-constant
-    columns with meaningful variation.
+    The derivative is the **signed** day-over-day change: the jump on a filing
+    day and zero between filings (R479 -- the docstring said "absolute", but
+    the body is `diff().fillna(0)` and the signed value is what the Tree/VAR
+    consumers want: the direction of the revision is information). The first
+    row has no prior value, so it is 0.0.
 
     Returns the name of the new column (created in-place in cache).
     """
