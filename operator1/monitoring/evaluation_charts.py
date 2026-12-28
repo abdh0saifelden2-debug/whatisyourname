@@ -527,7 +527,12 @@ def quantile_spread(report: dict[str, Any], horizon: str | None = None) -> go.Fi
     if not isinstance(spreads, dict) or not spreads:
         return None
     keep, vals = [], []
-    for k, v in sorted(spreads.items(), key=lambda kv: str(kv[0])):
+    # R491: sort the buckets NUMERICALLY. The docstring above and the sibling
+    # `cumulative_group_returns` both order q1..qN by `_bucket_sort_key`, but
+    # this chart did `sorted(..., key=lambda kv: str(kv[0]))`, so 12 buckets
+    # rendered as **q1, q10, q11, q12, q2, q3 ... q9** -- the "monotone rise
+    # from bottom to top bucket" the docstring describes was scrambled.
+    for k, v in sorted(spreads.items(), key=lambda kv: _bucket_sort_key(kv[0])):
         f = _finite(v)
         if f is not None:
             keep.append(str(k))
