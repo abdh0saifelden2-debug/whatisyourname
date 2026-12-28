@@ -351,7 +351,11 @@ def run_particle_filter(
         weights_final=pf.weights.copy(),
         effective_sample_sizes=ess_history,
         n_resamples=n_resamples,
-        n_particles=n_particles,
+        # R492: report the ACTUAL cloud size. `ParticleFilter.__init__` clamps
+        # to `_MIN_PARTICLES` (50), so `run_particle_filter(cache,
+        # n_particles=10)` returned a result claiming 10 particles while
+        # `particles_final`/`weights_final` held 50 (measured).
+        n_particles=pf.n_particles,
         n_states=n_states,
         fitted=True,
         percentiles=distribution,
