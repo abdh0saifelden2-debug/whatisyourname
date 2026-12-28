@@ -165,8 +165,14 @@ def _perm_entropy(x: np.ndarray, order: int = 3, delay: int = 1, normalize: bool
     total = sum(pattern_counts.values())
     probs = np.array([c / total for c in pattern_counts.values()])
 
-    # Shannon entropy
-    h = -np.sum(probs * np.log2(probs + 1e-15))
+    # Shannon entropy. R476: the `+ 1e-15` inside the log made a single-pattern
+    # window (a constant series) return a NEGATIVE entropy (-6.2e-16), because
+    # log2(1 + 1e-15) > 0 while the probability is exactly 1. Guard the log
+    # argument instead, which keeps the zero-probability protection without
+    # adding mass to a probability of 1.
+    h = -np.sum(probs * np.log2(np.maximum(probs, 1e-15)))
+    if h <= 0.0:
+        h = 0.0  # entropy is non-negative by definition (also clears -0.0)
 
     if normalize:
         h_max = np.log2(factorial(order))
