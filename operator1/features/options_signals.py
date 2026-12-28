@@ -273,6 +273,14 @@ def _compute_iv_skew(
     iv_col = "impliedVolatility"
     if puts_df.empty or iv_col not in puts_df.columns:
         return None
+    # R489: the sibling `_interpolate_iv_at_delta` guards `"strike" not in
+    # columns` and returns None; this function did not, so a puts chain with
+    # impliedVolatility but no strike raised `KeyError: 'strike'` out of
+    # `compute_options_signals`.  In production (`main.py`) that is caught and
+    # logged at DEBUG, so ONE missing vendor column silently dropped all seven
+    # options signals.
+    if "strike" not in puts_df.columns:
+        return None
 
     valid = puts_df[puts_df[iv_col].notna() & (puts_df[iv_col] > 0.01)].copy()
     if len(valid) < 3:
