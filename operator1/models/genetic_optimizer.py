@@ -269,21 +269,28 @@ def run_genetic_optimization(
     # pipeline; fall back to EWM/shifted proxies for models without stored
     # predictions.
     model_predictions: dict[str, np.ndarray] = {}
+    # R497: the same predictions at FULL length, so the per-regime GA below can
+    # pick a regime's OWN rows instead of the global tail.
+    _full_predictions: dict[str, np.ndarray] = {}
 
     for model_name in MODEL_NAMES:
         pred_col = f"forecast_{model_name}_{target_col}"
         if pred_col in cache.columns:
+            _full_predictions[model_name] = cache[pred_col].values
             model_predictions[model_name] = cache[pred_col].values[-validation_window:]
         elif model_name == "baseline":
             # Baseline: last-value carry forward (return = 0 assumption)
+            _full_predictions["baseline"] = np.zeros(len(cache))
             model_predictions["baseline"] = np.zeros(validation_window)
         elif model_name == "kalman" and target_col in cache.columns:
             # Proxy: smoothed returns (EWM)
             ew = cache[target_col].ewm(span=10).mean()
+            _full_predictions["kalman"] = ew.values
             model_predictions["kalman"] = ew.values[-validation_window:]
         elif model_name == "var" and target_col in cache.columns:
             # Proxy: simple AR(1) prediction
             shifted = cache[target_col].shift(1)
+            _full_predictions["var"] = shifted.values
             model_predictions["var"] = shifted.values[-validation_window:]
 
     # Seed initial population with inverse-RMSE weights from forecast_result
@@ -480,15 +487,20 @@ def run_genetic_optimization(
                 continue
 
             # Build per-regime model predictions
+            # R497: score each regime against ITS OWN rows. `regime_actuals` is
+            # the regime's rows, but `preds` is the GLOBAL tail, so
+            # `preds[-len(regime_actuals):]` compared those actuals with whatever
+            # days happened to end the series -- a different set whenever the
+            # regime is not contiguous at the tail. Measured on a 200-row frame
+            # with two scattered regimes and a forecast column correlated with
+            # the returns: code correlation with the regime's actuals **-0.22**,
+            # row-aligned oracle **+0.93**. Subset the full-length prediction by
+            # the same mask the actuals use.
             regime_preds: dict[str, np.ndarray] = {}
             for name, preds in model_predictions.items():
-                regime_p = cache.loc[regime_mask].iloc[-validation_window:]
-                if len(regime_p) == len(regime_actuals):
-                    regime_preds[name] = (
-                        preds[-len(regime_actuals) :]
-                        if len(preds) >= len(regime_actuals)
-                        else preds
-                    )
+                _full = _full_predictions.get(name)
+                if _full is not None and len(_full) == len(cache):
+                    regime_preds[name] = _full[regime_mask.values][-len(regime_actuals) :]
                 else:
                     regime_preds[name] = preds[-len(regime_actuals) :]
 
