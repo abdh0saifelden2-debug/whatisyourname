@@ -8,7 +8,7 @@ data." The body states the guard as `len(series) < max(3, window // 2)` -> None,
 `dropna().iloc[-window:]` with a second `len(recent) < 3` -> None.
 
 Measured and pinned: a clean ramp of slope 1.0 returns **1.0** (to float precision),
-a flat series returns ~0 (1.5e-16), **fewer than three usable points returns `None`**
+a flat series returns **exactly 0.0** (R483; np.polyfit alone gave float noise of either sign, 1.5e-16), **fewer than three usable points returns `None`**
 (1, 2 or 3 points with the default `window=8` all give None, 4 points give 1.0 --
 the guard is `max(3, window // 2)` = 4 there), `None` input gives None, an all-NaN
 series gives None, and **NaN values are dropped before the fit** -- `[1, nan, 3, 4, 5]`
@@ -79,7 +79,12 @@ def _ensures_slope(args, _kwargs, result) -> bool:
     if len(recent) < 3:
         return result is None
     x = np.arange(len(recent), dtype=float)
-    slope = float(np.polyfit(x, recent.values.astype(float), 1)[0])
+    y = recent.values.astype(float)
+    # R483: a constant series has slope 0 by definition (np.polyfit gives float
+    # noise of either sign, which flipped fcf_quality.degradation_flag to True).
+    if y.size and np.ptp(y) == 0.0:
+        return result == 0.0
+    slope = float(np.polyfit(x, y, 1)[0])
     return result == slope
 
 

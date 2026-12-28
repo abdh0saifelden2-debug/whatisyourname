@@ -240,6 +240,14 @@ def compute_rolling_slope(series: pd.Series, window: int = 8) -> float | None:
         return None
     x = np.arange(len(recent), dtype=float)
     y = recent.values.astype(float)
+    # R483: a constant series has slope 0 by definition, but `np.polyfit` returns
+    # float noise of either sign (-4.8e-15 at window 8, +2.5e-15 at window 12;
+    # measured 5 of 6 window sizes).  Callers test `slope < 0` for a downturn, so
+    # that noise flipped `fcf_quality.degradation_flag` to True on a perfectly
+    # FLAT series and the narrative read "FCF quality degrading over recent
+    # quarters".  A flat input is answered exactly.
+    if y.size and np.ptp(y) == 0.0:
+        return 0.0
     # Simple OLS: slope = cov(x,y) / var(x)
     try:
         slope = np.polyfit(x, y, 1)[0]
