@@ -566,12 +566,20 @@ def _compute_accounting_conservatism(
     pos_mask = ret_c > 0
     neg_mask = ret_c <= 0
 
-    if pos_mask.sum() < 2 or neg_mask.sum() < 2:
+    # R482: a Pearson correlation over TWO points is +/-1 by construction
+    # (`corr([1,2],[5,9]) == 0.9999999999999999`), so a 2-quarter group made the
+    # index (corr_neg - corr_pos) exactly +/-1 from group SIZE, not from the
+    # data -- measured: a real 8-quarter frame with 2 positive and 3 negative
+    # quarters returned index -0.2142 "aggressive" where the positive
+    # correlation was 1.0 purely because it had two points.  Require at least 3
+    # observations per group so the correlation is defined rather than
+    # saturated.
+    if pos_mask.sum() < 3 or neg_mask.sum() < 3:
         return {}
 
     # Correlation of earnings changes with returns in each group
-    corr_pos = float(ret_c[pos_mask].corr(ni_c[pos_mask])) if pos_mask.sum() >= 2 else 0.0
-    corr_neg = float(ret_c[neg_mask].corr(ni_c[neg_mask])) if neg_mask.sum() >= 2 else 0.0
+    corr_pos = float(ret_c[pos_mask].corr(ni_c[pos_mask]))
+    corr_neg = float(ret_c[neg_mask].corr(ni_c[neg_mask]))
 
     # Handle NaN correlations
     if np.isnan(corr_pos):
