@@ -463,19 +463,38 @@ def build_conformal_result(
                 point_forecast=point,
                 horizon_days=days,
             )
-            # Apply combined widening to the interval (regime + event + geo)
-            if total_widen_factor > 1.0 and isinstance(interval, dict):
+            # Apply combined widening to the interval (regime + event + geo).
+            # R470: `predict_interval` returns a ConformalInterval dataclass on
+            # every calibrator, so the old `isinstance(interval, dict)` guard
+            # made this whole block dead code -- the documented regime/event/geo
+            # widening never reached a produced interval. Handle BOTH shapes the
+            # way the width-cap block below already does.
+            if total_widen_factor > 1.0:
                 center = point
-                lower = interval.get("lower", center)
-                upper = interval.get("upper", center)
-                half_width = (upper - lower) / 2.0
-                widened_half = half_width * total_widen_factor
-                interval["lower"] = center - widened_half
-                interval["upper"] = center + widened_half
-                interval["regime_widened"] = regime_widen_factor > 1.0
-                interval["event_widened"] = event_widen_factor > 1.0
-                interval["geo_widened"] = geo_widen_factor > 1.0
-                interval["total_widen_factor"] = round(total_widen_factor, 3)
+                if isinstance(interval, dict):
+                    lower = interval.get("lower", center)
+                    upper = interval.get("upper", center)
+                    half_width = (upper - lower) / 2.0
+                    widened_half = half_width * total_widen_factor
+                    interval["lower"] = center - widened_half
+                    interval["upper"] = center + widened_half
+                    interval["regime_widened"] = regime_widen_factor > 1.0
+                    interval["event_widened"] = event_widen_factor > 1.0
+                    interval["geo_widened"] = geo_widen_factor > 1.0
+                    interval["total_widen_factor"] = round(total_widen_factor, 3)
+                elif hasattr(interval, "lower") and hasattr(interval, "upper"):
+                    lower = interval.lower
+                    upper = interval.upper
+                    half_width = (upper - lower) / 2.0
+                    widened_half = half_width * total_widen_factor
+                    interval.lower = center - widened_half
+                    interval.upper = center + widened_half
+                    if hasattr(interval, "interval_width"):
+                        interval.interval_width = widened_half * 2.0
+                    interval.regime_widened = regime_widen_factor > 1.0
+                    interval.event_widened = event_widen_factor > 1.0
+                    interval.geo_widened = geo_widen_factor > 1.0
+                    interval.total_widen_factor = round(total_widen_factor, 3)
             result.intervals[var][h_label] = interval
 
     # P7: Cap interval width to prevent degenerate intervals at longer
@@ -523,6 +542,11 @@ def build_conformal_result(
                             interval.lower = _center - _half
                         if hasattr(interval, "upper"):
                             interval.upper = _center + _half
+                        # R470: the cap moved the bounds but left `interval_width`
+                        # describing the pre-cap width. Keep the field in step.
+                        if hasattr(interval, "interval_width"):
+                            interval.interval_width = _max_width
+                        interval.width_capped = True
 
     result.calibration_scores_count = sum(len(s) for s in calibrator._scores.values())
 
