@@ -77,12 +77,28 @@ def compute_feature_normalization(cache: pd.DataFrame) -> pd.DataFrame:
         s = result[var].astype(float)
 
         # 1. Rolling z-score (1-quarter window, freq-adaptive)
-        from operator1.freq_constants import get_periods_per_year, get_rolling_quarter
+        from operator1.freq_constants import (
+            get_periods_per_year,
+            get_rolling_month,
+            get_rolling_quarter,
+        )
 
         _rpq = get_rolling_quarter()
         _ppy = get_periods_per_year()
-        mean_63 = s.rolling(_rpq, min_periods=min(10, _rpq)).mean()
-        std_63 = s.rolling(_rpq, min_periods=min(10, _rpq)).std().clip(lower=EPSILON)
+        _rpm = get_rolling_month()
+        # R487: a rolling std needs at least 2 observations. At quarterly and
+        # annual frequency `get_rolling_quarter()` is 1, so
+        # `rolling(1).std()` is NaN for every row and the whole z-score column
+        # shipped empty (measured: 0/12 non-NaN at "A"). Floor the window at 2
+        # and fall back to the expanding std where the window is still short.
+        _zw = max(_rpq, 2)
+        mean_63 = s.rolling(_zw, min_periods=min(10, _zw)).mean()
+        std_63 = s.rolling(_zw, min_periods=min(10, _zw)).std()
+        # a 2-observation std can still be 0 on a flat series; clamp and, when
+        # the windowed std is NaN, use the expanding one so a non-zero count of
+        # finite z-scores survives
+        std_63 = std_63.where(std_63.notna(), s.expanding(min_periods=2).std())
+        std_63 = std_63.clip(lower=EPSILON)
         col_z = f"{var}_zscore_63d"
         if col_z not in result.columns:
             result[col_z] = (s - mean_63) / std_63
@@ -97,10 +113,15 @@ def compute_feature_normalization(cache: pd.DataFrame) -> pd.DataFrame:
             )
             n_added += 1
 
-        # 3. Level change over 21 days
+        # 3. Level change over one month (R487: was a hardcoded 21 periods).
+        # The step is run per frequency by the multi-frequency runner, which
+        # calls `set_freq`, and at MONTHLY frequency a 21-period diff is a
+        # 21-MONTH change (a 1.75-year move) while the column still reports the
+        # 21-day name; at daily `get_rolling_month()` is 21, so the common path
+        # is unchanged.
         col_c = f"{var}_change_21d"
         if col_c not in result.columns:
-            result[col_c] = s.diff(21)
+            result[col_c] = s.diff(_rpm)
             n_added += 1
 
     # 4. Regime-conditional z-score (for survival variables only)
