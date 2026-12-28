@@ -718,9 +718,23 @@ def _power_mean(values: list[float], weights: list[float], p: float) -> float:
         return 0.0
     if p <= 0 or not math.isfinite(p):
         return sum(w * x for w, x in zip(weights, values, strict=False)) / total_w
+    # R493: a NEGATIVE value with a fractional p yields a COMPLEX number rather
+    # than raising, so the except below never fired: `_power_mean([-1.0, 1.0],
+    # [1, 1], 0.5)` returned `0.5j`, and `_compute_intensity_score` then died on
+    # `min(max(0.5j, 0.0), 1.0)` with "TypeError: '>' not supported between
+    # instances of 'float' and 'complex'" -- inside a scoring path whose own
+    # docstring says it "must always return a number".  `events_30d / 20.0` is
+    # one such negative producer (measured: `_compute_intensity_score(-5, ...)`
+    # raised).  Guard the domain explicitly: any non-finite or negative value
+    # falls back to the arithmetic mean.
+    if not all(math.isfinite(v) and v >= 0.0 for v in values):
+        return sum(w * x for w, x in zip(weights, values, strict=False)) / total_w
     try:
         acc = sum(w * (x**p) for w, x in zip(weights, values, strict=False))
-        return (acc / total_w) ** (1.0 / p)
+        result = (acc / total_w) ** (1.0 / p)
+        if isinstance(result, complex) or not math.isfinite(result):
+            raise ValueError("non-real power mean")
+        return result
     except (OverflowError, ValueError, ZeroDivisionError):
         # Degenerate input (e.g. an extreme p): fall back rather than propagate.
         return sum(w * x for w, x in zip(weights, values, strict=False)) / total_w
