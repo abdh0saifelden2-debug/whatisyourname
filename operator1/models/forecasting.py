@@ -2784,7 +2784,16 @@ def apply_residual_feature_adjustment(
         model.fit(X.loc[common].values, resid.loc[common].values)
 
         # Apply adjustment using latest feature values
-        latest = X.iloc[-1:].fillna(0).values
+        # R494: `fillna(0)` fabricated an OBSERVED ZERO for a missing feature.
+        # Measured: with a `revenue` feature whose last row is NaN, the model
+        # predicted against revenue=0 and moved the forecast by **-5.25** (the
+        # 5% cap, wrong direction) where the observed value gave **+0.29**.
+        # A missing latest feature means "unknown", so skip the adjustment and
+        # return the univariate forecast rather than inventing an input.
+        latest_row = X.iloc[-1:]
+        if latest_row.isna().any(axis=None):
+            return forecast_value
+        latest = latest_row.values
         adjustment = float(model.predict(latest)[0])
         # Cap adjustment to prevent wild swings (max 5% of forecast)
         max_adj = abs(forecast_value) * 0.05 if forecast_value != 0 else 1.0
