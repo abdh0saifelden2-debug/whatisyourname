@@ -272,19 +272,36 @@ def find_historical_analogs(
     query = normalised[-query_window:]
 
     # Slide across history and compute distances
-    candidates: list[tuple[float, int, int]] = []  # (distance, start_idx, end_idx)
+    # R480: (distance, start_idx, end_idx, source_frame) -- source_frame is None
+    # for this cache, or the peer DataFrame the indices belong to.
+    candidates: list[tuple[float, int, int, pd.DataFrame | None]] = []
     search_end = n_rows - query_window - min_gap
 
     for start in range(search_end):
         end = start + query_window
         candidate = normalised[start:end]
         dist = _dtw_distance(query, candidate)
-        candidates.append((dist, start, end))
+        # R480: the 4th element is the source frame; None = this cache.
+        candidates.append((dist, start, end, None))
 
     # Cross-company analog search (Phase 3.4 improvement)
     # Search peer company histories for additional analog candidates.
     # Peer analogs are weighted by peer_weight (default 0.7x) to reflect
     # the noise from cross-company comparison.
+    #
+    # R480: two defects fixed in this block.
+    #   1. `query[:, : len(peer_vars)]` took the FIRST n columns of the query,
+    #      which are only the same features when the peer happens to hold the
+    #      leading columns of `variables`.  A peer missing a middle variable
+    #      (e.g. no `return_1d`) compared its [close, volatility, volume]
+    #      against the query's [close, return_1d, volatility] -- mismatched
+    #      features, silently.  Select by NAME, not by position.
+    #   2. a peer candidate stored `(dist, start, end)` with start/end indexing
+    #      the PEER frame, but the outcome block below reads dates and prices
+    #      from `cache` (the main frame).  Every peer analog therefore reported
+    #      a main-cache date and a main-cache outcome -- an unrelated company's
+    #      return attributed to the peer period.  Carry the source frame with
+    #      the candidate so dates and outcomes come from the right history.
     if linked_caches:
         for entity_id, peer_cache in linked_caches.items():
             try:
@@ -295,15 +312,16 @@ def find_historical_analogs(
                 peer_norm, _, _ = _normalise_features(peer_matrix)
                 peer_rows = len(peer_norm)
                 peer_search_end = peer_rows - query_window - forecast_horizon
+                # the query columns that correspond, by NAME, to the peer's
+                query_col_idx = [variables.index(v) for v in peer_vars]
+                query_subset = query[:, query_col_idx]
                 for start in range(max(peer_search_end, 0)):
                     end = start + query_window
                     candidate = peer_norm[start:end]
-                    # Use the subset of features common to both
-                    query_subset = query[:, : len(peer_vars)]
                     dist = _dtw_distance(query_subset, candidate)
                     # Apply peer weight penalty (higher distance = less similar)
                     dist = dist / max(peer_weight, 0.01)
-                    candidates.append((dist, start, end))
+                    candidates.append((dist, start, end, peer_cache))
             except Exception as exc:
                 logger.debug("Peer DTW search failed for %s: %s", entity_id, exc)
 
@@ -334,18 +352,21 @@ def find_historical_analogs(
                 margin_change = (
                     cache[margin_col].pct_change(21, fill_method=None).fillna(0).abs().values
                 )
-                # Re-score candidates: reduce distance for periods with high change
+                # Re-score candidates: reduce distance for periods with high change.
+                # R480: the margin_change series is the MAIN cache's, so it only
+                # applies to candidates whose indices are in that cache; a peer
+                # candidate (source_frame not None) keeps its distance unchanged.
                 reweighted = []
-                for dist, start, end in candidates:
-                    if end < len(margin_change):
+                for dist, start, end, source in candidates:
+                    if source is None and end < len(margin_change):
                         period_change = float(np.mean(margin_change[start:end]))
                         # Catalyst similarity bonus: reduce distance by up to 30%
                         # when the historical period also had high margin change
                         similarity_bonus = min(0.3, period_change * 5.0) * catalyst_score
                         adjusted_dist = dist * (1.0 - similarity_bonus)
-                        reweighted.append((adjusted_dist, start, end))
+                        reweighted.append((adjusted_dist, start, end, source))
                     else:
-                        reweighted.append((dist, start, end))
+                        reweighted.append((dist, start, end, source))
                 candidates = reweighted
                 candidates.sort(key=lambda x: x[0])
                 logger.debug(
@@ -370,11 +391,18 @@ def find_historical_analogs(
             result.method = "euclidean_fallback"
 
     # Extract top-K analogs with outcomes
-    has_close = "close" in cache.columns
-    has_regime = "regime_label" in cache.columns
     returns_list: list[float] = []
 
-    for dist, start, end in candidates[:k]:
+    for dist, start, end, source in candidates[:k]:
+        # R480: a peer candidate's start/end index the PEER frame, so its dates,
+        # its outcome prices and its row bound must all come from that frame --
+        # not from `cache`.  Using `cache` for a peer candidate reported a main
+        # cache date and a main cache outcome for an unrelated company's period.
+        src = cache if source is None else source
+        src_rows = len(src)
+        has_src_close = "close" in src.columns
+        has_src_regime = "regime_label" in src.columns
+
         analog = HistoricalAnalog(
             start_idx=start,
             end_idx=end,
@@ -382,31 +410,31 @@ def find_historical_analogs(
         )
 
         # Dates
-        if hasattr(cache.index, "strftime"):
-            analog.start_date = str(cache.index[start])[:10]
-            analog.end_date = str(cache.index[end - 1])[:10]
+        if hasattr(src.index, "strftime"):
+            analog.start_date = str(src.index[start])[:10]
+            analog.end_date = str(src.index[end - 1])[:10]
 
         # Outcome: what happened in the next forecast_horizon days after this analog
         outcome_start = end
-        outcome_end = min(end + forecast_horizon, n_rows)
+        outcome_end = min(end + forecast_horizon, src_rows)
 
-        if has_close and outcome_end > outcome_start:
-            prices = cache["close"].iloc[outcome_start:outcome_end].dropna()
+        if has_src_close and outcome_end > outcome_start:
+            prices = src["close"].iloc[outcome_start:outcome_end].dropna()
             if len(prices) > 1:
                 analog.outcome_return = float(prices.iloc[-1] / prices.iloc[0] - 1)
                 running_max = prices.cummax()
                 drawdowns = prices / running_max - 1
                 analog.outcome_max_drawdown = float(drawdowns.min())
-                if "return_1d" in cache.columns:
-                    rets = cache["return_1d"].iloc[outcome_start:outcome_end].dropna()
+                if "return_1d" in src.columns:
+                    rets = src["return_1d"].iloc[outcome_start:outcome_end].dropna()
                     if len(rets) > 1:
                         analog.outcome_volatility = float(rets.std() * get_vol_annualization())
 
                 returns_list.append(analog.outcome_return)
 
-        if has_regime and outcome_end - 1 < n_rows:
+        if has_src_regime and outcome_end - 1 < src_rows:
             analog.outcome_regime_at_end = str(
-                cache["regime_label"].iloc[min(outcome_end - 1, n_rows - 1)]
+                src["regime_label"].iloc[min(outcome_end - 1, src_rows - 1)]
             )
 
         # Build narrative
