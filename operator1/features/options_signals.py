@@ -167,15 +167,40 @@ def _interpolate_iv_at_delta(
     valid["delta"] = deltas
 
     # Sort by distance to target delta
-    valid["delta_dist"] = (valid["delta"] - target_delta).abs()
-    valid = valid.sort_values("delta_dist")
-
     if len(valid) < 2:
         return float(valid.iloc[0][iv_col])
 
-    # Take two closest strikes and interpolate
-    row1 = valid.iloc[0]
-    row2 = valid.iloc[1]
+    # R498: interpolate between the strikes that BRACKET the target delta.
+    #
+    # The previous code took the two rows closest IN ABSOLUTE DISTANCE to the
+    # target and clamped the interpolation weight to [0, 1]. Both halves are
+    # wrong when the target sits at the edge of the chain's delta span:
+    #
+    #  * The two nearest rows need not bracket the target at all. Measured on a
+    #    well-formed 80..120 call chain at 25 delta: the deltas around the
+    #    target are 0.245 (K=115), 0.331 (K=110) and 0.180 (K=120); the two
+    #    CLOSEST are 0.245 and 0.180 -- both BELOW 0.25 -- so the pair does not
+    #    contain the target and the clamped weight silently extrapolates from
+    #    two strikes that are not a bracket.
+    #  * When no strike is near the target at all, the clamp returns the nearer
+    #    row's IV as if it were the 25-delta IV. Measured on a deep-OTM chain
+    #    whose call deltas are [0.0001, 0.0002, 0.0004]: the function returned
+    #    **0.3** (an arbitrary wing strike) and the risk reversal came out as
+    #    exactly **0.0** -- a fabricated "no skew" reading. Degenerate inputs do
+    #    the same: with T <= 0 or spot <= 0 every `_bs_delta_call` is 0.0, so
+    #    all deltas tie and the answer is whichever row sorts first.
+    #
+    # A 25-delta IV exists only when the chain spans the target: take the
+    # largest delta <= target and the smallest delta >= target, interpolate
+    # between them, and return None when either side is missing.
+    if T <= 0 or spot <= 0:
+        return None
+    below = valid[valid["delta"] <= target_delta]
+    above = valid[valid["delta"] >= target_delta]
+    if below.empty or above.empty:
+        return None
+    row1 = below.loc[valid.loc[below.index, "delta"].idxmax()]
+    row2 = above.loc[valid.loc[above.index, "delta"].idxmin()]
 
     d1, iv1 = float(row1["delta"]), float(row1[iv_col])
     d2, iv2 = float(row2["delta"]), float(row2[iv_col])
@@ -183,7 +208,7 @@ def _interpolate_iv_at_delta(
     if abs(d2 - d1) < 1e-8:
         return float(iv1)
 
-    # Linear interpolation
+    # Linear interpolation between the bracketing pair
     weight = (target_delta - d1) / (d2 - d1)
     weight = max(0.0, min(1.0, weight))  # clamp
     iv = iv1 + weight * (iv2 - iv1)
