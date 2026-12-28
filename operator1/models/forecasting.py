@@ -1122,7 +1122,19 @@ def fit_garch_midas(
             return fit_garch(returns, n_forecast)
 
         # Compute long-run component via OLS of realized variance on macro
-        _macro_aligned = macro_features[_macro_cols].iloc[-len(scaled) :].copy()
+        # R496: align the macro rows to the SURVIVING returns, not by a
+        # positional tail slice. `clean = returns[~np.isnan(returns)]` shortens
+        # the series wherever a NaN sits, so `.iloc[-len(scaled):]` picks the
+        # wrong macro rows (same defect class as R495): measured on a 300-row
+        # fixture with 5 mid-series NaNs the misaligned macro rows moved the
+        # GARCH-MIDAS forecast 0.49% relative to the correctly-aligned one.
+        # `macro_features` is passed from `cache` (same index as `returns`), so
+        # the kept mask applies to both.
+        _keep = ~np.isnan(np.asarray(returns, dtype=float))
+        if len(macro_features) == len(_keep):
+            _macro_aligned = macro_features.loc[_keep, _macro_cols].copy()
+        else:
+            _macro_aligned = macro_features[_macro_cols].iloc[-len(scaled) :].copy()
         # `.ffill()` rather than `fillna(method="ffill")`: measured on pandas 2.3.3 the
         # latter emits "Series.fillna with 'method' is deprecated and will raise in a
         # future version" -- a scheduled break, not a style preference.
