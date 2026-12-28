@@ -83,7 +83,13 @@ def _estimate_daily_ohlc(
     # Ensure consistency
     predicted_high = max(predicted_high, predicted_open, predicted_close)
     predicted_low = min(predicted_low, predicted_open, predicted_close)
-    predicted_low = max(predicted_low, 0.01)  # no negative prices
+    # R490: the positivity floor must not invert the candle.  On a sub-cent
+    # name the unconditional `max(low, 0.01)` pushed LOW ABOVE the body --
+    # measured at prev_close 0.005: open 0.0055, close 0.0025, **low 0.01**,
+    # i.e. low > close.  Clamp the floor to the body low so `low <= min(open,
+    # close)` always holds, and never return a price below a positive epsilon.
+    _floor = min(0.01, body_low)
+    predicted_low = max(predicted_low, _floor)
 
     return {
         "open": round(predicted_open, 4),
