@@ -1395,7 +1395,22 @@ def _compute_component_cvar(
         ]
         for col in _factor_cols:
             if col in cache.columns and cache[col].notna().sum() > 30:
-                factors[col] = cache[col].fillna(0).values[-len(ret) :]
+                # R495: align by INDEX, not by a positional tail slice. `ret` is
+                # `cache["return_1d"].dropna()`, so when any NaN sits in the
+                # middle of the series `[-len(ret):]` takes the WRONG rows.
+                # Measured: 20 tail NaNs -> `ret` keeps rows 0..179 but the
+                # factor took rows 20..199; with the crash on rows 150-155 and a
+                # vol spike there, the code read a tail mean of **0.2** where
+                # the correct alignment gives **0.7444** -- the crash-day
+                # volatility was missed entirely, and the reported "dominant
+                # risk factor" was attributed from unrelated rows.
+                # R495 (second half): `fillna(0)` fabricated an OBSERVED ZERO for
+                # a missing factor. Measured with half the factor NaN: the full
+                # mean halved (0.2 -> 0.1) and the deviation collapsed to 0.06,
+                # so the reported contribution was computed against a series
+                # that never existed. Keep the NaNs and average over observed
+                # rows only.
+                factors[col] = cache[col].reindex(ret.index).values
 
         if not factors:
             return {"available": False}
@@ -1409,11 +1424,18 @@ def _compute_component_cvar(
         # Component CVaR: average factor value on worst days vs all days
         component_cvar = {}
         for fname, fvals in factors.items():
-            fvals_aligned = fvals[-len(ret) :]
+            fvals_aligned = np.asarray(fvals, dtype=float)
             if len(fvals_aligned) != len(ret):
                 continue
-            tail_mean = float(np.mean(fvals_aligned[tail_mask]))
-            full_mean = float(np.mean(fvals_aligned))
+            # average over OBSERVED rows only (a NaN factor is "unknown", not 0)
+            observed = ~np.isnan(fvals_aligned)
+            if observed.sum() < 30:
+                continue
+            tail_observed = tail_mask & observed
+            if tail_observed.sum() < 3:
+                continue
+            tail_mean = float(np.mean(fvals_aligned[tail_observed]))
+            full_mean = float(np.mean(fvals_aligned[observed]))
             # Contribution = deviation from mean on tail days
             component_cvar[fname] = round(abs(tail_mean - full_mean), 6)
 
