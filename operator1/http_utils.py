@@ -190,6 +190,44 @@ def _rate_limit_sleep(calls_per_second: float, host: str = "") -> None:
 # ---------------------------------------------------------------------------
 
 
+def _retry_after_seconds(headers: Any, fallback: float) -> float:
+    """Seconds to wait from a ``Retry-After`` header, or *fallback*.
+
+    R501: RFC 7231 allows ``Retry-After`` to be EITHER a delay-seconds integer OR
+    an HTTP-date. The previous code did ``float(retry_after)``, so an HTTP-date
+    raised ``ValueError`` -- and because that call sits inside the retry loop but
+    OUTSIDE the ``except requests.RequestException``, it escaped the function:
+    measured, a 429 with ``Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`` raised
+    ``ValueError`` straight to the caller instead of retrying and finally raising
+    ``HTTPError``. One bad header skipped the whole retry policy.
+    """
+    if not headers:
+        return fallback
+    raw = headers.get("Retry-After") if hasattr(headers, "get") else None
+    if not raw:
+        return fallback
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        # Not delay-seconds; RFC 7231 also permits an HTTP-date, parsed below.
+        logger.debug("Retry-After %r is not delay-seconds; trying HTTP-date", raw)
+    try:
+        import email.utils
+        from datetime import UTC, datetime
+
+        when = email.utils.parsedate_to_datetime(raw)
+        if when is None:
+            logger.debug("Retry-After %r has no parseable date; using backoff", raw)
+            return fallback
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        delta = (when - datetime.now(UTC)).total_seconds()
+        return max(0.0, delta)
+    except (TypeError, ValueError, OverflowError) as exc:
+        logger.debug("Retry-After %r unparseable (%s); using backoff", raw, exc)
+        return fallback
+
+
 def cached_get(
     url: str,
     params: dict[str, Any] | None = None,
@@ -277,8 +315,7 @@ def cached_get(
                 raise HTTPError(url, resp.status_code, resp.text[:200])
 
             # Respect Retry-After header
-            retry_after = resp.headers.get("Retry-After")
-            wait = float(retry_after) if retry_after else backoff**attempt
+            wait = _retry_after_seconds(resp.headers, backoff**attempt)
 
             logger.warning(
                 "HTTP %d on attempt %d/%d for %s -- retrying in %.1fs",
@@ -381,8 +418,17 @@ def cached_post(
     if ttl_hours is None:
         ttl_hours = cfg.get("http_cache_ttl_hours", 24)
 
-    # Cache key includes the POST body hash
-    body_str = json.dumps(json_data or form_data or {}, sort_keys=True)
+    # Cache key includes the POST body hash.
+    # R501: the body TYPE must be part of the key. Measured: `json_data={"a":1}`
+    # and `form_data={"a":1}` produced the SAME key ("cec73cc24693"), so the first
+    # response cached and the second request was served from it -- two different
+    # request encodings collapsing to one entry. `json_data or form_data` also
+    # silently dropped an EMPTY json body (`{}` and `[]` are falsy) in favour of
+    # form_data. Encode the kind next to the body.
+    if json_data is not None:
+        body_str = "json:" + json.dumps(json_data, sort_keys=True)
+    else:
+        body_str = "form:" + json.dumps(form_data or {}, sort_keys=True)
     key = _cache_key(url, None)
     key = hashlib.sha256((key + body_str).encode()).hexdigest()
 
@@ -434,8 +480,7 @@ def cached_post(
             if resp.status_code not in retryable_codes:
                 raise HTTPError(url, resp.status_code, resp.text[:200])
 
-            retry_after = resp.headers.get("Retry-After")
-            wait = float(retry_after) if retry_after else backoff**attempt
+            wait = _retry_after_seconds(resp.headers, backoff**attempt)
 
             logger.warning(
                 "HTTP %d (POST) on attempt %d/%d for %s -- retrying in %.1fs",
