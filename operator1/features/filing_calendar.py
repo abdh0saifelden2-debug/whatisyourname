@@ -321,23 +321,39 @@ def _detect_filing_dates_from_cache(cache: pd.DataFrame) -> list[pd.Timestamp]:
     if not available:
         return []
 
-    # Use the first available column to detect changes
-    col = available[0]
-    series = cache[col].dropna()
-    if series.empty:
-        return []
+    # R500: union the step changes across ALL available key columns.
+    #
+    # The previous form used only `available[0]`. With any of them constant --
+    # a pre-revenue company has revenue == 0 for the whole window -- the whole
+    # filing calendar collapsed to the single first date. Measured: a 400-row
+    # cache with a constant `revenue` and a `total_assets` stepping quarterly
+    # returned **[2020-01-01]** (one date, so `detect_filing_frequency` is blind
+    # and `actual_filings_2yr` is 1), while dropping `revenue` gave the 4 real
+    # quarterly dates. Unioning the columns makes the answer independent of
+    # which column happens to sort first.
+    change_dates: list[pd.Timestamp] = []
+    first_date: pd.Timestamp | None = None
+    for col in available:
+        series = cache[col].dropna()
+        if series.empty:
+            continue
+        if first_date is None:
+            first_date = series.index[0]
+        # R500: a RELATIVE tolerance, not `> 0`. Measured: a run of values that
+        # differ by one ulp (a float32 round-trip of a forward-filled figure)
+        # produced two spurious filing dates, and near the tail that becomes
+        # `latest_filing_age_days` ~ 0 for a company that has not filed in
+        # months -- a stale filer read as fresh. The repo's other change
+        # detector (`derived_variables.eps_surprise_proxy`) already uses an eps.
+        scale = float(series.abs().max() or 1.0)
+        eps = scale * 1e-9
+        changes = series.diff().abs() > eps
+        change_dates.extend(series.index[changes].tolist())
 
-    # Find rows where the value changes (new filing)
-    changes = series.diff().abs() > 0
-    change_dates = series.index[changes].tolist()
+    if first_date is not None and first_date not in change_dates:
+        change_dates.insert(0, first_date)
 
-    # Add the first non-null date (first filing in the window)
-    if len(series) > 0:
-        first_date = series.index[0]
-        if first_date not in change_dates:
-            change_dates.insert(0, first_date)
-
-    return sorted(change_dates)
+    return sorted(set(change_dates))
 
 
 def predict_next_filing_date(
