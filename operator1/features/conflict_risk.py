@@ -1325,8 +1325,20 @@ def _apply_time_varying_conflict(
     except Exception:
         return cache
 
-    if not hasattr(cache.index, "dtype") or cache.index.empty:
+    # R499: the previous guard was `if not hasattr(cache.index, "dtype")` --
+    # every pandas Index has a `dtype`, so it checked nothing. Measured on
+    # pandas 2.3: a tz-aware index raised "Invalid comparison between
+    # dtype=datetime64[ns, UTC] and Timestamp", a RangeIndex and a string index
+    # raised "'<' not supported between instances of 'numpy.ndarray' and
+    # 'Timestamp'". The call is wrapped in a bare `except Exception` in
+    # main.py, so the whole conflict-assessment injection logged a warning for
+    # the run. Require a real DatetimeIndex and drop a tz onto the naive clock
+    # before comparing with the naive `start_ts`.
+    if not isinstance(cache.index, pd.DatetimeIndex) or cache.index.empty:
         return cache
+    if cache.index.tz is not None:
+        cache = cache.copy()
+        cache.index = cache.index.tz_localize(None)
 
     pre_conflict = cache.index < start_ts
 
