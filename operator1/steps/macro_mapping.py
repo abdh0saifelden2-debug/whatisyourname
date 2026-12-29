@@ -62,10 +62,33 @@ def _series_to_yearly_df(series: pd.Series | None) -> pd.DataFrame:
     if series is None or series.empty:
         return pd.DataFrame(columns=["year", "value"])
 
-    # Ensure DatetimeIndex
+    # Ensure DatetimeIndex.
+    #
+    # R504: two defects here.
+    #  1. `series.index = ...` MUTATED THE CALLER'S SERIES. `fetch_macro_data`
+    #     passes each raw series straight through, and `main.py` reuses the same
+    #     `macro_data` dict afterwards (`_validate_api_data` reads
+    #     `series.index[0].date()`), so a conversion that rewrote the object's
+    #     index was a side effect on a live shared structure. Copy first.
+    #  2. An INTEGER-YEAR index was collapsed to 1970. `pd.to_datetime([2020,
+    #     2021])` reads the ints as NANOSECONDS since the epoch ->
+    #     `1970-01-01 00:00:00.000002020` / `...021`, both in 1970, so the two
+    #     years became ONE row: measured `[{'year': 1970, 'value': 2.0}]`.
+    #     An int-year index is an expected macro shape -- this repo's own
+    #     `tests/test_contracts_macro_alignment.py` builds `pd.Series(...,
+    #     index=[2020, 2021])` and `clients/macro_wbgapi.py` converts with
+    #     `pd.to_datetime(..., format="%Y")`. Convert year ints as years.
     if not isinstance(series.index, pd.DatetimeIndex):
+        series = series.copy()
         try:
-            series.index = pd.to_datetime(series.index)
+            _idx = series.index
+            if pd.api.types.is_integer_dtype(_idx) or all(
+                isinstance(v, int) and 1800 <= v <= 2200 for v in _idx
+            ):
+                _idx = pd.to_datetime(_idx.astype(str), format="%Y")
+            else:
+                _idx = pd.to_datetime(_idx)
+            series.index = _idx
         except Exception:
             return pd.DataFrame(columns=["year", "value"])
 
