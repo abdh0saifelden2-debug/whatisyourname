@@ -131,6 +131,20 @@ position_sizing:
     clamp_ceiling: 0.1            # maximum signal when downtrend clamp fires (weak hold)
 
 # ---------------------------------------------------------------------------
+# Valuation upgrade (SOTP corporate overhead)
+# ---------------------------------------------------------------------------
+# R502: `operator1/hedge_fund/engine.py:1333` reads
+# `get_hf_weight("valuation_upgrade.sotp_corporate_overhead_pct", 0.05)`.
+# The section did not exist in this file, so `get_hf_weight` ALWAYS returned the
+# hardcoded 0.05 default: the knob was documented in
+# `plans/hf-analysis-full-implementation-plan.md:548` and never written here.
+# The plan also lists `growth_wacc_correlation` and `reverse_dcf_growth_range`;
+# neither is read by any code (`growth_wacc_correlation` is only a dataclass
+# field), so they are NOT added -- a key nothing reads is dead config.
+valuation_upgrade:
+  sotp_corporate_overhead_pct: 0.05   # unallocated overhead as fraction of revenue
+
+# ---------------------------------------------------------------------------
 # Thesis Scorecard
 # ---------------------------------------------------------------------------
 thesis_scorecard:

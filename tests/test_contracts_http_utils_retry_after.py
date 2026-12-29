@@ -96,8 +96,14 @@ def test_delay_seconds_is_used_verbatim():
 
 
 def test_an_http_date_is_converted_to_seconds():
-    got = hu._retry_after_seconds({"Retry-After": _FUTURE}, 4.0)
-    assert 60.0 < got <= 90.0, got
+    # R501 follow-up: compute the date HERE, not at import. The module-level
+    # `_FUTURE` was built at collection time, so in the full CI suite (29 min)
+    # it was only 47.7s away by the time this ran and the `60 < got` bound
+    # failed: `AssertionError: 47.742914`. A test that decays with wall clock is
+    # a flake, not a contract.
+    future = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=300))
+    got = hu._retry_after_seconds({"Retry-After": future}, 4.0)
+    assert 240.0 < got <= 300.0, got
 
 
 def test_a_past_http_date_clamps_to_zero():
