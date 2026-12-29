@@ -84,6 +84,26 @@ def _finite(value: Any) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _bucket_field(buckets: dict[str, Any], horizon: Any, field: str) -> Any:
+    """Read *field* from one horizon bucket, tolerating a malformed bucket.
+
+    R503: every per-horizon chart did `(buckets.get(h) or {}).get(field)`. That
+    guards a MISSING bucket but not a bucket that is not a dict: measured with
+    `{"by_horizon": {"1d": "oops"}}`, SIX charts raised
+    `AttributeError: 'str' object has no attribute 'get'` (coverage_vs_nominal,
+    coverage_width_scatter, width_by_horizon, cwc_series, winkler_series,
+    hit_rate_series). The report is read with `json.loads` off disk
+    (`dashboard.py:2009`), so a hand-edited or older-format file is reachable.
+    `build_charts` catches per-chart exceptions, so the page does not blank --
+    but each affected chart silently disappears instead of being drawn. One
+    guard here keeps the six call sites from drifting apart.
+    """
+    bucket = buckets.get(horizon)
+    if not isinstance(bucket, dict):
+        return None
+    return bucket.get(field)
+
+
 def _ordered_horizons(mapping: dict[str, Any]) -> list[str]:
     """Horizon labels from *mapping*, in trading-day order, unknown ones last."""
     present = [h for h in _HORIZON_ORDER if h in mapping]
@@ -176,11 +196,11 @@ def coverage_vs_nominal(report: dict[str, Any]) -> go.Figure | None:
     counts: list[int] = []
     keep: list[str] = []
     for h in horizons:
-        cov = _finite((buckets.get(h) or {}).get("coverage"))
+        cov = _finite(_bucket_field(buckets, h, "coverage"))
         if cov is None:
             continue
         measured.append(cov)
-        counts.append(int((buckets.get(h) or {}).get("coverage_n") or 0))
+        counts.append(int(_bucket_field(buckets, h, "coverage_n") or 0))
         keep.append(h)
     if not measured:
         return None
@@ -229,7 +249,7 @@ def width_by_horizon(report: dict[str, Any]) -> go.Figure | None:
         return None
     keep, widths = [], []
     for h in _ordered_horizons(buckets):
-        w = _finite((buckets.get(h) or {}).get("mean_width"))
+        w = _finite(_bucket_field(buckets, h, "mean_width"))
         if w is not None:
             keep.append(h)
             widths.append(w)
@@ -261,8 +281,8 @@ def coverage_width_scatter(report: dict[str, Any]) -> go.Figure | None:
         return None
     xs, ys, labels = [], [], []
     for h in _ordered_horizons(buckets):
-        b = buckets.get(h) or {}
-        cov, wid = _finite(b.get("coverage")), _finite(b.get("mean_width"))
+        cov = _finite(_bucket_field(buckets, h, "coverage"))
+        wid = _finite(_bucket_field(buckets, h, "mean_width"))
         if cov is None or wid is None:
             continue
         xs.append(wid)
@@ -304,7 +324,7 @@ def cwc_series(report: dict[str, Any]) -> go.Figure | None:
         return None
     keep, vals = [], []
     for h in _ordered_horizons(buckets):
-        v = _finite((buckets.get(h) or {}).get("coverage_width_criterion"))
+        v = _finite(_bucket_field(buckets, h, "coverage_width_criterion"))
         if v is not None:
             keep.append(h)
             vals.append(v)
@@ -334,7 +354,7 @@ def winkler_series(report: dict[str, Any]) -> go.Figure | None:
         return None
     keep, vals = [], []
     for h in _ordered_horizons(buckets):
-        v = _finite((buckets.get(h) or {}).get("winkler_score"))
+        v = _finite(_bucket_field(buckets, h, "winkler_score"))
         if v is not None:
             keep.append(h)
             vals.append(v)
@@ -411,7 +431,7 @@ def hit_rate_series(report: dict[str, Any]) -> go.Figure | None:
         return None
     keep, vals = [], []
     for h in _ordered_horizons(buckets):
-        v = _finite((buckets.get(h) or {}).get("hit_rate"))
+        v = _finite(_bucket_field(buckets, h, "hit_rate"))
         if v is not None:
             keep.append(h)
             vals.append(v)
