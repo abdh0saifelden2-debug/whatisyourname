@@ -455,13 +455,25 @@ def _compute_cash_reality(df: pd.DataFrame) -> pd.DataFrame:
     if freq in _NATIVE_RATIO_FREQS:
         # At Q/A/S: values are at native filing scale.
         # TTM for Q: sum 4 quarters.  For A: annual value IS the TTM.
+        #
+        # R515: the Q and S branches called `_rolling_4q_ttm`, which is the
+        # INTERPOLATED-daily helper (it detects "new quarter" by a VALUE CHANGE and
+        # scales up when it finds fewer than 4). On a native Q frame it counted
+        # rows, not quarters, so a repeated quarter was dropped and the early
+        # rows were scaled: measured on [100, 100, 120, 130] -> TTM 466.67 (true
+        # 450) and [100, 110, 120, 130] -> 466.67 with 160/160/176/192 for FCF
+        # (true 184 at the end). The sibling `_compute_ttm_and_growth` states the
+        # rule for the same concept -- `revenue_ttm_asof` at Q is
+        # `revenue.rolling(4, min_periods=1).sum()` -- so the same frame gave
+        # revenue 450 and FCF 192 for the SAME four quarters. Use the sibling's
+        # rule here: two TTM implementations for one concept is the drift vector.
         if freq == "A":
             df["free_cash_flow_ttm_asof"] = df["free_cash_flow"]
         elif freq == "S":
             # Sum 2 semi-annual periods = annual
-            df["free_cash_flow_ttm_asof"] = _rolling_4q_ttm(df["free_cash_flow"])
+            df["free_cash_flow_ttm_asof"] = df["free_cash_flow"].rolling(2, min_periods=1).sum()
         else:  # Q
-            df["free_cash_flow_ttm_asof"] = _rolling_4q_ttm(df["free_cash_flow"])
+            df["free_cash_flow_ttm_asof"] = df["free_cash_flow"].rolling(4, min_periods=1).sum()
         df["is_missing_free_cash_flow_ttm_asof"] = df["free_cash_flow_ttm_asof"].isna().astype(int)
 
         # FCF yield = FCF_TTM / market_cap (Greenblatt 2006)
