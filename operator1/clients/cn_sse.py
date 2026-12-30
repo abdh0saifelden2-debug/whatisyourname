@@ -108,10 +108,20 @@ _STATEMENT_TYPE_MAP: dict[str, tuple[str, dict[str, str]]] = {
 
 
 def _to_baostock_code(ticker: str) -> str:
-    """Convert plain ticker to baostock format (sh.XXXXXX or sz.XXXXXX)."""
+    """Convert plain ticker to baostock format (sh.XXXXXX or sz.XXXXXX).
+
+    R505: the prefix test was case-sensitive (`ticker.startswith(("sh.", "sz."))`),
+    so an UPPERCASE prefix fell through every branch and was wrapped again --
+    measured `_to_baostock_code("SH.600519")` == **"sh.SH.600519"** and
+    `_to_baostock_code("SZ.000001")` == **"sh.SZ.000001"**. The uppercase form is
+    reachable: `main.py` falls back to `company_info = {"ticker": company_id}`
+    when the search finds nothing, so `--market cn_sse --company SH.600519`
+    passes the raw string straight through. Normalise the case of the PREFIX
+    (the digits keep their meaning) rather than relying on the caller.
+    """
     ticker = ticker.strip()
-    if ticker.startswith(("sh.", "sz.")):
-        return ticker
+    if ticker[:3].lower() in ("sh.", "sz."):
+        return f"{ticker[:2].lower()}.{ticker[3:]}"
     if ticker.upper().endswith(".SS"):
         return f"sh.{ticker[:-3]}"
     if ticker.upper().endswith(".SZ"):
@@ -124,13 +134,21 @@ def _to_baostock_code(ticker: str) -> str:
 
 
 def _to_yfinance_ticker(ticker: str) -> str:
-    """Convert plain ticker to yfinance format (XXXXXX.SS or XXXXXX.SZ)."""
+    """Convert plain ticker to yfinance format (XXXXXX.SS or XXXXXX.SZ).
+
+    R505: same case bug as `_to_baostock_code`. Measured pre-fix:
+    `_to_yfinance_ticker("SH.600519")` == **"SH.600519.SS"** (a symbol no venue
+    knows) and `_to_yfinance_ticker("SZ.000001")` == **"SZ.000001.SS"** -- the
+    Shenzhen listing mapped to the SHANGHAI suffix. `resolve_ticker` uppercases
+    every ticker it is given, and a user typing `SH.600519` keeps that case
+    through `main.py`'s raw-identifier fallback.
+    """
     ticker = ticker.strip()
-    if ticker.endswith((".SS", ".SZ")):
-        return ticker
-    if ticker.startswith("sh."):
+    if ticker[-3:].upper() in (".SS", ".SZ"):
+        return ticker[:-3] + ticker[-3:].upper()
+    if ticker[:3].lower() == "sh.":
         return f"{ticker[3:]}.SS"
-    if ticker.startswith("sz."):
+    if ticker[:3].lower() == "sz.":
         return f"{ticker[3:]}.SZ"
     if ticker.startswith("6"):
         return f"{ticker}.SS"
