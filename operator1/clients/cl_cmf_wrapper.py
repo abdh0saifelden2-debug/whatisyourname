@@ -178,6 +178,13 @@ def _yf_label_to_canonical(label: str, statement_type: str) -> str:
     """Map a yfinance row label to canonical field name."""
     field_map = _YF_MAPS.get(statement_type, {})
     label_lower = label.lower().strip()
+    # R507: an EMPTY label matched every key. `label_lower in key` is True for
+    # "" because "" is a substring of every string, so the first map entry won:
+    # measured, `_yf_label_to_canonical("", "income")` returned **"revenue"** (and
+    # `"   "` too). The sibling at `bundesanzeiger_scraper.py` had the identical
+    # bug (ledger R413) and was fixed the same way.
+    if not label_lower:
+        return ""
     if label_lower in field_map:
         return field_map[label_lower]
     # Fuzzy substring match
