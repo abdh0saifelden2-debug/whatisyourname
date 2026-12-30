@@ -5724,11 +5724,21 @@ def _has_section(markdown: str, section_name: str) -> bool:
     A section must be a heading to count as present.
     """
     needle = section_name.strip().lower()
+    # R510: the needle was only accepted as a PREFIX of the heading, so a COMBINED
+    # heading did not satisfy its second section. This repo's own template emits
+    # "## 20. Risk Factors & Limitations" -- measured, `_has_section(tpl,
+    # "risk factors")` was True but `_has_section(tpl, "limitations")` was
+    # **False**, so `validate_gemini_report` reported "Missing section:
+    # 'limitations'" and the caller appended a DUPLICATE LIMITATIONS section
+    # (report_generator.py:6863 and the ''patch loop at :6900''). The docstring's
+    # own example heading was the failing case. Accept the needle as a word
+    # anywhere in the heading, not only as its start.
+    pattern = re.compile(r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z0-9])")
     for heading in _HEADING_RE.findall(markdown):
         text = heading.strip().lower()
         # allow numbered headings like "20. Risk Factors & Limitations"
         text = re.sub(r"^[\d.\s]+", "", text)
-        if text == needle or text.startswith(needle):
+        if text == needle or text.startswith(needle) or pattern.search(text):
             return True
     return False
 
