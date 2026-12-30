@@ -1034,10 +1034,18 @@ def _compute_cross_frequency_momentum(
     score = max(-1.0, min(1.0, score))
 
     # Direction agreement: fraction with same sign as majority
+    #
+    # R518: when the weighted score is exactly 0 there is NO majority sign --
+    # the frequencies cancel. The old branch credited `len(signs)` as agreeing
+    # with a majority that does not exist, so a perfectly split set reported
+    # 100% agreement. Measured: A=+1 Q=-1 M=0 W=-1 D=+1 (weighted sum
+    # 5-4+0-2+1 = 0) returned (score 0.0, agreement 1.0) -- the only directional
+    # reading these five can give. The Moskowitz/Ooi/Pedersen (2012) agreement
+    # ratio counts frequencies that share the majority DIRECTION, and with no
+    # direction there is nothing to share: agreement is 0, not 1.
+    # (The all-flat set also lands on score 0 and likewise agrees on nothing.)
     majority_sign = 1 if score > 0 else (-1 if score < 0 else 0)
-    n_agree = (
-        sum(1 for s in signs.values() if s == majority_sign) if majority_sign != 0 else len(signs)
-    )
+    n_agree = sum(1 for s in signs.values() if s == majority_sign) if majority_sign != 0 else 0
     agreement = n_agree / max(len(signs), 1)
 
     # Potential reversal: long-term and short-term disagree
