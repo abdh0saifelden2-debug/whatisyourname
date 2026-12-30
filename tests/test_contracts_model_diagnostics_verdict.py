@@ -40,8 +40,8 @@ characteristics).
 
 from __future__ import annotations
 
-from operator1.contracts import Contract
-from operator1.monitoring.model_diagnostics import compute_model_diagnostics
+from operator1.contracts import Contract, ContractViolation
+from operator1.monitoring.model_diagnostics import ModelDiagnosticsResult, compute_model_diagnostics
 from operator1.monitoring.model_tests import _build_synthetic_cache
 
 _CACHE = _build_synthetic_cache(n_rows=150)
@@ -61,13 +61,36 @@ def _one_model_ran() -> object:
 
 _CASES = ((_CACHE,), (_CACHE, _RanFitted()))
 
+
+def _ensures_verdict(_args, _kwargs, result) -> bool:
+    """The rule of the verdict, as a clause (Rattle: what the function ENSURES).
+
+    A model's `robustness` is one of high / medium / low / n-a. `n-a` means it did
+    NOT run, so:
+
+      * on_track counts ONLY `high` -- a model that did not run is not on track;
+      * deviated counts `low`;
+      * the overall verdict is `unknown` when NO model ran at all;
+      * otherwise: 0 deviated -> high, 1 -> medium, 2+ -> low.
+    """
+    if result.n_models_on_track + result.n_models_deviated > result.n_models_assessed:
+        return False
+    verdicts = [m.get("robustness") for m in result.models.values()]
+    on_track = sum(1 for v in verdicts if v == "high")
+    deviated = sum(1 for v in verdicts if v == "low")
+    ran = sum(1 for v in verdicts if v in ("high", "medium", "low"))
+    if result.n_models_on_track != on_track or result.n_models_deviated != deviated:
+        return False
+    if ran == 0:
+        return result.overall_robustness == "unknown"
+    expected = "high" if deviated == 0 else "medium" if deviated <= 1 else "low"
+    return result.overall_robustness == expected
+
+
 _CONTRACT = Contract(
     name="compute_model_diagnostics",
     requires=None,
-    ensures=lambda _args, _kwargs, result: (
-        result.overall_robustness in ("high", "medium", "low", "unknown")
-        and result.n_models_on_track + result.n_models_deviated <= result.n_models_assessed
-    ),
+    ensures=_ensures_verdict,
     cases=_CASES,
 )
 
@@ -123,17 +146,62 @@ def test_the_simple_model_cards_carry_the_model_key():
     assert r.models["regime_detector"].get("model") == "regime_detector"
 
 
-def test_the_contract_refuses_the_na_counts_as_on_track_mutation():
-    """The pre-fix arithmetic: n/a counted as on track, no verdict guard."""
+def test_the_contract_refuses_a_body_that_counts_na_as_on_track():
+    """Rattle's second rule: break the body on purpose and the CLAUSE must refuse it.
 
-    def old_verdict(robustness_values: list[str]) -> tuple[int, str]:
-        on_track = sum(1 for v in robustness_values if v in ("high", "n/a"))
-        deviated = sum(1 for v in robustness_values if v == "low")
+    The broken body reproduces the pre-fix arithmetic -- `n/a` counted as on track,
+    no verdict guard -- and is fed the same inputs. The clause (not a value assert)
+    must raise ContractViolation on it.
+    """
+    real = _no_models()
+
+    def broken_body(_cache):
+        # pre-fix counting: n/a is "on track", and deviated == 0 -> "high"
+        verdicts = [m.get("robustness") for m in real.models.values()]
+        on_track = sum(1 for v in verdicts if v in ("high", "n/a"))
+        deviated = sum(1 for v in verdicts if v == "low")
         overall = "high" if deviated == 0 else "medium" if deviated <= 1 else "low"
-        return on_track, overall
+        return ModelDiagnosticsResult(
+            available=True,
+            models=real.models,
+            overall_robustness=overall,
+            n_models_assessed=len(verdicts),
+            n_models_on_track=on_track,
+            n_models_deviated=deviated,
+        )
 
-    on_track, overall = old_verdict(["n/a"] * 13)
-    assert (on_track, overall) == (13, "high")  # the pre-fix defect
-    # the fixed run says unknown, 0 on track
-    r = _no_models()
-    assert (r.n_models_on_track, r.overall_robustness) == (0, "unknown")
+    # the broken body is NOT refused by the value assertions alone -- it IS refused
+    # by the clause, which is the point of the Rattle rule.
+    try:
+        _CONTRACT.check(broken_body)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence; assert its text so it is not a swallow.
+        assert "ensures violated" in str(exc)
+    else:
+        raise AssertionError("the clause accepted a broken body: n/a counted as on track")
+
+    # the real body passes the same clause
+    assert _CONTRACT.check(compute_model_diagnostics) == len(_CASES)
+
+
+def test_the_contract_refuses_a_body_without_the_no_verdict_guard():
+    """A second broken body: counts fixed, but `unknown` guard dropped."""
+
+    def broken_body(_cache):
+        real = _no_models()
+        return ModelDiagnosticsResult(
+            available=True,
+            models=real.models,
+            overall_robustness="high",  # deviated == 0 -> high, no ran==0 guard
+            n_models_assessed=real.n_models_assessed,
+            n_models_on_track=0,
+            n_models_deviated=0,
+        )
+
+    try:
+        _CONTRACT.check(broken_body)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence; assert its text so it is not a swallow.
+        assert "ensures violated" in str(exc)
+    else:
+        raise AssertionError("the clause accepted a body with no no-verdict guard")
