@@ -568,14 +568,23 @@ def compute_altman_z_double_prime(
         if n_terms == 0:
             return None, ""
 
-        # Normalize if partial: scale up proportionally
+        # R517: a partial score must NOT be scaled up to stand in for the
+        # missing terms. `z / n_terms * 4` invents them, and the 2.60/1.10
+        # thresholds are calibrated for the FULL four-term Z''.
+        # Measured with only EBIT/TA available (EBIT 50, TA 1000):
+        #   true partial z = 6.72 * 0.05 = 0.336  -> below 1.10 = DISTRESS
+        #   old scaling    = 0.336 / 1 * 4 = 1.344 -> reported "grey (1/4 terms)"
+        # So the function turned a distress reading into a grey one. A partial
+        # score is not comparable to the thresholds, so no zone is claimed.
         if n_terms < 4:
-            z = z / n_terms * 4
-            logger.debug("Altman Z'' partial: %d/4 terms (%s)", n_terms, ", ".join(_coefficients))
+            logger.debug(
+                "Altman Z'' partial: %d/4 terms (%s) -- no zone claimed",
+                n_terms,
+                ", ".join(_coefficients),
+            )
+            return round(z, 3), f"partial ({n_terms}/4 terms)"
 
         zone = "safe" if z > 2.60 else "distress" if z < 1.10 else "grey"
-        if n_terms < 4:
-            zone += f" ({n_terms}/4 terms)"
         return round(z, 3), zone
 
     except Exception as exc:
