@@ -541,6 +541,12 @@ def _compare_simple_model(
         Whether the model was expected to run given data characteristics.
     """
     out: dict[str, Any] = {
+        # R513: `model_name` was accepted, documented ("Name for logging") and
+        # NEVER READ (vulture 100%, and the F09 declared-but-unread class), so
+        # these three cards carried no `model` key while every other card does
+        # (`"model": "regime_detector"`, ... in the _expected_* builders). Put the
+        # name on the card so the shape is uniform.
+        "model": model_name,
         "expected": {"should_run": expected_when},
         "actual": {},
         "deviation": 0.0,
@@ -918,14 +924,29 @@ def compute_model_diagnostics(
         result.models = comparisons
         result.n_models_assessed = len(comparisons)
 
-        # Count on-track vs deviated
-        on_track = sum(1 for m in comparisons.values() if m.get("robustness") in ("high", "n/a"))
+        # Count on-track vs deviated.
+        #
+        # R513: `n/a` is the verdict for a model that was NOT RUN (or not expected
+        # to run), so counting it as "on track" reported **13/13 on track and
+        # overall HIGH** when every single model was `not_run` -- measured on a
+        # synthetic cache with no model results. The report then printed
+        # "**Overall Model Robustness: HIGH** (13/13 models on track, 0 deviated)".
+        # on_track is now only the models that actually ran and matched (`high`),
+        # and the overall verdict needs at least one model that ran.
+        on_track = sum(1 for m in comparisons.values() if m.get("robustness") == "high")
         deviated = sum(1 for m in comparisons.values() if m.get("robustness") == "low")
+        ran = (
+            on_track
+            + sum(1 for m in comparisons.values() if m.get("robustness") == "medium")
+            + deviated
+        )
         result.n_models_on_track = on_track
         result.n_models_deviated = deviated
 
-        # Overall robustness
-        if deviated == 0:
+        # Overall robustness: no verdict without at least one model that ran.
+        if ran == 0:
+            result.overall_robustness = "unknown"
+        elif deviated == 0:
             result.overall_robustness = "high"
         elif deviated <= 1:
             result.overall_robustness = "medium"
