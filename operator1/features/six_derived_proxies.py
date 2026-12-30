@@ -3750,8 +3750,20 @@ def _lintner_estimate_earnings(
                 d_t = total_returned.iloc[i]
                 d_prev = total_returned.iloc[i - 1]
                 e_t = (d_t - alpha - (1 - s) * d_prev) / s
-                # Sanity: earnings should be > dividends (positive retention)
-                e_t = max(e_t, d_t * 0.95)
+                # Sanity: earnings should be > dividends (positive retention).
+                #
+                # R516: `e_t = max(e_t, d_t * 0.95)` used 0.95 as a FLOOR, so the
+                # returned earnings could be BELOW the dividend -- payout above
+                # 100% -- directly contradicting the comment on this line.
+                # Measured on a monotonically rising 8-year dividend series
+                # [1.0 .. 1.7]: the fitted inversion returns last year's
+                # dividend, so 7 of 8 years came back with EPS < DPS
+                # (1.045 vs 1.1, 1.14 vs 1.2, ...). The two sibling estimators
+                # in this module use 0.95 as a THRESHOLD and raise the value to
+                # 1.05x the dividend (`:1815-1824` Kalman, `:2529-2535` UKF);
+                # this is the same rule, stated the same way.
+                if e_t < d_t * 0.95:
+                    e_t = d_t * 1.05
                 earnings.iloc[i] = e_t
 
         # Convert back to newest-first order (matching input)
