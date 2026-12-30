@@ -52,12 +52,30 @@ _TMX_HEADERS = {
 # ---------------------------------------------------------------------------
 
 
-def _gql_query(query: str, timeout: int = 15) -> dict | None:
-    """Execute a TMX GraphQL query and return the parsed data dict."""
+def _gql_query(
+    query: str,
+    timeout: int = 15,
+    variables: dict[str, Any] | None = None,
+) -> dict | None:
+    """Execute a TMX GraphQL query and return the parsed data dict.
+
+    R506: ``variables`` lets a caller pass the symbol as a GraphQL VARIABLE
+    instead of interpolating it into the query text. The two call sites built
+    `'{getQuoteBySymbol(symbol:"' + symbol.upper() + '"){...}'`, so a symbol
+    containing a `"` produced a malformed query -- measured, an input of
+    `A"B` became `symbol:"A"B"` and `X") { __typename } #` became a query with
+    the rest commented out. Nothing validates the symbol before this point and
+    `--company`/`--ticker` (main.py:452) takes a free string. A malformed query
+    makes the API answer with `errors`, `_gql_query` returns None, and the
+    profile enrichment silently does nothing.
+    """
     try:
+        payload: dict[str, Any] = {"query": query}
+        if variables is not None:
+            payload["variables"] = variables
         resp = requests.post(
             _TMX_GQL_URL,
-            json={"query": query},
+            json=payload,
             headers=_TMX_HEADERS,
             timeout=timeout,
         )
@@ -66,7 +84,11 @@ def _gql_query(query: str, timeout: int = 15) -> dict | None:
         if "data" in data:
             return data["data"]
         if "errors" in data:
-            logger.debug("TMX GraphQL error: %s", data["errors"][0].get("message", ""))
+            messages = [
+                (e.get("message", "") if isinstance(e, dict) else str(e))
+                for e in (data["errors"] or [])
+            ]
+            logger.debug("TMX GraphQL error: %s", "; ".join(messages)[:300])
     except Exception as exc:
         logger.debug("TMX GraphQL request failed: %s", exc)
     return None
@@ -104,8 +126,13 @@ def tmx_get_quote(symbol: str) -> dict[str, Any] | None:
     -------
     Dict of all available TMX quote fields, or None on failure.
     """
-    query = '{getQuoteBySymbol(symbol:"' + symbol.upper() + '"){' + _QUOTE_FIELDS + "}}"
-    data = _gql_query(query)
+    # R506: the symbol is a GraphQL VARIABLE, never interpolated text.
+    query = (
+        "query getQuoteBySymbol($symbol: String!) { getQuoteBySymbol(symbol: $symbol) {"
+        + _QUOTE_FIELDS
+        + "} }"
+    )
+    data = _gql_query(query, variables={"symbol": symbol.upper()})
     if data and data.get("getQuoteBySymbol"):
         return data["getQuoteBySymbol"]
     return None
@@ -245,12 +272,16 @@ def fetch_ohlcv_tmx(
     DataFrame with columns: date, open, high, low, close, volume.
     Empty DataFrame on failure.
     """
+    # R506: symbol and interval are VARIABLES (interval is an Int in the schema).
     query = (
-        '{getChartDataBySymbol(symbol:"' + symbol.upper() + '"'
-        ",interval:" + str(interval) + ")"
-        "{open high low close volume dateTime}}"
+        "query getChartDataBySymbol($symbol: String!, $interval: Int!) {"
+        " getChartDataBySymbol(symbol: $symbol, interval: $interval)"
+        "{open high low close volume dateTime} }"
     )
-    data = _gql_query(query)
+    data = _gql_query(
+        query,
+        variables={"symbol": symbol.upper(), "interval": int(interval)},
+    )
     if not data or not data.get("getChartDataBySymbol"):
         return pd.DataFrame()
 
