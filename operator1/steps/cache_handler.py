@@ -2685,9 +2685,20 @@ def _deduplicate_amendments(
                             report_date,
                         )
 
-    # Keep latest filing per report_date
+    # Keep latest filing per report_date.
+    #
+    # R512: `sort_values("filing_date")` puts NaT LAST (pandas sorts NaT to the
+    # end), so `drop_duplicates(keep="last")` kept the row with NO filing date
+    # and DISCARDED the real amendment. Measured: report_date 2024-03-31 with
+    # filing dates [2024-08-01 -> 120.0, NaT -> 100.0] returned the stale 100.0.
+    # Reachable: `separate_by_period_type` calls this first
+    # (`cache_handler.py:2414`) and four clients emit `"filing_date": ""`
+    # (cl_cmf_wrapper:622, kr_dart_wrapper:464, eu_esef_wrapper:332,
+    # hk_hkex:178), which `pd.to_datetime(errors="coerce")` turns into NaT.
+    # Sort a NaT filing date BEFORE every real one (na_position="first"), so
+    # keep="last" always prefers the dated, i.e. actually-filed, row.
     before = len(df)
-    df = df.sort_values("filing_date").drop_duplicates(
+    df = df.sort_values("filing_date", na_position="first").drop_duplicates(
         subset=[date_col],
         keep="last",
     )
