@@ -105,6 +105,16 @@ def _resolve_adr_ticker(identifier: str) -> str:
     """
     key = identifier.lower().strip()
 
+    # R509: the substring rule below (`key in local`) is True for an EMPTY key,
+    # because "" is a substring of every string, so the first map entry won:
+    # measured, `_resolve_adr_ticker("")` and `("   ")` returned **"SQM"**. The
+    # caller `_try_us_adr` only checks `if not adr_ticker`, so an empty
+    # identifier would have silently fetched SQM's SEC ADR financials for a
+    # company that was never named. Guard the empty key (same class as R413 and
+    # R507).
+    if not key:
+        return ""
+
     # Direct match
     if key in _CHILE_ADR_MAP:
         adr = _CHILE_ADR_MAP[key]
