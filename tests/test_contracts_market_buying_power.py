@@ -42,7 +42,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from operator1.contracts import Contract
+from operator1.contracts import Contract, ContractViolation
 from operator1.features.market_buying_power import (
     _compute_inflation_drag,
     _compute_interest_rate_impact,
@@ -128,6 +128,26 @@ _RRG_CONTRACT = Contract(
 
 def test_the_pce_contract_holds():
     assert _PCE_CONTRACT.check(_compute_pce_momentum) == 3
+
+
+def test_the_pce_contract_refuses_a_body_with_the_wrong_momentum():
+    """Clause 24 / Rattle: break the body on purpose and the CLAUSE must refuse it.
+
+    A body that returns a constant momentum of 0.01 is wrong for the
+    ``[2.0, 2.5]`` case, whose expected momentum is 0.025. The clause must raise.
+    """
+
+    def broken_body(macro_data):
+        latest, _momentum = _compute_pce_momentum(macro_data)
+        return (latest, 0.01)
+
+    try:
+        _PCE_CONTRACT.check(broken_body)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence.
+        assert "ensures violated" in str(exc)
+    else:
+        raise AssertionError("the clause accepted a body with the wrong momentum")
 
 
 def test_the_pce_momentum_and_guard():

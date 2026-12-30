@@ -54,7 +54,7 @@ NOT pinned here: `_extract_competitor_profiles`, `analyze_competitive_dynamics`.
 
 from __future__ import annotations
 
-from operator1.contracts import Contract
+from operator1.contracts import Contract, ContractViolation
 from operator1.models.game_theory import (
     CompetitorProfile,
     _classify_market,
@@ -186,6 +186,28 @@ def _market_ok(result, args) -> bool:
 
 def test_the_cournot_contract_holds():
     assert _COURNOT_CONTRACT.check(_cournot_analysis) == 4
+
+
+def test_the_contract_refuses_a_body_that_returns_zero_price():
+    """Clause 24 / Rattle: break the body on purpose and the CLAUSE must refuse it.
+
+    A body that always returns the empty CournotResult (price 0, no shares) is
+    wrong for the (target, pair) case, whose equilibrium price is 0.85. The plain
+    value assertions would not see it; the clause must raise.
+    """
+
+    def broken_body(target, competitors):
+        # a real body that ignores the inputs and answers the empty result
+        assert target is not None and competitors is not None
+        return _cournot_analysis(_ZERO, _SOLO)
+
+    try:
+        _COURNOT_CONTRACT.check(broken_body)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence.
+        assert "ensures violated" in str(exc)
+    else:
+        raise AssertionError("the clause accepted a body that returns the empty result")
 
 
 def test_the_cournot_equilibrium():

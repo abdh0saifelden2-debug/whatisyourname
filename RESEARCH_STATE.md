@@ -464,6 +464,41 @@ CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "s
     AND has reader->declared); lists are derived from the code (a dataclass, a live `_bucket` call)
     rather than typed by hand; one implementation, one guard that fails when a private copy
     returns. A fix is not done until it is regular by that test.
+24. **Contracts follow Rattle: state the rule, and prove the contract can fail.** (User
+    instruction, 2026-12-30: "Make sure to make contracts like in Anthropic's new programing
+    language Rattle" — then "Make it part of the rule and research the concept probably".)
+    `anthropics/rattle` (read at source: README, `skills/rattle/SKILL.md`, `docs/THREAT_MODEL.md`,
+    `docs/THREAT_MODEL_DETAILS.md#contracts-that-mislead`) is a Rust-like dependently-typed
+    language: **"Rattle functions are annotated with `requires` and `ensures` contracts"**, and
+    its threat model states the half that is easy to skip — **"You still need to review the
+    contracts and specifications"** and **"A contract can say less than it appears to, without any
+    warning."** Its guide gives the discipline: *"A contract can be too weak and still prove.
+    Cover each case of the result and the new state, then break the body on purpose and check that
+    the build refuses it."* The adapter already exists — `operator1/contracts.py` (R231:
+    `Contract(name, requires, ensures, cases)` + `ContractViolation` + `checked`) — so the rule is
+    about how a clause is WRITTEN, not new machinery.
+    **Every contract/guard test in this repo must therefore carry all four parts:**
+    (i) **`requires`** — the precondition over the arguments the case table may assume, or `None`
+    when the function answers every input (state which, never leave it implicit);
+    (ii) **`ensures`** — the RULE ITSELF, stated over `(args, kwargs, result)`: the actual
+    arithmetic or invariant, not a shape check. A clause that only asserts
+    "the result is in this enum" or "the result type is right" is too weak and is a
+    clause-22 AI-slop defect;
+    (iii) **the case table** — the cases that discriminate, not a token few (the module docstring
+    is explicit: "The case table is therefore part of the contract's meaning");
+    (iv) **the break-the-body refusal** — the Rattle half: a test that substitutes a deliberately
+    WRONG body and REQUIRES the clause (not a plain value assert) to refuse it, **and** the
+    per-round revert-the-fix falsification of clause 12. A clause that cannot refuse a broken
+    body is the clause-12 hole in a new costume (R221's dead port, R513's first `ensures`).
+    **Naming honesty is part of the clause** (from "Contracts that mislead"): a pattern that
+    silently binds a variable, a name that resolves to the wrong constant, and a spec whose
+    meaning depends on module order all "say less than they appear to" — a clause must not rely
+    on a name whose meaning the reader cannot check. **Honest limit, stated in
+    `operator1/contracts.py` and to be repeated wherever a clause is claimed as proof:** this is
+    not a prover. A clause is checked against its case table by RUNNING the function, so it
+    catches a wrong answer on a covered input, not a wrong answer in general; the case table is
+    the scope of the claim. Rattle is not adoptable here (x86-64 Linux/Bazel, no Python interop,
+    C-FFI contracts are axioms) — the discipline travels, the compiler does not.
 
 ---
 

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from operator1.contracts import Contract
+from operator1.contracts import Contract, ContractViolation
 from operator1.monitoring import model_tests as mt
 
 _CACHE = mt._build_synthetic_cache(n_rows=30)
@@ -41,15 +41,37 @@ _CASES = (
     ("derived_variables",),
 )
 
+
+def _ensures_run_single_test(args, _kwargs, result) -> bool:
+    """The rule of run_single_test, as a clause (clause 24 / Rattle).
+
+    NOT a shape check. What it ENSURES:
+
+      * an UNKNOWN test name is `skip` with an error naming it -- never `ok`;
+      * a registered name is answered `ok` or `fail`, and the name is echoed;
+      * a `fail` carries an error and an `ok` carries none;
+      * latency is a non-negative int.
+    """
+    name = args[0]
+    if not isinstance(result, mt.ModelTestResult):
+        return False
+    if result.name != name or not isinstance(result.latency_ms, int) or result.latency_ms < 0:
+        return False
+    known = name in mt.MODEL_TESTS or name in mt._IMPORT_ONLY_TESTS
+    if not known:
+        # THE DISCRIMINATOR: an unknown name must be a skip, never a pass
+        return result.status == "skip" and "Unknown test" in result.error
+    if result.status not in ("ok", "fail"):
+        return False
+    if result.status == "fail":
+        return bool(result.error)
+    return result.error == ""
+
+
 _CONTRACT = Contract(
     name="run_single_test",
     requires=None,
-    ensures=lambda _args, _kwargs, result: (
-        isinstance(result, mt.ModelTestResult)
-        and result.status in ("ok", "fail", "skip", "unknown")
-        and isinstance(result.name, str)
-        and isinstance(result.latency_ms, int)
-    ),
+    ensures=_ensures_run_single_test,
     cases=_CASES,
 )
 
@@ -57,6 +79,27 @@ _CONTRACT = Contract(
 def test_the_contract_holds():
     """Only the unknown-name case runs; the known name is skipped by the fake fn."""
     assert _CONTRACT.check(lambda name: mt.run_single_test(name, _CACHE)) == len(_CASES)
+
+
+def test_the_contract_refuses_a_body_that_reports_unknown_as_ok():
+    """Clause 24 / Rattle: break the body on purpose and the CLAUSE must refuse it.
+
+    The R511 defect shape: an unknown test name reported as ``ok`` instead of
+    ``skip``. The clause must raise on that broken body.
+    """
+
+    def broken_body(name):
+        if name in mt.MODEL_TESTS or name in mt._IMPORT_ONLY_TESTS:
+            return mt.run_single_test(name, _CACHE)
+        return mt.ModelTestResult(name=name, status="ok", error="")
+
+    try:
+        _CONTRACT.check(broken_body)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence.
+        assert "ensures violated" in str(exc)
+    else:
+        raise AssertionError("the clause accepted an unknown name reported as ok")
 
 
 def test_a_synthetic_cache_is_a_daily_datetime_frame():
