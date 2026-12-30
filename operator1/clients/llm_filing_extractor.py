@@ -611,11 +611,18 @@ def _select_top_pages(
     selected: list[tuple[int, str]] = []
     total_chars = 0
 
-    # Always include page 0 for metadata (report date, currency, period)
+    # Always include page 0 for metadata (report date, currency, period).
+    #
+    # R508: page 0 was appended WITHOUT checking the budget, so a long cover
+    # page blew past `max_chars` -- measured, a 24 000-char page 0 with
+    # `max_chars=12000` returned **24 015 chars** (12 015 over), while the call
+    # site's own comment promises "up to 12K chars". Truncate page 0 to the
+    # budget so the invariant holds whatever the page size.
     page_zero = next((s for s in scored if s[0] == 0), None)
     if page_zero:
-        selected.append((page_zero[0], page_zero[1]))
-        total_chars += len(page_zero[1])
+        _text0 = page_zero[1][:max_chars]
+        selected.append((page_zero[0], _text0))
+        total_chars += len(_text0)
 
     # Add highest-scoring pages
     for page_num, text, score in scored:
