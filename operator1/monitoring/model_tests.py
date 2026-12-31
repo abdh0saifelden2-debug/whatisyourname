@@ -77,6 +77,17 @@ def _build_synthetic_cache(n_rows: int = 100) -> pd.DataFrame:
         },
         index=dates,
     )
+    # R520: a bar must satisfy low <= min(open, close) and high >= max(open, close).
+    # These columns are drawn independently around `close`, so `open` lands outside
+    # the bar in ~1 row of 3. The repo states the invariant itself
+    # (`prediction_aggregator.py`: "Enforce high >= max(open, close)" / "Enforce
+    # low <= min(open, close)"), and a bar that breaks it makes the Garman-Klass
+    # estimator negative: measured on this fixture, `gk_var` was < 0 on **7** rows
+    # and `compute_garman_klass_factor` returned 2.34 on the invalid bars vs 2.45 on
+    # repaired ones. Enforce the rule here so every smoke test sees a valid bar.
+    # No randomness is consumed, so the seeded `close` stream is unchanged.
+    cache["high"] = cache[["high", "open", "close"]].max(axis=1)
+    cache["low"] = cache[["low", "open", "close"]].min(axis=1)
     cache.index.name = "date"
     return cache
 
