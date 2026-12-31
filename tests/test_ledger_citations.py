@@ -40,6 +40,13 @@ _DOCS = (_REPO / "plans" / "repo-wide-review-ledger.md", _REPO / "RESEARCH_STATE
 #: `operator1/pkg/mod.py:123` -- the citation form both documents use.
 _CITATION = re.compile(r"`(operator1/[A-Za-z0-9_/]+\.py):(\d+)`")
 
+#: R526: a BARE-BASENAME citation, `` `us_edgar.py:1672` `` -- the form the ledger uses
+#: when the file's package is unambiguous. The path regex above never matched one, so 197
+#: such citations were invisible to this guard and 12 had drifted onto a blank line (or
+#: past the end) before anyone noticed. The two patterns are disjoint: a path citation's
+#: backtick is followed by `operator1/`, which cannot match `[A-Za-z0-9_]+\.py`.
+_BARE_CITATION = re.compile(r"`([A-Za-z0-9_]+\.py):(\d+)`")
+
 
 def _citations():
     out = []
@@ -50,6 +57,31 @@ def _citations():
             (doc.name, match.group(1), int(match.group(2)))
             for match in _CITATION.finditer(doc.read_text(encoding="utf-8"))
         )
+    return out
+
+
+def _bare_index() -> dict[str, list[pathlib.Path]]:
+    """Every python file in the repo, keyed by basename."""
+    out: dict[str, list[pathlib.Path]] = {}
+    for p in _REPO.rglob("*.py"):
+        if any(s in p.parts for s in (".git", ".venv", "cache", "__pycache__")):
+            continue
+        out.setdefault(p.name, []).append(p)
+    return out
+
+
+def _bare_citations():
+    out = []
+    index = None
+    for doc in _DOCS:
+        if not doc.exists():  # pragma: no cover - both are tracked
+            continue
+        for match in _BARE_CITATION.finditer(doc.read_text(encoding="utf-8")):
+            if index is None:
+                index = _bare_index()
+            out.append(
+                (doc.name, match.group(1), int(match.group(2)), index.get(match.group(1), []))
+            )
     return out
 
 
@@ -72,4 +104,41 @@ def test_citation_points_at_an_existing_non_blank_line(doc: str, relpath: str, l
     assert lines[line - 1].strip(), (
         f"{doc} cites {relpath}:{line}, which is now blank — the cited code moved. "
         "Re-point the citation at what it actually describes."
+    )
+
+
+def test_at_least_one_bare_citation_is_found() -> None:
+    """R526: the bare-citation table must not go empty.
+
+    Measured while falsifying this guard: with `_bare_citations()` returning `[]`, pytest
+    reported `54 passed, 1 skipped` -- the parametrised test had ZERO cases and the suite
+    stayed green. That is the clause-12 hole in a new costume, so the count is asserted the
+    same way the path form asserts its own.
+    """
+    cites = _bare_citations()
+    assert len(cites) >= 100, (
+        f"only {len(cites)} bare citations parsed; the regex is probably wrong"
+    )
+
+
+@pytest.mark.parametrize(("doc", "basename", "line", "candidates"), _bare_citations())
+def test_a_bare_citation_resolves_to_a_non_blank_line(doc, basename, line, candidates) -> None:
+    """R526: a basename citation must land on code in SOME file of that name.
+
+    Semantics are the same as the path form (a blank or out-of-range line is never
+    legitimate). Two basenames are ambiguous repo-wide (`types.py` lives in `operator1/`
+    and `operator1/hedge_fund/`, `__init__.py` everywhere), so the assertion is
+    existential over the candidates -- a false pass would need a resolution that lands on
+    blank in all of them, which is the failure this is here to catch.
+    """
+    assert candidates, f"{doc} cites {basename}:{line}, but no such file exists in the repo"
+
+    resolved = []
+    for target in candidates:
+        lines = target.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if 1 <= line <= len(lines) and lines[line - 1].strip():
+            resolved.append(target)
+    assert resolved, (
+        f"{doc} cites {basename}:{line}, which is blank or past the end in "
+        f"{len(candidates)} candidate file(s). Re-point the citation at what it describes."
     )
