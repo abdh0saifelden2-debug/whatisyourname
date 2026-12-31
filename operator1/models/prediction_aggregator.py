@@ -57,6 +57,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -77,43 +78,35 @@ from operator1.models.forecasting import (
 )
 from operator1.models.monte_carlo import MonteCarloResult
 
-# Optional result types -- imported lazily in functions to avoid hard
-# dependencies, but declared here for type annotations.
-try:
-    from operator1.models.conformal import ConformalInterval, ConformalResult
-except ImportError:  # pragma: no cover
-    ConformalResult = None  # type: ignore[assignment,misc]
-    ConformalInterval = None  # type: ignore[assignment,misc]
 
-try:
-    from operator1.models.regime_mixer import DualRegimeResult
-except ImportError:  # pragma: no cover
-    DualRegimeResult = None  # type: ignore[assignment,misc]
+def forward_pass_blend_enabled() -> bool:
+    """True only when ``OP1_FORWARD_PASS_BLEND`` is set to an affirmative value.
 
-try:
-    from operator1.models.copula import CopulaResult
-except ImportError:  # pragma: no cover
-    CopulaResult = None  # type: ignore[assignment,misc]
+    R522: ``aggregate_forecasts`` has blended the forward-pass model states into the
+    ``1d`` point forecast at 70/30 since it was written (``prediction_aggregator.py``
+    docstring: "the forward-pass prediction is blended in at the ``1d`` horizon using a
+    70/30 weighting"), but ``run_prediction_aggregation`` never had a parameter to
+    receive those states, so the branch could not be reached from the pipeline and the
+    blend has never applied. Wiring it changes a point forecast, so it is **opt-in and
+    off by default** (standing rules 6-8; same shape as
+    ``OP1_CATALYST_TIER_WEIGHTING``): with the flag off the argument is not passed and
+    the arithmetic is byte-identical to before.
+    """
+    return os.environ.get("OP1_FORWARD_PASS_BLEND", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
-try:
-    from operator1.models.dtw_analogs import DTWAnalogResult
-except ImportError:  # pragma: no cover
-    DTWAnalogResult = None  # type: ignore[assignment,misc]
 
-try:
-    from operator1.models.granger_causality import GrangerResult
-except ImportError:  # pragma: no cover
-    GrangerResult = None  # type: ignore[assignment,misc]
-
-try:
-    from operator1.models.explainability import SHAPResult
-except ImportError:  # pragma: no cover
-    SHAPResult = None  # type: ignore[assignment,misc]
-
-try:
-    from operator1.models.walk_forward import WalkForwardResult
-except ImportError:  # pragma: no cover
-    WalkForwardResult = None  # type: ignore[assignment,misc]
+# R522 (clause 9): eight optional-result imports were removed here. They were
+# imported inside try/except and rebound to None on ImportError, and their comment
+# claimed they existed "for type annotations" -- but an AST walk over this file
+# finds every one of the eight ONLY as a Store (the `= None` fallback), never a
+# Load, and every parameter that could have used them is annotated `Any | None`.
+# vulture flagged all eight at 90% confidence (pre-existing at HEAD). Nothing
+# imports these names from this module, so they were dead weight.
 
 logger = logging.getLogger(__name__)
 
@@ -2833,6 +2826,8 @@ def run_prediction_aggregation(
     feature_selection_result: Any | None = None,
     event_calendar_result: Any | None = None,
     sector: str = "",
+    # R522: the forward-pass states aggregate_forecasts can blend into `1d` (opt-in).
+    forward_pass_result: Any | None = None,
 ) -> PredictionAggregatorResult:
     """Run the full prediction aggregation pipeline.
 
@@ -2998,7 +2993,16 @@ def run_prediction_aggregation(
     # ------------------------------------------------------------------
     # Passing the weights is what makes them effect anything: before this, they
     # were computed and blended but never reached a point forecast.
-    aggregated = aggregate_forecasts(forecast_result, ensemble_weights=result.ensemble_weights)
+    # R522: the 70/30 forward-pass blend was unreachable -- `run_prediction_aggregation`
+    # had no parameter to receive the states, so `aggregate_forecasts` was always called
+    # without them and the `if h_label == "1d" and var_name in fp_predictions` branch
+    # could never fire. Gated by an opt-in flag because it moves a point forecast.
+    _fp_for_blend = forward_pass_result if forward_pass_blend_enabled() else None
+    aggregated = aggregate_forecasts(
+        forecast_result,
+        forward_pass_result=_fp_for_blend,
+        ensemble_weights=result.ensemble_weights,
+    )
 
     if not aggregated:
         result.error = "No forecasts available to aggregate"

@@ -332,6 +332,9 @@ def run_6_5_aggregation(state: PipelineState) -> None:
             feature_selection_result=getattr(state, "feature_selection_result", None),
             event_calendar_result=getattr(state, "event_calendar_result", None),
             sector=state.target_profile.get("sector", "") if state.target_profile else "",
+            # R522: stage 5 populates this and aggregate_forecasts can blend its states
+            # into the `1d` forecast (opt-in via OP1_FORWARD_PASS_BLEND).
+            forward_pass_result=state.forward_pass_result,
         )
         logger.info("Predictions aggregated")
     except Exception as exc:
