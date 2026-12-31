@@ -367,34 +367,32 @@ def generate_copula_correlated_samples(
         # Fallback: independent uniform samples
         return rng.random((n_samples, n_variables))
 
-    # R524: `CopulaResult` has NO `correlation_matrix` field -- the dependence matrix is
-    # `copula_correlation`, a `{var: {var: float}}` dict (`models/copula.py:31`, populated
-    # at :393 and :533). The old `getattr(copula_result, "correlation_matrix", None)` was
-    # therefore ALWAYS None, and the fallback below tested `isinstance(tail_dep, (int,
-    # float))` against `tail_dependence`, which is a `dict` -- so it too was always False
-    # and the function returned INDEPENDENT samples. Measured: a real CopulaResult carrying
-    # a 0.9 correlation produced a 0.0186 sample correlation. The live path reads the same
-    # object correctly at `stages/stage6_ensemble.py:489`, so the field name is not in doubt.
-    corr_matrix = getattr(copula_result, "correlation_matrix", None)
+    # R528: the PRIMARY read is `copula_correlation`, the field `CopulaResult` actually
+    # declares (`models/copula.py:31`, a `{var: {var: float}}` dict populated at :393 and
+    # :533). R524 fixed the dead fallback but left the phantom primary in place: it still
+    # did `getattr(copula_result, "correlation_matrix", None)` FIRST, a field NO object in
+    # this repo declares (measured: `grep -rn "correlation_matrix" operator1/` finds only
+    # this read). A getattr whose name resolves to nothing is the "says less than it
+    # appears to" case clause 24 names -- it made the real read look like a fallback. The
+    # field name is not in doubt: the live path reads the same object at
+    # `stages/stage6_ensemble.py:489`.
+    corr_matrix: np.ndarray | None = None
+    cop_corr = getattr(copula_result, "copula_correlation", None)
+    if isinstance(cop_corr, dict) and cop_corr:
+        _vars = list(cop_corr.keys())[:n_variables]
+        if _vars:
+            corr_matrix = np.array(
+                [[cop_corr.get(vi, {}).get(vj, 0.0) for vj in _vars] for vi in _vars],
+                dtype=float,
+            )
+            # A correlation matrix must be square and unit-diagonal.
+            np.fill_diagonal(corr_matrix, 1.0)
     if corr_matrix is None:
-        cop_corr = getattr(copula_result, "copula_correlation", None)
-        if isinstance(cop_corr, dict) and cop_corr:
-            _vars = list(cop_corr.keys())
-            # Truncate/pad to the requested width, same as the ndarray branch below.
-            _vars = _vars[:n_variables]
-            if _vars:
-                corr_matrix = np.array(
-                    [[cop_corr.get(vi, {}).get(vj, 0.0) for vj in _vars] for vi in _vars],
-                    dtype=float,
-                )
-                # A correlation matrix must be square and unit-diagonal.
-                np.fill_diagonal(corr_matrix, 1.0)
-    if corr_matrix is None:
-        # R524 (same defect as above): `tail_dependence` is a `dict` of pair -> float
-        # (`models/copula.py:33`), never a scalar, so `isinstance(tail_dep, (int, float))`
-        # was always False and this fallback never ran either. Take the mean positive
-        # coefficient when one exists, and only fall back to independent sampling when the
-        # object genuinely carries no dependence information at all.
+        # Second path: `tail_dependence` is a `dict` of pair -> float (`models/copula.py:33`).
+        # R528 removed an `elif isinstance(tail_dep, (int, float))` that could never run:
+        # `CopulaResult` declares the field as a dict, so the scalar test was dead the same
+        # way the phantom read was. Take the mean positive coefficient, and only fall back to
+        # independent sampling when the object genuinely carries no dependence information.
         tail_dep = getattr(copula_result, "tail_dependence", None)
         rho = 0.0
         if isinstance(tail_dep, dict):
@@ -402,8 +400,6 @@ def generate_copula_correlated_samples(
             _pos = [v for v in _vals if v > 0]
             if _pos:
                 rho = min(0.95, (sum(_pos) / len(_pos)) * 1.5)
-        elif isinstance(tail_dep, (int, float)) and tail_dep > 0:
-            rho = min(0.95, float(tail_dep) * 1.5)
         if rho > 0:
             corr_matrix = np.full((n_variables, n_variables), rho)
             np.fill_diagonal(corr_matrix, 1.0)

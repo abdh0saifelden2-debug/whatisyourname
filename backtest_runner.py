@@ -961,7 +961,13 @@ def run_stage1(state: PipelineState, substage: str = "all") -> None:
         try:
             from operator1.features.filing_calendar import analyze_filing_calendar
 
-            state.filing_calendar_result = analyze_filing_calendar(cache, market_id=state.market_id)
+            # R528: `today` was omitted, so the calendar (and the next-filing prediction it
+            # now carries) was computed against the REAL date instead of the backtest
+            # reference -- `latest_filing_age_days` read 823 for a 2024 window. `end_dt` is
+            # the step's own reference date.
+            state.filing_calendar_result = analyze_filing_calendar(
+                cache, market_id=state.market_id, today=end_dt
+            )
         except Exception as exc:
             logger.warning(
                 "backtest step %r failed (parity with main.py, which warns): %s",

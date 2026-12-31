@@ -304,7 +304,10 @@ def compute_event_calendar_features(
         try:
             nef = getattr(filing_calendar_result, "next_expected_filing", None)
             if nef and isinstance(nef, dict) and nef.get("available"):
-                pred_date = nef.get("predicted_date")
+                # R528: the producer emits `next_expected_date`; `predicted_date` is a key
+                # nothing in the repo writes, so the predicted filing was never added to the
+                # event list.
+                pred_date = nef.get("next_expected_date")
                 if pred_date:
                     d = date.fromisoformat(str(pred_date)[:10])
                     all_events.append((d, "filing"))

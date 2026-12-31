@@ -4088,7 +4088,11 @@ def _build_filing_calendar_section(profile: dict[str, Any]) -> str:
 
     next_filing = fc.get("next_expected_filing", {})
     if next_filing and next_filing.get("available", False):
-        lines.append(f"\n**Next Expected Filing:** {next_filing.get('predicted_date', 'N/A')}")
+        # R528: the producer (`predict_next_filing_date`) emits `next_expected_date`. This
+        # reader asked for `predicted_date`, a key nothing emits, so the DATE rendered as
+        # "N/A" on every profile while the row itself still appeared (measured with a real
+        # prediction: `{'available': True, 'next_expected_date': '2025-06-27', ...}`).
+        lines.append(f"\n**Next Expected Filing:** {next_filing.get('next_expected_date', 'N/A')}")
         lines.append(f"  - Confidence: {next_filing.get('confidence', 'N/A')}")
 
     return "\n".join(lines)
@@ -5173,9 +5177,11 @@ def _build_event_calendar_section(profile: dict[str, Any]) -> str:
     # Next filing prediction from filing_calendar
     fc = profile.get("filing_calendar", {})
     nf = fc.get("next_expected_filing", {})
-    if nf.get("available", False) and nf.get("predicted_date"):
+    # R528: same phantom key as the filing-calendar section above -- the producer emits
+    # `next_expected_date`, so this row was never rendered at all.
+    if nf.get("available", False) and nf.get("next_expected_date"):
         lines.append(
-            f"| Next Expected Filing | {nf['predicted_date']} | Confidence: {nf.get('confidence', 'N/A')} |"
+            f"| Next Expected Filing | {nf['next_expected_date']} | Confidence: {nf.get('confidence', 'N/A')} |"
         )
 
     lines.append("")

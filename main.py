@@ -1708,7 +1708,11 @@ Non-interactive examples:
     try:
         from operator1.features.filing_calendar import analyze_filing_calendar
 
-        filing_calendar_result = analyze_filing_calendar(cache, market_id=market_id)
+        # R528: pass the backtest reference date so the filing calendar (and the next-filing
+        # prediction it carries) is point-in-time, not computed against the wall clock.
+        filing_calendar_result = analyze_filing_calendar(
+            cache, market_id=market_id, today=_backtest_end_date
+        )
         logger.info(
             "Filing calendar: expected=%d, actual=%d (%.0f%%), freq=%s, stale=%s (age=%dd)",
             filing_calendar_result.expected_filings_2yr,

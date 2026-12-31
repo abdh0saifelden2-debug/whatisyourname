@@ -96,6 +96,14 @@ class FilingCalendarResult:
     latest_filing_age_days: int = -1
     is_stale: bool = False
     stale_threshold_days: int = 0
+    # R528: the prediction `predict_next_filing_date()` returns, carried on the result so the
+    # three readers that look for it (`hedge_fund/fusion.py` derive_catalyst_regime,
+    # `hedge_fund/engine.py`, `features/event_calendar.py`) stop reading a phantom attribute.
+    # Measured before this field existed: `hasattr(result, "next_expected_filing")` was False
+    # on the dataclass, so `getattr(result, "next_expected_filing", None)` was ALWAYS None and
+    # `compute_catalyst_weight_regime` could never return `catalyst_zone`/`pre_catalyst` --
+    # the whole catalyst-timing branch was unreachable.
+    next_expected_filing: dict[str, Any] = field(default_factory=dict)
 
 
 def detect_filing_frequency(
@@ -199,6 +207,15 @@ def analyze_filing_calendar(
                         "expected_days": str(expected_gap),
                     }
                 )
+
+    # R528: carry the prediction on the result. This is the ONE place it is produced, so the
+    # three readers (`derive_catalyst_regime`, `engine._build_scorecard`, `event_calendar`)
+    # read a field that exists instead of a phantom attribute that was always None. The
+    # reference date is the same `today` the rest of this function already uses, so the
+    # prediction stays point-in-time consistent with `latest_filing_age_days`.
+    result.next_expected_filing = predict_next_filing_date(
+        result, reference_date=pd.Timestamp(today)
+    )
 
     return result
 
