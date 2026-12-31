@@ -3776,7 +3776,13 @@ Non-interactive examples:
             profile["extended_models"] = {}
 
         if transfer_entropy_result is not None:
-            profile["extended_models"]["transfer_entropy"] = _available_dict(
+            # R525: `compute_transfer_entropy` returns a DataFrame, and `_available_dict`
+            # reaches it through the `__dict__` fallback -- which shipped pandas internals
+            # (`_mgr`, `_item_cache`, `_flags`) into the profile and carried no fact data.
+            # Convert through the one canonical formatter instead.
+            from operator1.models.causality import format_transfer_entropy_for_profile
+
+            profile["extended_models"]["transfer_entropy"] = format_transfer_entropy_for_profile(
                 transfer_entropy_result
             )
         if cycle_result is not None:

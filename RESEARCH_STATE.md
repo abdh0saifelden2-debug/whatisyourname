@@ -16,15 +16,15 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **524 rows,
-        R1-R524, contiguous** (recounted 2026-12-31; it read 227 at the 2026-12-22 recount,
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **525 rows,
+        R1-R525, contiguous** (recounted 2026-12-31; it read 227 at the 2026-12-22 recount,
         and every round since R227 has appended one row with the same pipe shape). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 524 rows, ids contiguous 1-524, and the 12 rows whose verdict names a behaviour change
+        derived: 525 rows, ids contiguous 1-525, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -281,7 +281,10 @@ ROUNDS R511-R521 (all committed + CI-green on the branch):
         R524 the copula sampler read a non-existent `correlation_matrix` and a dict
         `tail_dependence`, so it always returned independent samples (0.0186 for a
         0.9 copula) -> fixed to read `copula_correlation`; R99's "returns real
-        values" classification overturned.
+        values" classification overturned;
+        R525 the transfer-entropy result is a DataFrame and two consumers read it as
+        an object, so the unified causal network's TE half was always empty and the
+        shipped profile leaked pandas internals -> one canonical formatter added.
         Every round carries the four-tool pass (ruff check + format, vulture, skill_review,
         Serena, repomap) and a clause-24 contract falsified by reverting the fix.
 ```

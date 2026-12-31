@@ -198,14 +198,19 @@ def compute_pattern_drift_adjustment(
 def build_unified_causal_network(
     granger_result: Any | None = None,
     transfer_entropy_result: Any | None = None,
-    *,
-    significance_threshold: float = 0.05,
 ) -> dict[str, Any]:
     """Combine Granger causality and Transfer Entropy into a unified network.
 
     Takes the union of significant causal pairs from both methods.
     Granger captures linear causation, Transfer Entropy captures
     non-linear information flow.
+
+    R525: a `significance_threshold` parameter was removed. It was never read and no
+    caller passed it (vulture, 100%). It could not be applied here either: Granger pairs
+    arrive already filtered by `compute_granger_causality(significance_level=...)`
+    (`granger_causality.py:140`), and a transfer-entropy pair carries no p-value at all
+    (`causality.py:138-207` returns a raw matrix). A second threshold here would be a
+    second copy of a rule that lives upstream -- the duplication clause 14 forbids.
 
     Returns
     -------
@@ -241,10 +246,15 @@ def build_unified_causal_network(
             all_variables.add(v)
 
     # Transfer entropy pairs
+    # R525: `compute_transfer_entropy` returns a DataFrame, NOT an object with
+    # `top_pairs`/`significant_pairs` -- those getattrs were always empty, so this half
+    # of the network was dead (measured: n_te_pairs=0 for a real TE matrix). Convert it
+    # through the one canonical formatter, which builds the pairs from the matrix the
+    # producer actually returns.
     if transfer_entropy_result is not None:
-        te_pairs = getattr(transfer_entropy_result, "top_pairs", [])
-        if not te_pairs:
-            te_pairs = getattr(transfer_entropy_result, "significant_pairs", [])
+        from operator1.models.causality import format_transfer_entropy_for_profile
+
+        te_pairs = format_transfer_entropy_for_profile(transfer_entropy_result).get("top_pairs", [])
 
         for pair in te_pairs:
             if isinstance(pair, dict):

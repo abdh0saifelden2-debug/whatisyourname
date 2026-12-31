@@ -2593,7 +2593,11 @@ def run_stage3(state: PipelineState) -> None:
         if "extended_models" not in profile:
             profile["extended_models"] = {}
         if state.transfer_entropy_result is not None:
-            profile["extended_models"]["transfer_entropy"] = _available_dict(
+            # R525: see main.py -- the TE result is a DataFrame; `_available_dict` leaked
+            # pandas internals and carried no fact data. Use the canonical formatter.
+            from operator1.models.causality import format_transfer_entropy_for_profile
+
+            profile["extended_models"]["transfer_entropy"] = format_transfer_entropy_for_profile(
                 state.transfer_entropy_result
             )
         if state.cycle_result is not None:

@@ -25,6 +25,7 @@ Output:
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -205,6 +206,79 @@ def compute_transfer_entropy(
     )
 
     return te_matrix
+
+
+def format_transfer_entropy_for_profile(
+    te_matrix: Any | None,
+    *,
+    top_n: int = 10,
+) -> dict[str, Any]:
+    """Convert a transfer-entropy MATRIX into a profile-ready dict (R525).
+
+    ``compute_transfer_entropy`` returns a **DataFrame** whose entry ``(y, x)`` is the
+    information flow from ``x`` into ``y`` (see its Returns section). Two consumers
+    assumed an object instead: ``model_synergies.build_unified_causal_network`` read
+    ``.top_pairs``/``.significant_pairs`` and ``report_generator`` renders
+    ``te["top_pairs"]``. Neither attribute exists on a DataFrame, so the transfer-entropy
+    half of the unified causal network was always empty and the report opened its
+    "Information Flow Analysis" section with a claim and zero pairs. The profile builder
+    also stored the DataFrame through ``_available_dict``, whose ``__dict__`` fallback
+    leaked pandas internals (``_mgr``, ``_item_cache``, ``_flags``) into the shipped
+    profile JSON -- the only such leak among all ``extended_models`` entries.
+
+    This is the single canonical conversion, matching ``format_analogs_for_profile`` /
+    ``format_shap_for_profile``: build the pair list HERE, from the matrix the producer
+    actually returns, so no consumer has to guess a shape again.
+
+    The diagonal is the self-information flow and is always 0, so it is excluded; a
+    pair is only reported when its flow is strictly positive (a 0 entry means the
+    estimator found no flow -- including the zero matrix returned for insufficient
+    data, which must read as ``available=False``, not as a list of zero pairs).
+    """
+    if isinstance(te_matrix, dict):
+        # Already formatted (or a persisted profile) -- idempotent.
+        return te_matrix
+    if te_matrix is None or not isinstance(te_matrix, pd.DataFrame) or te_matrix.empty:
+        return {"available": False, "error": "no transfer-entropy matrix"}
+
+    variables = [str(v) for v in te_matrix.columns]
+    pairs: list[dict[str, Any]] = []
+    for target in te_matrix.columns:
+        for source in te_matrix.columns:
+            if source == target:
+                continue
+            try:
+                value = float(te_matrix.loc[target, source])
+            # INTENTIONAL: a cell that is not numeric is a pair the estimator did not
+            # produce; it is omitted from the pair list rather than reported as a 0-flow
+            # link. The list is built from what the matrix actually contains.
+            except (TypeError, ValueError):
+                continue
+            if np.isnan(value) or value <= 0.0:
+                continue
+            pairs.append(
+                {
+                    "source": str(source),
+                    "target": str(target),
+                    "te_value": round(value, 6),
+                }
+            )
+    pairs.sort(key=lambda p: p["te_value"], reverse=True)
+
+    if not pairs:
+        return {
+            "available": False,
+            "error": "no positive transfer entropy",
+            "variables": variables,
+        }
+
+    return {
+        "available": True,
+        "variables": variables,
+        "n_pairs": len(pairs),
+        "top_pairs": pairs[:top_n],
+        "mean_te": round(float(te_matrix.values.mean()), 6),
+    }
 
 
 def _binned_transfer_entropy(
