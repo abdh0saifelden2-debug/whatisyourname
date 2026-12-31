@@ -24,7 +24,7 @@ Measured this session on `operator1/clients/us_edgar.py` (2,209 lines, AST funct
 |---|---|---|---|---|
 | 1 | `_parse_edgartools_period` | L1463-1502 (40) | parse `'FY 2025'`/`'Q1 2025'` period strings | **keep** — date-shape normalisation is ours |
 | 2 | `_fetch_statement_edgartools` | L1504-1685 (182) | drive edgartools' DataFrames into rows | **delete** — Arelle fact extraction replaces it |
-| 3 | `_llm_resolve_unmapped_concepts` | L1687-1760 (74) | LLM map of unmapped labels | **rethink** (PART 5) |
+| 3 | `_llm_resolve_unmapped_concepts` | L1687-1760 (74) | LLM map of unmapped labels | **rethink** (PART 2, last row) |
 | 4 | `_build_filing_date_map` | L1762-1780 (19) | `report_date -> filing_date` | **keep** — this is the PIT layer |
 | 5 | `_map_edgartools_concept` | L1782-1933 (152) | 3 label tables + a fuzzy substring chain | **delete** — the slop |
 | 6 | `_map_xbrl_concept` | L1936-2012 (77) | 3 XBRL-name tables (contract 206 / R415) | **delete** — Arelle's concept model replaces it |
@@ -117,6 +117,7 @@ yours" column is absent from the donor API, not merely hard.**
 | `ticker -> CIK` mapping | **partial** | `edgartools` or SEC `company_tickers.json`; normalisation stays ours |
 | `_parse_edgartools_period` (L1463-1502) | **stays** | date-shape normalisation is ours (and R414 pins it) |
 | `canonical_translator.translate_financials` | **stays** | the canonical field vocabulary is this repo's, not a standard's |
+| `_llm_resolve_unmapped_concepts` (L1687-1760, 74 lines) | **rethink — stays, unwired, and NOT fixed by this migration** | R22 recorded it: a complete LLM concept resolver with **zero callers**, so unmapped concepts are permanently lost. Wiring it is a data-behaviour change (it would start adding previously-dropped line items and move every downstream ratio), which is why R22 needs its own plan. Arelle's concept model makes *most* of its job unnecessary — a concept Arelle resolves no longer needs an LLM guess — so the honest sequence is: measure the residual unmapped set **after** the migration, and only then decide whether a resolver is still needed. Deleting it now would be deleting a recorded, unfixed finding. |
 
 **The rule the operator stated, kept verbatim in the plan so the next session can apply
 it without re-deriving it:** *if the logic exists in the XBRL specification or the EDGAR
@@ -231,11 +232,28 @@ establishes it:
   first recorded the XBRL tables. The operator's "R206/R207/R208" are **not** the repo's
   row ids — the repo's R206 is `frequency_fusion.regime_vote_weights`, and R207 is
   `scripts/gate.sh` **[V]**; this plan uses the repo's own ids so the trail stays true.
-* **Tests:** the three contract tests that pin deleted functions are marked superseded in
-  the same commit (a module docstring line + the ledger row), **not deleted without a
-  record** — and `tests/test_ledger_citations.py` will fail if a ledger row starts citing a
-  file that no longer has the line (R526's guard now covers both citation forms), which is
-  the automatic check that the superseding is complete.
+* **Tests — measured, not guessed [V].** Four files touch this surface; only some break:
+  * `tests/test_contracts_us_edgar_xbrl_map.py` (7 tests) pins **`_map_xbrl_concept`** as its
+    subject (`XBRL_CONTRACT.check(USEdgarClient._map_xbrl_concept)` at :127, plus six direct
+    tests). **All 7 go superseded with the function** — docstring line + ledger row, not a
+    silent delete.
+  * `tests/test_contracts_us_edgar_periods.py` (8 tests) pins **`_parse_edgartools_period`**,
+    which **stays** — and its own docstring says so: *"NOT pinned here:
+    `_fetch_statement_edgartools`, `_map_edgartools_concept`, ..."* (:42). **It does not
+    break** and needs no edit.
+  * `tests/test_pit_us_edgar.py` (12 tests) **patches** `_fetch_statement_edgartools` in three
+    tests (:58/:66/:74) and has a local `_select_consolidated` helper whose docstring says it
+    *"mirrors the selection rule used by `_fetch_statement_fallback`"* (:105) — that helper is a
+    **copy of a rule that is being deleted**, so it must be re-derived against Arelle's
+    dimensional handling (Arelle resolves dimensions, so the `frame`-field heuristic this copy
+    encodes becomes unnecessary) or the three patch-based tests re-pointed at the new path.
+  * `tests/test_data_loss_visibility.py` holds a **record test** (`test_llm_concept_resolver_is_recorded_as_unwired`, :299-344) asserting the LLM
+    resolver exists **and has zero callers**, and it FAILS on purpose if a caller appears
+    (*"that is a data-behaviour change... record the change in the ledger (R22)... then delete
+    this record test"*). The migration must not add a caller silently; if it makes the resolver
+    obsolete, that is the R22 row's decision, not a side effect of the parser swap.
+  * `tests/test_ledger_citations.py` is the automatic check that the superseding is complete:
+    R526's guard covers both citation forms, so a ledger row left citing a deleted line fails.
 * **Nothing in this plan edits the ledger until the code commit that removes the code
   exists** — the supersede marker links a real `<sha>`.
 
