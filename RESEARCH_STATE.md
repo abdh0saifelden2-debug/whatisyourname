@@ -16,14 +16,15 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **227 rows,
-        R1-R227, contiguous** (recounted 2026-12-22). **The per-bucket split was REMOVED on
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **521 rows,
+        R1-R521, contiguous** (recounted 2026-12-31; it read 227 at the 2026-12-22 recount,
+        and every round since R227 has appended one row with the same pipe shape). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 227 rows, ids contiguous 1-227, and the 12 rows whose verdict names a behaviour change
+        derived: 521 rows, ids contiguous 1-521, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -259,6 +260,19 @@ CI:     two marker passes, both required (Qlib's model): -m "not slow" and -m "s
         `3226 passed, 99 skipped, 0 failed` in 29m12s, slow pass `4 passed`. The PR-event
         run 50636832099 for the same commit is success too. First green run since
         2af54814, and the first that covers R1-R168.
+ROUNDS R511-R521 (all committed + CI-green on the branch):
+        R511 model_tests runner surface pinned (no defect); R512/R513 model_diagnostics
+        verdict (n/a no longer counted on-track; two cards got their `model` key);
+        R514 Rattle researched at source -> clause 24; R515 TTM conventions unified;
+        R516 Lintner earnings floor; R517 Altman Z'' partial terms no longer scaled up;
+        R518 cross-frequency momentum agreement; R519 cache_handler._resample_dataframe
+        SUMMED a flow column across its daily held copies (annual revenue 31800 vs the
+        held filing 300) -> now last() per column; R520 model_tests synthetic cache had
+        `open` outside [low, high] in 32/100 rows -> bars clamped; R521 stage 7.3 dropped
+        three of the eleven result arguments -> three cards reported `not_run` and the
+        overall verdict read `low` where the same state scores `high` -> forwarded.
+        Every round carries the four-tool pass (ruff check + format, vulture, skill_review,
+        Serena, repomap) and a clause-24 contract falsified by reverting the fix.
 ```
 
 ## Provenance

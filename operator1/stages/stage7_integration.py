@@ -149,6 +149,16 @@ def run_7_3_diagnostics(state: PipelineState) -> None:
             cycle_result=state.cycle_result,
             dtw_result=state.dtw_result,
             conformal_result=state.conformal_result,
+            # R521: stage 6.1/6.2/6.x populate these three fields and stage 6
+            # runs before stage 7 in `STAGE_6_SUBSTAGES + STAGE_7_SUBSTAGES`, but
+            # this call never forwarded them -- so three cards reported
+            # `not_run` while the models HAD run, and a run with all three ok
+            # scored overall_robustness="low" where the same state with them
+            # forwarded scores "high" (measured: overall low -> high, on_track
+            # 0 -> 3).
+            transformer_result=state.transformer_result,
+            particle_filter_result=state.particle_filter_result,
+            recursive_result=state.recursive_result,
         )
         if state.model_diagnostics_result and state.model_diagnostics_result.available:
             logger.info(
