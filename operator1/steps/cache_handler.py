@@ -1936,27 +1936,23 @@ def _resample_dataframe(
 
     # Flow variables: sum if distributed by interpolator, last if flat-ffilled
     if flow_present:
-        # Detect whether flow variables were distributed to daily amounts
-        # (by frequency_interpolator) or are flat forward-filled periodic totals.
-        # If values within a resample period are all identical -> flat ffill -> use last()
-        # If values vary within periods -> distributed -> sum() reconstructs period total
-        _use_sum = False
-        _sample_col = flow_present[0]
-        _sample = df[_sample_col].dropna()
-        if len(_sample) > 5:
-            # Check first non-trivial resample group for value variation
-            _groups = _sample.resample(rule)
-            for _name, _group in _groups:
-                if len(_group) >= 3:
-                    _nunique = _group.nunique()
-                    _use_sum = _nunique > 1  # values vary -> distributed
-                    break
-        if _use_sum:
-            flow_resampled = df[flow_present].resample(rule).sum()
-        else:
-            # Flat forward-fill: each day carries the full periodic total.
-            # Use last() to avoid N-fold inflation.
-            flow_resampled = df[flow_present].resample(rule).last()
+        # R519: a flow column in the DAILY cache is a filing period total HELD
+        # flat from its public date until the next filing (see merge_statement ->
+        # _asof_hold, the only point-in-time policy in the pipeline). So the
+        # resampled value is the LAST held value in the period -- never a sum.
+        #
+        # The code here used to decide sum-vs-last from `nunique` in the FIRST
+        # resample group of the FIRST flow column, which cannot answer the
+        # question: a held column is constant within a period, and so is a
+        # distributed one (`period_total / n_periods`). Measured on the real
+        # merged fixture: `resample_cache_to_frequency(frame, "A")` returned
+        # annual revenue **31800** (and 12000 for the second year) against the
+        # held filing **300** -- a 106x inflation, because a filing landed inside
+        # the first annual group (nunique 3) and every flow column then summed
+        # ~30 daily held copies. The reverse direction was measured too: with a
+        # flat first column, quarterly revenue came back **4.0** instead of 100.
+        # The heuristic was also frame-global -- one column decided for all.
+        flow_resampled = df[flow_present].resample(rule).last()
         parts.append(flow_resampled)
 
     # Stock/other numeric variables: last value in period
