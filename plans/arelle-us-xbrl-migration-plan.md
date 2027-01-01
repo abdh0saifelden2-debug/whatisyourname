@@ -381,6 +381,17 @@ bare keys as the fallback spelling source):
 canonical field** today; of the 44 canonical fields in `CANONICAL_*`, **29 are covered**
 by this filing and 15 are not (some genuinely absent from an Apple 10-Q).
 
+**R537 + R541 measured after both ports (the Step 4 readiness number, re-measured):** of
+the **53 hand-table entries**, **45 resolve IDENTICALLY through `_USGAAP_MAP` alone**,
+**0 are hand-table-only** (the gap is closed), **4 are phantom targets** the translator drops
+anyway, and **4 have no sourceable CamelCase spelling** (`RevenuesFromExternalCustomersAndPremiums`,
+`CostOfGoodsSold`, `NetIncomeLossDiluted`, `ShortTermBorrowing` -- note the last is the
+hand table's own misspelling: the real concept is `ShortTermBorrowings`, which already
+resolves). So deleting the hand table is now SAFE for 49 of 53 entries; the 4 unresolved
+spellings cannot be recovered from any artifact and would be dropped either way (today they
+are already dropped, since the hand table's lowercase key never matches the CamelCase
+QName).
+
 **Order for Step 4:** (1) add the 5 qnames to `_USGAAP_MAP` -- **DONE in R537** (qnames
 mapping on the fixture 31 -> 36, canonical fields covered 29 -> 32 of 44); (2) re-run the
 diff on CI; (3) only then delete the hand table.
