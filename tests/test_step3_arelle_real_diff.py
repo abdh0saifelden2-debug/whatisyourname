@@ -66,6 +66,14 @@ def _load_script():
     return mod
 
 
+def _tally(report) -> list[tuple[str, str, int]]:
+    """(kind, bucket, count) for every mismatch -- shared by the text and the JSON."""
+    tally: dict[tuple[str, str], int] = {}
+    for m in report.mismatches:
+        tally[(m.kind, m.bucket)] = tally.get((m.kind, m.bucket), 0) + 1
+    return sorted((k[0], k[1], v) for k, v in tally.items())
+
+
 def _report_lines(report, custom_side, arelle_side) -> list[str]:
     """The Step 3 diff report as text -- ONE place that renders it."""
     lines = [
@@ -79,6 +87,18 @@ def _report_lines(report, custom_side, arelle_side) -> list[str]:
         f"    {mismatch.kind} {mismatch.bucket} {mismatch.key[:4]}"
         for mismatch in report.mismatches[:25]
     )
+
+    # R545 -- the first report printed only 25 of 68 mismatches, so the log could not
+    # support a COMPLETE classification (Step 3 requires every row judged). A full tally by
+    # (kind, bucket) plus every distinct concept name makes the log sufficient.
+    lines.append("  --- full tally (kind, bucket -> count) ---")
+    lines.extend(
+        f"    {kind} {bucket} x{count}"
+        for kind, bucket, count in sorted(_tally(report), key=lambda row: -row[2])
+    )
+    concepts = sorted({m.key[0] for m in report.mismatches})
+    lines.append(f"  --- {len(concepts)} distinct concepts in mismatches ---")
+    lines.extend(f"    {c}" for c in concepts)
     return lines
 
 
@@ -109,6 +129,8 @@ def test_the_step3_diff_runs_against_real_arelle(tmp_path) -> None:  # pragma: n
     lines = _report_lines(report, custom_side, arelle_side)
     warnings.warn("\n".join(lines), stacklevel=1)
 
+    tally_items = _tally(report)
+
     artifact = (
         pathlib.Path(__file__).resolve().parent.parent / "artifacts" / "step3_diff_report.json"
     )
@@ -120,10 +142,12 @@ def test_the_step3_diff_runs_against_real_arelle(tmp_path) -> None:  # pragma: n
                 "arelle_facts": len(arelle_side),
                 "counts": report.counts(),
                 "clean": report.is_clean,
+                # every mismatch, not a capped sample: Step 3 has to judge each row
                 "mismatches": [
                     {"kind": m.kind, "bucket": m.bucket, "key": list(m.key[:4])}
-                    for m in report.mismatches[:200]
+                    for m in report.mismatches
                 ],
+                "tally": {f"{kind}|{bucket}": count for kind, bucket, count in tally_items},
             },
             indent=2,
         )
