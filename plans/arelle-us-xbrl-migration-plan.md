@@ -354,9 +354,9 @@ First real numbers, from the CI log (R540 routed the report there):
    sides read `""` for it (Arelle's `memberQname` is None for a typed dim; the reader only
    read `explicitMember`), so one key carried four values. Fixed: 776 -> 782 keys,
    conflicting keys 1 -> 0.
-2. **iXBRL TEXT TRANSFORMS — ~16 `value_differs` rows (dei + `*TextBlock`), FIXED in R542
-   for the core transforms.** `ixt:fixed-true/false/zero/empty` and
-   `ixt:date-monthname-day-year-en` are implemented against `arelle/FunctionIxt.py`.
+2. **iXBRL TEXT TRANSFORMS — ~16 `value_differs` rows (dei + `*TextBlock`), FIXED in R543.**
+   `ixt:fixed-true/false/zero/empty` and `ixt:date-monthname-day-year-en` are implemented
+   against `arelle/FunctionIxt.py`.
    **Still open:** the SEC-plugin transforms (`ixt-sec:stateprovnameen`,
    `ixt-sec:entityfilercategoryen`, `ixt-sec:exchnameen`) — they need the SEC plugin, which
    `load_filing` does not pass, so Arelle marks those facts INVALID and `facts()` skips
@@ -368,9 +368,11 @@ First real numbers, from the CI log (R540 routed the report there):
    (R533b: an unresolved transformation must not look like a value). The diff will keep
    showing them as `only_custom` — that is the CORRECT reading, not a defect to paper over.
 3. **ESCAPED TextBlock facts — 27 in the fixture (13 with `continuedAt`, 16 `continuation`
-   elements).** Arelle returns the INNER XML for `escape="true"` (and joins continuations);
-   the reader flattens to text with `itertext`, so the values differ while the keys match.
-   **Open** — needs the reader to capture inner markup + join continuations.
+   elements). FIXED in R544.** Two reader bugs: it ignored `continuedAt` (13 facts, so a
+   TextBlock's text was truncated while the key still matched) and compared escaped INNER
+   XML against flattened text. `_continuation_text` follows the chain; `_strip_markup`
+   compares text not markup. **Measured: none of the 27 maps to a canonical field**, so no
+   statement figure was ever affected.
 4. **`only_custom` on `NumberOfCustomersWithSignificantAccountsReceivableBalance` /
    `NumberOfSignificantVendors`** (bucketed `real_edge_case` by the rule for a dimensioned
    fact, 4 rows): the values are `numwordsen` words (`one`, `two`), and `numwordsen` is NOT
