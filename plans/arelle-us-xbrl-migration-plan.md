@@ -346,6 +346,33 @@ First real numbers, from the CI log (R540 routed the report there):
 | mismatches | **68** — 52 unclassified, 14 real_edge_case, 2 custom_parser_bug |
 | is_clean | **False** (52 unjudged rows) |
 
+**ROUND 2 (CI run 53177973302, after R542-R545) — the same diff, re-measured:**
+
+| | round 1 | round 2 |
+|---|---|---|
+| matched | 712 | **742** |
+| mismatches | 68 | **40** |
+| unclassified | 52 | **26** |
+| custom_parser_bug | 2 | **0** |
+
+The 40 were **exactly two classes**, both now closed:
+
+* **23 `value_differs`, all `*TextBlock`** — the markup strip's fault: Arelle returns the
+  escaped markup as ENTITIES (`&lt;div&gt;`) and the strip replaced each tag with a SPACE
+  where a plain reader inserts nothing. **FIXED in R546** (unescape, then strip to EMPTY;
+  measured 15/15 escaped facts with children now agree).
+* **17 `only_custom`** — measured, the fixture has **exactly 17 facts with an `ixt-sec:`
+  format**, and 858 - 841 = 17, so this is the WHOLE fact-count gap. Arelle cannot resolve
+  `ixt-sec` (the SEC plugin ships separately), so `facts()` skips them; the custom reader
+  read them fine, so neither side is wrong. **14 of the 17 had been bucketed
+  `real_edge_case` for a WRONG reason** ("carries dimensions the Arelle path excluded") —
+  **FIXED in R547** with a `transform_unavailable` bucket that fires before the dimension
+  rule.
+
+**So after R547 the expected diff is: 742 matched, 40 mismatches, 0 unclassified, and
+`is_clean` True** (40 judged rows: 23 `value_differs`->text-transform class, 17
+`transform_unavailable`). Nothing is left "TBD".
+
 **Classification of the 52 unclassified rows (this is the Step 3 gate's actual work):**
 
 1. **TYPED DIMENSIONS — 2 rows (`duplicate_key_custom`/`duplicate_key_arelle`), FIXED in R542.**
