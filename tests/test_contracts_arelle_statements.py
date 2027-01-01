@@ -98,7 +98,8 @@ class _Model:
     """roleTypes + relationshipSet, exactly as Arelle exposes them."""
 
     def __init__(self, facts_list) -> None:
-        self.facts = {str(i): f for i, f in enumerate(facts_list)}
+        # list, not dict -- Arelle 2.49 `self.facts: list[ModelFact] = []`
+        self.facts = list(facts_list)
         self.roleTypes = {
             _INCOME_ROLE: [
                 _RoleType("CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (Unaudited)")

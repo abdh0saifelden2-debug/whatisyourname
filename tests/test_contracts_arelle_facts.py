@@ -79,8 +79,15 @@ class _Fact:
 
 
 class _Model:
+    """Arelle's real shape: `model.facts` is a LIST of ModelFact (2.49 ModelXbrl.py).
+
+    The first version of this stub made it a dict, and CI crashed with
+    "AttributeError: 'list' object has no attribute 'values'" the first time the real
+    fixture loaded. The stub is the reason that defect survived locally.
+    """
+
     def __init__(self, facts_list, errors=None) -> None:
-        self.facts = {str(i): f for i, f in enumerate(facts_list)}
+        self.facts = list(facts_list)
         self.errors = errors or []
 
 
@@ -168,6 +175,27 @@ def test_a_nil_fact_is_skipped() -> None:
     out = facts(_Model([_revenue_fact(), _nil_fact()]))
     assert len(out) == 1
     assert out[0].fact_value == "391036000000"
+
+
+def test_facts_iterates_a_list_not_a_dict() -> None:
+    """CI crashed on `model.facts.values()` -- Arelle 2.49 makes facts a LIST.
+
+    Measured in `ModelXbrl.py`: `self.facts: list[ModelFact] = []`. This pins the shape so
+    the stub cannot drift back to a dict and hide the defect again.
+    """
+    model = _Model([_revenue_fact()])
+    assert isinstance(model.facts, list)
+    assert len(facts(model)) == 1
+
+
+def test_facts_tolerates_a_dict_shaped_model() -> None:
+    """An older/other Arelle shape must not crash the extraction either."""
+
+    class _DictModel:
+        def __init__(self) -> None:
+            self.facts = {"0": _revenue_fact()}
+
+    assert len(facts(_DictModel())) == 1
 
 
 def test_dimensions_are_flattened_to_qname_member_pairs() -> None:
@@ -423,6 +451,21 @@ def test_the_fixture_is_a_real_inline_xbrl_filing() -> None:
     assert "ix:nonFraction" in doc, "the fixture is not Inline XBRL"
     assert doc.count("ix:nonFraction") > 1000, "far fewer facts than a real 10-Q"
     assert "xbrli:context" in doc
+
+
+def test_the_fixture_uses_the_sec_transformation_namespace() -> None:
+    """The reason a US filing needs Arelle's SEC transform plugin.
+
+    Measured in the fixture's document: it declares
+    `xmlns:ixt-sec="...sec.gov/inlineXBRL/transformation/2015-08-31"`. Arelle's core ixt
+    registry knows only the xbrl.org namespaces (FunctionIxt.ixtNamespacesByVersion), so
+    without the SEC transform plugin (github.com/Arelle/EDGAR, what the researched project
+    zhiyuan-95/EDGAR-AND-MORE pins) every fact logs "unrecognized transformation namespace".
+    """
+    with zipfile.ZipFile(_FIXTURE) as z:
+        doc = z.read("aapl-20260627.htm").decode("utf-8", "replace")
+    assert "sec.gov/inlineXBRL/transformation/2015-08-31" in doc
+    assert "ixt-sec" in doc
 
 
 def test_the_fixture_references_its_own_taxonomy() -> None:

@@ -107,6 +107,21 @@ def load_filing(
         Turn on Arelle's EDGAR Filer Manual validation and its calculation-consistency
         tree. These are the capabilities the plan says the repo does not have at all
         (R527 PART 0 measured no EFM/calculation check anywhere).
+    plugins:
+        Arelle plugin names/paths, passed as a PIPE-JOINED string.
+
+    **SEC Inline XBRL transformation plugin.** A US filing declares
+    ``xmlns:ixt-sec="...sec.gov/inlineXBRL/transformation/2015-08-31"`` (measured in the
+    committed fixture's document) and Arelle's core ixt registry does NOT know that
+    namespace -- its 5 registries are the xbrl.org ones (2010/2011/2015-02-26/2020/2022,
+    `FunctionIxt.ixtNamespacesByVersion`). Loading such a filing without the SEC transform
+    plugin therefore logs, per fact, *"has unrecognized transformation namespace
+    .../2015-08-31"*: the values still parse, but the transformation (the scale/sign
+    handling the SEC rules define) is not applied. The plugin is the one the SEC maintains
+    in `github.com/Arelle/EDGAR` (that is what the researched project
+    `zhiyuan-95/EDGAR-AND-MORE` pins and loads via `plugins=`); pass its path here to get
+    the correct numeric transformation. This adapter does NOT vendor it: it is a network
+    artifact with its own integrity check, so the caller supplies it.
     """
     # Fail on a missing filing BEFORE importing Arelle: a bad path must not depend on the
     # optional dependency being installed (measured: the first ordering raised
@@ -171,7 +186,16 @@ def facts(model: Any, filing_id: str = "") -> list[FactRecord]:
     value; keeping them would put an empty string where a number is expected).
     """
     out: list[FactRecord] = []
-    for fact in model.facts.values():
+    # `model.facts` is a `list[ModelFact]` in Arelle 2.49 (`ModelXbrl.py`: `self.facts:
+    # list[ModelFact] = []`).  A `.values()` call here crashed on CI the first time the
+    # fixture was actually loaded: "AttributeError: 'list' object has no attribute
+    # 'values'" -- the stub model in the contract test had modelled it as a dict, which
+    # is exactly the shape a stub can hide.  `factsByLocalName` (a dict) is a different
+    # API and not used here.
+    all_facts = model.facts
+    if isinstance(all_facts, dict):  # tolerate an older/other Arelle shape
+        all_facts = list(all_facts.values())
+    for fact in all_facts:
         if getattr(fact, "isNil", False):
             continue
         qname = fact.qname
@@ -340,7 +364,10 @@ def statement_rows(
                     concept_statement.setdefault(key, statement)
 
     rows: dict[str, list[dict]] = {"income": [], "balance": [], "cashflow": []}
-    for fact in model.facts.values():
+    all_facts = model.facts
+    if isinstance(all_facts, dict):
+        all_facts = list(all_facts.values())
+    for fact in all_facts:
         if getattr(fact, "isNil", False):
             continue
         concept = str(fact.qname)
