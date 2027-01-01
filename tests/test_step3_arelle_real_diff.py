@@ -66,8 +66,26 @@ def _load_script():
     return mod
 
 
+def _report_lines(report, custom_side, arelle_side) -> list[str]:
+    """The Step 3 diff report as text -- ONE place that renders it."""
+    lines = [
+        "STEP 3 DIFF REPORT",
+        f"  custom facts : {len(custom_side)}",
+        f"  arelle facts : {len(arelle_side)}",
+        f"  counts       : {report.counts()}",
+        f"  clean        : {report.is_clean}",
+    ]
+    lines.extend(
+        f"    {mismatch.kind} {mismatch.bucket} {mismatch.key[:4]}"
+        for mismatch in report.mismatches[:25]
+    )
+    return lines
+
+
 @pytest.mark.skipif(not _have_arelle_and_network(), reason=_NEED)
-def test_the_step3_diff_runs_against_real_arelle(tmp_path, capsys) -> None:  # pragma: no cover
+def test_the_step3_diff_runs_against_real_arelle(tmp_path) -> None:  # pragma: no cover
+    import json
+    import warnings
     import zipfile
 
     from operator1.clients.arelle_facts import facts, load_filing
@@ -84,21 +102,37 @@ def test_the_step3_diff_runs_against_real_arelle(tmp_path, capsys) -> None:  # p
 
     report = diff_fact_sets(custom_side, arelle_side)
 
-    # The report itself goes to the CI log: Step 3 requires the diff to be recorded.
-    print("STEP 3 DIFF REPORT")
-    print("  custom facts :", len(custom_side))
-    print("  arelle facts :", len(arelle_side))
-    print("  counts       :", report.counts())
-    print("  clean        :", report.is_clean)
-    for mismatch in report.mismatches[:25]:
-        print("   ", mismatch.kind, mismatch.bucket, mismatch.key[:4])
+    # R540 -- the report must actually REACH the CI log. `print` + capsys does not: pytest
+    # captures it, the junit XML carries no <system-out>, and the log showed nothing. Two
+    # channels that do survive: a WARNING (the pytest warnings summary is in the log) and a
+    # JSON file under the artifact directory.
+    lines = _report_lines(report, custom_side, arelle_side)
+    warnings.warn("\n".join(lines), stacklevel=1)
+
+    artifact = (
+        pathlib.Path(__file__).resolve().parent.parent / "artifacts" / "step3_diff_report.json"
+    )
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text(
+        json.dumps(
+            {
+                "custom_facts": len(custom_side),
+                "arelle_facts": len(arelle_side),
+                "counts": report.counts(),
+                "clean": report.is_clean,
+                "mismatches": [
+                    {"kind": m.kind, "bucket": m.bucket, "key": list(m.key[:4])}
+                    for m in report.mismatches[:200]
+                ],
+            },
+            indent=2,
+        )
+    )
 
     assert len(arelle_side) > 500, "the Arelle side did not load the filing"
     assert len(custom_side) > 500, "the custom reader did not read the filing"
     assert report.matched > 0, "the two sides are not comparable at all -- key mismatch"
-
-    captured = capsys.readouterr()
-    assert "STEP 3 DIFF REPORT" in captured.out
+    assert artifact.exists(), "the diff report was not written"
 
     # report.mismatches may be non-empty: each row is classified by hand on top of these
     # buckets. `is_clean` says so honestly rather than the test forcing a clean reading.
