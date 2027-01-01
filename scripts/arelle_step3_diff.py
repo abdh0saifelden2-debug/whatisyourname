@@ -80,8 +80,68 @@ def _parse_contexts(root: ET.Element) -> dict[str, tuple[str, str, dict[str, str
                 member = (elem.text or "").strip()
                 if dim:
                     dims[dim] = member
+            elif name == "typedMember":
+                # R542: a TYPED dimension's value is the text of its child element, not a
+                # member QName. Arelle exposes it via `dim_value.typedMember.textValue`
+                # (memberQname is None for a typed dim -- ModelDimensionValue), so BOTH
+                # sides must read the same text or four contexts collapse into one key.
+                dim = elem.get("dimension") or ""
+                child = next(iter(elem), None)
+                if dim and child is not None:
+                    dims[dim] = (child.text or "").strip()
         out[cid] = (start_date, end_date, dims)
     return out
+
+
+#: iXBRL transforms that rewrite a fact's TEXT (Arelle: `arelle/FunctionIxt.py`).
+#: Each implementation below was read from the wheel and mirrors the donor's output for
+#: the input the fixture carries. A format NOT in this table stays as raw text so the diff
+#: REPORTS the difference rather than guessing a value.
+def _ix_date_monthname_day_year_en(text: str) -> str:
+    """`June 27, 2026` -> `2026-06-27` (Arelle `datemonthdayyearen`)."""
+    import re
+
+    match = re.match(r"\s*([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})\s*$", text)
+    if not match:
+        return text
+    months = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ]
+    month = months.index(match.group(1).lower()) + 1 if match.group(1).lower() in months else 0
+    if not month:
+        return text
+    return f"{match.group(3)}-{month:02d}-{int(match.group(2)):02d}"
+
+
+def _ix_passthrough(text: str) -> str:
+    """The name transforms (`*nameen`) return the text as printed, per Arelle."""
+    return text
+
+
+def _ix_dur(text: str) -> str:
+    """`duryear`/`durmonth` -> the numeric duration (Arelle `durationyearmonth*`)."""
+    return text.strip()
+
+
+_IX_TEXT_TRANSFORMS = {
+    "date-monthname-day-year-en": _ix_date_monthname_day_year_en,
+    "exchnameen": _ix_passthrough,
+    "stateprovnameen": _ix_passthrough,
+    "entityfilercategoryen": _ix_passthrough,
+    "duryear": _ix_dur,
+    "durmonth": _ix_dur,
+}
 
 
 def _ix_value(elem: ET.Element, text: str) -> str:
@@ -104,11 +164,25 @@ def _ix_value(elem: ET.Element, text: str) -> str:
     """
 
     fmt = (elem.get("format") or "").rsplit(":", 1)[-1]
+
+    # --- the transforms that apply to NON-NUMERIC facts ------------------------
+    # R543: measured on the fixture, the dei facts that diffed as `value_differs` carry
+    # `format="ixt:fixed-true"` / `fixed-false` (the glyphs U+2612 / U+2610 read as text).
+    # Arelle's FunctionIxt renders those as the literal "true"/"false" strings, and the
+    # typed date/name transforms rewrite the text (see _IX_TEXT_TRANSFORMS below).
+    if fmt in ("fixed-true", "fixed-false", "fixed-zero", "fixed-empty"):
+        return {
+            "fixed-true": "true",
+            "fixed-false": "false",
+            "fixed-zero": "0",
+            "fixed-empty": "",
+        }[fmt]
+    transform = _IX_TEXT_TRANSFORMS.get(fmt)
+    if transform is not None:
+        return transform(text)
+
     if _localname(elem.tag) == _IX_NON_NUMERIC:
         return text
-
-    if fmt == "fixed-zero":
-        return "0"
 
     raw = text.replace(",", "").replace("\u00a0", "").strip()
     # num-dot-decimal / numwordsen / no format: only plain decimals are handled here

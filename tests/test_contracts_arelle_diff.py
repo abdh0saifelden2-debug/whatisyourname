@@ -241,6 +241,56 @@ def test_the_custom_reader_applies_scale_and_sign() -> None:
         assert mod._ix_value(elem, text) == expected, (scale, sign, text)
 
 
+def test_the_fixed_boolean_formats_render_as_arelle_does() -> None:
+    """R543: measured, dei facts carry ixt:fixed-true / fixed-false and the glyphs
+    (U+2612/U+2610) read as raw text. Arelle's FunctionIxt renders "true"/"false"."""
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    for fmt, glyph, expected in (
+        ("ixt:fixed-true", "\u2612", "true"),
+        ("ixt:fixed-false", "\u2610", "false"),
+    ):
+        elem = ET.fromstring(
+            f"<ix:nonNumeric xmlns:ix='{ns}' name='dei:X' contextRef='c' "
+            f"format='{fmt}'>{glyph}</ix:nonNumeric>"
+        )
+        assert mod._ix_value(elem, glyph) == expected
+
+
+def test_the_monthname_date_format_becomes_an_iso_date() -> None:
+    """`June 27, 2026` -> `2026-06-27` (Arelle `datemonthdayyearen`)."""
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    text = "June\u00a027, 2026"
+    elem = ET.fromstring(
+        f"<ix:nonNumeric xmlns:ix='{ns}' name='dei:DocumentPeriodEndDate' contextRef='c' "
+        f"format='ixt:date-monthname-day-year-en'>{text}</ix:nonNumeric>"
+    )
+    assert mod._ix_value(elem, text) == "2026-06-27"
+
+
+def test_the_sec_plugin_transforms_are_not_implemented() -> None:
+    """`ixt-sec:*` transforms need the SEC plugin, which load_filing does not pass.
+
+    Measured: without it Arelle marks those facts INVALID and `facts()` skips them, so the
+    diff sees them as `only_custom`. This reader must NOT invent their output -- it returns
+    the text unchanged, which keeps the mismatch VISIBLE in the report.
+    """
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    elem = ET.fromstring(
+        f"<ix:nonNumeric xmlns:ix='{ns}' name='dei:EntityFilerCategory' contextRef='c' "
+        f"format='ixt-sec:entityfilercategoryen'>Large accelerated filer</ix:nonNumeric>"
+    )
+    assert mod._ix_value(elem, "Large accelerated filer") == "Large accelerated filer"
+
+
 def test_a_fixed_zero_format_is_zero() -> None:
     mod = _load_script()
     import xml.etree.ElementTree as ET
@@ -284,7 +334,9 @@ def test_the_custom_reader_resolves_context_dates_and_dimensions() -> None:
     finally:
         path.unlink(missing_ok=True)
     assert all(f["context_end_date"] for f in facts_out), "a fact with no date cannot be diffed"
-    assert sum(1 for f in facts_out if f["dimensions"]) == 434
+    # 442 = the 434 explicit-dimension facts + 8 typed-member ones (R542 read the typed
+    # value where Arelle's memberQname is None; it was 434 before that fix)
+    assert sum(1 for f in facts_out if f["dimensions"]) == 442
 
 
 def test_the_custom_reader_yields_the_five_diff_fields() -> None:

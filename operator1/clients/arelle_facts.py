@@ -228,7 +228,21 @@ def facts(model: Any, filing_id: str = "") -> list[FactRecord]:
                 start_date = start.date().isoformat() if hasattr(start, "date") else str(start)
             for dim_qname, dim_value in (getattr(context, "qnameDims", None) or {}).items():
                 member = getattr(dim_value, "memberQname", None)
-                dimensions[str(dim_qname)] = str(member) if member is not None else ""
+                if member is not None:
+                    dimensions[str(dim_qname)] = str(member)
+                else:
+                    # R542: a TYPED dimension has no memberQname -- `ModelDimensionValue.
+                    # memberQname` returns None unless `isExplicit` (measured in the wheel:
+                    # `if self.isExplicit and self.xValid >= VALID: ... else: None`).  Leaving
+                    # it "" collapsed FOUR contexts differing only by their typed start-date
+                    # into one diff key: the Step 3 report showed 4 different values under
+                    # `RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis`
+                    # (typical for a typed date dimension).  The typed value is the text of
+                    # the typedMember's child element (`typedMember` -> `...domain` = 2026-06-28).
+                    typed = getattr(dim_value, "typedMember", None)
+                    dimensions[str(dim_qname)] = (
+                        (typed.textValue or "").strip() if typed is not None else ""
+                    )
         unit = getattr(fact, "unitID", None) or ""
         out.append(
             FactRecord(

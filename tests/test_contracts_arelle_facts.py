@@ -62,6 +62,25 @@ class _DimValue:
         self.memberQname = member
 
 
+class _TypedDimValue:
+    """A TYPED dimension: `memberQname` is None unless `isExplicit` (ModelDimensionValue).
+
+    Measured in the 2.49 wheel:
+        if self.isExplicit and self.xValid >= VALID: self._memberQname = self.xValue
+        else: self._memberQname = None
+    The typed value is the TEXT of the typedMember's child element.
+    """
+
+    def __init__(self, value: str) -> None:
+        self.memberQname = None
+        self.typedMember = _TypedMember(value)
+
+
+class _TypedMember:
+    def __init__(self, value: str) -> None:
+        self.textValue = value
+
+
 class _Context:
     def __init__(self, end_date, dims: dict | None = None) -> None:
         self.endDate = end_date
@@ -230,6 +249,42 @@ def test_facts_tolerates_a_dict_shaped_model() -> None:
             self.facts = {"0": _revenue_fact()}
 
     assert len(facts(_DictModel())) == 1
+
+
+def test_a_typed_dimension_keeps_its_value() -> None:
+    """R542: a typed dimension has no memberQname, so it must be read from typedMember.
+
+    Measured on the fixture: 4 contexts (c-73..c-76) differ ONLY in the typed start-date of
+    `RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis`. With ""
+    for all four they collapsed into one diff key carrying FOUR different values.
+    """
+    from datetime import date
+
+    dim = "us-gaap:RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis"
+    ctx_a = _Context(date(2026, 6, 27), dims={dim: _TypedDimValue("2026-06-28")})
+    ctx_b = _Context(date(2026, 6, 27), dims={dim: _TypedDimValue("2027-06-28")})
+    out = facts(
+        _Model(
+            [
+                _Fact("us-gaap:X", "64", "number", ctx_a, is_nil=False),
+                _Fact("us-gaap:X", "23", "number", ctx_b, is_nil=False),
+            ]
+        )
+    )
+    assert len(out) == 2
+    assert out[0].dimensions[dim] == "2026-06-28"
+    assert out[1].dimensions[dim] == "2027-06-28"
+    assert out[0].dimensions != out[1].dimensions
+
+
+def test_an_explicit_dimension_still_uses_member_qname() -> None:
+    """The complement: an explicit member is unchanged by the typed-member branch."""
+    from datetime import date
+
+    dim = "srt:ProductOrServiceAxis"
+    ctx = _Context(date(2026, 6, 27), dims={dim: _DimValue("us-gaap:ProductMember")})
+    out = facts(_Model([_Fact("us-gaap:X", "1", "usd", ctx, is_nil=False)]))
+    assert out[0].dimensions[dim] == "us-gaap:ProductMember"
 
 
 def test_dimensions_are_flattened_to_qname_member_pairs() -> None:
