@@ -73,6 +73,22 @@ class RegimeShiftPrediction:
     stability_score: float = 1.0
     transition_halflife: int = 63
 
+    # R530: the transition matrix this prediction was DERIVED from.  The report
+    # (`report_generator._build_predicted_regime_shifts_section`, lines 5235-5246)
+    # already renders a "Transition Probabilities (row = from, col = to)" table from
+    # `transition_matrix_used` + `regime_order`, but neither key existed on any object
+    # in the repo, so `rs.get("transition_matrix_used")` was always None and the table
+    # never rendered -- the phantom-dict-key class R528 recorded.  The matrix is
+    # computed INSIDE `predict_regime_shifts` (`T`, `regime_order`) and was discarded
+    # there; these fields carry it out.
+    transition_matrix_used: list[list[float]] = field(default_factory=list)
+    # Named `shift_regime_order`, not `regime_order`: `MonteCarloResult.regime_order` already
+    # exists, and a SHARED field name is invisible to the write-only guard in
+    # `tests/test_dead_dataclass_fields.py` (measured: the shared-name count went 121 -> 122
+    # and that guard failed). The JSON key stays `regime_order`, which is what the report
+    # reader asks for (`report_generator.py:5238`).
+    shift_regime_order: list[str] = field(default_factory=list)
+
     error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -105,6 +121,10 @@ class RegimeShiftPrediction:
             ],
             "stability_score": round(self.stability_score, 3),
             "transition_halflife": self.transition_halflife,
+            # R530: emitted so the report's transition table can render (the reader
+            # at report_generator.py:5235 already asks for exactly these two names).
+            "transition_matrix_used": self.transition_matrix_used,
+            "regime_order": self.shift_regime_order,
             "error": self.error,
         }
 
@@ -194,6 +214,13 @@ def predict_regime_shifts(
 
         T = transition_matrix
         n_regimes = T.shape[0]
+
+        # R530: carry the derived matrix out on the result (readers ask for these names).
+        try:
+            result.transition_matrix_used = [[float(v) for v in row] for row in T]
+            result.shift_regime_order = [str(r) for r in regime_order]
+        except Exception as exc:  # a non-numeric/ragged matrix must not kill the prediction
+            logger.debug("Could not serialise transition matrix onto the result: %s", exc)
 
         # Self-transition probability (probability of staying)
         p_stay = float(T[current_idx, current_idx])

@@ -4521,15 +4521,13 @@ def _build_position_signal_section(profile: dict[str, Any]) -> str:
     lines.append(f"| Return Forecast (5d) | {pos.get('return_forecast', 0):+.6f} |")
     lines.append(f"| IC Confidence | {pos.get('ic_confidence', 1.0):.2f}x |")
     lines.append(f"| Survival Multiplier | {pos.get('survival_multiplier', 1.0):.2f}x |")
-    kelly = pos.get("kelly_fraction")
-    if kelly is not None:
-        lines.append(f"| Kelly Fraction | {kelly:.2%} |")
-    kelly_edge = pos.get("kelly_edge")
-    if kelly_edge is not None:
-        lines.append(f"| Kelly Edge | {kelly_edge:+.4f} |")
-    kelly_cap = pos.get("kelly_capped")
-    if kelly_cap is not None:
-        lines.append(f"| Kelly (capped) | {kelly_cap:.2%} |")
+    # R530: three kelly reads lived here (kelly_fraction / kelly_edge / kelly_capped) on
+    # `profile["position_signal"]`, a dict whose producer (`main.py:4093`,
+    # `backtest_runner.py:2709`) writes exactly seven keys and none of them kelly.  Measured
+    # by rendering: the three rows never printed.  The kelly sizing is computed by the hedge
+    # fund engine onto `PositionSignalResult` and reaches the profile at
+    # `profile["hedge_fund"]["position"]` (the dashboard reads it there, `dashboard.py:792`),
+    # so the render belongs in `_build_hf_position` -- which had the data and never showed it.
     if pos.get("recovery_active"):
         lines.append("| Recovery Signal | ACTIVE (boost applied) |")
     lines.append("")
@@ -4974,6 +4972,19 @@ def _build_hf_position(profile: dict[str, Any]) -> str:
         lines.append(f"- Target: ${pos.get('target_price', 0):.2f}")
         if pos.get("risk_reward_ratio"):
             lines.append(f"- Risk/Reward: {pos['risk_reward_ratio']:.1f}:1")
+    # R530: kelly sizing. Computed by `hedge_fund/engine.py:1891-1893` onto
+    # `PositionSignalResult` (kelly_fraction / half_kelly_size / kelly_edge) and serialised
+    # here through `hf["position"]`.  This section HAD the fields and rendered none of them,
+    # while `_build_position_signal_section` asked for them on a dict that never carries
+    # them -- the phantom-dict-key class R528 recorded.  `kelly_capped` is not rendered: no
+    # code in the repo computes it (measured), so it was a name with no producer.
+    if pos.get("kelly_fraction") is not None:
+        lines.append("\n**Kelly Sizing:**")
+        lines.append(f"- Full Kelly: {pos['kelly_fraction']:.2%}")
+        if pos.get("half_kelly_size") is not None:
+            lines.append(f"- Half Kelly: {pos['half_kelly_size']:.2%}")
+        if pos.get("kelly_edge") is not None:
+            lines.append(f"- Kelly Edge: {pos['kelly_edge']:+.4f}")
     # Advanced methods summary
     adv = hf.get("advanced", {})
     if adv.get("available"):
