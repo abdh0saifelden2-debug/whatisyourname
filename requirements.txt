@@ -64,6 +64,13 @@ edgartools==5.19.1         # US SEC EDGAR (primary)
 httpx>=0.27,<1.0           # edgartools 5.19 needs httpx with Limits class (removed in httpx 1.0)
 pyrate-limiter<4.0         # sec-edgar-api 1.1 needs pyrate-limiter 3.x
 sec-edgar-api==1.1.0      # US SEC EDGAR (fallback)
+# Arelle -- the XBRL/XBRL-Cube/EFM layer (plans/arelle-us-xbrl-migration-plan.md, R527).
+# The [efm] extra is REQUIRED for `validateEFM`/`validateEFMCalcTree`: it pulls
+# pythonmonkey (the XULE/JS engine the SEC's EFM rules run on). Verified on 2.49.0:
+# Requires-Python >=3.11 (venv is 3.12.3); numpy<3,>=1 (2.4.2 pinned), matplotlib<4,>=3
+# (3.10.8 pinned) and lxml!=6.0.0,<7,>=4 (5.2.1 installed) all already satisfied, so no
+# existing pin moves. See PART 0/1 of the plan for the donor read.
+arelle-release[efm]==2.49.0
 # Japan
 jquants-api-client==2.0.0 # J-Quants (replaces EDINET)
 # South Korea

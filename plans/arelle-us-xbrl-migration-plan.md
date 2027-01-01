@@ -1,7 +1,38 @@
 # Plan: replace the custom US-GAAP XBRL layer with Arelle (EDGAR/US)
 
-*2026-12-31. Status: PLAN — **not implemented**. **[V]** = verified this session,
-measurement shown. **[D]** = design decision with its reason.*
+*2026-12-31. Status: **Step 0 + Step 1 DONE (R531), Steps 2-6 pending**. **[V]** = verified
+this session, measurement shown. **[D]** = design decision with its reason.*
+
+> **R531 update (2027-01-01).** The operator asked to stop the review and start executing
+> this plan. What landed, and what is still owed:
+>
+> **Step 0 — DONE.** `arelle-release[efm]==2.49.0` pinned in `requirements.txt`. The `[efm]`
+> extra is required for `validateEFM`/`validateEFMCalcTree` (it pulls `pythonmonkey`, the
+> engine the SEC's EFM rules run on). Checked against the wheel's `METADATA`: numpy<3
+> (2.4.2 pinned), matplotlib<4 (3.10.8) and lxml!=6.0.0,<7 (5.2.1) are all already
+> satisfied, so **no existing pin moves**; Requires-Python >=3.11 is met (3.12.3).
+> **The gate "`import arelle.api.Session` succeeds" is NOT met locally**: hunt-mode
+> hardening H3 blocks package installs, so the wheel was downloaded and read, not
+> installed. CI installs from `requirements.txt`.
+>
+> **Step 1 — DONE.** Fixture committed: `tests/fixtures/arelle/aapl-20260627-xbrl.zip`
+> (166,630 bytes, sha256 `c24e8108…f5f8`), SEC accession `0000320193-26-000020`, a real
+> AAPL 10-Q **Inline XBRL** filing — measured 1524 `ix:nonFraction`, 196 `ix:nonNumeric`,
+> 322 `xbrli:context`, its own `.xsd`, and all four linkbases (`_cal`/`_def`/`_lab`/`_pre`)
+> inside the package, so a DTS can be resolved from the fixture alone.
+>
+> **PART 3 boundary — BUILT.** `operator1/clients/arelle_facts.py`: functions
+> (`load_filing`, `facts`, `validate`), Arelle's own `ModelXbrl`/`ModelFact` as the
+> boundary type, ONE flat frozen `FactRecord` derived once, and **no concept mapping
+> table** (an AST test fails if one appears). The PIT layer did **not** move.
+>
+> **Steps 2-4 — OWED.** No upstream code is deleted. Step 4 forbids deleting the 665-line
+> custom path until Step 3's fact diff is clean, and that diff needs Arelle running — CI,
+> not this laptop. `_map_xbrl_concept` / `_map_edgartools_concept` /
+> `_fetch_statement_edgartools` / `_fetch_statement_fallback` are all still in place.
+>
+> **Contract:** `tests/test_contracts_arelle_facts.py` (11 passing, 2 honest `skipif` for
+> the tests that need the real library). Ledger row **R531**.*
 
 Requested by the operator: *"I think i should replace the parts that are full of slop with
 Arelle that will get me a lot of work done"* — with the explicit boundary that Arelle owns
@@ -98,6 +129,58 @@ yours" column is absent from the donor API, not merely hard.**
 
 ---
 
+## PART 1b — Projects that already use Arelle (clause 7 / clause 18) **[V]**
+
+Clause 7 requires **porting an expert's structure**, and clause 18 says to check what the
+community already does. R531 originally read only the vendor's source and the vendor's own
+example; that was a gap and the operator named it. Read now, at source, from `gh api`:
+
+**1. `zhiyuan-95/EDGAR-AND-MORE` — `src/sec_inline_financials/arelle_adapter.py`** (the
+closest analogue: an SEC Inline XBRL filing loaded and its facts detached). Its `RuntimeOptions`
+call is the authority for four things this repo's adapter had wrong or missing:
+
+* `plugins="|".join((...))` — **`plugins` is a PIPE-JOINED STRING**, not a list. Checked
+  against the wheel: `plugins: Optional[str] = None`.
+* `keepOpen=True` — needed so `session.get_models()` still has a live model. Checked in
+  `CntlrCmdLine.py`: with `keepOpen` false, `self.modelManager.close(modelXbrl)` runs before
+  validation, so a caller reading the model afterwards reads a **closed** one.
+* `logFile="logToBuffer"` + `session.get_logs("json")` — the log is only buffered when that
+  exact string is the log file. Checked in `Session.run`: `logToBuffer=options.logFile ==
+  "logToBuffer"`.
+* `httpUserAgent=...` + `internetTimeout=60` — the SEC **requires a declared User-Agent**;
+  an Arelle run without one is either throttled or refused.
+
+It also wraps the run in `with Session() as session:` and raises when `not succeeded or not
+models` — i.e. **`session.run()`'s boolean return is checked**, which this repo's first
+adapter did not do.
+
+**2. `climateandtech/report-analyst` — `report_analyst/core/xbrl/arelle_check.py`** (the
+validating analogue). It is the authority for how validation messages are actually read:
+`session.run(options, logFileName="logToBuffer")` then `json.loads(session.get_logs("json"))["log"]`,
+filtering `entry["level"] != "info"` and taking `entry["message"]["text"]`. Checked against
+the wheel (`LogHandlerWithXml.recordToJson`): an entry is exactly
+`{"code", "level", "refs", "message": {"text", "args"}}` — so `validate()` must read the
+**session log, not `model.errors`**. It also confirms `packages=[str(package)]` is a **list**
+for taxonomy packages, and that a package may be a zip or a folder.
+
+**3. `Arelle/Arelle` — `docs/website/examples/revenue.py`** (the vendor's canonical example).
+Confirms `keepOpen=True` and shows the idiomatic fact walk:
+`report.factsByLocalName.get("Revenue")` → `fact.context.endDate` → `fact.effectiveValue`.
+Both `factsByLocalName` (on `ModelXbrl`) and `effectiveValue` (on `ModelFact`) exist in
+2.49.0 — checked in the wheel.
+
+**4. `chchenhui/fabscore`, `uforia/MatterBot`, `TheKingHippopotamus/Arelle-MCP`,
+`EFRAG-EU/Digital-Template-to-XBRL-Converter`, `FanZouGit/FanXBRLValidatorPublic`** — all
+use `from arelle.api.Session import Session` + `RuntimeOptions`; none exposes a second fact
+model, which is independent confirmation of the PART 3 boundary this plan chose.
+
+**What the research changed in the code, stated as the drift it fixed:** the first adapter
+passed `plugins` as a list (wrong type), did not set `keepOpen` (model closed before the
+caller read it), did not set `logFile="logToBuffer"` (so `get_logs` returned nothing) and
+read `model.errors` instead of the session JSON log. All four are corrected in R531b.
+
+---
+
 ## PART 2 — Replacement map (the operator's table, made concrete) **[D]**
 
 | Custom surface | Arelle | Why |
@@ -118,6 +201,42 @@ yours" column is absent from the donor API, not merely hard.**
 | `_parse_edgartools_period` (L1463-1502) | **stays** | date-shape normalisation is ours (and R414 pins it) |
 | `canonical_translator.translate_financials` | **stays** | the canonical field vocabulary is this repo's, not a standard's |
 | `_llm_resolve_unmapped_concepts` (L1687-1760, 74 lines) | **rethink — stays, unwired, and NOT fixed by this migration** | R22 recorded it: a complete LLM concept resolver with **zero callers**, so unmapped concepts are permanently lost. Wiring it is a data-behaviour change (it would start adding previously-dropped line items and move every downstream ratio), which is why R22 needs its own plan. Arelle's concept model makes *most* of its job unnecessary — a concept Arelle resolves no longer needs an LLM guess — so the honest sequence is: measure the residual unmapped set **after** the migration, and only then decide whether a resolver is still needed. Deleting it now would be deleting a recorded, unfixed finding. |
+
+### PART 2b — The outlets: every file and line that must be edited **[V]**
+
+The plan named the functions to delete; it did not name their **call sites**, which is what
+"outlets that will have to be edited" means. Measured with `grep -rn` over the tree
+(`cache/` and `.venv/` excluded):
+
+| Outlet | File:line | Edit |
+|---|---|---|
+| `get_income_statement` dispatch | `us_edgar.py:554` (primary) / `:561` (fallback) | the primary call is replaced by the Arelle path; the fallback call is deleted with its function |
+| `get_balance_sheet` dispatch | `us_edgar.py:566` / `:572` | same |
+| `get_cashflow_statement` dispatch | `us_edgar.py:577` / `:583` | same |
+| `_map_edgartools_concept` call site | `us_edgar.py:1615` (inside `_fetch_statement_edgartools`) | deleted with its caller |
+| `_map_xbrl_concept` call site | `us_edgar.py:1620` (inside `_fetch_statement_edgartools`) | deleted with its caller |
+| `_EDGARTOOLS_META_COLS` use | `us_edgar.py:1584` | deleted with `_fetch_statement_edgartools` |
+| definition sites | `us_edgar.py:1451` (meta cols), `:1504`, `:1782`, `:1936`, `:2016` | the five deletions the plan already lists |
+
+**Tests that call the deleted surface directly** (they must be re-pointed or superseded, not
+silently dropped — PART 5):
+
+* `tests/test_wrapper_us.py:379-406` — **11 direct calls** to `_map_edgartools_concept`
+  (the label-table behaviour, incl. the `"Some Random Field" -> None` case). This is the
+  test the plan did NOT list and the one most likely to break first: it asserts the slop
+  this migration deletes.
+* `tests/test_wrapper_us.py:256,278,297,316` — 4 calls to `_fetch_statement_fallback`.
+* `tests/test_pit_us_edgar.py:58,66,74` — 3 `patch.object(client, "_fetch_statement_edgartools")`.
+* `tests/test_pit_us_edgar.py:105` — a local `_select_consolidated` documented as
+  *"Mirror the selection rule used by `_fetch_statement_fallback`"* — a copy of a rule being
+  deleted.
+* `tests/test_contracts_us_edgar_xbrl_map.py:127,131,140,149,160` — pins
+  `_map_xbrl_concept` (contract 206 / R415).
+* `tests/test_contracts_us_edgar_periods.py:42-43` — names the deleted functions in its
+  "NOT pinned here" list (a comment, no break).
+
+**Not an outlet (verified):** no `operator1/` module outside `us_edgar.py` calls any of the
+five deleted functions; the three `get_*_statement` methods are the public entry points.
 
 **The rule the operator stated, kept verbatim in the plan so the next session can apply
 it without re-deriving it:** *if the logic exists in the XBRL specification or the EDGAR
