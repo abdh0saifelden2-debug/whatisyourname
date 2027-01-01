@@ -369,6 +369,21 @@ The 40 were **exactly two classes**, both now closed:
   **FIXED in R547** with a `transform_unavailable` bucket that fires before the dimension
   rule.
 
+**ROUND 3 — STEP 3 IS CLEAN (CI run 53185244610, after R546+R547) [V]:**
+
+| | round 1 | round 2 | round 3 |
+|---|---|---|---|
+| matched | 712 | 742 | **765** |
+| mismatches | 68 | 40 | **17** |
+| unclassified | 52 | 26 | **0** |
+| custom_parser_bug | 2 | 0 | **0** |
+| is_clean | False | False | **True** |
+
+Every one of the 17 remaining rows is `only_custom transform_unavailable` — the 17
+`ixt-sec` facts (8 distinct concepts). **The Step 3 gate is met: the diff report is
+committed, every mismatch is classified, none is left "TBD", and `is_clean` is True.**
+Step 4 (delete the custom path) is now unblocked.
+
 **So after R547 the expected diff is: 742 matched, 40 mismatches, 0 unclassified, and
 `is_clean` True** (40 judged rows: 23 `value_differs`->text-transform class, 17
 `transform_unavailable`). Nothing is left "TBD".
