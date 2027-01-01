@@ -590,6 +590,23 @@ _USGAAP_MAP: dict[str, str] = {
     "PaymentsToAcquirePropertyPlantAndEquipment": "capex",
     "PaymentsOfDividends": "dividends_paid",
     "PaymentsForRepurchaseOfCommonStock": "stock_buybacks",
+    # R537 -- the 5 concepts the Arelle path resolves that this map was DROPPING.
+    # Measured against the committed AAPL 10-Q fixture: each spelling below appears as a
+    # real `ix:nonFraction` qname in that document, and `_map_concept("us-gaap:"+name)`
+    # returned "" before these lines (the namespace-strip is case-sensitive, so the
+    # lowercase hand-table spelling of us_edgar._map_xbrl_concept never matched here).
+    # These are the port set for Step 4 of the Arelle plan; the hand table cannot be
+    # deleted until they are in this map (plans/arelle-us-xbrl-migration-plan.md, Step 4).
+    "us-gaap:SellingAndMarketingExpense": "sga_expenses",
+    "SellingAndMarketingExpense": "sga_expenses",
+    "us-gaap:LongTermDebtNoncurrent": "long_term_debt",
+    "LongTermDebtNoncurrent": "long_term_debt",
+    "us-gaap:CommercialPaper": "short_term_debt",
+    "CommercialPaper": "short_term_debt",
+    "us-gaap:PropertyPlantAndEquipmentNet": "ppe_net",
+    "PropertyPlantAndEquipmentNet": "ppe_net",
+    "us-gaap:DepreciationDepletionAndAmortization": "depreciation_amortization",
+    "DepreciationDepletionAndAmortization": "depreciation_amortization",
     # Missing canonical fields -- added for full coverage
     # ebit (namespaced + bare)
     "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxes": "ebit",

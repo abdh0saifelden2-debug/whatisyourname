@@ -345,6 +345,46 @@ Nothing below is implemented by this plan. Each step names its gate.
     our parser got right) → keep path, named explicitly.
 * **Gate:** the diff report is committed, every mismatch classified, none left "TBD".
 
+### Step 4 — THE MEASURED BLOCKER: `_USGAAP_MAP` must gain 5 concepts first **[V]**
+
+Measured before deleting anything. **My first measurement said 28 and was WRONG** — it
+lowercased the qname, but `_map_concept`'s namespace-strip is
+`key.endswith(short)` on the raw CamelCase spelling, so a lowercased probe reports a gap
+that is not there. Re-measured with the fixture's own CamelCase spellings (and the map's
+bare keys as the fallback spelling source):
+
+* **32 of the 53 hand-table qnames are ALREADY resolved by `_USGAAP_MAP`** (e.g.
+  `EarningsPerShareBasic`, `AccountsReceivableNetCurrent`,
+  `NetCashProvidedByUsedInOperatingActivities`, `PaymentsToDividends`).
+* **5 genuinely add a field the map alone drops**, and each is verified against the
+  fixture (each spelling read from its own document / the map's bare keys):
+  `us-gaap:SellingAndMarketingExpense -> sga_expenses`,
+  `us-gaap:LongTermDebtNoncurrent -> long_term_debt`,
+  `us-gaap:CommercialPaper -> short_term_debt`,
+  `us-gaap:PropertyPlantAndEquipmentNet -> ppe_net`,
+  `us-gaap:DepreciationDepletionAndAmortization -> depreciation_amortization`.
+  These 5 are the port set.
+* **3 hand-table labels are PHANTOM canonical names** (no canonical universe, no alias):
+  `operating_expenses`, `shares_outstanding`, `total_liabilities_and_equity`. Measured:
+  `translate_financials` drops them ("Dropped 2 unmapped concept(s) of 2 (100%)"), so those
+  entries have been producing nothing. They are not ported — they are deleted. The fourth
+  phantom-looking label `stock_based_comp` maps from `StockBasedCompensation`, which is
+  **not** in the fixture and has no known CamelCase spelling — its spelling is owed, not
+  invented (clause 7: never author from memory).
+* `sga_expense` is not phantom: `_FIELD_ALIASES["sga_expense"] == "sga_expenses"`.
+* **13 hand-table qnames have no CamelCase spelling we can source** (absent from the
+  fixture, absent from the map's bare keys) — e.g. `SalesRevenueNet`, `CostOfGoodsSold`,
+  `NetIncomeLossDiluted`. Their spelling must come from a filing that uses them, not from
+  memory; they are recorded as owed.
+
+**Fixture coverage for the record:** 153 distinct `ix:nonFraction` qnames; **31 map to a
+canonical field** today; of the 44 canonical fields in `CANONICAL_*`, **29 are covered**
+by this filing and 15 are not (some genuinely absent from an Apple 10-Q).
+
+**Order for Step 4:** (1) add the 5 qnames to `_USGAAP_MAP` -- **DONE in R537** (qnames
+mapping on the fixture 31 -> 36, canonical fields covered 29 -> 32 of 44); (2) re-run the
+diff on CI; (3) only then delete the hand table.
+
 ### Step 4 — delete the custom path for THAT filing only
 * Delete `_map_xbrl_concept` + `_map_edgartools_concept` + `_fetch_statement_edgartools` +
   `_fetch_statement_fallback` **only after Step 3 is clean**, and re-point the three
