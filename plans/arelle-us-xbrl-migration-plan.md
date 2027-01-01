@@ -1,7 +1,9 @@
 # Plan: replace the custom US-GAAP XBRL layer with Arelle (EDGAR/US)
 
-*2026-12-31. Status: **Step 0 + Step 1 DONE (R531), Steps 2-6 pending**. **[V]** = verified
-this session, measurement shown. **[D]** = design decision with its reason.*
+*2026-12-31. Status: **Steps 0, 1, 2, 3 DONE. Step 3's diff is CLEAN (CI 53185244610:
+765 matched, 17 mismatches all `transform_unavailable`, 0 unclassified, is_clean True), so
+Step 4 is UNBLOCKED. Steps 4-6 pending.** **[V]** = verified this session, measurement
+shown. **[D]** = design decision with its reason.*
 
 > **R531 update (2027-01-01).** The operator asked to stop the review and start executing
 > this plan. What landed, and what is still owed:
