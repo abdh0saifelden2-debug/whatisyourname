@@ -430,8 +430,15 @@ def run_steps(
         else:
             record.duration = time.perf_counter() - started
             mon.record(record)
-            for captured in getattr(step, "_captured", ()):  # pragma: no cover
-                results[name] = captured
+            # R529: this loop read `step._captured`, an attribute NO step class declares
+            # (`BaseStep` has no such field, `FnStep` has none) and nothing in the repo ever
+            # assigns -- the phantom-getattr class R528 recorded, here marked
+            # `# pragma: no cover` so it could never be noticed. The documented sink for a
+            # step's side result is `FnStep.on_result` (module docstring, and
+            # `tests/test_feature_processor.py::test_run_steps_preserves_order_and_collects_results`
+            # drives it), so the loop was dead code, not a lost capability. Removed rather
+            # than invented: wiring a capture would need a new field on the step protocol,
+            # which is a model change (rules 6-8), not a cleanup.
 
     mon.finish()
     if _degradation:

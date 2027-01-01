@@ -137,7 +137,10 @@ def _test_macro_quadrant(cache: pd.DataFrame) -> str:
     from operator1.features.macro_quadrant import compute_macro_quadrant
 
     _c, result = compute_macro_quadrant(cache.copy(), macro_data=None)
-    return f"quadrant={getattr(result, 'latest_quadrant', 'N/A')}"
+    # R529: `MacroQuadrantResult` (`features/macro_quadrant.py:63-72`) declares
+    # `current_quadrant`, not `latest_quadrant`, so this diagnostic always printed
+    # `quadrant=N/A` -- the phantom-getattr class R528 recorded, in the smoke-test harness.
+    return f"quadrant={result.current_quadrant}"
 
 
 def _test_news_sentiment(cache: pd.DataFrame) -> str:

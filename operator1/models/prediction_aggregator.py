@@ -2085,9 +2085,13 @@ def compute_recency_weighted_rmse(
         ]
     )
 
-    sq_errors = np.array(
-        [getattr(de, "squared_error", getattr(de, "error", 0.0) ** 2) for de in recent]
-    )
+    # R529: `ModelDayError` (`models/walk_forward.py:85-96`) declares `sq_error`, not
+    # `squared_error`, so the primary read here was ALWAYS the default -- the phantom-getattr
+    # class R528 recorded. The default `error ** 2` happens to equal `sq_error` for a finite
+    # error (measured: 0.25 vs 0.25, and nan vs nan), which is why nothing broke and nothing
+    # noticed; the real field is read first now, with the derivation kept as the fallback for
+    # records that carry only `error`.
+    sq_errors = np.array([getattr(de, "sq_error", getattr(de, "error", 0.0) ** 2) for de in recent])
 
     # Filter out NaN.
     mask = np.isfinite(sq_errors)
