@@ -54,6 +54,32 @@ _PORTED = (
     ("us-gaap:DepreciationDepletionAndAmortization", "depreciation_amortization"),
 )
 
+#: R541 -- the 8 remaining hand-table qnames whose spelling was SOURCED, not remembered.
+#: Each name was read from an authoritative SEC/FASB artifact: the 2025 us-gaap taxonomy
+#: schema at xbrl.fasb.org (17,326 concepts) or data.sec.gov companyfacts. They are NOT in
+#: the Apple fixture, which is why the fixture's coverage count did not move.
+_SOURCED = (
+    ("us-gaap:SalesRevenueNet", "revenue"),
+    ("us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic", "net_income"),
+    ("us-gaap:DepreciationAndAmortization", "depreciation_amortization"),
+    ("us-gaap:CashCashEquivalentsAndShortTermInvestments", "cash_and_equivalents"),
+    (
+        "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+        "operating_cash_flow",
+    ),
+    ("us-gaap:NetCashProvidedByUsedInInvestingActivitiesContinuingOperations", "investing_cf"),
+    ("us-gaap:NetCashProvidedByUsedInFinancingActivitiesContinuingOperations", "financing_cf"),
+    ("us-gaap:PaymentsOfDividendsCommonStock", "dividends_paid"),
+)
+
+#: The 4 spellings with NO sourceable name -- they stay unmapped and are owed, never invented.
+_OWED = (
+    "CostOfGoodsSold",
+    "NetIncomeLossDiluted",
+    "StockBasedCompensation",
+    "RevenuesFromExternalCustomersAndPremiums",
+)
+
 
 @pytest.mark.parametrize(("qname", "canonical"), _PORTED)
 def test_the_namespaced_qname_resolves(qname: str, canonical: str) -> None:
@@ -75,14 +101,15 @@ def test_each_target_is_a_real_canonical_field(_qname: str, canonical: str) -> N
 def test_the_owed_hand_table_entries_are_still_unmapped() -> None:
     """The discriminator, and the honest remainder.
 
-    After the port, the 5 above resolve in BOTH cases (the case-insensitive fallback finds
-    the new key), so they can no longer discriminate. What still proves the gap is real is
-    the OWED set: hand-table entries whose CamelCase spelling is in neither the fixture nor
-    the map, so they stay unmapped and must NOT be invented (clause 7). `SalesRevenueNet`
-    and `CostOfGoodsSold` are the documented examples.
+    After the R537 port the five resolve in BOTH cases (the case-insensitive fallback finds
+    the new key), so they can no longer discriminate. R541 then added 8 more whose spelling
+    was SOURCED from the 2025 us-gaap taxonomy / data.sec.gov, which moved SalesRevenueNet
+    out of this set. What remains is `_OWED`: spellings no authoritative source named, which
+    stay unmapped and must NOT be invented (clause 7).
     """
-    assert _map_concept("us-gaap:salesrevenuenet", _USGAAP_MAP) == ""
     assert _map_concept("us-gaap:costofgoodssold", _USGAAP_MAP) == ""
+    # SalesRevenueNet was SOURCED in R541 and now resolves (it was in this set in R537)
+    assert _map_concept("us-gaap:SalesRevenueNet", _USGAAP_MAP) == "revenue"
     # and the ported five DO resolve case-insensitively now
     assert _map_concept("us-gaap:propertyplantandequipmentnet", _USGAAP_MAP) == "ppe_net"
 
@@ -105,6 +132,29 @@ def test_the_fixture_actually_contains_every_ported_qname() -> None:
                 seen.add(name)
     for qname, _ in _PORTED:
         assert qname in seen, f"{qname} is not in the fixture -- its spelling was not sourced"
+
+
+@pytest.mark.parametrize(("qname", "canonical"), _SOURCED)
+def test_a_sourced_qname_resolves(qname: str, canonical: str) -> None:
+    """R541: the spelling came from a taxonomy artifact, so the mapping is checkable."""
+    assert _map_concept(qname, _USGAAP_MAP) == canonical
+
+
+@pytest.mark.parametrize(("qname", "canonical"), _SOURCED)
+def test_a_sourced_bare_name_resolves_too(qname: str, canonical: str) -> None:
+    assert _map_concept(qname.split(":", 1)[1], _USGAAP_MAP) == canonical
+
+
+@pytest.mark.parametrize("name", _OWED)
+def test_an_unsourced_spelling_stays_unmapped(name: str) -> None:
+    """Owed, never invented (clause 7): no authoritative source named these, so no key."""
+    assert _map_concept("us-gaap:" + name, _USGAAP_MAP) == ""
+    assert _map_concept(name, _USGAAP_MAP) == ""
+
+
+def test_short_term_borrowings_resolves_without_a_new_key() -> None:
+    """Measured: it already resolves via the case-insensitive fallback, so no key was added."""
+    assert _map_concept("us-gaap:ShortTermBorrowings", _USGAAP_MAP) == "short_term_debt"
 
 
 def test_the_three_phantom_hand_table_targets_stay_out_of_the_map() -> None:

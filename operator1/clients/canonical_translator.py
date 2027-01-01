@@ -607,6 +607,32 @@ _USGAAP_MAP: dict[str, str] = {
     "PropertyPlantAndEquipmentNet": "ppe_net",
     "us-gaap:DepreciationDepletionAndAmortization": "depreciation_amortization",
     "DepreciationDepletionAndAmortization": "depreciation_amortization",
+    # R541 -- the 8 remaining hand-table qnames whose SPELLING was sourced, not remembered.
+    # Each name below was read from an authoritative SEC/FASB artifact this session:
+    #   * us-gaap-2025.xsd (xbrl.fasb.org, 17,326 concepts) for the ContinuingOperations
+    #     trio, NetIncomeLossAvailableToCommonStockholdersBasic, DepreciationAndAmortization,
+    #     CashCashEquivalentsAndShortTermInvestments and PaymentsOfDividendsCommonStock;
+    #   * data.sec.gov companyfacts for SalesRevenueNet.
+    # ShortTermBorrowings is NOT repeated here: it already resolves via the
+    # case-insensitive fallback (measured). The four spellings with no sourceable name
+    # (CostOfGoodsSold, NetIncomeLossDiluted, StockBasedCompensation,
+    # RevenuesFromExternalCustomersAndPremiums) stay unmapped -- owed, never invented.
+    "us-gaap:SalesRevenueNet": "revenue",
+    "SalesRevenueNet": "revenue",
+    "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic": "net_income",
+    "NetIncomeLossAvailableToCommonStockholdersBasic": "net_income",
+    "us-gaap:DepreciationAndAmortization": "depreciation_amortization",
+    "DepreciationAndAmortization": "depreciation_amortization",
+    "us-gaap:CashCashEquivalentsAndShortTermInvestments": "cash_and_equivalents",
+    "CashCashEquivalentsAndShortTermInvestments": "cash_and_equivalents",
+    "us-gaap:NetCashProvidedByUsedInOperatingActivitiesContinuingOperations": "operating_cash_flow",
+    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations": "operating_cash_flow",
+    "us-gaap:NetCashProvidedByUsedInInvestingActivitiesContinuingOperations": "investing_cf",
+    "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations": "investing_cf",
+    "us-gaap:NetCashProvidedByUsedInFinancingActivitiesContinuingOperations": "financing_cf",
+    "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations": "financing_cf",
+    "us-gaap:PaymentsOfDividendsCommonStock": "dividends_paid",
+    "PaymentsOfDividendsCommonStock": "dividends_paid",
     # Missing canonical fields -- added for full coverage
     # ebit (namespaced + bare)
     "us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxes": "ebit",
