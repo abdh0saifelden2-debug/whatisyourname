@@ -39,6 +39,10 @@ logger = logging.getLogger(__name__)
 #: its taxonomy fetches (arelle-release 2.49.0 `RuntimeOptions.httpUserAgent`).
 _DEFAULT_USER_AGENT = "Operator1 research contact@example.com"
 
+#: `arelle.XmlValidateConst.INVALID` - a fact whose value did not resolve (measured: 17 of the
+#: fixture's 619 formatted facts are `ixt-sec`, which needs the SEC transform plugin).
+_XBRL_INVALID = 2
+
 __all__ = [
     "FactRecord",
     "facts",
@@ -197,6 +201,14 @@ def facts(model: Any, filing_id: str = "") -> list[FactRecord]:
         all_facts = list(all_facts.values())
     for fact in all_facts:
         if getattr(fact, "isNil", False):
+            continue
+        # R533: an Inline XBRL fact whose `format` namespace Arelle does not recognise
+        # (a US filing's `ixt-sec` 2015-08-31 unless the SEC transform plugin is loaded)
+        # is marked invalid and its `.value` becomes the string sentinel
+        # "(ixTransformValueError)" (`ModelValue.INVALIDixVALUE`, a `str` subclass).
+        # Emitting that as a value would look like data; skip the fact and say so.
+        if getattr(fact, "xValid", None) == _XBRL_INVALID:
+            logger.debug("skipping fact %s: its transformation did not resolve", fact.qname)
             continue
         qname = fact.qname
         context = fact.context

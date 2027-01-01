@@ -177,6 +177,39 @@ def test_a_nil_fact_is_skipped() -> None:
     assert out[0].fact_value == "391036000000"
 
 
+def test_an_invalid_transformation_fact_is_skipped() -> None:
+    """17 of the fixture's 619 formatted facts are `ixt-sec` (SEC transform namespace).
+
+    Without the SEC transform plugin Arelle marks them invalid and `.value` becomes the
+    string sentinel "(ixTransformValueError)" (`ModelValue.INVALIDixVALUE`). Emitting that
+    as a fact value would look like data, so it is skipped.
+    """
+
+    from datetime import date
+
+    class _InvalidFact(_Fact):
+        def __init__(self) -> None:
+            super().__init__(
+                qname="us-gaap:NumberOfSignificantVendors",
+                value="(ixTransformValueError)",
+                unit="",
+                context=_Context(date(2026, 6, 27)),
+            )
+            self.xValid = 2  # arelle.XmlValidateConst.INVALID
+
+    good = _revenue_fact()
+    good.xValid = 4  # VALID
+    out = facts(_Model([good, _InvalidFact()]))
+    assert [r.qname for r in out] == ["us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+
+def test_a_valid_fact_is_not_skipped() -> None:
+    """The complementary control: xValid == VALID keeps the fact."""
+    good = _revenue_fact()
+    good.xValid = 4
+    assert len(facts(_Model([good]))) == 1
+
+
 def test_facts_iterates_a_list_not_a_dict() -> None:
     """CI crashed on `model.facts.values()` -- Arelle 2.49 makes facts a LIST.
 
