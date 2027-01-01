@@ -33,6 +33,12 @@ cache/
 *.pkl
 *.pickle
 
+# Test-written diagnostic reports (R540): `tests/test_step3_arelle_real_diff.py` writes
+# `artifacts/step3_diff_report.json` on CI, where arelle is installed. It is a regenerable
+# output of a test run, not source -- without this rule a CI/local run leaves an untracked
+# file in the tree.
+artifacts/
+
 # --- Data files ------------------------------------------------------------
 # Parquet snapshots are build outputs, not source. Golden test fixtures are
 # the one exception and are force-added explicitly.
