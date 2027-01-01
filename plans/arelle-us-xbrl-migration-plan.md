@@ -367,6 +367,10 @@ First real numbers, from the CI log (R540 routed the report there):
    returned 404. So the `ixt-sec` facts stay unresolved and `facts()` keeps skipping them
    (R533b: an unresolved transformation must not look like a value). The diff will keep
    showing them as `only_custom` — that is the CORRECT reading, not a defect to paper over.
+   **The arithmetic closes exactly:** measured, the fixture has **17 facts carrying an
+   `ixt-sec:` format** (602 core-ixt, 241 with no format), and **858 - 841 = 17** — the
+   whole custom-vs-Arelle fact-count gap is those 17. So after R542-R544 the only rows
+   expected to remain are those 17 `only_custom`, and the diff has no unexplained fact.
 3. **ESCAPED TextBlock facts — 27 in the fixture (13 with `continuedAt`, 16 `continuation`
    elements). FIXED in R544.** Two reader bugs: it ignored `continuedAt` (13 facts, so a
    TextBlock's text was truncated while the key still matched) and compared escaped INNER
