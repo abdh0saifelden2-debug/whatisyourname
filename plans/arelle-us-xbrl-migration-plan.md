@@ -334,6 +334,48 @@ Nothing below is implemented by this plan. Each step names its gate.
   both written to JSON with the fields Arelle exposes.
 * **Gate:** both JSON files exist and are non-empty.
 
+### Step 3 — THE DIFF RAN (2027-01-01, CI run 53170085366) **[V]**
+
+First real numbers, from the CI log (R540 routed the report there):
+
+| | |
+|---|---|
+| custom facts | **858** |
+| arelle facts | **841** |
+| matched | **712** |
+| mismatches | **68** — 52 unclassified, 14 real_edge_case, 2 custom_parser_bug |
+| is_clean | **False** (52 unjudged rows) |
+
+**Classification of the 52 unclassified rows (this is the Step 3 gate's actual work):**
+
+1. **TYPED DIMENSIONS — 2 rows (`duplicate_key_custom`/`duplicate_key_arelle`), FIXED in R542.**
+   Four contexts (c-73..c-76) differ only by the typed start-date of
+   `RevenueRemainingPerformanceObligationExpectedTimingOfSatisfactionStartDateAxis`. Both
+   sides read `""` for it (Arelle's `memberQname` is None for a typed dim; the reader only
+   read `explicitMember`), so one key carried four values. Fixed: 776 -> 782 keys,
+   conflicting keys 1 -> 0.
+2. **iXBRL TEXT TRANSFORMS — ~16 `value_differs` rows (dei + `*TextBlock`), FIXED in R542
+   for the core transforms.** `ixt:fixed-true/false/zero/empty` and
+   `ixt:date-monthname-day-year-en` are implemented against `arelle/FunctionIxt.py`.
+   **Still open:** the SEC-plugin transforms (`ixt-sec:stateprovnameen`,
+   `ixt-sec:entityfilercategoryen`, `ixt-sec:exchnameen`) — they need the SEC plugin, which
+   `load_filing` does not pass, so Arelle marks those facts INVALID and `facts()` skips
+   them; that is why they show as `only_custom`. **Measured this session: that plugin
+   cannot be loaded** — the wheel's METADATA says the SEC EDGAR plugins are SEC-maintained
+   and ship separately; there is no `EDGAR/transforms`, `EDGAR/validate` or `EDGAR/render`
+   in the arelle-release wheel, and `gh api repos/Arelle/Arelle/contents/arelle/plugin/EDGAR`
+   returned 404. So the `ixt-sec` facts stay unresolved and `facts()` keeps skipping them
+   (R533b: an unresolved transformation must not look like a value). The diff will keep
+   showing them as `only_custom` — that is the CORRECT reading, not a defect to paper over.
+3. **ESCAPED TextBlock facts — 27 in the fixture (13 with `continuedAt`, 16 `continuation`
+   elements).** Arelle returns the INNER XML for `escape="true"` (and joins continuations);
+   the reader flattens to text with `itertext`, so the values differ while the keys match.
+   **Open** — needs the reader to capture inner markup + join continuations.
+4. **`only_custom` on `NumberOfCustomersWithSignificantAccountsReceivableBalance` /
+   `NumberOfSignificantVendors`** (bucketed `real_edge_case` by the rule for a dimensioned
+   fact, 4 rows): the values are `numwordsen` words (`one`, `two`), and `numwordsen` is NOT
+   a core Arelle transform — it is SEC-plugin. Same root cause as (2).
+
 ### Step 3 — diff the fact sets (the step that decides what is a bug)
 * Diff on: **local/QName name, context end date, unit, value, dimensions**.
 * **Every mismatch is classified into exactly one of two buckets** and recorded in the
