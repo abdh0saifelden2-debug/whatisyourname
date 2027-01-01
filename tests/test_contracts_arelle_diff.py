@@ -293,6 +293,35 @@ def test_escaped_markup_does_not_make_the_same_text_a_mismatch() -> None:
     assert r.mismatches == []
 
 
+def test_a_tag_between_words_does_not_insert_a_space() -> None:
+    """R546: tags are removed to EMPTY, not to a space.
+
+    Measured on `us-gaap:BasisOfAccountingPolicyPolicyTextBlock`: a plain reader's
+    `itertext()` gives `...PreparationThe condensed...` while Arelle's escaped inner XML
+    gives `...Preparation The condensed...` if each tag becomes a space -- a mismatch at
+    char 37 that was purely the strip's fault. 15/15 escaped facts agree with the empty
+    replacement.
+    """
+    from operator1.clients.arelle_diff import diff_fact_sets
+
+    flat = _fact(value="PreparationThe condensed statements")
+    marked = _fact(value="&lt;div&gt;Preparation&lt;/div&gt;The condensed statements")
+    r = diff_fact_sets([flat], [marked])
+    assert r.matched == 1, "a tag boundary must not create a space"
+    assert r.mismatches == []
+
+
+def test_escaped_entities_are_unescaped_before_comparing() -> None:
+    """Arelle escapes markup as ENTITIES (`&lt;div&gt;`), not literal tags.
+
+    Measured: 23 value_differs rows survived the literal-tag strip for this reason.
+    """
+    from operator1.clients.arelle_diff import _strip_markup
+
+    assert _strip_markup("&lt;div style='x'&gt;Revenue grew 5%&lt;/div&gt;") == "Revenue grew 5%"
+    assert _strip_markup("<div>Revenue grew 5%</div>") == "Revenue grew 5%"
+
+
 def test_a_real_text_difference_is_still_a_mismatch() -> None:
     """The complement: stripping markup must not make every text compare equal."""
     from operator1.clients.arelle_diff import diff_fact_sets

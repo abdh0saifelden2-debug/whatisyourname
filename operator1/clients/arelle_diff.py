@@ -23,6 +23,7 @@ whenever any row is unclassified.
 
 from __future__ import annotations
 
+import html
 import math
 import re
 from collections.abc import Iterable
@@ -149,7 +150,17 @@ def _strip_markup(value: Any) -> str:
     Measured on the committed fixture: 27 facts carry `escape="true"`; NONE of them maps to
     a canonical field, so this never touches a statement figure.
     """
-    text = re.sub(r"<[^>]+>", " ", str(value))
+    text = str(value)
+    # Arelle's escaped read ESCAPES the markup as ENTITIES (`&lt;div&gt;`), not as literal
+    # tags, so unescape first and then strip. Measured on the fixture: 23 value_differs rows
+    # survived the literal-tag strip for exactly this reason.
+    text = html.unescape(text)
+    # Tags are removed to EMPTY, not to a space. A plain XML reader's `itertext()` drops
+    # tags without inserting anything, so replacing a tag with " " introduced a space where
+    # the other side had none: measured on
+    # `us-gaap:BasisOfAccountingPolicyPolicyTextBlock` the readings differed at char 37,
+    # `...PreparationThe condensed...` vs `...Preparation The condensed...`. Empty agrees.
+    text = re.sub(r"<[^>]+>", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
