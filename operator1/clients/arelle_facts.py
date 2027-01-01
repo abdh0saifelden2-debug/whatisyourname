@@ -31,6 +31,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 logger = logging.getLogger(__name__)
 
 #: SEC fair-access requires a declared User-Agent on every request; Arelle sends this on
@@ -41,6 +43,7 @@ __all__ = [
     "FactRecord",
     "facts",
     "load_filing",
+    "statement_rows",
     "validate",
 ]
 
@@ -231,3 +234,144 @@ def validate(model: Any) -> list[dict[str, str]]:
         for entry in entries
         if str(entry.get("level", "")).lower() != "info"
     ]
+
+
+# ---------------------------------------------------------------------------
+# R532 -- Step 2 of the plan: the facts become the statement frames the pipeline takes.
+#
+# The hand-off the operator asked about ("does Arelle give the data to the next stage"):
+#   ModelXbrl -> facts() -> statement_rows() -> translate_financials() -> pivot_to_canonical_wide()
+#   -> CacheHandler.build_from_filings(income_df, balance_df, cashflow_df, quotes_df)
+#
+# `statement_rows` produces the EXACT row shape `_fetch_statement_edgartools` produced
+# (`concept`, `value`, `filing_date`, `report_date`, `period_type`, `form`), and
+# `translate_financials` then maps `concept` (a `us-gaap:...` QName) to the canonical name
+# through the `_USGAAP_MAP` that already exists -- NOT a new table (clause 14).
+#
+# The two rules that make the selection EXACT rather than a proxy:
+#
+# * **Statement classification comes from the filing's own presentation roles**, not from a
+#   concept list: the fixture's `_pre.xml` carries 50 roles, including
+#   `CONDENSEDCONSOLIDATEDSTATEMENTSOFOPERATIONSUnaudited`,
+#   `CONDENSEDCONSOLIDATEDBALANCESHEETSUnaudited` and
+#   `CONDENSEDCONSOLIDATEDSTATEMENTSOFCASHFLOWSUnaudited`. Arelle exposes these as
+#   `model.relationshipSet(XbrlConst.parentChild, role)`; the role label is lowercased and
+#   matched on `income`/`operations`, `balance`/`financial position`, `cash flow`/`cashflow`.
+# * **Consolidated selection is by `context.qnameDims`** -- the real dimension metadata.
+#   Measured on the committed fixture: **150 of 161 contexts carry dimensions**, so reading
+#   every fact would let segment revenue masquerade as total revenue (the same data-loss
+#   class `tests/test_pit_us_edgar.py:105` documents). The old companyfacts path could only
+#   guess with the `frame` field because SEC's JSON flattens contexts and drops the
+#   dimensions; Arelle does not flatten, so the rule is exact here and the `frame`
+#   heuristic is not carried over.
+# ---------------------------------------------------------------------------
+
+#: The XBRL presentation parent-child arcrole URI. Literal, not `arelle.XbrlConst.parentChild`:
+#: the value is fixed by the XBRL 2.1 spec and imported from the 2.49.0 wheel
+#: (`XbrlConst.parentChild = "http://www.xbrl.org/2003/arcrole/parent-child"`), and importing
+#: arelle for one constant would make this logic untestable without the package -- the whole
+#: point of the boundary is that only the MODEL comes from Arelle.
+_PARENT_CHILD_ARCROLE = "http://www.xbrl.org/2003/arcrole/parent-child"
+
+#: Presentation-role substrings that identify each statement. Lowercased; matched against
+#: the role's definition text (which is what the filing itself writes).
+_STATEMENT_ROLE_HINTS = {
+    "income": ("operations", "income statement", "statementofoperations", "profitandloss"),
+    "balance": (
+        "balancesheet",
+        "balance sheet",
+        "financialposition",
+        "statementoffinancialposition",
+    ),
+    "cashflow": ("cashflow", "cash flow", "statementofcashflows"),
+}
+
+
+def _statement_of_role(role_text: str) -> str:
+    """Return 'income' | 'balance' | 'cashflow' | '' for a presentation role's text."""
+    low = (role_text or "").lower().replace(" ", "")
+    for statement, hints in _STATEMENT_ROLE_HINTS.items():
+        for hint in hints:
+            if hint.replace(" ", "") in low:
+                return statement
+    return ""
+
+
+def statement_rows(
+    model: Any,
+    filing_date: str | None = None,
+    form: str = "10-Q",
+) -> dict[str, pd.DataFrame]:
+    """Build the three long-format statement frames from an Arelle model.
+
+    Returns ``{"income": df, "balance": df, "cashflow": df}``, each with the columns
+    ``concept``, ``value``, ``filing_date``, ``report_date``, ``period_type``, ``form`` --
+    the shape `_fetch_statement_edgartools` produced, so `translate_financials` and
+    everything downstream are unchanged.
+
+    A concept is assigned to a statement by the presentation role that lists it, so a
+    filing's own structure decides, not a hand list. A concept listed by several roles goes
+    to the first statement that claims it (roles are iterated in the model's order).
+
+    Facts whose context carries ANY dimension are skipped: that keeps only consolidated
+    (undimensioned) totals, which is the rule the companyfacts path could only approximate.
+    """
+    # concept QName -> statement, from the presentation roles
+    concept_statement: dict[str, str] = {}
+    for role_uri, role_types in (getattr(model, "roleTypes", None) or {}).items():
+        definition = ""
+        for rt in role_types:
+            definition = getattr(rt, "definition", "") or ""
+            if definition:
+                break
+        statement = _statement_of_role(definition or role_uri)
+        if not statement:
+            continue
+        try:
+            rels = model.relationshipSet(_PARENT_CHILD_ARCROLE, role_uri)
+        except Exception as exc:  # a malformed role must not kill the whole extraction
+            logger.debug("role %s has no readable presentation set: %s", role_uri, exc)
+            continue
+        for rel in rels.modelRelationships:
+            for end in (getattr(rel, "fromModelObject", None), getattr(rel, "toModelObject", None)):
+                qn = getattr(end, "qname", None)
+                if qn is not None:
+                    key = str(qn)
+                    concept_statement.setdefault(key, statement)
+
+    rows: dict[str, list[dict]] = {"income": [], "balance": [], "cashflow": []}
+    for fact in model.facts.values():
+        if getattr(fact, "isNil", False):
+            continue
+        concept = str(fact.qname)
+        statement = concept_statement.get(concept)
+        if not statement:
+            continue
+        context = fact.context
+        if context is None:
+            continue
+        if getattr(context, "qnameDims", None):
+            continue  # a dimensional fact: segment/product/geography, not the total
+        end = getattr(context, "endDate", None) or getattr(context, "instantDate", None)
+        if end is None:
+            continue
+        try:
+            value = float(str(fact.value).replace(",", ""))
+        except (TypeError, ValueError) as exc:
+            # Not a silent drop: a numeric concept with an unparseable value is a real
+            # data problem, so it is logged at DEBUG with the reason (a text note is the
+            # expected case and is common -- a filing has hundreds of them).
+            logger.debug("skipping non-numeric fact %s=%r: %s", concept, fact.value, exc)
+            continue
+        rows[statement].append(
+            {
+                "concept": concept,
+                "value": value,
+                "filing_date": filing_date or end.isoformat(),
+                "report_date": end.isoformat(),
+                "period_type": "annual" if form in ("10-K", "20-F", "40-F") else "quarterly",
+                "form": form,
+            }
+        )
+
+    return {name: pd.DataFrame(rs) if rs else pd.DataFrame() for name, rs in rows.items()}

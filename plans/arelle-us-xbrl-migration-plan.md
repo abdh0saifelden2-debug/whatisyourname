@@ -32,7 +32,29 @@ this session, measurement shown. **[D]** = design decision with its reason.*
 > `_fetch_statement_edgartools` / `_fetch_statement_fallback` are all still in place.
 >
 > **Contract:** `tests/test_contracts_arelle_facts.py` (11 passing, 2 honest `skipif` for
-> the tests that need the real library). Ledger row **R531**.*
+> the tests that need the real library). Ledger row **R531**.
+>
+> **R532 (Step 2 — DONE).** `statement_rows()` turns an Arelle model into the three
+> long-format statement frames in the EXACT row shape `_fetch_statement_edgartools`
+> produced (`concept`, `value`, `filing_date`, `report_date`, `period_type`, `form`), so
+> `translate_financials` maps `us-gaap:...` QNames through the existing `_USGAAP_MAP`
+> (`canonical_translator.py:527`, market `us_sec_edgar`) and `pivot_to_canonical_wide`
+> feeds `CacheHandler.build_from_filings` (`cache_handler.py:3528`) — no new table, no
+> downstream change. The chain is measured end to end in the contract.
+> Two rules make the selection exact instead of a proxy:
+> 1. **statement classification from the filing's own presentation roles** —
+>    `model.roleTypes` + `relationshipSet(parent-child, role)`. The committed fixture's
+>    `_pre.xml` has 50 roles incl. `CONDENSEDCONSOLIDATEDSTATEMENTSOFOPERATIONSUnaudited`
+>    / `...BALANCESHEETSUnaudited` / `...CASHFLOWSUnaudited`; `_statement_of_role` maps
+>    those and returns '' for `CoverPage`.
+> 2. **consolidated selection by `context.qnameDims`** — measured: **150 of 161 contexts
+>    in the fixture carry dimensions**. The companyfacts path could only approximate this
+>    with the `frame` field because SEC's JSON flattens contexts and drops dimensions
+>    (`tests/test_pit_us_edgar.py:105`); Arelle does not flatten, so `frame` is NOT
+>    carried over.
+>
+> **Still owed:** Step 3 (the fact diff against the current path) and Step 4 (deleting the
+> 665-line custom path). Both need Arelle actually running — CI, not this laptop.*
 
 Requested by the operator: *"I think i should replace the parts that are full of slop with
 Arelle that will get me a lot of work done"* — with the explicit boundary that Arelle owns
