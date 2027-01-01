@@ -1,0 +1,155 @@
+"""R534: three-hundred-and-twenty-fifth contract -- the Step 3 fact-diff harness.
+
+`plans/arelle-us-xbrl-migration-plan.md` Step 3 is the gate before any deletion: extract
+the same filing's facts twice (current path vs Arelle), diff, and **classify every
+mismatch** into `custom_parser_bug` or `real_edge_case`. `operator1/clients/arelle_diff.py`
+is that harness, kept pure (no Arelle import) so it is testable without the dependency.
+
+The rule these tests pin is the honesty rule: **a report is not clean while any row is
+unclassified.** A diff that reports "all clean" while carrying unjudged rows is exactly
+the kind of silent pass this engagement keeps finding.
+"""
+
+from __future__ import annotations
+
+from operator1.clients.arelle_diff import (
+    CUSTOM_PARSER_BUG,
+    REAL_EDGE_CASE,
+    UNCLASSIFIED,
+    diff_fact_sets,
+    fact_key,
+)
+
+
+def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dims=None):
+    return {
+        "qname": qname,
+        "value": value,
+        "unit": unit,
+        "context_end_date": end,
+        "dimensions": dims or {},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 1. The identity of a fact
+# ---------------------------------------------------------------------------
+
+
+def test_fact_key_is_concept_date_unit_dimensions() -> None:
+    k = fact_key(_fact())
+    assert k == ("us-gaap:Assets", "2026-06-27", "usd", ())
+
+
+def test_dimension_order_does_not_change_the_key() -> None:
+    a = _fact(dims={"srt:Axis": "aapl:A", "srt:Other": "aapl:B"})
+    b = _fact(dims={"srt:Other": "aapl:B", "srt:Axis": "aapl:A"})
+    assert fact_key(a) == fact_key(b)
+
+
+def test_a_different_date_is_a_different_fact() -> None:
+    assert fact_key(_fact(end="2026-06-27")) != fact_key(_fact(end="2026-03-28"))
+
+
+# ---------------------------------------------------------------------------
+# 2. Matched facts
+# ---------------------------------------------------------------------------
+
+
+def test_identical_sets_are_clean() -> None:
+    r = diff_fact_sets([_fact()], [_fact()])
+    assert r.matched == 1
+    assert r.mismatches == []
+    assert r.is_clean
+
+
+def test_float_noise_is_not_a_mismatch() -> None:
+    """A 1e-12 relative difference is float noise on a reported figure."""
+    r = diff_fact_sets([_fact(value="100.0000000001")], [_fact(value="100")])
+    assert r.matched == 1
+    assert r.is_clean
+
+
+def test_a_real_value_difference_is_a_mismatch() -> None:
+    """A 1000x scale error must not be swallowed by the tolerance."""
+    r = diff_fact_sets([_fact(value="100000")], [_fact(value="100")])
+    assert r.matched == 0
+    assert len(r.mismatches) == 1
+    assert r.mismatches[0].kind == "value_differs"
+
+
+# ---------------------------------------------------------------------------
+# 3. The two buckets the plan names, and the third that keeps it honest
+# ---------------------------------------------------------------------------
+
+
+def test_a_fact_only_arelle_has_is_a_custom_parser_bug() -> None:
+    """The documented 'Unmapped edgartools concept' drop is this bucket."""
+    r = diff_fact_sets([], [_fact(qname="us-gaap:Revenues")])
+    assert len(r.mismatches) == 1
+    m = r.mismatches[0]
+    assert m.kind == "only_arelle"
+    assert m.bucket == CUSTOM_PARSER_BUG
+    assert m.classified_by == "rule"
+
+
+def test_a_dimensioned_fact_only_custom_has_is_a_real_edge_case() -> None:
+    """Arelle excludes dimensional facts by design; that one must be preserved."""
+    r = diff_fact_sets([_fact(dims={"srt:Axis": "aapl:A"})], [])
+    assert len(r.mismatches) == 1
+    m = r.mismatches[0]
+    assert m.kind == "only_custom"
+    assert m.bucket == REAL_EDGE_CASE
+
+
+def test_an_undimensioned_fact_only_custom_has_is_unclassified() -> None:
+    """No rule can say which side is wrong -- so it stays unclassified, not guessed."""
+    r = diff_fact_sets([_fact()], [])
+    assert len(r.mismatches) == 1
+    m = r.mismatches[0]
+    assert m.kind == "only_custom"
+    assert m.bucket == UNCLASSIFIED
+    assert m.classified_by == "none"
+
+
+# ---------------------------------------------------------------------------
+# 4. The honesty rule: unclassified means NOT clean
+# ---------------------------------------------------------------------------
+
+
+def test_an_unclassified_row_makes_the_report_not_clean() -> None:
+    r = diff_fact_sets([_fact()], [])
+    assert r.unclassified, "this row has no rule-based bucket"
+    assert not r.is_clean, "a report with unjudged rows must never read as clean"
+
+
+def test_a_fully_classified_report_is_clean() -> None:
+    r = diff_fact_sets([_fact(dims={"srt:Axis": "aapl:A"})], [_fact(qname="us-gaap:Revenues")])
+    assert r.unclassified == []
+    assert r.is_clean
+
+
+def test_counts_name_every_bucket() -> None:
+    r = diff_fact_sets(
+        [_fact(), _fact(dims={"srt:Axis": "aapl:A"})], [_fact(qname="us-gaap:Revenues")]
+    )
+    c = r.counts()
+    assert c["matched"] == 0
+    assert c["mismatches"] == 3
+    assert c[UNCLASSIFIED] == 1
+    assert c[REAL_EDGE_CASE] == 1
+    assert c[CUSTOM_PARSER_BUG] == 1
+
+
+# ---------------------------------------------------------------------------
+# 5. Clause 12: the honesty rule can fail
+# ---------------------------------------------------------------------------
+
+
+def test_the_clean_rule_can_fail() -> None:
+    """Prove `is_clean` would say clean for a report with no mismatches at all."""
+    r = diff_fact_sets([_fact()], [_fact()])
+    assert r.is_clean
+    # and flipping just the bucket of one row flips is_clean
+    r2 = diff_fact_sets([_fact()], [])
+    assert not r2.is_clean

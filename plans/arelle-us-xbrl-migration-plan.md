@@ -54,7 +54,17 @@ this session, measurement shown. **[D]** = design decision with its reason.*
 >    carried over.
 >
 > **Still owed:** Step 3 (the fact diff against the current path) and Step 4 (deleting the
-> 665-line custom path). Both need Arelle actually running — CI, not this laptop.*
+> 665-line custom path). Both need Arelle actually running — CI, not this laptop.
+>
+> **R534 (Step 3 harness — BUILT, not yet run).** `operator1/clients/arelle_diff.py`
+> is the comparison the plan's Step 3 gates on: `fact_key` = (concept,
+> context_end_date, unit, sorted dimensions); `diff_fact_sets(custom, arelle)` returns a
+> `DiffReport`. Every mismatch carries a bucket: `only_arelle` -> `custom_parser_bug`
+> (the documented 'Unmapped edgartools concept' drop), a DIMENSIONED `only_custom` ->
+> `real_edge_case` (Arelle excludes dimensional facts by design), and **everything
+> else stays `unclassified`**. `is_clean` is False while ANY row is unclassified --
+> a diff cannot report clean with unjudged rows. Pure module (no Arelle import), so
+> the harness is testable here; the diff itself needs the Arelle run on CI.*
 
 Requested by the operator: *"I think i should replace the parts that are full of slop with
 Arelle that will get me a lot of work done"* — with the explicit boundary that Arelle owns

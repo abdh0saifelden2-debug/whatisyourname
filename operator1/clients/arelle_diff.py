@@ -1,0 +1,223 @@
+"""Diff two fact sets -- the harness Step 3 of the Arelle plan needs before any deletion.
+
+`plans/arelle-us-xbrl-migration-plan.md` Step 3: *extract the same filing's facts twice,
+once through the current path and once through Arelle, diff on concept name, context end
+date, unit and value, and classify every mismatch into exactly one of two buckets* —
+
+* **a bug in the custom parser** (a concept the hand tables dropped or mis-scaled) ->
+  the delete path; and
+* **a real edge case that must be preserved** (a concept Arelle resolves differently, a
+  period the custom parser got right) -> the keep path, named explicitly.
+
+This module is pure: no Arelle import, no network, no I/O. It takes two lists of records
+that expose the same five fields and returns a report. That is deliberate -- the plan's
+"one conversion" boundary stays in `arelle_facts.py`; this file only compares, so it can
+be tested without the dependency.
+
+**Nothing here decides a bucket by itself.** Where a rule can name the likely cause it
+records the rule and the evidence (`classified_by="rule"`); everything else is
+`classified_by="unclassified"` and must not be reported as resolved. A diff that says
+"all clean" while carrying unclassified rows is a lie, so `DiffReport.is_clean` is False
+whenever any row is unclassified.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+__all__ = [
+    "DiffReport",
+    "Mismatch",
+    "diff_fact_sets",
+    "fact_key",
+]
+
+#: Value comparison tolerance. Values are reported statement figures; a difference below
+#: this is float noise, above it is a real disagreement (e.g. a 1000x unit scaling or an
+#: unapplied transformation).
+_REL_TOL = 1e-9
+
+#: Buckets the plan names. A third value exists only for rows nobody has judged yet -- it
+#: is a TODO marker that keeps the report honest rather than a silent default.
+CUSTOM_PARSER_BUG = "custom_parser_bug"
+REAL_EDGE_CASE = "real_edge_case"
+UNCLASSIFIED = "unclassified"
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    """One disagreement between the two fact sets."""
+
+    kind: str  # only_custom | only_arelle | value_differs | date_differs | unit_differs
+    key: tuple[str, str, str, tuple[tuple[str, str], ...]]
+    custom: dict[str, Any] | None = None
+    arelle: dict[str, Any] | None = None
+    bucket: str = UNCLASSIFIED
+    classified_by: str = "none"  # "rule" | "none"
+    note: str = ""
+
+
+@dataclass
+class DiffReport:
+    """The whole comparison: counts, every mismatch, and whether it is resolved."""
+
+    matched: int = 0
+    mismatches: list[Mismatch] = field(default_factory=list)
+
+    @property
+    def unclassified(self) -> list[Mismatch]:
+        return [m for m in self.mismatches if m.bucket == UNCLASSIFIED]
+
+    @property
+    def is_clean(self) -> bool:
+        """Clean means: no mismatch at all, OR every mismatch has a judged bucket.
+
+        An empty mismatch list is clean; a list of unjudged rows is NOT, however small.
+        """
+        return not self.mismatches or not self.unclassified
+
+    def counts(self) -> dict[str, int]:
+        out = {"matched": self.matched, "mismatches": len(self.mismatches)}
+        for m in self.mismatches:
+            out[m.bucket] = out.get(m.bucket, 0) + 1
+        return out
+
+
+def _as_dict(record: Any) -> dict[str, Any]:
+    """Accept a FactRecord, a dict, or any object with the five fields."""
+    if isinstance(record, dict):
+        return record
+    return {
+        "qname": getattr(record, "qname", ""),
+        "value": getattr(record, "fact_value", getattr(record, "value", "")),
+        "unit": getattr(record, "fact_unit", getattr(record, "unit", "")),
+        "context_end_date": getattr(record, "context_end_date", ""),
+        "dimensions": getattr(record, "dimensions", {}) or {},
+    }
+
+
+def fact_key(record: Any) -> tuple[str, str, str, tuple[tuple[str, str], ...]]:
+    """The identity of a fact for comparison: concept, end date, unit, dimensions.
+
+    Dimensions are normalised to a sorted tuple of (qname, member) pairs so a dict's
+    insertion order cannot make two identical contexts compare unequal.
+    """
+    d = _as_dict(record)
+    dims = tuple(sorted((str(k), str(v)) for k, v in (d.get("dimensions") or {}).items()))
+    return (
+        str(d.get("qname", "")),
+        str(d.get("context_end_date", "")),
+        str(d.get("unit", "")),
+        dims,
+    )
+
+
+def _to_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).replace(",", "").strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _values_agree(a: Any, b: Any) -> bool:
+    fa, fb = _to_float(a), _to_float(b)
+    if fa is None or fb is None:
+        # A non-numeric fact (a text note): compare the text exactly.
+        return str(a).strip() == str(b).strip()
+    if fa == fb:
+        return True
+    if fa == 0 or fb == 0:
+        return False
+    return math.isclose(fa, fb, rel_tol=_REL_TOL)
+
+
+def _index(records: Iterable[Any]) -> dict[tuple, dict[str, Any]]:
+    """Index by fact_key. A duplicate key is a real finding, so the last one wins but the
+    count is exposed through the returned dict's size vs the input length (callers can
+    compare `len(index)` with the input)."""
+    out: dict[tuple, dict[str, Any]] = {}
+    for rec in records:
+        out[fact_key(rec)] = _as_dict(rec)
+    return out
+
+
+def diff_fact_sets(custom: Iterable[Any], arelle: Iterable[Any]) -> DiffReport:
+    """Compare a fact set from the current path against the same filing from Arelle.
+
+    Matched = same key and agreeing value. Anything else is a Mismatch, with a rule-based
+    bucket where the evidence allows one and `unclassified` otherwise.
+    """
+    custom_list = list(custom)
+    arelle_list = list(arelle)
+    custom_index = _index(custom_list)
+    arelle_index = _index(arelle_list)
+
+    report = DiffReport()
+
+    for key in sorted(set(custom_index) | set(arelle_index)):
+        c = custom_index.get(key)
+        a = arelle_index.get(key)
+        if c is not None and a is not None:
+            if _values_agree(c.get("value"), a.get("value")):
+                report.matched += 1
+                continue
+            report.mismatches.append(
+                Mismatch(
+                    kind="value_differs",
+                    key=key,
+                    custom=c,
+                    arelle=a,
+                    bucket=UNCLASSIFIED,
+                    note=(
+                        "same concept/date/unit/dimensions, different value -- either a "
+                        "transform/scale bug on one side (an ixt-sec fact without the SEC "
+                        "transform plugin is the known case) or a real restatement"
+                    ),
+                )
+            )
+            continue
+
+        if c is not None:
+            # Only the custom path has it: either the custom parser invented it (a bug in
+            # the custom parser) or Arelle filtered it for a reason we must preserve.  A
+            # rule can name the commonest cause: a dimensional fact the custom path could
+            # not see as dimensional.
+            if c.get("dimensions"):
+                report.mismatches.append(
+                    Mismatch(
+                        kind="only_custom",
+                        key=key,
+                        custom=c,
+                        bucket=REAL_EDGE_CASE,
+                        classified_by="rule",
+                        note="carries dimensions the Arelle path excluded; preserve",
+                    )
+                )
+            else:
+                report.mismatches.append(Mismatch(kind="only_custom", key=key, custom=c))
+            continue
+
+        # Only Arelle has it: the custom parser dropped it -- the documented
+        # "# Unmapped edgartools concept" drop is the precedent for this bucket.
+        report.mismatches.append(
+            Mismatch(
+                kind="only_arelle",
+                key=key,
+                arelle=a,
+                bucket=CUSTOM_PARSER_BUG,
+                classified_by="rule",
+                note="the custom path has no row for this fact: it was dropped or unmapped",
+            )
+        )
+
+    return report
