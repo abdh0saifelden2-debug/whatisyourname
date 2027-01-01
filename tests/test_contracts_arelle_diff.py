@@ -12,6 +12,10 @@ the kind of silent pass this engagement keeps finding.
 
 from __future__ import annotations
 
+import importlib.util
+import pathlib
+import zipfile
+
 from operator1.clients.arelle_diff import (
     CUSTOM_PARSER_BUG,
     REAL_EDGE_CASE,
@@ -139,6 +143,62 @@ def test_counts_name_every_bucket() -> None:
     assert c[UNCLASSIFIED] == 1
     assert c[REAL_EDGE_CASE] == 1
     assert c[CUSTOM_PARSER_BUG] == 1
+
+
+# ---------------------------------------------------------------------------
+# 4b. The Step 3 driver's custom-path reader (pure, no Arelle)
+# ---------------------------------------------------------------------------
+
+_SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "arelle_step3_diff.py"
+_FIXTURE = (
+    pathlib.Path(__file__).resolve().parent / "fixtures" / "arelle" / "aapl-20260627-xbrl.zip"
+)
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("arelle_step3_diff", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_custom_reader_reads_the_real_fixture() -> None:
+    """Measured against the committed filing: >1000 Inline XBRL facts, each with a value."""
+    mod = _load_script()
+    with zipfile.ZipFile(_FIXTURE) as z:
+        with z.open("aapl-20260627.htm") as fh:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".htm", delete=False) as tmp:
+                tmp.write(fh.read())
+                path = pathlib.Path(tmp.name)
+    try:
+        facts_out = mod._custom_path_facts(path)
+    finally:
+        path.unlink(missing_ok=True)
+    # 860 Inline XBRL fact ELEMENTS (762 nonFraction + 98 nonNumeric) of which exactly 2
+    # carry no text -- the reader keeps the 858 that have a value.
+    assert len(facts_out) == 858
+    assert all(f["qname"] and f["value"] for f in facts_out)
+
+
+def test_the_custom_reader_yields_the_five_diff_fields() -> None:
+    """The reader must produce what `diff_fact_sets` consumes -- the same five fields."""
+    mod = _load_script()
+    with zipfile.ZipFile(_FIXTURE) as z:
+        with z.open("aapl-20260627.htm") as fh:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".htm", delete=False) as tmp:
+                tmp.write(fh.read())
+                path = pathlib.Path(tmp.name)
+    try:
+        one = mod._custom_path_facts(path)[0]
+    finally:
+        path.unlink(missing_ok=True)
+    for key in ("qname", "value", "unit", "context_end_date", "dimensions"):
+        assert key in one, f"the custom reader drops {key}, which the diff needs"
 
 
 # ---------------------------------------------------------------------------

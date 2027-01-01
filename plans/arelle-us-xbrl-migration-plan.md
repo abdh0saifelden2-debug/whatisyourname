@@ -17,8 +17,7 @@ this session, measurement shown. **[D]** = design decision with its reason.*
 >
 > **Step 1 — DONE.** Fixture committed: `tests/fixtures/arelle/aapl-20260627-xbrl.zip`
 > (166,630 bytes, sha256 `c24e8108…f5f8`), SEC accession `0000320193-26-000020`, a real
-> AAPL 10-Q **Inline XBRL** filing — measured 1524 `ix:nonFraction`, 196 `ix:nonNumeric`,
-> 322 `xbrli:context`, its own `.xsd`, and all four linkbases (`_cal`/`_def`/`_lab`/`_pre`)
+> AAPL 10-Q **Inline XBRL** filing — measured **762 `ix:nonFraction` elements + 98 `ix:nonNumeric` = 860 facts**, 161 `xbrli:context` (an earlier R531 note said '1524 ix:nonFraction' — that was a STRING-OCCURRENCE count, open+close tags, corrected in R535), its own `.xsd`, and all four linkbases (`_cal`/`_def`/`_lab`/`_pre`)
 > inside the package, so a DTS can be resolved from the fixture alone.
 >
 > **PART 3 boundary — BUILT.** `operator1/clients/arelle_facts.py`: functions

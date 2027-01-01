@@ -481,9 +481,21 @@ def test_the_fixture_is_a_real_inline_xbrl_filing() -> None:
         assert "aapl-20260627.htm" in names
         assert "aapl-20260627.xsd" in names
         doc = z.read("aapl-20260627.htm").decode("utf-8", "replace")
-    assert "ix:nonFraction" in doc, "the fixture is not Inline XBRL"
-    assert doc.count("ix:nonFraction") > 1000, "far fewer facts than a real 10-Q"
-    assert "xbrli:context" in doc
+    # Element-based, not string-occurrence: `doc.count("ix:nonFraction")` counts the opening
+    # AND closing tag (2 per fact), which inflated R531's "1524 facts" claim from the real
+    # 762. Measured: 762 nonFraction + 98 nonNumeric = 860 facts, 161 contexts.
+    import io
+    import xml.etree.ElementTree as ET
+
+    tree = ET.parse(io.BytesIO(doc.encode("utf-8")))
+    counts: dict[str, int] = {}
+    for elem in tree.iter():
+        local = elem.tag.rsplit("}", 1)[-1]
+        counts[local] = counts.get(local, 0) + 1
+    assert counts.get("nonFraction", 0) == 762, counts.get("nonFraction")
+    assert counts.get("nonNumeric", 0) == 98
+    assert counts.get("context", 0) == 161
+    assert counts.get("nonFraction", 0) + counts.get("nonNumeric", 0) == 860
 
 
 def test_the_fixture_uses_the_sec_transformation_namespace() -> None:
@@ -559,7 +571,9 @@ def test_the_fixture_loads_with_arelle(tmp_path) -> None:  # pragma: no cover
     )
     assert model is not None
     got = facts(model, filing_id="0000320193-26-000020")
-    assert len(got) > 1000
+    # 860 facts in the document, minus the nil/invalid ones facts() skips. The first version
+    # of this assertion said "> 1000" off the string-occurrence count, which could never pass.
+    assert len(got) > 500
 
 
 @pytest.mark.skipif(not _have_arelle_and_network(), reason=_NEED_ONLINE_ARRELLE)
