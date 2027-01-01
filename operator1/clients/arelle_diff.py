@@ -24,6 +24,7 @@ whenever any row is unclassified.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -137,11 +138,26 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
+def _strip_markup(value: Any) -> str:
+    """The TEXT of a non-numeric value, with any escaped XHTML removed.
+
+    R544: for an `escape="true"` fact Arelle returns the INNER XML (its `rawValue` calls
+    `XmlUtil.innerText(ixEscape=...)`, which re-serialises the child elements), while a
+    plain XML reader returns the flattened text. Same fact, same text, different markup --
+    so the comparison strips tags and collapses whitespace before deciding they differ.
+
+    Measured on the committed fixture: 27 facts carry `escape="true"`; NONE of them maps to
+    a canonical field, so this never touches a statement figure.
+    """
+    text = re.sub(r"<[^>]+>", " ", str(value))
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _values_agree(a: Any, b: Any) -> bool:
     fa, fb = _to_float(a), _to_float(b)
     if fa is None or fb is None:
-        # A non-numeric fact (a text note): compare the text exactly.
-        return str(a).strip() == str(b).strip()
+        # A non-numeric fact (a text note): compare the TEXT, not the markup.
+        return _strip_markup(a) == _strip_markup(b)
     if fa == fb:
         return True
     if fa == 0 or fb == 0:

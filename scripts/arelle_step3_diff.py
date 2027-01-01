@@ -207,6 +207,32 @@ def _ix_value(elem: ET.Element, text: str) -> str:
     return repr(value)
 
 
+def _continuation_text(elem: ET.Element, by_id: dict[str, ET.Element]) -> str:
+    """A fact's text INCLUDING its `continuedAt` chain.
+
+    R544: measured on the fixture, 13 facts carry `continuedAt` and the document has 16
+    `ix:continuation` elements. Reading only the fact element takes the first fragment and
+    silently loses the rest -- the values differ while the keys match, which is the
+    `value_differs` shape the Step 3 report showed on the `*TextBlock` rows.
+
+    The chain is followed the way iXBRL defines it: `continuedAt` names an id, that element
+    may carry its own `continuedAt`, and the loop stops when the id is absent (a broken
+    chain must not loop forever -- a visited set guards it).
+    """
+
+    parts: list[str] = ["".join(elem.itertext())]
+    seen: set[str] = set()
+    next_id = elem.get("continuedAt")
+    while next_id and next_id not in seen:
+        seen.add(next_id)
+        cont = by_id.get(next_id)
+        if cont is None:
+            break
+        parts.append("".join(cont.itertext()))
+        next_id = cont.get("continuedAt")
+    return "".join(parts)
+
+
 def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
     """The fact set the current path would see, read straight from the document.
 
@@ -218,12 +244,13 @@ def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
     tree = ET.parse(htm_path)
     root = tree.getroot()
     contexts = _parse_contexts(root)
+    by_id = {e.get("id"): e for e in root.iter() if e.get("id")}
     out: list[dict] = []
     for elem in root.iter():
         if _localname(elem.tag) not in (_IX_NON_FRACTION, _IX_NON_NUMERIC):
             continue
         qname = elem.get("name") or ""
-        text = "".join(elem.itertext()).strip()
+        text = _continuation_text(elem, by_id).strip()
         if not text:
             continue
         start_date, end_date, dims = contexts.get(elem.get("contextRef") or "", ("", "", {}))

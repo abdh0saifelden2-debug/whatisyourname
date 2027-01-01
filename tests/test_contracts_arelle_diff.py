@@ -241,6 +241,66 @@ def test_the_custom_reader_applies_scale_and_sign() -> None:
         assert mod._ix_value(elem, text) == expected, (scale, sign, text)
 
 
+def test_a_continued_fact_reads_its_whole_text() -> None:
+    """R544: 13 facts in the fixture carry `continuedAt` (16 continuation elements).
+
+    Reading only the fact element takes the first fragment; the rest of a TextBlock is
+    silently lost while the KEY still matches -- the value_differs shape the report showed.
+    """
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    doc = ET.fromstring(
+        f"<html xmlns:ix='{ns}'>"
+        f"<ix:nonNumeric name='us-gaap:X' contextRef='c' continuedAt='c1'>first </ix:nonNumeric>"
+        f"<ix:continuation id='c1' continuedAt='c2'>second </ix:continuation>"
+        f"<ix:continuation id='c2'>third</ix:continuation>"
+        f"</html>"
+    )
+    by_id = {e.get("id"): e for e in doc.iter() if e.get("id")}
+    fact = next(e for e in doc.iter() if e.tag.endswith("nonNumeric"))
+    assert mod._continuation_text(fact, by_id).strip() == "first second third"
+
+
+def test_a_broken_continuation_chain_terminates() -> None:
+    """A `continuedAt` pointing at a missing id must not loop or crash."""
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    doc = ET.fromstring(
+        f"<html xmlns:ix='{ns}'>"
+        f"<ix:nonNumeric name='us-gaap:X' contextRef='c' continuedAt='missing'>only</ix:nonNumeric>"
+        f"</html>"
+    )
+    fact = next(e for e in doc.iter() if e.tag.endswith("nonNumeric"))
+    assert mod._continuation_text(fact, {}).strip() == "only"
+
+
+def test_escaped_markup_does_not_make_the_same_text_a_mismatch() -> None:
+    """R544: Arelle returns escaped INNER XML for escape="true"; a plain reader flattens it.
+
+    Measured: 27 facts carry escape="true" and none maps to a canonical field, so this
+    never touches a statement figure.
+    """
+    from operator1.clients.arelle_diff import diff_fact_sets
+
+    marked = _fact(value="<div><span>Revenue</span> grew 5%</div>")
+    flat = _fact(value="Revenue grew 5%")
+    r = diff_fact_sets([flat], [marked])
+    assert r.matched == 1, "the same text with different markup is the same fact"
+    assert r.mismatches == []
+
+
+def test_a_real_text_difference_is_still_a_mismatch() -> None:
+    """The complement: stripping markup must not make every text compare equal."""
+    from operator1.clients.arelle_diff import diff_fact_sets
+
+    r = diff_fact_sets([_fact(value="Revenue grew 5%")], [_fact(value="Revenue grew 7%")])
+    assert [m.kind for m in r.mismatches] == ["value_differs"]
+
+
 def test_the_fixed_boolean_formats_render_as_arelle_does() -> None:
     """R543: measured, dei facts carry ixt:fixed-true / fixed-false and the glyphs
     (U+2612/U+2610) read as raw text. Arelle's FunctionIxt renders "true"/"false"."""
