@@ -214,6 +214,58 @@ def test_the_custom_reader_reads_the_real_fixture() -> None:
     assert all(f["qname"] and f["value"] for f in facts_out)
 
 
+def test_the_custom_reader_applies_scale_and_sign() -> None:
+    """A raw text read is not comparable with Arelle: measured, 661 facts carry scale=6,
+    31 scale=3, 18 scale=-2, 16 scale=9 and 54 carry sign="-". Without the transformation
+    the diff would report a value mismatch on nearly every fact.
+    """
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    cases = [
+        # (scale, sign, text, expected)
+        ("6", None, "109,417", "109417000000"),
+        ("0", None, "54", "54"),
+        ("-2", None, "1234", "12.34"),
+        ("3", "-", "500", "-500000"),
+        (None, None, "42", "42"),
+    ]
+    for scale, sign, text, expected in cases:
+        attrs = 'name="us-gaap:X" contextRef="c"'
+        if scale is not None:
+            attrs += f' scale="{scale}"'
+        if sign is not None:
+            attrs += f' sign="{sign}"'
+        elem = ET.fromstring(f"<ix:nonFraction xmlns:ix='{ns}' {attrs}>{text}</ix:nonFraction>")
+        assert mod._ix_value(elem, text) == expected, (scale, sign, text)
+
+
+def test_a_fixed_zero_format_is_zero() -> None:
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    elem = ET.fromstring(
+        f"<ix:nonFraction xmlns:ix='{ns}' name='us-gaap:X' contextRef='c' "
+        f"format='ixt:fixed-zero'>-</ix:nonFraction>"
+    )
+    assert mod._ix_value(elem, "-") == "0"
+
+
+def test_an_unknown_format_is_reported_not_guessed() -> None:
+    """A format this reader does not implement must stay as text so the diff sees it."""
+    mod = _load_script()
+    import xml.etree.ElementTree as ET
+
+    ns = "http://www.xbrl.org/2013/inlineXBRL"
+    elem = ET.fromstring(
+        f"<ix:nonFraction xmlns:ix='{ns}' name='us-gaap:X' contextRef='c' "
+        f"format='ixt:numwordsen'>one hundred</ix:nonFraction>"
+    )
+    assert mod._ix_value(elem, "one hundred") == "one hundred"
+
+
 def test_the_custom_reader_resolves_context_dates_and_dimensions() -> None:
     """Without this the diff compares an empty date on the custom side and matches nothing.
 

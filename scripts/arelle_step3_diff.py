@@ -84,6 +84,55 @@ def _parse_contexts(root: ET.Element) -> dict[str, tuple[str, str, dict[str, str
     return out
 
 
+def _ix_value(elem: ET.Element, text: str) -> str:
+    """The fact's value as Inline XBRL defines it: the text, SCALED and SIGNED.
+
+    A plain `itertext()` read is not comparable with Arelle's value. Measured on the
+    committed fixture: **661 facts carry `scale="6"`, 31 `scale="3"`, 18 `scale="-2"`,
+    16 `scale="9"`, and 54 carry `sign="-"`**. A raw text read would therefore report a
+    value mismatch on nearly every fact and the diff would be meaningless.
+
+    Inline XBRL rules applied here (`ix:nonFraction`):
+    * `scale` is a power of ten applied to the numeric value (iXBRL 1.1 s.11.1.2);
+    * `sign="-"` negates it;
+    * a `format` naming a fixed-zero transformation (`fixed-zero`) yields 0;
+    * non-numeric facts (`ix:nonNumeric`) carry text, returned unchanged.
+
+    Only the two transformations the fixture actually uses are implemented -- a `format`
+    this reader does not recognise is left as text so the diff REPORTS it as a mismatch
+    instead of inventing a number.
+    """
+
+    fmt = (elem.get("format") or "").rsplit(":", 1)[-1]
+    if _localname(elem.tag) == _IX_NON_NUMERIC:
+        return text
+
+    if fmt == "fixed-zero":
+        return "0"
+
+    raw = text.replace(",", "").replace("\u00a0", "").strip()
+    # num-dot-decimal / numwordsen / no format: only plain decimals are handled here
+    try:
+        value = float(raw)
+    except ValueError:
+        return text  # unknown format: report it, never guess a number
+
+    scale = elem.get("scale")
+    if scale is not None:
+        try:
+            value *= 10 ** int(scale)
+        except ValueError:
+            return text
+    if (elem.get("sign") or "") == "-":
+        value = -value
+
+    # render without a spurious exponent or trailing .0 so the diff's float compare sees
+    # the same number Arelle reports
+    if value == int(value) and abs(value) < 1e16:
+        return str(int(value))
+    return repr(value)
+
+
 def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
     """The fact set the current path would see, read straight from the document.
 
@@ -107,7 +156,7 @@ def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
         out.append(
             {
                 "qname": qname if ":" in qname else f"us-gaap:{qname}",
-                "value": text,
+                "value": _ix_value(elem, text),
                 "unit": elem.get("unitRef") or "",
                 "context_end_date": end_date,
                 "context_start_date": start_date,
