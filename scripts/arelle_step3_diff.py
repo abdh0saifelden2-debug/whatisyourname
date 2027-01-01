@@ -259,6 +259,10 @@ def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
                 "qname": qname if ":" in qname else f"us-gaap:{qname}",
                 "value": _ix_value(elem, text),
                 "unit": elem.get("unitRef") or "",
+                # R547: the iXBRL transform name, so the diff can NAME why Arelle has no
+                # row for this fact (`ixt-sec:*` needs the SEC plugin, which is not in the
+                # arelle-release wheel -- `facts()` skips those facts as INVALID).
+                "format": elem.get("format") or "",
                 "context_end_date": end_date,
                 "context_start_date": start_date,
                 "dimensions": dims,

@@ -31,6 +31,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
+    "CUSTOM_PARSER_BUG",
+    "REAL_EDGE_CASE",
+    "TRANSFORM_UNAVAILABLE",
     "DiffReport",
     "Mismatch",
     "diff_fact_sets",
@@ -46,6 +49,10 @@ _REL_TOL = 1e-9
 #: is a TODO marker that keeps the report honest rather than a silent default.
 CUSTOM_PARSER_BUG = "custom_parser_bug"
 REAL_EDGE_CASE = "real_edge_case"
+#: R547 -- the fact carries an iXBRL transform Arelle cannot resolve, so Arelle marks it
+#: INVALID and `facts()` skips it (measured: the fixture's 17 `ixt-sec:` facts). The row is
+#: NOT a defect on either side: the custom reader read the text, Arelle had no transform.
+TRANSFORM_UNAVAILABLE = "transform_unavailable"
 UNCLASSIFIED = "unclassified"
 
 
@@ -257,10 +264,32 @@ def diff_fact_sets(custom: Iterable[Any], arelle: Iterable[Any]) -> DiffReport:
 
         if c is not None:
             # Only the custom path has it: either the custom parser invented it (a bug in
-            # the custom parser) or Arelle filtered it for a reason we must preserve.  A
-            # rule can name the commonest cause: a dimensional fact the custom path could
-            # not see as dimensional.
-            if c.get("dimensions"):
+            # the custom parser) or Arelle filtered it for a reason we must preserve.
+            #
+            # R547 -- the MEASURED cause of all 17 rows in this filing: an `ixt-sec:*`
+            # transform. Arelle cannot resolve it (the SEC plugin is not in the
+            # arelle-release wheel), so it marks the fact INVALID and `facts()` skips it.
+            # Before this rule those rows fell through to the dimension rule below and were
+            # bucketed `real_edge_case` with the note "carries dimensions the Arelle path
+            # excluded" -- a WRONG reason (14 of 17). Measured: 858 - 841 = 17, exactly the
+            # 17 ixt-sec facts, so this is the whole only_custom population.
+            fmt = str(c.get("format") or "")
+            if fmt.startswith("ixt-sec:"):
+                report.mismatches.append(
+                    Mismatch(
+                        kind="only_custom",
+                        key=key,
+                        custom=c,
+                        bucket=TRANSFORM_UNAVAILABLE,
+                        classified_by="rule",
+                        note=(
+                            f"the fact's {fmt} transform is not resolvable by Arelle (the "
+                            "SEC plugin is not in the arelle-release wheel), so facts() "
+                            "skips it as INVALID; the custom reader read the text"
+                        ),
+                    )
+                )
+            elif c.get("dimensions"):
                 report.mismatches.append(
                     Mismatch(
                         kind="only_custom",

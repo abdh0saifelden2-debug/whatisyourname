@@ -19,13 +19,17 @@ import zipfile
 from operator1.clients.arelle_diff import (
     CUSTOM_PARSER_BUG,
     REAL_EDGE_CASE,
+    TRANSFORM_UNAVAILABLE,
     UNCLASSIFIED,
     diff_fact_sets,
     fact_key,
 )
 
 
-def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dims=None, start=""):
+def _fact(
+    qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dims=None, start="", fmt=""
+):
+    """One fact dict. `fmt` is the iXBRL transform name (R547: the diff names the cause)."""
     return {
         "qname": qname,
         "value": value,
@@ -33,6 +37,7 @@ def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dim
         "context_end_date": end,
         "context_start_date": start,
         "dimensions": dims or {},
+        "format": fmt,
     }
 
 
@@ -135,6 +140,31 @@ def test_a_dimensioned_fact_only_custom_has_is_a_real_edge_case() -> None:
     m = r.mismatches[0]
     assert m.kind == "only_custom"
     assert m.bucket == REAL_EDGE_CASE
+
+
+def test_an_ixt_sec_fact_only_custom_is_transform_unavailable() -> None:
+    """R547 -- the MEASURED cause of all 17 only_custom rows in this filing.
+
+    An `ixt-sec:*` transform cannot be resolved by Arelle (the SEC plugin is not in the
+    arelle-release wheel), so it marks the fact INVALID and `facts()` skips it. Measured:
+    858 - 841 = 17, exactly the 17 ixt-sec facts in the fixture.
+    """
+    r = diff_fact_sets([_fact(fmt="ixt-sec:entityfilercategoryen")], [])
+    assert len(r.mismatches) == 1
+    m = r.mismatches[0]
+    assert m.kind == "only_custom"
+    assert m.bucket == TRANSFORM_UNAVAILABLE
+    assert m.classified_by == "rule"
+    assert "ixt-sec" in m.note
+
+
+def test_the_ixt_sec_rule_beats_the_dimension_rule() -> None:
+    """14 of the 17 were bucketed real_edge_case with a WRONG reason ("dimensions the
+    Arelle path excluded"). The transform cause must win: a dimensioned ixt-sec fact is
+    still transform_unavailable."""
+    r = diff_fact_sets([_fact(fmt="ixt-sec:stateprovnameen", dims={"srt:Axis": "aapl:A"})], [])
+    m = r.mismatches[0]
+    assert m.bucket == TRANSFORM_UNAVAILABLE, "the transform cause must outrank dimensions"
 
 
 def test_an_undimensioned_fact_only_custom_has_is_unclassified() -> None:
