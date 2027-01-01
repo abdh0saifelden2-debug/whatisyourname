@@ -75,7 +75,7 @@ def load_filing(
     filing_path: str | Path,
     packages_dir: str | Path | None = None,
     *,
-    offline: bool = True,
+    offline: bool = False,
     cache_directory: str | Path | None = None,
     validate_efm: bool = False,
     validate_calc: bool = False,
@@ -92,9 +92,14 @@ def load_filing(
         Directory of taxonomy packages. Arelle resolves the DTS from these instead of
         fetching the taxonomy -- the operator's cold-start pitfall, mitigated by caching.
     offline:
-        Default ``True``. The taxonomy must already be in `packages_dir`/`cache_directory`;
-        an offline run is the honest default because a filing whose taxonomy is fetched at
-        read time is not reproducible.
+        Default ``False``, and that default is MEASURED, not a preference. A US filing's
+        schema imports its taxonomies from the network -- the committed fixture's `.xsd`
+        alone has 8 external `schemaLocation`s (us-gaap-2025, srt-2025, dei-2025,
+        ecd-2025, and the XBRL core schemas at www.xbrl.org) -- so an offline run can only
+        succeed once those taxonomies are already in `packages_dir`/`cache_directory`.
+        Pass ``offline=True`` for the repeat run after a warm cache; it will NOT work on a
+        cold cache. (The first version of this adapter defaulted to ``True`` and its test
+        asserted an offline load of the fixture, which could only fail -- fixed in R531c.)
     validate_efm, validate_calc:
         Turn on Arelle's EDGAR Filer Manual validation and its calculation-consistency
         tree. These are the capabilities the plan says the repo does not have at all

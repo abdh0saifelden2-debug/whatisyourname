@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import re
 import zipfile
 from pathlib import Path
 
@@ -331,6 +332,19 @@ def test_options_request_keep_open_and_the_buffered_log(monkeypatch, tmp_path) -
     assert captured["httpUserAgent"], "no User-Agent: the SEC requires one"
 
 
+def test_the_default_is_online_because_the_taxonomy_is_external(monkeypatch, tmp_path) -> None:
+    """The offline default was a defect: the fixture imports 8 taxonomies over https.
+
+    Measured from the fixture's own .xsd, so this pins the reason and not just the value.
+    """
+    filing = tmp_path / "f.htm"
+    filing.write_text("<xbrl/>", encoding="utf-8")
+    mod_ns, captured = _options_captured(monkeypatch)
+    mod_ns.load_filing(filing)
+    assert captured["internetConnectivity"] == "online"
+    assert captured["workOffline"] is False
+
+
 def test_plugins_is_a_pipe_joined_string(monkeypatch, tmp_path) -> None:
     """`plugins` is Optional[str]; a list raises inside Arelle (wheel: RuntimeOptions)."""
     filing = tmp_path / "f.htm"
@@ -433,27 +447,46 @@ def test_the_fixture_references_its_own_taxonomy() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    not _ARRELLE_INSTALLED,
-    reason="arelle-release is pinned in requirements.txt and installed on CI; this laptop "
-    "cannot install it (hunt-mode hardening H3 blocks package installs)",
-)
-def test_the_fixture_loads_with_arelle_offline(tmp_path) -> None:  # pragma: no cover
-    """Step 1's gate: the fixture loads with internetConnectivity='offline'."""
+# The fixture's schema imports 8 EXTERNAL taxonomies (measured from the .xsd):
+#   https://xbrl.fasb.org/us-gaap/2025/elts/us-gaap-2025.xsd
+#   https://xbrl.fasb.org/srt/2025/elts/srt-2025.xsd
+#   https://xbrl.sec.gov/dei/2025/dei-2025.xsd, .../ecd/2025/ecd-2025.xsd
+#   plus the XBRL core schemas at www.xbrl.org
+# so an OFFLINE load cannot resolve the DTS. That was a defect in the first version of this
+# file, which asserted exactly that offline load; measured, it could only fail on CI (where
+# arelle IS installed). The correct gate is NETWORK, not just "arelle installed".
+_NEED_ONLINE_ARRELLE = "arelle-release installed AND a network connection (the fixture imports 8 external taxonomies; it cannot be loaded offline)"
+
+
+def _have_arelle_and_network() -> bool:
+    if not _ARRELLE_INSTALLED:
+        return False
+    try:
+        from tests.live_helpers import NETWORK_OK
+
+        return bool(NETWORK_OK)
+    except Exception:  # pragma: no cover - helper import must not fail the module
+        return False
+
+
+@pytest.mark.skipif(not _have_arelle_and_network(), reason=_NEED_ONLINE_ARRELLE)
+def test_the_fixture_loads_with_arelle(tmp_path) -> None:  # pragma: no cover
+    """Step 1's gate: the fixture loads in Arelle and yields its facts."""
     from operator1.clients.arelle_facts import load_filing
 
     with zipfile.ZipFile(_FIXTURE) as z:
         z.extractall(tmp_path)
-    model = load_filing(tmp_path / "aapl-20260627.htm", cache_directory=tmp_path / "cache")
+    model = load_filing(
+        tmp_path / "aapl-20260627.htm",
+        cache_directory=tmp_path / "cache",
+        offline=False,
+    )
     assert model is not None
     got = facts(model, filing_id="0000320193-26-000020")
     assert len(got) > 1000
 
 
-@pytest.mark.skipif(
-    not _ARRELLE_INSTALLED,
-    reason="arelle-release is not installed on this laptop (H3 blocks installs); CI runs it",
-)
+@pytest.mark.skipif(not _have_arelle_and_network(), reason=_NEED_ONLINE_ARRELLE)
 def test_efm_validation_reports_through_validate(tmp_path) -> None:  # pragma: no cover
     from operator1.clients.arelle_facts import load_filing
 
@@ -463,8 +496,21 @@ def test_efm_validation_reports_through_validate(tmp_path) -> None:  # pragma: n
         tmp_path / "aapl-20260627.htm",
         cache_directory=tmp_path / "cache",
         validate_efm=True,
+        offline=False,
     )
     messages = validate(model)
     assert isinstance(messages, list)
     for m in messages:
         assert set(m) == {"code", "severity", "message"}
+
+
+def test_the_fixture_docs_the_offline_limitation() -> None:
+    """Pins the measured fact that makes the offline load impossible."""
+    with zipfile.ZipFile(_FIXTURE) as z:
+        xsd = z.read("aapl-20260627.xsd").decode("utf-8", "replace")
+    external = re.findall(r'schemaLocation="(https?://[^"]+)"', xsd)
+    assert len(external) >= 8, (
+        "the fixture was expected to import its taxonomies from the network; if this changed "
+        "the offline-load gate can be revisited"
+    )
+    assert any("us-gaap" in u for u in external)
