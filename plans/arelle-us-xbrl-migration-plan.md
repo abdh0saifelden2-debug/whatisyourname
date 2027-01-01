@@ -55,6 +55,13 @@ this session, measurement shown. **[D]** = design decision with its reason.*
 > **Still owed:** Step 3 (the fact diff against the current path) and Step 4 (deleting the
 > 665-line custom path). Both need Arelle actually running — CI, not this laptop.
 >
+> **R536 — the diff key needed the period START.** Measured on the fixture: the 10-Q
+> reports the 3-month AND the 9-month period ending on the SAME date (161 contexts give
+> 5 (start, end) pairs, two ending 2026-06-27). Keying on (concept, end, unit,
+> dimensions) collapsed **858 facts to 634 keys**; with `context_start_date` the count
+> is **776**. Of the 67 remaining duplicates 66 agree in value and **1 carries four
+> different values**, so the indexer now reports conflicts instead of dropping them.
+>
 > **R534 (Step 3 harness — BUILT, not yet run).** `operator1/clients/arelle_diff.py`
 > is the comparison the plan's Step 3 gates on: `fact_key` = (concept,
 > context_end_date, unit, sorted dimensions); `diff_fact_sets(custom, arelle)` returns a

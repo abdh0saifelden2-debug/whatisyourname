@@ -52,7 +52,7 @@ class Mismatch:
     """One disagreement between the two fact sets."""
 
     kind: str  # only_custom | only_arelle | value_differs | date_differs | unit_differs
-    key: tuple[str, str, str, tuple[tuple[str, str], ...]]
+    key: tuple[str, str, str, str, tuple[tuple[str, str], ...]]
     custom: dict[str, Any] | None = None
     arelle: dict[str, Any] | None = None
     bucket: str = UNCLASSIFIED
@@ -95,12 +95,19 @@ def _as_dict(record: Any) -> dict[str, Any]:
         "value": getattr(record, "fact_value", getattr(record, "value", "")),
         "unit": getattr(record, "fact_unit", getattr(record, "unit", "")),
         "context_end_date": getattr(record, "context_end_date", ""),
+        "context_start_date": getattr(record, "context_start_date", ""),
         "dimensions": getattr(record, "dimensions", {}) or {},
     }
 
 
-def fact_key(record: Any) -> tuple[str, str, str, tuple[tuple[str, str], ...]]:
-    """The identity of a fact for comparison: concept, end date, unit, dimensions.
+def fact_key(record: Any) -> tuple[str, str, str, str, tuple[tuple[str, str], ...]]:
+    """The identity of a fact for comparison: concept, period, unit, dimensions.
+
+    The period is (start, end) -- BOTH, because a 10-Q reports the three-month AND the
+    nine-month period ending on the SAME date (measured: the committed fixture has 5
+    (start, end) pairs, two ending 2026-06-27). Keying on the end date alone collided those
+    two periods and silently dropped one figure: 858 facts collapsed to 634 keys before
+    the start date was added.
 
     Dimensions are normalised to a sorted tuple of (qname, member) pairs so a dict's
     insertion order cannot make two identical contexts compare unequal.
@@ -111,6 +118,7 @@ def fact_key(record: Any) -> tuple[str, str, str, tuple[tuple[str, str], ...]]:
         str(d.get("qname", "")),
         str(d.get("context_end_date", "")),
         str(d.get("unit", "")),
+        str(d.get("context_start_date", "")),
         dims,
     )
 
@@ -141,14 +149,33 @@ def _values_agree(a: Any, b: Any) -> bool:
     return math.isclose(fa, fb, rel_tol=_REL_TOL)
 
 
-def _index(records: Iterable[Any]) -> dict[tuple, dict[str, Any]]:
-    """Index by fact_key. A duplicate key is a real finding, so the last one wins but the
-    count is exposed through the returned dict's size vs the input length (callers can
-    compare `len(index)` with the input)."""
-    out: dict[tuple, dict[str, Any]] = {}
+def _index(records: Iterable[Any]) -> tuple[dict[tuple, dict[str, Any]], dict[tuple, list]]:
+    """Index by fact_key, and REPORT any duplicate key whose values disagree.
+
+    Measured on the committed fixture: 858 facts give 776 distinct keys, and of the 67
+    duplicate keys 66 agree in value (the same fact repeated in the document) while 1
+    carries four different values. A last-one-wins index would drop the disagreeing ones
+    silently -- so the conflicts come back with the index and become mismatches.
+
+    Returns (index, conflicts) where conflicts maps key -> list of distinct values.
+    """
+    groups: dict[tuple, list[dict[str, Any]]] = {}
     for rec in records:
-        out[fact_key(rec)] = _as_dict(rec)
-    return out
+        groups.setdefault(fact_key(rec), []).append(_as_dict(rec))
+
+    index: dict[tuple, dict[str, Any]] = {}
+    conflicts: dict[tuple, list] = {}
+    for key, group in groups.items():
+        index[key] = group[0]
+        values = [g.get("value") for g in group]
+        if len(group) > 1:
+            distinct = []
+            for v in values:
+                if not any(_values_agree(v, seen) for seen in distinct):
+                    distinct.append(v)
+            if len(distinct) > 1:
+                conflicts[key] = distinct
+    return index, conflicts
 
 
 def diff_fact_sets(custom: Iterable[Any], arelle: Iterable[Any]) -> DiffReport:
@@ -159,10 +186,24 @@ def diff_fact_sets(custom: Iterable[Any], arelle: Iterable[Any]) -> DiffReport:
     """
     custom_list = list(custom)
     arelle_list = list(arelle)
-    custom_index = _index(custom_list)
-    arelle_index = _index(arelle_list)
+    custom_index, custom_conflicts = _index(custom_list)
+    arelle_index, arelle_conflicts = _index(arelle_list)
 
     report = DiffReport()
+
+    for side, conflicts in (("custom", custom_conflicts), ("arelle", arelle_conflicts)):
+        for key, values in conflicts.items():
+            report.mismatches.append(
+                Mismatch(
+                    kind=f"duplicate_key_{side}",
+                    key=key,
+                    note=(
+                        "the same concept/period/unit/dimensions appears with "
+                        f"{len(values)} different values {values[:4]} on the {side} side: "
+                        "a key that is missing a discriminating field, or a real conflict"
+                    ),
+                )
+            )
 
     for key in sorted(set(custom_index) | set(arelle_index)):
         c = custom_index.get(key)

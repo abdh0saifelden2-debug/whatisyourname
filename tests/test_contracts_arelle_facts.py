@@ -140,6 +140,7 @@ def test_the_record_fields_are_the_ones_we_read() -> None:
         "fact_value",
         "fact_unit",
         "context_end_date",
+        "context_start_date",
         "dimensions",
         "filing_id",
     ]

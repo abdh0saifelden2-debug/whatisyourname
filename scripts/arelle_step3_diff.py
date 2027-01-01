@@ -47,30 +47,71 @@ def _localname(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if "}" in tag else tag
 
 
+def _parse_contexts(root: ET.Element) -> dict[str, tuple[str, str, dict[str, str]]]:
+    """contextRef -> (start date, end date, dimensions), from the document's own contexts.
+
+    Arelle gets these from the parsed DTS; this reader gets them from the same elements so
+    the two sides of the diff have a comparable KEY. Without this the custom side would
+    have an empty `context_end_date` for every fact and every row would mismatch on the key
+    alone -- a diff that reports 100% disagreement and means nothing.
+    """
+
+    def _ln(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+    out: dict[str, tuple[str, str, dict[str, str]]] = {}
+    for ctx in root.iter():
+        if _ln(ctx.tag) != "context":
+            continue
+        cid = ctx.get("id") or ""
+        if not cid:
+            continue
+        end_date = ""
+        start_date = ""
+        dims: dict[str, str] = {}
+        for elem in ctx.iter():
+            name = _ln(elem.tag)
+            if name in ("endDate", "instant") and not end_date:
+                end_date = (elem.text or "").strip()
+            elif name == "startDate":
+                start_date = (elem.text or "").strip()
+            elif name == "explicitMember":
+                dim = elem.get("dimension") or ""
+                member = (elem.text or "").strip()
+                if dim:
+                    dims[dim] = member
+        out[cid] = (start_date, end_date, dims)
+    return out
+
+
 def _custom_path_facts(htm_path: pathlib.Path) -> list[dict]:
     """The fact set the current path would see, read straight from the document.
 
-    This is the honest "before" side: a plain XML read of the ix:nonFraction facts, which
-    is what any path that does not resolve the XBRL DTS can do. No scaling is applied
-    because the custom path never applied one either -- `value` is the printed text.
+    This is the honest "before" side: a plain XML read of the ix:nonFraction/nonNumeric
+    facts. No scaling is applied because the custom path never applied one either --
+    `value` is the printed text.
     """
     # a committed test fixture, not untrusted input
     tree = ET.parse(htm_path)
+    root = tree.getroot()
+    contexts = _parse_contexts(root)
     out: list[dict] = []
-    for elem in tree.iter():
+    for elem in root.iter():
         if _localname(elem.tag) not in (_IX_NON_FRACTION, _IX_NON_NUMERIC):
             continue
         qname = elem.get("name") or ""
         text = "".join(elem.itertext()).strip()
         if not text:
             continue
+        start_date, end_date, dims = contexts.get(elem.get("contextRef") or "", ("", "", {}))
         out.append(
             {
                 "qname": qname if ":" in qname else f"us-gaap:{qname}",
                 "value": text,
                 "unit": elem.get("unitRef") or "",
-                "context_end_date": "",
-                "dimensions": {},
+                "context_end_date": end_date,
+                "context_start_date": start_date,
+                "dimensions": dims,
             }
         )
     return out

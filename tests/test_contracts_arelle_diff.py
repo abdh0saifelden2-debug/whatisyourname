@@ -25,12 +25,13 @@ from operator1.clients.arelle_diff import (
 )
 
 
-def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dims=None):
+def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dims=None, start=""):
     return {
         "qname": qname,
         "value": value,
         "unit": unit,
         "context_end_date": end,
+        "context_start_date": start,
         "dimensions": dims or {},
     }
 
@@ -40,9 +41,15 @@ def _fact(qname="us-gaap:Assets", value="100", unit="usd", end="2026-06-27", dim
 # ---------------------------------------------------------------------------
 
 
-def test_fact_key_is_concept_date_unit_dimensions() -> None:
+def test_fact_key_is_concept_period_unit_dimensions() -> None:
+    """The period is (end, unit, START) -- the start date is required, not optional.
+
+    Measured: the fixture's 858 facts give only 634 distinct keys on (concept, end date,
+    unit, dimensions); the 10-Q reports the three-month AND nine-month periods ending on
+    the SAME date. With the start date the count is 776.
+    """
     k = fact_key(_fact())
-    assert k == ("us-gaap:Assets", "2026-06-27", "usd", ())
+    assert k == ("us-gaap:Assets", "2026-06-27", "usd", "", ())
 
 
 def test_dimension_order_does_not_change_the_key() -> None:
@@ -80,6 +87,30 @@ def test_a_real_value_difference_is_a_mismatch() -> None:
     assert r.matched == 0
     assert len(r.mismatches) == 1
     assert r.mismatches[0].kind == "value_differs"
+
+
+def test_two_periods_ending_the_same_day_do_not_collide() -> None:
+    """The 10-Q reports 3-month and 9-month periods BOTH ending 2026-06-27."""
+    q = _fact(value="109417", start="2026-03-29")
+    y = _fact(value="364357", start="2025-09-28")
+    r = diff_fact_sets([q, y], [q, y])
+    assert r.matched == 2, "both periods must be separate facts"
+    assert r.is_clean
+
+
+def test_a_duplicate_key_with_different_values_is_reported() -> None:
+    """Measured: 1 key in the fixture carries 4 different values; last-one-wins hid it."""
+    r = diff_fact_sets([_fact(value="64"), _fact(value="23")], [])
+    kinds = [m.kind for m in r.mismatches]
+    assert "duplicate_key_custom" in kinds
+
+
+def test_a_duplicate_key_with_the_same_value_is_not_a_conflict() -> None:
+    """Measured: 66 keys repeat with the SAME value -- a harmless repeat, not a conflict."""
+    dup = [_fact(value="100"), _fact(value="100")]
+    r = diff_fact_sets(dup, dup)
+    assert [m.kind for m in r.mismatches] == []
+    assert r.matched == 1
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +212,27 @@ def test_the_custom_reader_reads_the_real_fixture() -> None:
     # carry no text -- the reader keeps the 858 that have a value.
     assert len(facts_out) == 858
     assert all(f["qname"] and f["value"] for f in facts_out)
+
+
+def test_the_custom_reader_resolves_context_dates_and_dimensions() -> None:
+    """Without this the diff compares an empty date on the custom side and matches nothing.
+
+    Measured on the fixture: all 858 facts carry an end date, 434 carry dimensions.
+    """
+    mod = _load_script()
+    with zipfile.ZipFile(_FIXTURE) as z:
+        with z.open("aapl-20260627.htm") as fh:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".htm", delete=False) as tmp:
+                tmp.write(fh.read())
+                path = pathlib.Path(tmp.name)
+    try:
+        facts_out = mod._custom_path_facts(path)
+    finally:
+        path.unlink(missing_ok=True)
+    assert all(f["context_end_date"] for f in facts_out), "a fact with no date cannot be diffed"
+    assert sum(1 for f in facts_out if f["dimensions"]) == 434
 
 
 def test_the_custom_reader_yields_the_five_diff_fields() -> None:

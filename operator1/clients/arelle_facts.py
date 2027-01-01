@@ -74,6 +74,7 @@ class FactRecord:
     fact_value: str
     fact_unit: str
     context_end_date: str
+    context_start_date: str = ""
     dimensions: dict[str, str] = field(default_factory=dict)
     filing_id: str = ""
 
@@ -213,10 +214,18 @@ def facts(model: Any, filing_id: str = "") -> list[FactRecord]:
         qname = fact.qname
         context = fact.context
         end_date = ""
+        start_date = ""
         dimensions: dict[str, str] = {}
         if context is not None:
             end = getattr(context, "endDate", None) or getattr(context, "instantDate", None)
             end_date = end.isoformat() if isinstance(end, date) else str(end or "")
+            # R536: a 10-Q reports the three-month AND the nine-month period ending on the
+            # SAME date (measured: the fixture has 5 (start, end) pairs, two of them ending
+            # 2026-06-27). Without the start date the two periods collide on one key and one
+            # figure is silently dropped.
+            start = getattr(context, "startDatetime", None)
+            if start is not None:
+                start_date = start.date().isoformat() if hasattr(start, "date") else str(start)
             for dim_qname, dim_value in (getattr(context, "qnameDims", None) or {}).items():
                 member = getattr(dim_value, "memberQname", None)
                 dimensions[str(dim_qname)] = str(member) if member is not None else ""
@@ -227,6 +236,7 @@ def facts(model: Any, filing_id: str = "") -> list[FactRecord]:
                 fact_value=str(fact.value) if fact.value is not None else "",
                 fact_unit=str(unit),
                 context_end_date=end_date,
+                context_start_date=start_date,
                 dimensions=dimensions,
                 filing_id=filing_id,
             )
