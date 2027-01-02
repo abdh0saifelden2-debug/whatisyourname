@@ -28,7 +28,7 @@
 >
 > 1. **`geo_segments` is never persisted.** It is *produced* (`fuzzy_pdf_parser.py:2275`
 >    `_extract_geo_segments_from_text`, `:2342` `_extract_geo_segments_from_text` accumulator;
->    `us_edgar.py:686`) and **read by nothing** -- the F09/F11/F24 "computed then dropped" pattern
+>    `us_edgar.py:690`) and **read by nothing** -- the F09/F11/F24 "computed then dropped" pattern
 >    again. So the multi-region revenue shares 7.4 needs are not on the profile at all. That is a
 >    *data-plumbing* change before any model can be written, exactly as 1.3 was.
 > 2. **FRED carries 7 country FX series, not 16.** `_FRED_COUNTRY_SERIES` holds

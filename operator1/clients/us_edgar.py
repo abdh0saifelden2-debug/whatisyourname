@@ -92,6 +92,10 @@ class USEdgarClient:
         # In-memory caches
         self._company_cache: dict[str, Any] = {}
         self._company_list_cache: list[dict[str, Any]] | None = None
+        # One Arelle pass reads all three statements from the same model, so the three
+        # statement methods share it instead of re-loading every filing each time
+        # (measured: 7 filings x 3 statements = 21 Arelle loads per identifier).
+        self._arelle_statements_cache: dict[str, dict[str, pd.DataFrame]] = {}
 
     # -- Lazy initialization --------------------------------------------------
 
@@ -1420,22 +1424,29 @@ class USEdgarClient:
         target.write_bytes(resp.content)
         return target
 
-    def _fetch_statement_arelle(self, identifier: str, statement_type: str) -> pd.DataFrame:
-        """Read the filing with Arelle and emit the statement frame.
+    def _arelle_statement_frames(self, identifier: str) -> dict[str, pd.DataFrame]:
+        """Load every filing once and return ALL THREE statements, keyed by name.
 
-        The filing is located from SEC's own submissions JSON (`arelle_filings`), opened by
-        Arelle (`arelle_facts.load_filing`), and `statement_rows` turns the model into the
-        row shape `translate_financials` takes, which maps the QNames through `_USGAAP_MAP`.
+        `statement_rows(model)` returns `{"income", "balance", "cashflow"}` from the SAME
+        model, so loading a filing once answers all three statement methods. The first
+        version loaded the filings once PER statement type and threw two frames away:
+        measured, `select_filings` gives 7 filings in the 730-day window, so an income +
+        balance + cashflow call sequence cost 21 Arelle loads where 7 suffice. Each load
+        resolves its own taxonomy set (the DTS) from the network on a cold cache.
 
-        Arelle is an optional dependency: without it this returns an empty frame, and the
-        caller's dispatch treats an empty frame as a statement that could not be read.
+        The result is memoised per identifier, because the three statement methods are
+        called separately by the same caller.
         """
+        cached = self._arelle_statements_cache.get(identifier)
+        if cached is not None:
+            return cached
+
         # Fail BEFORE any network call: without Arelle installed the whole path is
         # unusable, and `_fetch_submissions` costs a 163,613-byte download (measured).
         # `load_filing` imports arelle lazily, so importing it proves nothing.
         if importlib.util.find_spec("arelle") is None:
             logger.info("Arelle is not installed; the Arelle statement path cannot run")
-            return pd.DataFrame()
+            return {}
 
         from operator1.clients.arelle_facts import load_filing, statement_rows
         from operator1.clients.arelle_filings import select_filings
@@ -1444,9 +1455,9 @@ class USEdgarClient:
         filings = select_filings(payload)
         if not filings:
             logger.info("no 10-K/10-Q filing in the window for %s", identifier)
-            return pd.DataFrame()
+            return {}
 
-        frames: list[pd.DataFrame] = []
+        rows = {"income": [], "balance": [], "cashflow": []}
         for doc in filings:
             path = self._download_filing_document(identifier, doc)
             if path is None:
@@ -1460,18 +1471,41 @@ class USEdgarClient:
             except Exception as exc:  # one unreadable filing must not lose the others
                 logger.warning("Arelle could not load %s: %s", doc.accession, exc)
                 continue
-            rows = statement_rows(model, filing_date=doc.filed_on, form=doc.form)
-            frame = rows.get(statement_type)
-            if frame is not None and not frame.empty:
-                frames.append(frame)
+            for name, frame in statement_rows(
+                model, filing_date=doc.filed_on, form=doc.form
+            ).items():
+                if frame is not None and not frame.empty:
+                    rows.setdefault(name, []).append(frame)
 
-        if not frames:
+        out: dict[str, pd.DataFrame] = {}
+        for name, frames in rows.items():
+            if not frames:
+                continue
+            df = pd.concat(frames, ignore_index=True)
+            for col in ("filing_date", "report_date"):
+                if col in df.columns:
+                    df[col] = pd.to_datetime(df[col], errors="coerce")
+            out[name] = df
+
+        self._arelle_statements_cache[identifier] = out
+        return out
+
+    def _fetch_statement_arelle(self, identifier: str, statement_type: str) -> pd.DataFrame:
+        """Read the filing with Arelle and emit ONE statement frame.
+
+        The filings are located from SEC's own submissions JSON (`arelle_filings`), opened
+        by Arelle (`arelle_facts.load_filing`), and `statement_rows` turns each model into
+        the row shape `translate_financials` takes, which maps the QNames through
+        `_USGAAP_MAP`. All three statements come from the same models, so they are built
+        together (`_arelle_statement_frames`) and the caller's statement is one of them.
+
+        Arelle is an optional dependency: without it this returns an empty frame, and the
+        caller's dispatch treats an empty frame as a statement that could not be read.
+        """
+        df = self._arelle_statement_frames(identifier).get(statement_type)
+        if df is None or df.empty:
             return pd.DataFrame()
 
-        df = pd.concat(frames, ignore_index=True)
-        for col in ("filing_date", "report_date"):
-            if col in df.columns:
-                df[col] = pd.to_datetime(df[col], errors="coerce")
         self._cache_filings(identifier, df)
 
         from operator1.clients.canonical_translator import translate_financials

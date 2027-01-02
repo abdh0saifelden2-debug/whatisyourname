@@ -255,3 +255,88 @@ def test_the_arelle_frame_translates_through_the_existing_map() -> None:
     # reason and never prove the mapping ran.
     assert set(out["canonical_name"]) == {"revenue"}
     assert set(out["concept"]) == {"us-gaap:Revenues"}
+
+
+# ---------------------------------------------------------------------------
+# 6. ONE Arelle pass answers all three statements (the memo)
+# ---------------------------------------------------------------------------
+
+
+def _one_filing_payload() -> dict:
+    """A submissions payload with exactly ONE 10-Q in the window."""
+    import json
+
+    payload = json.loads(_SUBMISSIONS.read_text())
+    recent = payload["filings"]["recent"]
+    for k, v in recent.items():
+        if isinstance(v, list) and len(v) > 1:
+            recent[k] = v[:1]
+    return payload
+
+
+def _fake_statement_rows(*_a, **_k):
+    """statement_rows as Arelle really returns it: ALL THREE statements from one model."""
+    frame = pd.DataFrame(
+        [{"concept": "us-gaap:Revenues", "value": 1.0, "period_type": "quarterly"}]
+    )
+    return {"income": frame, "balance": frame.copy(), "cashflow": frame.copy()}
+
+
+def test_one_arelle_pass_answers_all_three_statements(tmp_path) -> None:
+    """`statement_rows` gives three statements from ONE model, so load once, not thrice.
+
+    Measured before this: `_fetch_statement_arelle` loaded every filing (7 in the window)
+    once PER statement type and threw two of the three frames away, so an income + balance
+    + cashflow sequence cost 21 Arelle loads. Each load resolves its own DTS from the
+    network on a cold cache.
+    """
+    client = _client(tmp_path)
+    doc_path = tmp_path / "doc.htm"
+    doc_path.write_text("<html/>")
+    with (
+        patch("operator1.clients.us_edgar.importlib.util.find_spec", return_value=object()),
+        patch.object(client, "_fetch_submissions", return_value=_one_filing_payload()),
+        patch.object(client, "_download_filing_document", return_value=doc_path),
+        patch(
+            "operator1.clients.arelle_facts.load_filing",
+            return_value=object(),
+        ) as load,
+        patch(
+            "operator1.clients.arelle_facts.statement_rows",
+            side_effect=_fake_statement_rows,
+        ),
+    ):
+        frames = client._arelle_statement_frames("AAPL")
+
+    assert set(frames) == {"income", "balance", "cashflow"}
+    assert load.call_count == 1, "one filing must be loaded ONCE, not once per statement"
+
+
+def test_the_three_statement_methods_share_ONE_arelle_pass(tmp_path) -> None:
+    """Calling the three dispatchers must not triple the Arelle work."""
+    client = _client(tmp_path)
+    doc_path = tmp_path / "doc.htm"
+    doc_path.write_text("<html/>")
+    with (
+        patch("operator1.clients.us_edgar.importlib.util.find_spec", return_value=object()),
+        patch.object(client, "_fetch_submissions", return_value=_one_filing_payload()),
+        patch.object(client, "_download_filing_document", return_value=doc_path),
+        patch("operator1.clients.arelle_facts.load_filing", return_value=object()) as load,
+        patch(
+            "operator1.clients.arelle_facts.statement_rows",
+            side_effect=_fake_statement_rows,
+        ),
+        patch.object(client, "_cache_filings"),
+        patch(
+            "operator1.clients.canonical_translator.translate_financials",
+            side_effect=lambda df, _m, _t: df,
+        ),
+    ):
+        for call in (
+            client.get_income_statement,
+            client.get_balance_sheet,
+            client.get_cashflow_statement,
+        ):
+            call("AAPL")
+
+    assert load.call_count == 1, "the three statements re-loaded Arelle"

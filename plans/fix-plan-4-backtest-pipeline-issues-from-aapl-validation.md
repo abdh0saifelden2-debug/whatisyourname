@@ -227,7 +227,7 @@ _STATIC_PEER_MAP = {
 
 | Step | File | Change |
 |------|------|--------|
-| 4a | `operator1/clients/us_edgar.py:900` | Add yfinance sector fallback after SIC lookup |
+| 4a | `operator1/clients/us_edgar.py:904` | Add yfinance sector fallback after SIC lookup |
 | 4b | `operator1/clients/us_edgar.py` (top) | Add static peer map for major tickers |
 | 4c | `operator1/steps/entity_discovery.py` | Use static peers when both LLM and SIC fail |
 
