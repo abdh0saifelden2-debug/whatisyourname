@@ -106,8 +106,8 @@ def load_filing(
         ecd-2025, and the XBRL core schemas at www.xbrl.org) -- so an offline run can only
         succeed once those taxonomies are already in `packages_dir`/`cache_directory`.
         Pass ``offline=True`` for the repeat run after a warm cache; it will NOT work on a
-        cold cache. (The first version of this adapter defaulted to ``True`` and its test
-        asserted an offline load of the fixture, which could only fail -- fixed in R531c.)
+        cold cache. A cold-cache offline load cannot succeed, so no test may assert one
+        (R531c).
     validate_efm, validate_calc:
         Turn on Arelle's EDGAR Filer Manual validation and its calculation-consistency
         tree. These are the capabilities the plan says the repo does not have at all

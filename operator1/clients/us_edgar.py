@@ -1436,11 +1436,11 @@ class USEdgarClient:
         """Load every filing once and return ALL THREE statements, keyed by name.
 
         `statement_rows(model)` returns `{"income", "balance", "cashflow"}` from the SAME
-        model, so loading a filing once answers all three statement methods. The first
-        version loaded the filings once PER statement type and threw two frames away:
-        measured, `select_filings` gives 7 filings in the 730-day window, so an income +
-        balance + cashflow call sequence cost 21 Arelle loads where 7 suffice. Each load
-        resolves its own taxonomy set (the DTS) from the network on a cold cache.
+        model, so ONE load of a filing answers all three statement methods. Loading per
+        statement type instead would cost 3x: measured, `select_filings` gives 7 filings in
+        the 730-day window, so an income + balance + cashflow call sequence would need 21
+        Arelle loads where 7 suffice. Each load resolves its own taxonomy set (the DTS)
+        from the network on a cold cache.
 
         The result is memoised per identifier, because the three statement methods are
         called separately by the same caller.
