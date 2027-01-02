@@ -26,6 +26,7 @@ committed fixture) and passes the payload in, which is what makes it testable of
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -34,10 +35,12 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ARCHIVE_HOST",
+    "DEFAULT_WINDOW_DAYS",
     "FilingDoc",
     "document_url",
     "filings_from_submissions",
     "latest_filing",
+    "select_filings",
 ]
 
 ARCHIVE_HOST = "https://www.sec.gov/Archives/edgar/data"
@@ -45,6 +48,10 @@ ARCHIVE_HOST = "https://www.sec.gov/Archives/edgar/data"
 #: The forms whose statements this pipeline reads. `20-F` is included because the plan's
 #: table names it beside 10-K/10-Q for the filing-date map (`_build_filing_date_map`).
 DEFAULT_FORMS = ("10-K", "10-Q", "20-F")
+
+#: How far back the statement window reaches. The edgartools path it replaces filtered its
+#: rows with `now() - Timedelta(days=730)`; the same two years are kept here, named.
+DEFAULT_WINDOW_DAYS = 730
 
 
 @dataclass(frozen=True)
@@ -125,3 +132,33 @@ def latest_filing(
     if not candidates:
         return None
     return max(candidates, key=lambda f: (f.filed_on, f.accession))
+
+
+def select_filings(
+    payload: dict[str, Any],
+    forms: tuple[str, ...] = DEFAULT_FORMS,
+    within_days: int = DEFAULT_WINDOW_DAYS,
+    today: dt.date | None = None,
+) -> list[FilingDoc]:
+    """The filings inside the statement window, newest period first.
+
+    `today` is a parameter, not an ambient `date.today()` call: the edgartools path this
+    replaces filtered on `pd.Timestamp.now()`, which makes every result depend on the clock
+    and is why its window could not be tested. A row whose `period_end` is missing or not an
+    ISO date cannot be placed in a window, so it is skipped (logged) rather than guessed at.
+    """
+    if today is None:
+        today = dt.date.today()
+    cutoff = today - dt.timedelta(days=within_days)
+    out: list[FilingDoc] = []
+    for doc in filings_from_submissions(payload, forms):
+        try:
+            period_end = dt.date.fromisoformat(doc.period_end)
+        except ValueError:
+            logger.debug(
+                "skipping %s: period_end %r is not an ISO date", doc.accession, doc.period_end
+            )
+            continue
+        if period_end >= cutoff:
+            out.append(doc)
+    return sorted(out, key=lambda f: (f.period_end, f.filed_on), reverse=True)

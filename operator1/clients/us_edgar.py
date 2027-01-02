@@ -21,6 +21,7 @@ Important: SEC requires a User-Agent header with contact info.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import logging
 import os
@@ -546,10 +547,17 @@ class USEdgarClient:
     def get_income_statement(self, identifier: str) -> pd.DataFrame:
         """Fetch income statements with filing_date and report_date columns.
 
-        Primary: edgartools Company.income_statement() with filing metadata.
-        Fallback: sec-edgar-api raw XBRL companyfacts extraction.
+        Primary: Arelle reads the filing located from SEC submissions.
+        Then: edgartools Company.income_statement(); then raw companyfacts.
         """
         # Try edgartools first
+        try:
+            df = self._fetch_statement_arelle(identifier, "income")
+            if df is not None and not df.empty:
+                return df
+        except Exception as exc:
+            logger.warning("Arelle income_statement failed for %s: %s", identifier, exc)
+
         try:
             df = self._fetch_statement_edgartools(identifier, "income")
             if df is not None and not df.empty:
@@ -563,6 +571,13 @@ class USEdgarClient:
     def get_balance_sheet(self, identifier: str) -> pd.DataFrame:
         """Fetch balance sheets with filing_date and report_date columns."""
         try:
+            df = self._fetch_statement_arelle(identifier, "balance")
+            if df is not None and not df.empty:
+                return df
+        except Exception as exc:
+            logger.warning("Arelle balance_statement failed for %s: %s", identifier, exc)
+
+        try:
             df = self._fetch_statement_edgartools(identifier, "balance")
             if df is not None and not df.empty:
                 return df
@@ -573,6 +588,13 @@ class USEdgarClient:
 
     def get_cashflow_statement(self, identifier: str) -> pd.DataFrame:
         """Fetch cash flow statements with filing_date and report_date columns."""
+        try:
+            df = self._fetch_statement_arelle(identifier, "cashflow")
+            if df is not None and not df.empty:
+                return df
+        except Exception as exc:
+            logger.warning("Arelle cashflow_statement failed for %s: %s", identifier, exc)
+
         try:
             df = self._fetch_statement_edgartools(identifier, "cashflow")
             if df is not None and not df.empty:
@@ -1443,6 +1465,120 @@ class USEdgarClient:
             logger.debug("US holder history failed for %s: %s", identifier, exc)
 
         return pd.DataFrame()
+
+    # -- Arelle financial extraction (the Step 4 replacement path) -------------
+
+    def _fetch_submissions(self, identifier: str) -> dict:
+        """The SEC submissions payload for one company, cached per identifier.
+
+        Cached because the payload is 163,613 bytes (measured) and only the `filings.recent`
+        arrays are read; `_read_cache` already treats an unreadable file as corruption.
+        """
+        cached = self._read_cache(identifier, "submissions.json")
+        if cached is not None:
+            return cached
+
+        cik = self._resolve_cik_fallback(identifier)
+        import requests
+
+        resp = requests.get(
+            f"https://data.sec.gov/submissions/CIK{cik}.json",
+            headers={"User-Agent": self._user_agent, "Accept": "application/json"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        trimmed = {
+            "cik": payload.get("cik"),
+            "name": payload.get("name"),
+            "filings": {"recent": (payload.get("filings") or {}).get("recent") or {}},
+        }
+        self._write_cache(identifier, "submissions.json", trimmed)
+        return trimmed
+
+    def _download_filing_document(self, identifier: str, doc: Any) -> Path | None:
+        """Download one filing's primary document into the cache; return its path.
+
+        The cache key is the ACCESSION, so two filings can never overwrite each other's
+        document. A non-200 response returns None and is logged at WARNING: a filing that
+        cannot be fetched is missing data, not an empty statement.
+        """
+        target = self._cache_path(identifier, f"documents/{doc.accession}/{doc.primary_document}")
+        if target.exists() and target.stat().st_size > 0:
+            return target
+
+        import requests
+
+        from operator1.clients.arelle_filings import document_url
+
+        url = document_url(doc)
+        resp = requests.get(url, headers={"User-Agent": self._user_agent}, timeout=60)
+        if resp.status_code != 200:
+            logger.warning("filing document %s returned HTTP %s", url, resp.status_code)
+            return None
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(resp.content)
+        return target
+
+    def _fetch_statement_arelle(self, identifier: str, statement_type: str) -> pd.DataFrame:
+        """Read the filing with Arelle and emit the statement frame.
+
+        This is the Step 4 replacement for `_fetch_statement_edgartools`: the filing is
+        located from SEC's own submissions JSON (`arelle_filings`), opened by Arelle
+        (`arelle_facts.load_filing`), and `statement_rows` turns the model into the exact
+        row shape the pipeline already takes. `translate_financials` then maps the QNames
+        through the ONE `_USGAAP_MAP` -- no new mapping table.
+
+        Arelle is an optional dependency, so an ImportError is logged and surfaces to the
+        caller's dispatch as an empty frame.
+        """
+        # Fail BEFORE any network call: without Arelle installed the whole path is
+        # unusable, and `_fetch_submissions` costs a 163,613-byte download (measured).
+        # `load_filing` imports arelle lazily, so importing it proves nothing.
+        if importlib.util.find_spec("arelle") is None:
+            logger.info("Arelle is not installed; the Arelle statement path cannot run")
+            return pd.DataFrame()
+
+        from operator1.clients.arelle_facts import load_filing, statement_rows
+        from operator1.clients.arelle_filings import select_filings
+
+        payload = self._fetch_submissions(identifier)
+        filings = select_filings(payload)
+        if not filings:
+            logger.info("no 10-K/10-Q filing in the window for %s", identifier)
+            return pd.DataFrame()
+
+        frames: list[pd.DataFrame] = []
+        for doc in filings:
+            path = self._download_filing_document(identifier, doc)
+            if path is None:
+                continue
+            try:
+                model = load_filing(
+                    path,
+                    cache_directory=self._cache_dir / "_arelle",
+                    user_agent=self._user_agent,
+                )
+            except Exception as exc:  # one unreadable filing must not lose the others
+                logger.warning("Arelle could not load %s: %s", doc.accession, exc)
+                continue
+            rows = statement_rows(model, filing_date=doc.filed_on, form=doc.form)
+            frame = rows.get(statement_type)
+            if frame is not None and not frame.empty:
+                frames.append(frame)
+
+        if not frames:
+            return pd.DataFrame()
+
+        df = pd.concat(frames, ignore_index=True)
+        for col in ("filing_date", "report_date"):
+            if col in df.columns:
+                df[col] = pd.to_datetime(df[col], errors="coerce")
+        self._cache_filings(identifier, df)
+
+        from operator1.clients.canonical_translator import translate_financials
+
+        return translate_financials(df, self.market_id, statement_type)
 
     # -- edgartools financial extraction -------------------------------------
 

@@ -1,0 +1,245 @@
+"""R550: three-hundred-and-forty-second contract -- the Arelle statement path is WIRED.
+
+Step 4 of `plans/arelle-us-xbrl-migration-plan.md` replaces the edgartools statement path
+with Arelle. R549 built the locator (accession -> Inline XBRL document); this pins the path
+that uses it, `USEdgarClient._fetch_statement_arelle`, and the dispatch that now calls it
+FIRST for all three statements.
+
+What is pinned, and why each assertion exists:
+
+* **the dispatch order** -- Arelle first, then edgartools, then the companyfacts fallback.
+  Step 3 is clean (`is_clean` True on CI 53185244610), which is the gate the plan set.
+* **the fail-fast guard** -- without `arelle` installed the path must return empty WITHOUT
+  a network call. Measured: before the guard the dispatch spent a 163,613-byte submissions
+  download and then failed on CIK resolution, on a machine that cannot load Arelle at all.
+* **the cache key includes the accession** -- two filings must never overwrite each other's
+  document.
+* **the non-200 document is a logged miss, not an empty statement** -- a filing that cannot
+  be fetched is missing data.
+* **the QNames still translate through the ONE `_USGAAP_MAP`** -- no second mapping table.
+
+Arelle is not installed here (hunt hardening H3), so the path is driven through patches at
+the two real boundaries (`load_filing`, `requests.get`) rather than a stub of Arelle itself.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pandas as pd
+import pytest
+
+from operator1.clients.arelle_filings import FilingDoc
+
+_SUBMISSIONS = (
+    Path(__file__).resolve().parent / "fixtures" / "sec" / "submissions_cik0000320193_10qk.json"
+)
+
+
+def _client(tmp_path):
+    from operator1.clients.us_edgar import USEdgarClient
+
+    return USEdgarClient(user_agent="Test/1.0 (test@example.com)", cache_dir=tmp_path / "cache")
+
+
+def _payload() -> dict:
+    import json
+
+    return json.loads(_SUBMISSIONS.read_text())
+
+
+# ---------------------------------------------------------------------------
+# 1. The dispatch order -- Arelle is the primary attempt for all three
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "statement"),
+    [
+        ("get_income_statement", "income"),
+        ("get_balance_sheet", "balance"),
+        ("get_cashflow_statement", "cashflow"),
+    ],
+)
+def test_the_dispatch_tries_arelle_first(tmp_path, method: str, statement: str) -> None:
+    """A non-empty Arelle frame is returned WITHOUT reaching edgartools."""
+    client = _client(tmp_path)
+    frame = pd.DataFrame([{"concept": "revenue", "value": 1.0}])
+    with (
+        patch.object(client, "_fetch_statement_arelle", return_value=frame) as arelle,
+        patch.object(client, "_fetch_statement_edgartools") as edgar_tools,
+    ):
+        out = getattr(client, method)("AAPL")
+    assert arelle.call_args.args[1] == statement
+    assert out is frame
+    assert not edgar_tools.called, "edgartools must not run once Arelle produced a frame"
+
+
+@pytest.mark.parametrize(
+    "method", ["get_income_statement", "get_balance_sheet", "get_cashflow_statement"]
+)
+def test_an_empty_arelle_frame_falls_through_to_edgartools(tmp_path, method: str) -> None:
+    """An empty frame is a miss, not an answer: the older path still runs."""
+    client = _client(tmp_path)
+    frame = pd.DataFrame([{"concept": "revenue", "value": 2.0}])
+    with (
+        patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()),
+        patch.object(client, "_fetch_statement_edgartools", return_value=frame) as edgar_tools,
+    ):
+        out = getattr(client, method)("AAPL")
+    assert edgar_tools.called
+    assert out is frame
+
+
+def test_a_raising_arelle_path_does_not_break_the_dispatch(tmp_path) -> None:
+    """An exception in the new path must be logged and the old path still tried."""
+    client = _client(tmp_path)
+    frame = pd.DataFrame([{"concept": "revenue", "value": 3.0}])
+    with (
+        patch.object(client, "_fetch_statement_arelle", side_effect=RuntimeError("boom")),
+        patch.object(client, "_fetch_statement_edgartools", return_value=frame),
+    ):
+        out = client.get_income_statement("AAPL")
+    assert out is frame
+
+
+# ---------------------------------------------------------------------------
+# 2. The fail-fast guard -- no network when Arelle is absent
+# ---------------------------------------------------------------------------
+
+
+def test_no_network_call_when_arelle_is_not_installed(tmp_path) -> None:
+    """Without `arelle` the path must return empty BEFORE fetching submissions.
+
+    Measured before the guard: the dispatch downloaded the 163,613-byte submissions payload
+    and then failed on CIK resolution, on a machine that cannot load Arelle at all.
+
+    `find_spec` is patched rather than relying on Arelle's absence: CI HAS Arelle installed,
+    so the guard would not fire there and the assertion would be vacuous (or would need a
+    skip, which is not evidence).
+    """
+    client = _client(tmp_path)
+    with (
+        patch("operator1.clients.us_edgar.importlib.util.find_spec", return_value=None),
+        patch.object(client, "_fetch_submissions") as subs,
+    ):
+        out = client._fetch_statement_arelle("AAPL", "income")
+    assert out.empty
+    assert not subs.called, "no submissions fetch when Arelle cannot run"
+
+
+def test_the_guard_uses_find_spec_not_an_import(tmp_path) -> None:
+    """`find_spec` is the right probe: `arelle` is imported lazily inside load_filing, so
+    importing the module proves nothing about whether Arelle can run."""
+    client = _client(tmp_path)
+    with (
+        patch("operator1.clients.us_edgar.importlib.util.find_spec", return_value=object()),
+        patch.object(client, "_fetch_submissions", side_effect=RuntimeError("reached")),
+        pytest.raises(RuntimeError),
+    ):
+        client._fetch_statement_arelle("AAPL", "income")
+
+
+# ---------------------------------------------------------------------------
+# 3. The document cache -- the accession is in the key
+# ---------------------------------------------------------------------------
+
+
+def test_the_document_cache_key_carries_the_accession(tmp_path) -> None:
+    """Two filings must never share a cache file."""
+    client = _client(tmp_path)
+    one = FilingDoc("0000320193", "0000320193-26-000020", "aapl-20260627.htm", "10-Q", "", "")
+    two = FilingDoc("0000320193", "0000320193-25-000079", "aapl-20250927.htm", "10-K", "", "")
+    p1 = client._cache_path("AAPL", f"documents/{one.accession}/{one.primary_document}")
+    p2 = client._cache_path("AAPL", f"documents/{two.accession}/{two.primary_document}")
+    assert p1 != p2
+    assert one.accession in str(p1)
+
+
+def test_a_non_200_document_is_a_logged_miss_not_an_empty_frame(tmp_path) -> None:
+    """A filing that cannot be fetched returns None; the caller skips it and says so."""
+    client = _client(tmp_path)
+    doc = FilingDoc("0000320193", "0000320193-26-000020", "aapl-20260627.htm", "10-Q", "", "")
+    resp = MagicMock(status_code=403, content=b"")
+    with patch("requests.get", return_value=resp):
+        out = client._download_filing_document("AAPL", doc)
+    assert out is None
+
+
+def test_a_fetched_document_is_written_under_its_accession(tmp_path) -> None:
+    client = _client(tmp_path)
+    doc = FilingDoc("0000320193", "0000320193-26-000020", "aapl-20260627.htm", "10-Q", "", "")
+    resp = MagicMock(status_code=200, content=b"<html/>")
+    with patch("requests.get", return_value=resp):
+        out = client._download_filing_document("AAPL", doc)
+    assert out is not None and out.exists()
+    assert out.read_bytes() == b"<html/>"
+    assert doc.accession in str(out)
+
+
+def test_a_cached_document_is_not_downloaded_again(tmp_path) -> None:
+    """The second call must reuse the file -- no second request."""
+    client = _client(tmp_path)
+    doc = FilingDoc("0000320193", "0000320193-26-000020", "aapl-20260627.htm", "10-Q", "", "")
+    with patch("requests.get", return_value=MagicMock(status_code=200, content=b"x")) as get:
+        client._download_filing_document("AAPL", doc)
+        client._download_filing_document("AAPL", doc)
+    assert get.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# 4. The submissions payload is fetched once and cached trimmed
+# ---------------------------------------------------------------------------
+
+
+def test_the_submissions_payload_is_cached_trimmed(tmp_path) -> None:
+    """The 163,613-byte payload is cached as only `cik`/`name`/`filings.recent`."""
+    client = _client(tmp_path)
+    with (
+        patch.object(client, "_resolve_cik_fallback", return_value="0000320193"),
+        patch(
+            "requests.get",
+            return_value=MagicMock(
+                status_code=200,
+                raise_for_status=lambda: None,
+                json=lambda: _payload(),
+            ),
+        ),
+    ):
+        got = client._fetch_submissions("AAPL")
+
+    assert set(got) <= {"cik", "name", "filings"}
+    assert "recent" in got["filings"]
+    cached = client._read_cache("AAPL", "submissions.json")
+    assert cached is not None and "recent" in cached["filings"]
+
+
+# ---------------------------------------------------------------------------
+# 5. statement_rows' frame translates through the ONE canonical map
+# ---------------------------------------------------------------------------
+
+
+def test_the_arelle_frame_translates_through_the_existing_map() -> None:
+    """Arelle emits us-gaap QNames; `translate_financials` maps them, no second table."""
+    from operator1.clients.canonical_translator import translate_financials
+
+    df = pd.DataFrame(
+        [
+            {
+                "concept": "us-gaap:Revenues",
+                "value": 100.0,
+                "filing_date": "2026-07-31",
+                "report_date": "2026-06-27",
+                "period_type": "quarterly",
+                "form": "10-Q",
+            }
+        ]
+    )
+    out = translate_financials(df, "us_sec_edgar", "income")
+    assert not out.empty
+    # `translate_financials` writes the mapped name to `canonical_name` and KEEPS `concept`
+    # as the raw QName (measured) -- so asserting on `concept` would pass for the wrong
+    # reason and never prove the mapping ran.
+    assert set(out["canonical_name"]) == {"revenue"}
+    assert set(out["concept"]) == {"us-gaap:Revenues"}
