@@ -267,10 +267,16 @@ def _client_source(name: str) -> str:
     )
 
 
+#: R551: `us_edgar.py`'s own "Unmapped edgartools concept" warning was deleted WITH the
+#: edgartools statement path (Step 4 of plans/arelle-us-xbrl-migration-plan.md). The drop
+#: did NOT go silent -- the surviving producer is `translate_financials`, which reports the
+#: same class of loss at WARNING for every market ("Dropped N unmapped concept(s) of M").
+#: Measured: that warning fires for a us_edgar statement too (R550 recorded the message in
+#: its own run: "Dropped 14 unmapped concept(s) of 84 (17%) for market=us_sec_edgar").
 @pytest.mark.parametrize(
     ("module", "marker"),
     [
-        ("us_edgar.py", "Unmapped edgartools concept"),
+        ("canonical_translator.py", "Dropped %d unmapped concept(s)"),
         ("jp_jquants_wrapper.py", "J-Quants V2:"),
     ],
 )

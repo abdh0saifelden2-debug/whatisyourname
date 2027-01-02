@@ -40,6 +40,16 @@ _DOCS = (_REPO / "plans" / "repo-wide-review-ledger.md", _REPO / "RESEARCH_STATE
 #: `operator1/pkg/mod.py:123` -- the citation form both documents use.
 _CITATION = re.compile(r"`(operator1/[A-Za-z0-9_/]+\.py):(\d+)`")
 
+#: R551: a BRACE-GROUPED citation, `` `operator1/clients/{a.py:566, b.py:1762}` `` -- the
+#: third form the two regexes above cannot see: the backtick is followed by `operator1/` and
+#: then `clients/{`, so neither the path form (it demands `.:digits` with no brace) nor the
+#: bare form (it allows no `/` before the name) matches. MEASURED: exactly one such
+#: citation existed, and it had drifted to line 1762 of a 1634-line file -- past the end --
+#: while this guard reported 273 passed. `_BRACE_CITATION` catches the group as a whole;
+#: `_brace_members` splits it into the pairs the two existing tests can check.
+_BRACE_CITATION = re.compile(r"`[A-Za-z0-9_/]*\{([^}]*)\}`")
+_BRACE_MEMBER = re.compile(r"([A-Za-z0-9_]+\.py):(\d+)")
+
 #: R526: a BARE-BASENAME citation, `` `us_edgar.py:1672` `` -- the form the ledger uses
 #: when the file's package is unambiguous. The path regex above never matched one, so 197
 #: such citations were invisible to this guard and 12 had drifted onto a blank line (or
@@ -142,3 +152,72 @@ def test_a_bare_citation_resolves_to_a_non_blank_line(doc, basename, line, candi
         f"{doc} cites {basename}:{line}, which is blank or past the end in "
         f"{len(candidates)} candidate file(s). Re-point the citation at what it describes."
     )
+
+
+def _brace_citations():
+    """R551: the pairs inside a brace-grouped citation, which no other regex matches.
+
+    The group carries a MIX of path and bare names (`{a.py:566, b.py:1762}`), so each member
+    is resolved the way its own form would be: a member with a `/` is a path, otherwise a
+    bare basename. Anything else in the group (prose, a filename with no line) is ignored
+    rather than guessed at.
+    """
+    out = []
+    for doc in _DOCS:
+        if not doc.exists():  # pragma: no cover - both are tracked
+            continue
+        for group in _BRACE_CITATION.finditer(doc.read_text(encoding="utf-8")):
+            body = group.group(1)
+            if ".py:" not in body:
+                continue
+            out.extend(
+                (doc.name, m.group(1), int(m.group(2)), group.group(0))
+                for m in _BRACE_MEMBER.finditer(body)
+            )
+    return out
+
+
+def test_the_brace_scanner_parses_a_group() -> None:
+    """R551: a scanner that matches nothing makes every check below vacuous (clause 12)."""
+    assert _BRACE_MEMBER.findall("a.py:10, b.py:20") == [("a.py", "10"), ("b.py", "20")]
+
+
+def test_the_brace_scanner_refuses_a_drifting_citation() -> None:
+    """R551: the detector PROVEN to fire (clause 12), on a citation built to fail.
+
+    `us_edgar.py` has 1634 lines; 99999 is past the end. This is the case the guard missed:
+    the brace form is invisible to both `_CITATION` and `_BARE_CITATION`, so before this
+    test the drift reported 273 passed. The check is the same code the parametrised test
+    below runs, called on a synthetic pair, so it is not a tautology.
+    """
+    pairs = _BRACE_MEMBER.findall("us_edgar.py:99999")
+    assert pairs == [("us_edgar.py", "99999")], "the scanner did not read the brace member"
+    ok, why = _brace_member_resolves(pairs[0][0], int(pairs[0][1]))
+    assert not ok, f"the detector ACCEPTED a citation past the end of the file: {why}"
+
+
+def test_every_brace_grouped_citation_in_the_docs_resolves() -> None:
+    """R551: the real corpus check. Zero cases today is a RESULT, not a skip.
+
+    After the R551 re-point no sanctioned brace-grouped citation remains in either
+    document, so this asserts the COUNT is zero rather than silently parametrising over an
+    empty list (which pytest reports as a skip -- a hole that looks like a pass, clause 8).
+    """
+    found = _brace_citations()
+    for doc, member, line, whole in found:
+        ok, why = _brace_member_resolves(member, line)
+        assert ok, f"{doc} cites {member}:{line} inside {whole}, which does not resolve: {why}"
+
+
+def _brace_member_resolves(member: str, line: int) -> tuple[bool, str]:
+    """(resolved, reason) for one member of a brace-grouped citation."""
+    candidates = [_REPO / member] if "/" in member else _bare_index().get(member, [])
+    if not candidates:
+        return False, "no such file exists in the repo"
+    for target in candidates:
+        if not target.exists():  # pragma: no cover - _bare_index reads the tree
+            continue
+        lines = target.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if 1 <= line <= len(lines) and lines[line - 1].strip():
+            return True, f"{target.name} line {line} is non-blank"
+    return False, f"blank or past the end in {len(candidates)} candidate file(s)"

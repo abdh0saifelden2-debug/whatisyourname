@@ -12,7 +12,6 @@ Skip network tests: pytest tests/test_wrapper_us.py -v -m "not network"
 from __future__ import annotations
 
 import json
-from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
@@ -229,93 +228,25 @@ class TestCaching:
 
 
 # ---------------------------------------------------------------------------
-# Fallback XBRL extraction tests
+# Fallback XBRL extraction -- SUPERSEDED by Arelle ingestion (R551)
 # ---------------------------------------------------------------------------
+# **SUPERSEDED by Arelle ingestion -- R551.** `_fetch_statement_fallback` and
+# `_fetch_companyfacts_direct` were deleted by Step 4 of
+# `plans/arelle-us-xbrl-migration-plan.md`. The four tests that used to live here pinned
+# the companyfacts shape: `get_company_facts` -> `facts["us-gaap"]` -> rows per period.
+# That shape is gone from the product; the live producer is
+# `operator1/clients/arelle_facts.statement_rows`, pinned by
+# `tests/test_contracts_arelle_statements.py` (row shape, dimensional filter, period_type).
+# The class is kept as the record so the deletion is visible, and it now asserts the
+# deletion rather than a behaviour that no longer exists.
 
 
-class TestFallbackExtraction:
-    """Test sec-edgar-api fallback financial extraction."""
+class TestFallbackExtractionSuperseded:
+    """R551: the companyfacts fallback path is deleted."""
 
-    def test_income_statement_fallback(self, client, sample_companyfacts):
-        """Fallback should extract income statement from raw companyfacts."""
-        mock_sec_client = MagicMock()
-        mock_sec_client.get_company_facts.return_value = sample_companyfacts
-        client._sec_api_client = mock_sec_client
-
-        # Mock the CIK resolution
-        client._company_list_cache = [
-            {
-                "ticker": "AAPL",
-                "name": "Apple Inc",
-                "cik": "0000320193",
-                "exchange": "",
-                "market_id": "us_sec_edgar",
-            }
-        ]
-
-        df = client._fetch_statement_fallback("AAPL", "income")
-        assert isinstance(df, pd.DataFrame)
-        # Should have revenue and net_income rows
-        if not df.empty:
-            assert "filing_date" in df.columns or "concept" in df.columns
-
-    def test_balance_sheet_fallback(self, client, sample_companyfacts):
-        """Fallback should extract balance sheet from raw companyfacts."""
-        mock_sec_client = MagicMock()
-        mock_sec_client.get_company_facts.return_value = sample_companyfacts
-        client._sec_api_client = mock_sec_client
-
-        client._company_list_cache = [
-            {
-                "ticker": "AAPL",
-                "name": "Apple Inc",
-                "cik": "0000320193",
-                "exchange": "",
-                "market_id": "us_sec_edgar",
-            }
-        ]
-
-        df = client._fetch_statement_fallback("AAPL", "balance")
-        assert isinstance(df, pd.DataFrame)
-
-    def test_cashflow_fallback(self, client, sample_companyfacts):
-        """Fallback should extract cash flow from raw companyfacts."""
-        mock_sec_client = MagicMock()
-        mock_sec_client.get_company_facts.return_value = sample_companyfacts
-        client._sec_api_client = mock_sec_client
-
-        client._company_list_cache = [
-            {
-                "ticker": "AAPL",
-                "name": "Apple Inc",
-                "cik": "0000320193",
-                "exchange": "",
-                "market_id": "us_sec_edgar",
-            }
-        ]
-
-        df = client._fetch_statement_fallback("AAPL", "cashflow")
-        assert isinstance(df, pd.DataFrame)
-
-    def test_empty_facts_returns_empty_df(self, client):
-        """Empty companyfacts should return empty DataFrame gracefully."""
-        mock_sec_client = MagicMock()
-        mock_sec_client.get_company_facts.return_value = {"facts": {"us-gaap": {}}}
-        client._sec_api_client = mock_sec_client
-
-        client._company_list_cache = [
-            {
-                "ticker": "AAPL",
-                "name": "Apple Inc",
-                "cik": "0000320193",
-                "exchange": "",
-                "market_id": "us_sec_edgar",
-            }
-        ]
-
-        df = client._fetch_statement_fallback("AAPL", "income")
-        assert isinstance(df, pd.DataFrame)
-        assert df.empty
+    def test_the_fallback_methods_are_gone(self, client):
+        for name in ("_fetch_statement_fallback", "_fetch_companyfacts_direct"):
+            assert not hasattr(client, name), f"{name} is back: Step 4 was undone"
 
 
 # ---------------------------------------------------------------------------
@@ -368,42 +299,29 @@ class TestCIKResolution:
 
 
 # ---------------------------------------------------------------------------
-# Concept mapping tests
+# Concept mapping -- SUPERSEDED by Arelle ingestion (R551)
 # ---------------------------------------------------------------------------
+# **SUPERSEDED by Arelle ingestion -- R551.** `_map_edgartools_concept` (the edgartools
+# label -> canonical table) was deleted with the rest of the edgartools statement path.
+# The rule it pinned -- a label maps to its canonical field, an unknown label maps to
+# nothing -- is now owned by the ONE table `canonical_translator._USGAAP_MAP` via
+# `_map_concept`, pinned by `tests/test_contracts_usgaap_port_set.py` and
+# `tests/test_contracts_arelle_statements.py`. The class is kept as the record and now
+# asserts the deletion.
 
 
-class TestConceptMapping:
-    """Test edgartools concept label -> canonical name mapping."""
+class TestConceptMappingSuperseded:
+    """R551: the edgartools concept table is deleted; the mapping rule has a live owner."""
 
-    def test_income_mappings(self, client):
-        assert client._map_edgartools_concept("Revenue", "income") == "revenue"
-        assert client._map_edgartools_concept("Net Income", "income") == "net_income"
-        assert client._map_edgartools_concept("Interest Expense", "income") == "interest_expense"
+    def test_the_edgartools_concept_map_is_gone(self, client):
+        assert not hasattr(client, "_map_edgartools_concept")
+        assert not hasattr(client, "_map_xbrl_concept")
 
-    def test_balance_mappings(self, client):
-        assert client._map_edgartools_concept("Total Assets", "balance") == "total_assets"
-        assert (
-            client._map_edgartools_concept("Cash and Cash Equivalents", "balance")
-            == "cash_and_equivalents"
-        )
-        assert (
-            client._map_edgartools_concept("Accounts Receivable, Net", "balance") == "receivables"
-        )
+    def test_the_canonical_map_still_maps_a_label(self):
+        from operator1.clients.canonical_translator import _USGAAP_MAP, _map_concept
 
-    def test_cashflow_mappings(self, client):
-        assert (
-            client._map_edgartools_concept("Operating Cash Flow", "cashflow")
-            == "operating_cash_flow"
-        )
-        assert client._map_edgartools_concept("Capital Expenditures", "cashflow") == "capex"
-        assert client._map_edgartools_concept("Dividends Paid", "cashflow") == "dividends_paid"
-
-    def test_unknown_concept_returns_none(self, client):
-        assert client._map_edgartools_concept("Some Random Field", "income") is None
-
-    def test_case_insensitive(self, client):
-        assert client._map_edgartools_concept("REVENUE", "income") == "revenue"
-        assert client._map_edgartools_concept("total assets", "balance") == "total_assets"
+        assert _map_concept("us-gaap:Revenues", _USGAAP_MAP) == "revenue"
+        assert _map_concept("us-gaap:UnknownConcept", _USGAAP_MAP) == ""
 
 
 # ---------------------------------------------------------------------------

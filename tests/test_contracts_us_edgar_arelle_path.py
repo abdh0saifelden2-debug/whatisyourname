@@ -62,46 +62,58 @@ def _payload() -> dict:
         ("get_cashflow_statement", "cashflow"),
     ],
 )
-def test_the_dispatch_tries_arelle_first(tmp_path, method: str, statement: str) -> None:
-    """A non-empty Arelle frame is returned WITHOUT reaching edgartools."""
+def test_the_dispatch_returns_the_arelle_frame(tmp_path, method: str, statement: str) -> None:
+    """The statement method is the Arelle path -- R551 deleted the other two."""
     client = _client(tmp_path)
     frame = pd.DataFrame([{"concept": "revenue", "value": 1.0}])
-    with (
-        patch.object(client, "_fetch_statement_arelle", return_value=frame) as arelle,
-        patch.object(client, "_fetch_statement_edgartools") as edgar_tools,
-    ):
+    with patch.object(client, "_fetch_statement_arelle", return_value=frame) as arelle:
         out = getattr(client, method)("AAPL")
     assert arelle.call_args.args[1] == statement
     assert out is frame
-    assert not edgar_tools.called, "edgartools must not run once Arelle produced a frame"
 
 
 @pytest.mark.parametrize(
     "method", ["get_income_statement", "get_balance_sheet", "get_cashflow_statement"]
 )
-def test_an_empty_arelle_frame_falls_through_to_edgartools(tmp_path, method: str) -> None:
-    """An empty frame is a miss, not an answer: the older path still runs."""
+def test_the_older_statement_paths_are_GONE(tmp_path, method: str) -> None:
+    """R551: the edgartools + companyfacts paths are deleted, not merely unused.
+
+    This is the Step 4 claim, so it is asserted on the class rather than on a call: a
+    reinstated function would bring back a second mapping table and a `frame` heuristic
+    Arelle already resolves.
+    """
+    from operator1.clients.us_edgar import USEdgarClient
+
+    gone = [
+        "_fetch_statement_edgartools",
+        "_map_edgartools_concept",
+        "_map_xbrl_concept",
+        "_fetch_statement_fallback",
+        "_fetch_companyfacts_direct",
+    ]
+    present = [n for n in gone if hasattr(USEdgarClient, n)]
+    assert present == [], f"the Step 4 deletion is incomplete: {present}"
+
+
+@pytest.mark.parametrize(
+    "method", ["get_income_statement", "get_balance_sheet", "get_cashflow_statement"]
+)
+def test_an_empty_arelle_frame_is_an_empty_answer(tmp_path, method: str) -> None:
+    """With one path there is nothing to fall through to: empty stays empty, no error."""
     client = _client(tmp_path)
-    frame = pd.DataFrame([{"concept": "revenue", "value": 2.0}])
-    with (
-        patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()),
-        patch.object(client, "_fetch_statement_edgartools", return_value=frame) as edgar_tools,
-    ):
+    with patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()):
         out = getattr(client, method)("AAPL")
-    assert edgar_tools.called
-    assert out is frame
+    assert isinstance(out, pd.DataFrame)
+    assert out.empty
 
 
-def test_a_raising_arelle_path_does_not_break_the_dispatch(tmp_path) -> None:
-    """An exception in the new path must be logged and the old path still tried."""
+def test_a_raising_arelle_path_returns_empty_not_an_exception(tmp_path) -> None:
+    """A raising path is logged and swallowed -- the caller gets an empty frame."""
     client = _client(tmp_path)
-    frame = pd.DataFrame([{"concept": "revenue", "value": 3.0}])
-    with (
-        patch.object(client, "_fetch_statement_arelle", side_effect=RuntimeError("boom")),
-        patch.object(client, "_fetch_statement_edgartools", return_value=frame),
-    ):
+    with patch.object(client, "_fetch_statement_arelle", side_effect=RuntimeError("boom")):
         out = client.get_income_statement("AAPL")
-    assert out is frame
+    assert isinstance(out, pd.DataFrame)
+    assert out.empty
 
 
 # ---------------------------------------------------------------------------

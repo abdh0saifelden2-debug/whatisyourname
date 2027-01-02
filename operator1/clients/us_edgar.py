@@ -42,80 +42,6 @@ _DEFAULT_USER_AGENT = "Operator1/1.0 (https://github.com/Abdu2024/OP-1)"
 # Cache directory for this market
 _CACHE_DIR = Path("cache/us_sec_edgar")
 
-# US-GAAP concept -> canonical name mapping (for fallback raw XBRL extraction)
-_USGAAP_INCOME_CONCEPTS: dict[str, str] = {
-    "Revenues": "revenue",
-    "RevenueFromContractWithCustomerExcludingAssessedTax": "revenue",
-    "SalesRevenueNet": "revenue",
-    "CostOfGoodsAndServicesSold": "cost_of_revenue",
-    "CostOfRevenue": "cost_of_revenue",
-    "GrossProfit": "gross_profit",
-    "OperatingIncomeLoss": "operating_income",
-    "OperatingExpenses": "operating_expenses",
-    "NetIncomeLoss": "net_income",
-    "NetIncomeLossAvailableToCommonStockholdersBasic": "net_income",
-    "EarningsPerShareBasic": "eps_basic",
-    "EarningsPerShareDiluted": "eps_diluted",
-    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted": "shares_outstanding",
-    "WeightedAverageNumberOfDilutedSharesOutstanding": "shares_outstanding",
-    "InterestExpense": "interest_expense",
-    "IncomeTaxExpenseBenefit": "taxes",
-    "SellingGeneralAndAdministrativeExpense": "sga_expense",
-    "ResearchAndDevelopmentExpense": "research_and_development",
-    "DepreciationAndAmortization": "depreciation_amortization",
-}
-
-_USGAAP_BALANCE_CONCEPTS: dict[str, str] = {
-    "Assets": "total_assets",
-    "Liabilities": "total_liabilities",
-    "StockholdersEquity": "total_equity",
-    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": "total_equity",
-    "AssetsCurrent": "current_assets",
-    "LiabilitiesCurrent": "current_liabilities",
-    "CashAndCashEquivalentsAtCarryingValue": "cash_and_equivalents",
-    "CashCashEquivalentsAndShortTermInvestments": "cash_and_equivalents",
-    "ShortTermBorrowings": "short_term_debt",
-    "ShortTermDebtCurrent": "short_term_debt",
-    "DebtCurrent": "short_term_debt",
-    "CommercialPaper": "short_term_debt",
-    "LongTermDebt": "long_term_debt",
-    "LongTermDebtNoncurrent": "long_term_debt",
-    "LongTermDebtAndCapitalLeaseObligations": "long_term_debt",
-    "RetainedEarningsAccumulatedDeficit": "retained_earnings",
-    "Goodwill": "goodwill",
-    "IntangibleAssetsNetExcludingGoodwill": "intangible_assets",
-    "IntangibleAssetsNetIncludingGoodwill": "intangible_assets",
-    "AccountsReceivableNetCurrent": "receivables",
-    "InventoryNet": "inventory",
-    "AccountsPayableCurrent": "payables",
-    "CommonStockSharesOutstanding": "shares_outstanding",
-    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted": "shares_outstanding",
-    "PropertyPlantAndEquipmentNet": "ppe_net",
-}
-
-# DEI (Document and Entity Information) concepts -- separate namespace in
-# the companyfacts JSON, accessed via facts["dei"] instead of facts["us-gaap"].
-# EntityCommonStockSharesOutstanding is the most reliable shares_outstanding
-# source for many companies (reported every 10-K/10-Q cover page).
-_DEI_CONCEPTS: dict[str, str] = {
-    "EntityCommonStockSharesOutstanding": "shares_outstanding",
-}
-
-_USGAAP_CASHFLOW_CONCEPTS: dict[str, str] = {
-    "NetCashProvidedByUsedInOperatingActivities": "operating_cash_flow",
-    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations": "operating_cash_flow",
-    "PaymentsToAcquirePropertyPlantAndEquipment": "capex",
-    "NetCashProvidedByUsedInInvestingActivities": "investing_cf",
-    "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations": "investing_cf",
-    "NetCashProvidedByUsedInFinancingActivities": "financing_cf",
-    "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations": "financing_cf",
-    "PaymentsOfDividends": "dividends_paid",
-    "PaymentsOfDividendsCommonStock": "dividends_paid",
-    "PaymentsForRepurchaseOfCommonStock": "buybacks",
-    "DepreciationDepletionAndAmortization": "depreciation_amortization",
-    "ShareBasedCompensation": "stock_based_comp",
-}
-
 
 class USEdgarError(ClientError):
     """Raised on US SEC EDGAR wrapper failures."""
@@ -547,26 +473,16 @@ class USEdgarClient:
     def get_income_statement(self, identifier: str) -> pd.DataFrame:
         """Fetch income statements with filing_date and report_date columns.
 
-        Primary: Arelle reads the filing located from SEC submissions.
-        Then: edgartools Company.income_statement(); then raw companyfacts.
+        Arelle reads the filing located from SEC submissions and emits the statement rows;
+        an empty frame means the statement could not be read.
         """
-        # Try edgartools first
         try:
             df = self._fetch_statement_arelle(identifier, "income")
             if df is not None and not df.empty:
                 return df
         except Exception as exc:
             logger.warning("Arelle income_statement failed for %s: %s", identifier, exc)
-
-        try:
-            df = self._fetch_statement_edgartools(identifier, "income")
-            if df is not None and not df.empty:
-                return df
-        except Exception as exc:
-            logger.warning("edgartools income_statement failed for %s: %s", identifier, exc)
-
-        # Fallback to raw XBRL
-        return self._fetch_statement_fallback(identifier, "income")
+        return pd.DataFrame()
 
     def get_balance_sheet(self, identifier: str) -> pd.DataFrame:
         """Fetch balance sheets with filing_date and report_date columns."""
@@ -576,15 +492,7 @@ class USEdgarClient:
                 return df
         except Exception as exc:
             logger.warning("Arelle balance_statement failed for %s: %s", identifier, exc)
-
-        try:
-            df = self._fetch_statement_edgartools(identifier, "balance")
-            if df is not None and not df.empty:
-                return df
-        except Exception as exc:
-            logger.warning("edgartools balance_sheet failed for %s: %s", identifier, exc)
-
-        return self._fetch_statement_fallback(identifier, "balance")
+        return pd.DataFrame()
 
     def get_cashflow_statement(self, identifier: str) -> pd.DataFrame:
         """Fetch cash flow statements with filing_date and report_date columns."""
@@ -594,15 +502,7 @@ class USEdgarClient:
                 return df
         except Exception as exc:
             logger.warning("Arelle cashflow_statement failed for %s: %s", identifier, exc)
-
-        try:
-            df = self._fetch_statement_edgartools(identifier, "cashflow")
-            if df is not None and not df.empty:
-                return df
-        except Exception as exc:
-            logger.warning("edgartools cashflow_statement failed for %s: %s", identifier, exc)
-
-        return self._fetch_statement_fallback(identifier, "cashflow")
+        return pd.DataFrame()
 
     # -- Segment / product data extraction -----------------------------------
 
@@ -1466,7 +1366,7 @@ class USEdgarClient:
 
         return pd.DataFrame()
 
-    # -- Arelle financial extraction (the Step 4 replacement path) -------------
+    # -- Arelle financial extraction -----------------------------------------
 
     def _fetch_submissions(self, identifier: str) -> dict:
         """The SEC submissions payload for one company, cached per identifier.
@@ -1523,14 +1423,12 @@ class USEdgarClient:
     def _fetch_statement_arelle(self, identifier: str, statement_type: str) -> pd.DataFrame:
         """Read the filing with Arelle and emit the statement frame.
 
-        This is the Step 4 replacement for `_fetch_statement_edgartools`: the filing is
-        located from SEC's own submissions JSON (`arelle_filings`), opened by Arelle
-        (`arelle_facts.load_filing`), and `statement_rows` turns the model into the exact
-        row shape the pipeline already takes. `translate_financials` then maps the QNames
-        through the ONE `_USGAAP_MAP` -- no new mapping table.
+        The filing is located from SEC's own submissions JSON (`arelle_filings`), opened by
+        Arelle (`arelle_facts.load_filing`), and `statement_rows` turns the model into the
+        row shape `translate_financials` takes, which maps the QNames through `_USGAAP_MAP`.
 
-        Arelle is an optional dependency, so an ImportError is logged and surfaces to the
-        caller's dispatch as an empty frame.
+        Arelle is an optional dependency: without it this returns an empty frame, and the
+        caller's dispatch treats an empty frame as a statement that could not be read.
         """
         # Fail BEFORE any network call: without Arelle installed the whole path is
         # unusable, and `_fetch_submissions` costs a 163,613-byte download (measured).
@@ -1582,19 +1480,6 @@ class USEdgarClient:
 
     # -- edgartools financial extraction -------------------------------------
 
-    # Metadata columns returned by edgartools as_dataframe=True (v5.15+).
-    # These are NOT period data and must be excluded when iterating columns.
-    _EDGARTOOLS_META_COLS = frozenset(
-        {
-            "label",
-            "depth",
-            "is_abstract",
-            "is_total",
-            "section",
-            "confidence",
-        }
-    )
-
     @staticmethod
     def _parse_edgartools_period(col_name: str, fiscal_year_end: str = "") -> str | None:
         """Convert edgartools period column names to ISO date strings.
@@ -1636,189 +1521,6 @@ class USEdgarClient:
             return f"{year}-{month:02d}-{day:02d}"
 
         return None
-
-    def _fetch_statement_edgartools(
-        self,
-        identifier: str,
-        statement_type: str,
-    ) -> pd.DataFrame | None:
-        """Extract financial statement using edgartools Company methods.
-
-        Returns a DataFrame with filing_date, report_date, and canonical
-        field names, or None if extraction fails.
-
-        Handles edgartools v5.15+ DataFrame format where:
-        - Index contains XBRL concept names (e.g. 'RevenueFromContractWithCustomerExcludingAssessedTax')
-        - Metadata columns: label, depth, is_abstract, is_total, section, confidence
-        - Period columns: 'FY 2025', 'Q1 2025', etc. (or date strings in older versions)
-        """
-        self._init_edgartools()
-        company = self._get_edgar_company(identifier)
-
-        # Get filings to map report_date -> filing_date (PIT critical)
-        filing_date_map = self._build_filing_date_map(company)
-
-        # Get fiscal year end for period date conversion
-        fiscal_year_end = str(getattr(company, "fiscal_year_end", "") or "")
-
-        # Build XBRL concept -> label mapping from the DataFrame's 'label' column
-        # so we can use human-readable names for concept mapping.
-        label_lookup: dict[str, str] = {}
-
-        # Fetch both annual and quarterly for 2-year coverage
-        rows: list[dict] = []
-        for annual in (True, False):
-            periods = 8 if annual else 12  # ~2 years annual, ~3 years quarterly
-            try:
-                if statement_type == "income":
-                    result = company.income_statement(
-                        periods=periods,
-                        annual=annual,
-                        as_dataframe=True,
-                    )
-                elif statement_type == "balance":
-                    result = company.balance_sheet(
-                        periods=periods,
-                        annual=annual,
-                        as_dataframe=True,
-                    )
-                elif statement_type == "cashflow":
-                    # edgartools v5.15+ renamed cash_flow() to cashflow_statement()
-                    if hasattr(company, "cashflow_statement"):
-                        result = company.cashflow_statement(
-                            periods=periods,
-                            annual=annual,
-                            as_dataframe=True,
-                        )
-                    else:
-                        result = company.cash_flow(
-                            periods=periods,
-                            annual=annual,
-                            as_dataframe=True,
-                        )
-                else:
-                    continue
-
-                if result is None or (isinstance(result, pd.DataFrame) and result.empty):
-                    continue
-
-                df = result if isinstance(result, pd.DataFrame) else pd.DataFrame()
-                if df.empty:
-                    continue
-
-                # Build label lookup from the 'label' column if present
-                if "label" in df.columns:
-                    for xbrl_concept in df.index:
-                        lbl = df.at[xbrl_concept, "label"]
-                        if pd.notna(lbl):
-                            label_lookup[str(xbrl_concept)] = str(lbl)
-
-                # Identify period columns (exclude metadata columns)
-                period_cols = [
-                    c
-                    for c in df.columns
-                    if str(c).lower() not in self._EDGARTOOLS_META_COLS
-                    and self._parse_edgartools_period(str(c), fiscal_year_end) is not None
-                ]
-
-                if not period_cols:
-                    logger.debug(
-                        "No period columns found in %s (annual=%s). Columns: %s",
-                        statement_type,
-                        annual,
-                        list(df.columns),
-                    )
-                    continue
-
-                # Process each period column
-                for col in period_cols:
-                    period_end = self._parse_edgartools_period(str(col), fiscal_year_end)
-                    if not period_end:
-                        continue
-
-                    for xbrl_concept, value in df[col].items():
-                        if pd.isna(value):
-                            continue
-                        # Resolve concept label: prefer human-readable label
-                        # from the DataFrame's 'label' column, fall back to
-                        # the raw XBRL concept name (DataFrame index).
-                        concept_label = label_lookup.get(
-                            str(xbrl_concept),
-                            str(xbrl_concept),
-                        )
-                        # Try mapping via human-readable label first,
-                        # then via raw XBRL concept name.
-                        canonical = self._map_edgartools_concept(
-                            concept_label,
-                            statement_type,
-                        )
-                        if not canonical:
-                            canonical = self._map_xbrl_concept(
-                                str(xbrl_concept),
-                                statement_type,
-                            )
-                        if not canonical:
-                            # Log unmapped concepts once per label to help
-                            # diagnose missing canonical field mappings.
-                            if not hasattr(self, "_unmapped_concepts"):
-                                self._unmapped_concepts: set[str] = set()
-                            _key = f"{statement_type}:{concept_label}"
-                            if _key not in self._unmapped_concepts:
-                                self._unmapped_concepts.add(_key)
-                                # WARNING, not DEBUG: an unmapped concept means the canonical
-                                # field is ABSENT from the statement, and the row is never
-                                # appended (`if canonical:` guards it). At DEBUG a caller at
-                                # INFO saw a shorter statement with no explanation -- the same
-                                # data-loss class as the translator and cache_handler findings.
-                                # Deduplicated per (statement, label) so a wide filing does not
-                                # flood, and the aggregate is logged once at the end of extract.
-                                logger.warning(
-                                    "Unmapped edgartools concept, so its value is MISSING from "
-                                    "the %s statement: %s (xbrl=%s). Add it to the concept map "
-                                    "or the LLM resolver.",
-                                    statement_type,
-                                    concept_label,
-                                    xbrl_concept,
-                                )
-                        if canonical:
-                            # Look up filing date from our map
-                            filing_dt = filing_date_map.get(period_end, period_end)
-                            rows.append(
-                                {
-                                    "concept": canonical,
-                                    "value": float(value) if value is not None else None,
-                                    "filing_date": filing_dt,
-                                    "report_date": period_end,
-                                    "period_type": "annual" if annual else "quarterly",
-                                    "form": "10-K" if annual else "10-Q",
-                                }
-                            )
-            except Exception as exc:
-                logger.debug(
-                    "edgartools %s (%s, annual=%s) failed: %s",
-                    statement_type,
-                    identifier,
-                    annual,
-                    exc,
-                )
-
-        if not rows:
-            return None
-
-        df = pd.DataFrame(rows)
-        for col in ("filing_date", "report_date"):
-            if col in df.columns:
-                df[col] = pd.to_datetime(df[col], errors="coerce")
-
-        # Filter to 2-year window
-        cutoff = pd.Timestamp.now() - pd.Timedelta(days=730)
-        if "report_date" in df.columns:
-            df = df[df["report_date"] >= cutoff]
-
-        # Translate through canonical_translator
-        from operator1.clients.canonical_translator import translate_financials
-
-        return translate_financials(df, self.market_id, statement_type)
 
     def _llm_resolve_unmapped_concepts(
         self,
@@ -1895,381 +1597,7 @@ class USEdgarClient:
 
         return {}
 
-    def _build_filing_date_map(self, company) -> dict[str, str]:
-        """Build a mapping of report_date -> filing_date from SEC filings.
-
-        This is critical for point-in-time correctness: we need the date
-        the filing was actually submitted (not the period end date).
-        """
-        filing_map: dict[str, str] = {}
-        try:
-            filings = company.get_filings(form=["10-K", "10-Q", "20-F"])
-            if filings:
-                for f in filings:
-                    # edgartools Filing has .filing_date and .period_of_report
-                    filed = str(getattr(f, "filing_date", ""))
-                    period_end = str(getattr(f, "period_of_report", ""))
-                    if filed and period_end:
-                        filing_map[period_end] = filed
-        except Exception as exc:
-            logger.debug("Could not build filing date map: %s", exc)
-        return filing_map
-
-    def _map_edgartools_concept(
-        self,
-        label: str,
-        statement_type: str,
-    ) -> str | None:
-        """Map an edgartools concept label to canonical field name.
-
-        edgartools returns human-readable labels like 'Revenue',
-        'Net Income', 'Total Assets', etc. Map these to our canonical names.
-        """
-        label_lower = label.lower().strip()
-
-        # Income statement
-        if statement_type == "income":
-            income_map = {
-                "revenue": "revenue",
-                "revenues": "revenue",
-                "net sales": "revenue",
-                "total revenue": "revenue",
-                "cost of revenue": "cost_of_revenue",
-                "cost of goods sold": "cost_of_revenue",
-                "cost of sales": "cost_of_revenue",
-                "gross profit": "gross_profit",
-                "operating income": "operating_income",
-                "operating income (loss)": "operating_income",
-                "income from operations": "operating_income",
-                "net income": "net_income",
-                "net income (loss)": "net_income",
-                "net income attributable to common stockholders": "net_income",
-                "ebit": "ebit",
-                "ebitda": "ebitda",
-                "income tax expense": "taxes",
-                "income tax expense (benefit)": "taxes",
-                "provision for income taxes": "taxes",
-                "interest expense": "interest_expense",
-                "selling, general and administrative": "sga_expense",
-                "selling, general & administrative": "sga_expense",
-                "sg&a": "sga_expense",
-                "research and development": "research_and_development",
-                "r&d expense": "research_and_development",
-                "earnings per share, basic": "eps_basic",
-                "earnings per share basic": "eps_basic",
-                "basic eps": "eps_basic",
-                "earnings per share, diluted": "eps_diluted",
-                "earnings per share diluted": "eps_diluted",
-                "diluted eps": "eps_diluted",
-            }
-            return income_map.get(label_lower)
-
-        # Balance sheet
-        if statement_type == "balance":
-            balance_map = {
-                "total assets": "total_assets",
-                "assets": "total_assets",
-                "total liabilities": "total_liabilities",
-                "liabilities": "total_liabilities",
-                "total equity": "total_equity",
-                "stockholders' equity": "total_equity",
-                "shareholders' equity": "total_equity",
-                "total stockholders' equity": "total_equity",
-                "equity": "total_equity",
-                "current assets": "current_assets",
-                "total current assets": "current_assets",
-                "assets, current": "current_assets",
-                "assetscurrent": "current_assets",
-                "current liabilities": "current_liabilities",
-                "total current liabilities": "current_liabilities",
-                "liabilities, current": "current_liabilities",
-                "liabilitiescurrent": "current_liabilities",
-                "cash and cash equivalents": "cash_and_equivalents",
-                "cash and equivalents": "cash_and_equivalents",
-                "cash, cash equivalents": "cash_and_equivalents",
-                "cash, cash equivalents and restricted cash": "cash_and_equivalents",
-                "cash and cash equivalents, at carrying value": "cash_and_equivalents",
-                "cash & cash equivalents": "cash_and_equivalents",
-                "cash & equivalents": "cash_and_equivalents",
-                "cashandcashequivalentsatcarryingvalue": "cash_and_equivalents",
-                "short-term debt": "short_term_debt",
-                "short term borrowings": "short_term_debt",
-                "current portion of long-term debt": "short_term_debt",
-                "long-term debt": "long_term_debt",
-                "long term debt": "long_term_debt",
-                "total debt": "total_debt",
-                "retained earnings": "retained_earnings",
-                "retained earnings (accumulated deficit)": "retained_earnings",
-                "goodwill": "goodwill",
-                "intangible assets": "intangible_assets",
-                "accounts receivable": "receivables",
-                "accounts receivable, net": "receivables",
-                "trade receivables": "receivables",
-                "inventories": "inventory",
-                "inventory": "inventory",
-                "accounts payable": "payables",
-            }
-            exact = balance_map.get(label_lower)
-            if exact:
-                return exact
-            # Fuzzy fallback: check substrings for common XBRL label variants
-            _balance_substring_map = [
-                ("current assets", "current_assets"),
-                ("current liabilities", "current_liabilities"),
-                ("cash and cash equivalents", "cash_and_equivalents"),
-                ("cash equivalents", "cash_and_equivalents"),
-                ("short-term debt", "short_term_debt"),
-                ("short term borrowings", "short_term_debt"),
-                ("long-term debt", "long_term_debt"),
-                ("retained earnings", "retained_earnings"),
-                ("accounts receivable", "receivables"),
-                ("trade receivable", "receivables"),
-                ("accounts payable", "payables"),
-                ("inventories", "inventory"),
-                ("goodwill", "goodwill"),
-                ("intangible assets", "intangible_assets"),
-                ("total assets", "total_assets"),
-                ("total liabilities", "total_liabilities"),
-                ("stockholders' equity", "total_equity"),
-                ("shareholders' equity", "total_equity"),
-            ]
-            for substr, canonical in _balance_substring_map:
-                if substr in label_lower:
-                    return canonical
-            return None
-
-        # Cash flow
-        if statement_type == "cashflow":
-            cashflow_map = {
-                "operating cash flow": "operating_cash_flow",
-                "net cash from operating activities": "operating_cash_flow",
-                "cash from operations": "operating_cash_flow",
-                "net cash provided by operating activities": "operating_cash_flow",
-                "net cash used in operating activities": "operating_cash_flow",
-                "capital expenditure": "capex",
-                "capital expenditures": "capex",
-                "purchases of property and equipment": "capex",
-                "payments to acquire property, plant and equipment": "capex",
-                "investing cash flow": "investing_cf",
-                "net cash from investing activities": "investing_cf",
-                "net cash used in investing activities": "investing_cf",
-                "net cash provided by investing activities": "investing_cf",
-                "financing cash flow": "financing_cf",
-                "net cash from financing activities": "financing_cf",
-                "net cash used in financing activities": "financing_cf",
-                "net cash provided by financing activities": "financing_cf",
-                "dividends paid": "dividends_paid",
-                "payments of dividends": "dividends_paid",
-                "free cash flow": "free_cash_flow",
-                "repurchase of common stock": "buybacks",
-                "share repurchases": "buybacks",
-            }
-            return cashflow_map.get(label_lower)
-
-        return None
-
-    @staticmethod
-    def _map_xbrl_concept(xbrl_name: str, statement_type: str) -> str | None:
-        """Map raw XBRL US-GAAP concept names to canonical field names.
-
-        edgartools v5.15+ uses XBRL concept names as DataFrame index,
-        e.g. 'RevenueFromContractWithCustomerExcludingAssessedTax'.
-        """
-        xbrl_lower = xbrl_name.lower()
-
-        if statement_type == "income":
-            xbrl_income = {
-                "revenuefromcontractwithcustomerexcludingassessedtax": "revenue",
-                "revenues": "revenue",
-                "salesrevenuenet": "revenue",
-                "revenuesfromexternalcustomersandpremiums": "revenue",
-                "costofgoodsandservicessold": "cost_of_revenue",
-                "costofrevenue": "cost_of_revenue",
-                "costofgoodssold": "cost_of_revenue",
-                "grossprofit": "gross_profit",
-                "operatingincomeloss": "operating_income",
-                "netincomeloss": "net_income",
-                "netincomelossdiluted": "net_income",
-                "netincomelossavailabletocommonstockholdersbasic": "net_income",
-                "incometaxexpensebenefit": "taxes",
-                "interestexpense": "interest_expense",
-                "sellinggeneralandadministrativeexpense": "sga_expense",
-                "researchanddevelopmentexpense": "research_and_development",
-                "earningspersharebasic": "eps_basic",
-                "earningspersharediluted": "eps_diluted",
-                "sellingandmarketingexpense": "sga_expense",
-                "generalandadministrativeexpense": "sga_expense",
-                "operatingexpenses": "operating_expenses",
-                "depreciationandamortization": "depreciation_amortization",
-            }
-            return xbrl_income.get(xbrl_lower)
-
-        if statement_type == "balance":
-            xbrl_balance = {
-                "assets": "total_assets",
-                "liabilities": "total_liabilities",
-                "stockholdersequity": "total_equity",
-                "liabilitiesandstockholdersequity": "total_liabilities_and_equity",
-                "assetscurrent": "current_assets",
-                "liabilitiescurrent": "current_liabilities",
-                "cashandcashequivalentsatcarryingvalue": "cash_and_equivalents",
-                "cashcashequivalentsandshortterminvestments": "cash_and_equivalents",
-                "longtermdebt": "long_term_debt",
-                "longtermdebtnoncurrent": "long_term_debt",
-                "shorttermborrowing": "short_term_debt",
-                "commercialpaper": "short_term_debt",
-                "retainedearningsaccumulateddeficit": "retained_earnings",
-                "goodwill": "goodwill",
-                "accountsreceivablenetcurrent": "receivables",
-                "inventorynet": "inventory",
-                "accountspayablecurrent": "payables",
-                "commonstocksharesoutstanding": "shares_outstanding",
-                "propertyplantandequipmentnet": "ppe_net",
-            }
-            return xbrl_balance.get(xbrl_lower)
-
-        if statement_type == "cashflow":
-            xbrl_cashflow = {
-                "netcashprovidedbyusedinoperatingactivities": "operating_cash_flow",
-                "netcashprovidedbyusedinoperatingactivitiescontinuingoperations": "operating_cash_flow",
-                "netcashprovidedbyusedininvestingactivities": "investing_cf",
-                "netcashprovidedbyusedininvestingactivitiescontinuingoperations": "investing_cf",
-                "netcashprovidedbyusedinfinancingactivities": "financing_cf",
-                "netcashprovidedbyusedinfinancingactivitiescontinuingoperations": "financing_cf",
-                "paymentstoacquirepropertyplantandequipment": "capex",
-                "depreciationdepletionandamortization": "depreciation_amortization",
-                "paymentsofdividends": "dividends_paid",
-                "paymentsofdividendscommonstock": "dividends_paid",
-                "paymentsforrepurchaseofcommonstock": "buybacks",
-                "stockbasedcompensation": "stock_based_comp",
-            }
-            return xbrl_cashflow.get(xbrl_lower)
-
-        return None
-
     # -- sec-edgar-api fallback extraction ------------------------------------
-
-    def _fetch_statement_fallback(
-        self,
-        identifier: str,
-        statement_type: str,
-    ) -> pd.DataFrame:
-        """Extract financial statement from raw XBRL companyfacts (fallback).
-
-        Uses sec-edgar-api to fetch the companyfacts JSON and extracts
-        US-GAAP concepts directly, similar to the original sec_edgar.py.
-        """
-        try:
-            client = self._get_sec_api_client()
-            cik = self._resolve_cik_fallback(identifier)
-            facts = client.get_company_facts(cik)
-        except Exception as exc:
-            logger.error("Fallback companyfacts failed for %s: %s", identifier, exc)
-            # Third fallback: direct requests to companyfacts endpoint
-            try:
-                facts = self._fetch_companyfacts_direct(identifier)
-            except Exception as exc2:
-                logger.error("Direct companyfacts also failed for %s: %s", identifier, exc2)
-                return pd.DataFrame()
-
-        concept_map = {
-            "income": _USGAAP_INCOME_CONCEPTS,
-            "balance": _USGAAP_BALANCE_CONCEPTS,
-            "cashflow": _USGAAP_CASHFLOW_CONCEPTS,
-        }
-
-        concepts = concept_map.get(statement_type, {})
-        us_gaap = facts.get("facts", {}).get("us-gaap", {})
-
-        rows: list[dict] = []
-        for concept_name, canonical_name in concepts.items():
-            concept_data = us_gaap.get(concept_name, {})
-            units = concept_data.get("units", {})
-
-            for unit_key in ("USD", "USD/shares", "shares"):
-                entries = units.get(unit_key, [])
-                # The companyfacts JSON flattens EVERY context into one array:
-                # consolidated totals and dimensional (segment / product /
-                # geography) facts sit side by side with no dimension metadata.
-                # Dimensional facts are the ones WITHOUT a `frame` field, so
-                # preferring frame-bearing entries keeps segment revenue from
-                # being mistaken for the consolidated total.
-                consolidated = [e for e in entries if e.get("frame")]
-                candidates = consolidated or entries
-                for entry in candidates:
-                    form = entry.get("form", "")
-                    if form not in ("10-K", "10-Q", "20-F"):
-                        continue
-
-                    rows.append(
-                        {
-                            "concept": canonical_name,
-                            "value": entry.get("val"),
-                            "filing_date": entry.get("filed", ""),
-                            "report_date": entry.get("end", ""),
-                            "period_start": entry.get("start", ""),
-                            "form": form,
-                            "fiscal_year": entry.get("fy"),
-                            "fiscal_period": entry.get("fp", ""),
-                            "unit": unit_key,
-                            "period_type": "annual" if form == "10-K" else "quarterly",
-                        }
-                    )
-
-        # Also check the DEI namespace for balance sheet fields like
-        # EntityCommonStockSharesOutstanding (reported on 10-K/10-Q cover
-        # pages -- the most reliable shares_outstanding source for many
-        # companies that don't report CommonStockSharesOutstanding under
-        # us-gaap).
-        if statement_type == "balance":
-            dei = facts.get("facts", {}).get("dei", {})
-            for concept_name, canonical_name in _DEI_CONCEPTS.items():
-                # Skip if we already have this canonical field from us-gaap
-                if any(r["concept"] == canonical_name for r in rows):
-                    continue
-                concept_data = dei.get(concept_name, {})
-                units = concept_data.get("units", {})
-                for unit_key in ("shares",):
-                    entries = units.get(unit_key, [])
-                    for entry in entries:
-                        form = entry.get("form", "")
-                        if form not in ("10-K", "10-Q", "20-F"):
-                            continue
-                        rows.append(
-                            {
-                                "concept": canonical_name,
-                                "value": entry.get("val"),
-                                "filing_date": entry.get("filed", ""),
-                                "report_date": entry.get("end", ""),
-                                "period_start": entry.get("start", ""),
-                                "form": form,
-                                "fiscal_year": entry.get("fy"),
-                                "fiscal_period": entry.get("fp", ""),
-                                "unit": unit_key,
-                                "period_type": "annual" if form == "10-K" else "quarterly",
-                            }
-                        )
-
-        if not rows:
-            return pd.DataFrame()
-
-        df = pd.DataFrame(rows)
-        for col in ("filing_date", "report_date", "period_start"):
-            if col in df.columns:
-                df[col] = pd.to_datetime(df[col], errors="coerce")
-
-        # Filter to 2-year window
-        cutoff = pd.Timestamp.now() - pd.Timedelta(days=730)
-        if "report_date" in df.columns:
-            df = df[df["report_date"] >= cutoff]
-
-        # Cache each filing period to disk
-        self._cache_filings(identifier, df)
-
-        # Translate to canonical format
-        from operator1.clients.canonical_translator import translate_financials
-
-        return translate_financials(df, self.market_id, statement_type)
 
     def _resolve_cik_fallback(self, identifier: str) -> str:
         """Resolve a ticker symbol to a CIK using the company list."""
@@ -2301,45 +1629,3 @@ class USEdgarClient:
                     if isinstance(v, pd.Timestamp):
                         r[k] = v.isoformat()
             self._write_cache(identifier, filename, {"period_end": period_str, "rows": records})
-
-    def _fetch_companyfacts_direct(self, identifier: str) -> dict:
-        """Fetch companyfacts JSON using direct requests (no library needed).
-
-        This is the last-resort fallback when neither edgartools nor
-        sec-editor-api is available. Uses the SEC EDGAR XBRL API directly.
-
-        Endpoint: https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json
-        """
-        import requests
-
-        headers = {"User-Agent": self._user_agent, "Accept": "application/json"}
-
-        # Resolve ticker to CIK using the tickers JSON
-        resp = requests.get(
-            "https://www.sec.gov/files/company_tickers.json",
-            headers=headers,
-            timeout=15,
-        )
-        resp.raise_for_status()
-        tickers_data = resp.json()
-
-        cik = ""
-        ticker_upper = identifier.upper()
-        for entry in tickers_data.values():
-            if str(entry.get("ticker", "")).upper() == ticker_upper:
-                cik = str(entry["cik_str"]).zfill(10)
-                break
-            if str(entry.get("cik_str", "")) == identifier:
-                cik = str(entry["cik_str"]).zfill(10)
-                break
-
-        if not cik:
-            raise USEdgarError("companyfacts", f"CIK not found for: {identifier}")
-
-        # Fetch companyfacts
-        facts_url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
-        resp = requests.get(facts_url, headers=headers, timeout=30)
-        resp.raise_for_status()
-
-        logger.info("Direct companyfacts fetched for %s (CIK %s)", identifier, cik)
-        return resp.json()

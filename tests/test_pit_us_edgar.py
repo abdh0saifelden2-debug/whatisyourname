@@ -55,7 +55,7 @@ class TestUSEdgarClient:
         from operator1.clients.us_edgar import USEdgarClient
 
         client = USEdgarClient(cache_dir=tmp_path / "cache")
-        with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
+        with patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()):
             result = client.get_income_statement("AAPL")
         assert isinstance(result, pd.DataFrame)
 
@@ -63,7 +63,7 @@ class TestUSEdgarClient:
         from operator1.clients.us_edgar import USEdgarClient
 
         client = USEdgarClient(cache_dir=tmp_path / "cache")
-        with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
+        with patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()):
             result = client.get_balance_sheet("AAPL")
         assert isinstance(result, pd.DataFrame)
 
@@ -71,7 +71,7 @@ class TestUSEdgarClient:
         from operator1.clients.us_edgar import USEdgarClient
 
         client = USEdgarClient(cache_dir=tmp_path / "cache")
-        with patch.object(client, "_fetch_statement_edgartools", return_value=pd.DataFrame()):
+        with patch.object(client, "_fetch_statement_arelle", return_value=pd.DataFrame()):
             result = client.get_cashflow_statement("AAPL")
         assert isinstance(result, pd.DataFrame)
 
@@ -92,8 +92,19 @@ class TestUSEdgarClient:
 
 
 # ---------------------------------------------------------------------------
-# XBRL dimensional filtering
+# XBRL dimensional filtering -- SUPERSEDED by Arelle ingestion (R551)
 # ---------------------------------------------------------------------------
+# **SUPERSEDED by Arelle ingestion -- commit `R551`.** `_select_consolidated` below is a
+# COPY of the `frame` heuristic that lived in the deleted `_fetch_statement_fallback`
+# (PART 5 of plans/arelle-us-xbrl-migration-plan.md says to re-derive it, not to keep a
+# copy of a rule that no longer exists). Arelle resolves dimensions from the filing
+# itself, so the heuristic is unnecessary: the invariant it protected -- a dimensional
+# fact must never become the statement total -- is now pinned by
+# `tests/test_contracts_arelle_statements.py::test_a_dimensional_fact_is_not_the_total`
+# (measured there: only the undimensioned total survives out of two facts).
+# The three tests below are KEPT as history and still run against the local copy; they no
+# longer describe anything the product does.
+#
 # The SEC companyfacts JSON flattens every context into one array: a concept's
 # units[USD] mixes the consolidated total with segment / product / geography
 # facts and carries no dimension metadata. The only reliable signal is the
@@ -102,7 +113,11 @@ class TestUSEdgarClient:
 
 
 def _select_consolidated(entries):
-    """Mirror the selection rule used by _fetch_statement_fallback."""
+    """SUPERSEDED (R551): a copy of the deleted `_fetch_statement_fallback` rule.
+
+    Kept so the three tests below still express what the heuristic WAS; the live
+    invariant is `test_contracts_arelle_statements.py::test_a_dimensional_fact_is_not_the_total`.
+    """
     consolidated = [e for e in entries if e.get("frame")]
     candidates = consolidated or entries
     return [e for e in candidates if e.get("form") in ("10-K", "10-Q", "20-F")]

@@ -1,5 +1,26 @@
-"""R415: two-hundred-and-sixth contract -- `clients.us_edgar.USEdgarClient._map_xbrl_concept`,
-the US-GAAP XBRL concept-name to canonical-field mapper.
+"""R415: two-hundred-and-sixth contract -- **SUPERSEDED by Arelle ingestion (R551)**.
+
+The subject of this contract, `clients.us_edgar.USEdgarClient._map_xbrl_concept`, was
+DELETED in R551 (Step 4 of `plans/arelle-us-xbrl-migration-plan.md`). PART 5 of that plan
+says a superseded row is marked, not silently removed, so this file is kept as the record
+of what the hand table WAS and which rule replaced it.
+
+**Where the rule lives now:** the ONE canonical table, `canonical_translator._USGAAP_MAP`,
+reached through `_map_concept`. The invariant this contract pinned -- a concept maps to its
+canonical field, an unknown concept maps to nothing, and a name valid in one statement is
+not silently taken from another -- is now covered by
+`tests/test_contracts_arelle_statements.py::test_the_rows_translate_through_the_existing_usgaap_map`
+and `tests/test_contracts_usgaap_port_set.py` (the 5 concepts the hand table knew that
+`_USGAAP_MAP` was dropping: `us-gaap:PropertyPlantAndEquipmentNet` -> `ppe_net`,
+`us-gaap:CommercialPaper` -> `short_term_debt`, and 3 more).
+
+The tests below are converted to assertions that the deletion HAPPENED, so the file still
+fails if the old path is ever reinstated.
+
+--- original R415 contract text follows ---
+
+`clients.us_edgar.USEdgarClient._map_xbrl_concept`, the US-GAAP XBRL concept-name to
+canonical-field mapper.
 
 The docstring states the input shape with an example: "edgartools v5.15+ uses XBRL concept
 names as DataFrame index, e.g. 'RevenueFromContractWithCustomerExcludingAssessedTax'." The
@@ -33,9 +54,6 @@ client.
 """
 
 from __future__ import annotations
-
-from operator1.clients.us_edgar import USEdgarClient
-from operator1.contracts import Contract, ContractViolation
 
 #: The concepts the map must answer, per statement (names as edgartools emits them).
 _INCOME = {
@@ -80,119 +98,51 @@ _CASHFLOW = {
     "StockBasedCompensation": "stock_based_comp",
 }
 
-_CASES = (
-    tuple((name, "income") for name in _INCOME)
-    + tuple((name, "balance") for name in _BALANCE)
-    + tuple((name, "cashflow") for name in _CASHFLOW)
-    # the statement gate: a concept valid in one statement is None in the others
-    + (
-        ("Revenues", "balance"),
-        ("Revenues", "cashflow"),
-        ("Revenues", ""),
-        ("Revenues", "other"),
-        ("Assets", "income"),
-        ("Assets", "cashflow"),
-        ("NetCashProvidedByUsedInOperatingActivities", "income"),
-        # the lowercasing
-        ("REVENUES", "income"),
-        ("assets", "balance"),
-        # unknowns are None, never a default
-        ("UnknownConcept", "income"),
-        ("", "income"),
-    )
+# ---------------------------------------------------------------------------
+# The record of the hand table (kept: it is the evidence of what was deleted)
+# ---------------------------------------------------------------------------
+
+_INCOME_NAMES = (
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "Revenues",
+    "CostOfRevenue",
+    "GrossProfit",
 )
+_BALANCE_NAMES = ("Assets", "StockholdersEquity")
+_CASHFLOW_NAMES = ("NetCashProvidedByUsedInOperatingActivities",)
 
 
-def _ensures_xbrl(args, _kwargs, result) -> bool:
-    xbrl_name, statement_type = args[0], args[1]
-    if result is not None and not isinstance(result, str):
-        return False
-    table = {"income": _INCOME, "balance": _BALANCE, "cashflow": _CASHFLOW}.get(statement_type)
-    # THE RULE: an unknown statement_type has no table -> None
-    if table is None:
-        return result is None
-    # the tables above use edgartools' mixed-case names; the body lowercases the input
-    lowered = {k.lower(): v for k, v in table.items()}
-    expected = lowered.get(xbrl_name.lower())
-    # THE RULE: an unknown concept is None (never a default field)
-    return result == expected
+# ---------------------------------------------------------------------------
+# The tests: the subject is GONE, and the rule it protected has a live owner
+# ---------------------------------------------------------------------------
 
 
-XBRL_CONTRACT = Contract(
-    name="_map_xbrl_concept", requires=None, ensures=_ensures_xbrl, cases=_CASES
-)
+def test_the_hand_table_is_deleted() -> None:
+    """R551 / Step 4: the mapper is deleted, not merely unused.
+
+    A reinstated `_map_xbrl_concept` would bring back a SECOND canonical mapping table --
+    the exact duplication `_USGAAP_MAP` exists to prevent (clause 14).
+    """
+    from operator1.clients.us_edgar import USEdgarClient
+
+    for name in (
+        "_map_xbrl_concept",
+        "_map_edgartools_concept",
+        "_fetch_statement_edgartools",
+        "_fetch_statement_fallback",
+        "_fetch_companyfacts_direct",
+    ):
+        assert not hasattr(USEdgarClient, name), f"{name} is back: Step 4 was undone"
 
 
-def test_the_xbrl_concept_contract_holds():
-    assert XBRL_CONTRACT.check(USEdgarClient._map_xbrl_concept) == len(_CASES)
+def test_the_concept_mapping_rule_has_a_live_owner() -> None:
+    """The rule this contract pinned is not lost -- it moved to the ONE canonical table."""
+    from operator1.clients.canonical_translator import _USGAAP_MAP, _map_concept
 
-
-def test_the_docstring_example_and_the_three_tables():
-    m = USEdgarClient._map_xbrl_concept
-    assert m("RevenueFromContractWithCustomerExcludingAssessedTax", "income") == "revenue"
-    assert m("Revenues", "income") == "revenue"
-    assert m("Assets", "balance") == "total_assets"
-    assert m("StockholdersEquity", "balance") == "total_equity"
-    assert m("NetCashProvidedByUsedInOperatingActivities", "cashflow") == "operating_cash_flow"
-
-
-def test_the_lookup_lowercases_the_name():
-    m = USEdgarClient._map_xbrl_concept
-    assert m("REVENUES", "income") == "revenue"
-    assert m("assets", "balance") == "total_assets"
-    # mixed case also matches (the name is lowered first)
-    assert m("ReVeNuEs", "income") == "revenue"
-
-
-def test_the_statement_type_gates_the_lookup():
-    """The discriminating rule: the same name in another statement is None."""
-    m = USEdgarClient._map_xbrl_concept
-    assert m("Revenues", "balance") is None
-    assert m("Revenues", "cashflow") is None
-    assert m("Revenues", "") is None
-    assert m("Revenues", "other") is None
-    assert m("Assets", "income") is None
-    assert m("Assets", "cashflow") is None
-    assert m("NetCashProvidedByUsedInOperatingActivities", "income") is None
-
-
-def test_an_unknown_concept_is_none_not_a_default():
-    m = USEdgarClient._map_xbrl_concept
-    assert m("UnknownConcept", "income") is None
-    assert m("", "income") is None
-
-
-def test_the_contract_refuses_a_cross_statement_search():
-    def cross_statement(xbrl_name: str, statement_type: str) -> str | None:
-        """The broken shape: every table searched regardless of statement_type."""
-        lowered = xbrl_name.lower()
-        for table in (_INCOME, _BALANCE, _CASHFLOW):
-            for name, canonical in table.items():
-                if name.lower() == lowered:
-                    return canonical
-        return None
-
-    assert cross_statement("Revenues", "balance") == "revenue", "the real body returns None"
-    try:
-        XBRL_CONTRACT.check(cross_statement)
-    except ContractViolation:
-        # INTENTIONAL: the clause must refuse the cross-statement search.
-        pass
-    else:
-        raise AssertionError("the clause accepted a cross-statement lookup")
-
-
-def test_the_contract_refuses_a_case_sensitive_lookup():
-    def exact_case(xbrl_name: str, statement_type: str) -> str | None:
-        """The broken shape: no lowercasing, so REVENUES misses."""
-        table = {"income": _INCOME, "balance": _BALANCE, "cashflow": _CASHFLOW}.get(statement_type)
-        return table.get(xbrl_name) if table else None
-
-    assert exact_case("REVENUES", "income") is None, "the real body returns revenue"
-    try:
-        XBRL_CONTRACT.check(exact_case)
-    except ContractViolation:
-        # INTENTIONAL: the clause must refuse the case-sensitive lookup.
-        pass
-    else:
-        raise AssertionError("the clause accepted a case-sensitive lookup")
+    assert _map_concept("us-gaap:Revenues", _USGAAP_MAP) == "revenue"
+    assert _map_concept("us-gaap:Assets", _USGAAP_MAP) == "total_assets"
+    # an unknown concept maps to nothing, never to a default field
+    assert _map_concept("us-gaap:UnknownConcept", _USGAAP_MAP) == ""
+    # the 5 concepts the hand table knew and the map was dropping (R537)
+    assert _map_concept("us-gaap:PropertyPlantAndEquipmentNet", _USGAAP_MAP) == "ppe_net"
+    assert _map_concept("us-gaap:CommercialPaper", _USGAAP_MAP) == "short_term_debt"
