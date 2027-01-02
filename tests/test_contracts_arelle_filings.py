@@ -210,3 +210,45 @@ def test_the_locator_does_not_fetch() -> None:
     source = Path("operator1/clients/arelle_filings.py").read_text()
     assert "import requests" not in source
     assert "urllib" not in source
+
+
+# ---------------------------------------------------------------------------
+# 7. Step 5 -- the PIT property the Arelle statement path RELIES on
+# ---------------------------------------------------------------------------
+
+
+def test_filing_day_is_never_earlier_than_the_acceptance_moment() -> None:
+    """`filed_on` is SEC's `filingDate` DAY, and the PIT merge aligns on it.
+
+    Measured on the 44-row fixture: `filingDate` is on-or-after the acceptance DATE in
+    **44 of 44** rows and strictly later in **20** -- a filing accepted at 22:03Z on the
+    1st carries `filingDate` 2024-08-02. That direction is the whole basis of the PIT
+    claim: aligning on the day can only DELAY a value, never place it before the moment
+    it became public. A row whose `filingDate` precedes its acceptance date would be
+    look-ahead, so this is the negative control for it.
+    """
+    recent = _payload()["filings"]["recent"]
+    dates = recent["filingDate"]
+    accepted = recent["acceptanceDateTime"]
+    assert len(dates) == len(accepted) == 44, "the fixture drifted; re-measure"
+    early = [(d, a) for d, a in zip(dates, accepted, strict=True) if a and d < a[:10]]
+    assert early == [], f"filingDate precedes the acceptance moment: {early[:3]}"
+
+
+def test_filing_day_and_the_acceptance_date_are_different_fields() -> None:
+    """Pins the docstring claim AND the reason it was written: the two are not the same.
+
+    `us_edgar.py`'s class docstring used to call `filing_date` "the SEC acceptance date",
+    which is false for 20 of 44 fixture rows. A caller that "simplifies" `filed_on` to
+    `acceptanceDateTime[:10]` would change 20 values, so the difference is asserted
+    rather than described.
+    """
+    recent = _payload()["filings"]["recent"]
+    dates = recent["filingDate"]
+    accepted = recent["acceptanceDateTime"]
+    differing = [i for i in range(len(dates)) if accepted[i] and dates[i] != accepted[i][:10]]
+    assert len(differing) == 20, f"measured 20 of 44; now {len(differing)}"
+    # The fixtured filing itself: 10:01Z on 2026-07-31, same day -- so the difference is
+    # NOT uniform, which is why a single sample cannot stand in for the rule.
+    i = recent["accessionNumber"].index(_FIXTURE_ACCESSION)
+    assert (dates[i], accepted[i]) == ("2026-07-31", "2026-07-31T10:01:02.000Z")

@@ -53,14 +53,22 @@ class USEdgarError(ClientError):
 
 
 class USEdgarClient:
-    """Point-in-time client for SEC EDGAR (US equities) using edgartools.
+    """Point-in-time client for SEC EDGAR (US equities), reading filings with Arelle.
 
     Implements the ``PITClient`` protocol.  All financial statements
-    include ``filing_date`` (the SEC acceptance date) alongside the
-    fiscal period ``report_date``.
+    include ``filing_date`` alongside the fiscal period ``report_date``.
 
-    Uses edgartools as primary library for rich Company/Financials API,
-    with sec-edgar-api as fallback for raw XBRL data extraction.
+    ``filing_date`` is SEC's ``filingDate`` -- the DAY the filing was filed, not the
+    ``acceptanceDateTime`` moment. Measured on the 44-row submissions fixture: the two
+    differ in **20 of 44** rows, and ``filingDate`` is on-or-after the acceptance date in
+    **44 of 44** (a filing accepted at 22:03Z on the 1st carries ``filingDate`` 2024-08-02).
+    So it is PIT-CONSERVATIVE: aligning on it can only delay a value, never carry it back
+    before the moment it became public.
+
+    Statements come from the filing document via Arelle: submissions -> ``select_filings``
+    -> ``load_filing`` -> ``statement_rows`` -> ``translate_financials``. The older
+    edgartools and companyfacts statement paths were deleted in R551, so there is no
+    second mapping table and no fallback to fall through to.
 
     Parameters
     ----------

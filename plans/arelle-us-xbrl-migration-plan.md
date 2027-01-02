@@ -51,7 +51,7 @@ shown. **[D]** = design decision with its reason.*
 > 2. **consolidated selection by `context.qnameDims`** — measured: **150 of 161 contexts
 >    in the fixture carry dimensions**. The companyfacts path could only approximate this
 >    with the `frame` field because SEC's JSON flattens contexts and drops dimensions
->    (`tests/test_pit_us_edgar.py:109`); Arelle does not flatten, so `frame` is NOT
+>    (`tests/test_pit_us_edgar.py:108`); Arelle does not flatten, so `frame` is NOT
 >    carried over.
 >
 > **Still owed:** Step 3 (the fact diff against the current path) and Step 4 (deleting the
@@ -250,13 +250,13 @@ The plan named the functions to delete; it did not name their **call sites**, wh
 
 | Outlet | File:line | Edit |
 |---|---|---|
-| `get_income_statement` dispatch | `us_edgar.py:558` (primary) / `:561` (fallback) | the primary call is replaced by the Arelle path; the fallback call is deleted with its function |
-| `get_balance_sheet` dispatch | `us_edgar.py:570` / `:572` | same |
-| `get_cashflow_statement` dispatch | `us_edgar.py:581` / `:583` | same |
-| `_map_edgartools_concept` call site | `us_edgar.py:1649` (inside `_fetch_statement_edgartools`) | deleted with its caller |
-| `_map_xbrl_concept` call site | `us_edgar.py:1654` (inside `_fetch_statement_edgartools`) | deleted with its caller |
-| `_EDGARTOOLS_META_COLS` use | `us_edgar.py:1618` | deleted with `_fetch_statement_edgartools` |
-| definition sites | `us_edgar.py:1462` (meta cols), `:1504`, `:1782`, `:1936`, `:2016` | the five deletions the plan already lists |
+| `get_income_statement` dispatch | `us_edgar.py:566` (primary) / `:561` (fallback) | the primary call is replaced by the Arelle path; the fallback call is deleted with its function |
+| `get_balance_sheet` dispatch | `us_edgar.py:578` / `:572` | same |
+| `get_cashflow_statement` dispatch | `us_edgar.py:589` / `:583` | same |
+| `_map_edgartools_concept` call site | `us_edgar.py:1657` (inside `_fetch_statement_edgartools`) | deleted with its caller |
+| `_map_xbrl_concept` call site | `us_edgar.py:1662` (inside `_fetch_statement_edgartools`) | deleted with its caller |
+| `_EDGARTOOLS_META_COLS` use | `us_edgar.py:1626` | deleted with `_fetch_statement_edgartools` |
+| definition sites | `us_edgar.py:1470` (meta cols), `:1504`, `:1782`, `:1936`, `:2016` | the five deletions the plan already lists |
 
 **Tests that call the deleted surface directly** (they must be re-pointed or superseded, not
 silently dropped — PART 5):
@@ -267,9 +267,9 @@ silently dropped — PART 5):
   this migration deletes.
 * `tests/test_wrapper_us.py:256,278,297,316` — 4 calls to `_fetch_statement_fallback`.
 * `tests/test_pit_us_edgar.py:58,66,74` — 3 `patch.object(client, "_fetch_statement_edgartools")`.
-* `tests/test_pit_us_edgar.py:109` — a local `_select_consolidated` documented as
-  *"Mirror the selection rule used by `_fetch_statement_fallback`"* — a copy of a rule being
-  deleted.
+* `tests/test_pit_us_edgar.py:115` — a local `_select_consolidated`, now documented as
+  *"SUPERSEDED (R551): a copy of the deleted `_fetch_statement_fallback` rule"* — a copy of a
+  rule being deleted.
 * `tests/test_contracts_us_edgar_xbrl_map.py:127,131,140,149,160` — pins
   `_map_xbrl_concept` (contract 206 / R415).
 * `tests/test_contracts_us_edgar_periods.py:42-43` — names the deleted functions in its

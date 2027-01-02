@@ -17,7 +17,7 @@ business is earned in currencies other than the reporting one. The method needs 
 
 | input | state | evidence |
 |---|---|---|
-| per-region revenue shares | **EXISTS and reaches the pipeline** | `extract_segment_data()` returns `geo_segments: dict[str, float]` (`us_edgar.py:786`, `eu_esef_wrapper.py:1248`); `main.py:2660` reads `_seg_result.get("geo_segments", {})` and `:2669` passes it to `compute_geographic_metrics`, which computes `geo_hhi` from it (`product_metrics.py:478`) |
+| per-region revenue shares | **EXISTS and reaches the pipeline** | `extract_segment_data()` returns `geo_segments: dict[str, float]` (`us_edgar.py:794`, `eu_esef_wrapper.py:1248`); `main.py:2660` reads `_seg_result.get("geo_segments", {})` and `:2669` passes it to `compute_geographic_metrics`, which computes `geo_hhi` from it (`product_metrics.py:478`) |
 | per-region FX rates | **PARTIAL — 7 countries via one client** | `macro_fredapi._FRED_COUNTRY_SERIES` covers **AU, CA, CN, HK, IN, SG, ZA**; plus `macro_estat` JP (`DEXJPUS`), `macro_ons` GB (`DEXUSUK`), `macro_bcch` CL (`DEXCHUS` — a **CNY** series despite the `CLP/USD` comment), ECB `EXR` via `macro_sdmx` for the eurozone |
 | the mapping between them | **MISSING — this is the real blocker** | `geo_segments` keys are **free text from filing prose** (`fuzzy_pdf_parser.py:2405` `geo_segments[name] = abs(value)`), e.g. "EMEA", "rest of world", "Greater China". Nothing maps those strings to an ISO-2 code, so no FX series can be joined to them |
 
