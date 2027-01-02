@@ -34,7 +34,16 @@ from __future__ import annotations
 
 from datetime import date
 
-from operator1.clients.arelle_facts import _statement_of_role, statement_rows
+import pandas as pd
+
+from operator1.clients.arelle_facts import (
+    _STATEMENT_COLUMNS as STATEMENT_COLUMNS,
+)
+from operator1.clients.arelle_facts import (
+    _statement_of_role,
+    statement_rows,
+)
+from operator1.contracts import Contract, ContractViolation
 
 # ---------------------------------------------------------------------------
 # A stub that mirrors Arelle's relationship/context structure (names read from the wheel)
@@ -270,8 +279,15 @@ def test_the_translated_frame_pivots_to_wide_for_the_cache_handler() -> None:
 
 
 def test_an_empty_model_yields_empty_frames_not_an_error() -> None:
+    """An empty model still returns the three frames, with their COLUMNS (R552).
+
+    Measured before R552: the frames came back with zero columns, so a caller had to guard
+    emptiness before touching `df["period_type"]` -- the shape depended on the data rather
+    than on the vocabulary (clause 15a). The six columns are now constant.
+    """
     out = statement_rows(_Model([]))
     assert all(df.empty for df in out.values())
+    assert all(list(df.columns) == list(STATEMENT_COLUMNS) for df in out.values())
 
 
 def test_a_fact_with_no_context_is_skipped() -> None:
@@ -316,3 +332,134 @@ def test_the_dimensional_filter_can_fail() -> None:
         "with qnameDims empty the duplicate must appear -- otherwise the filter in "
         "test_a_dimensional_fact_is_not_the_total proves nothing"
     )
+
+
+# ---------------------------------------------------------------------------
+# 5. The clause-24 contract: requires, ensures, the case table, and a broken body
+# ---------------------------------------------------------------------------
+# Rattle's discipline (RESEARCH_STATE clause 24): a contract states the RULE over
+# (args, kwargs, result), the case table discriminates, and a deliberately WRONG body is
+# refused by the clause -- not by a plain value assert. The rule below is the two
+# invariants that make `statement_rows` safe to trust: every row's concept is listed by the
+# statement's own role, and NO dimensional fact ever reaches a statement frame.
+
+
+def _requires_a_model(model) -> bool:
+    """A model must expose `roleTypes`, `relationshipSet` and a `facts` list."""
+    return (
+        hasattr(model, "roleTypes")
+        and hasattr(model, "relationshipSet")
+        and hasattr(model, "facts")
+    )
+
+
+def _ensures_statement_rows(_args, kwargs, result) -> bool:
+    """The RULE: one row shape, and NO dimensional fact ever becomes a statement total.
+
+    Stated over the RESULT, not a shape check: the values in the frames must be exactly the
+    undimensioned values the model carries, and every frame must carry the six columns in
+    the declared order whether or not it has rows.
+    """
+    model = _args[0]
+    if set(result) != {"income", "balance", "cashflow"}:
+        return False
+    for df in result.values():
+        if list(df.columns) != list(STATEMENT_COLUMNS):
+            return False
+    # the rule: the multiset of frame values is the multiset of UNDIMENSIONED fact values
+    kept = []
+    for f in model.facts:
+        if getattr(f, "isNil", False) or getattr(f.context, "qnameDims", None):
+            continue
+        try:
+            kept.append(float(str(f.value).replace(",", "")))
+        except (TypeError, ValueError):
+            # INTENTIONAL: a text note is not a numeric statement value -- `statement_rows`
+            # drops it too (logged at DEBUG there), so the expected-value multiset skips it.
+            continue
+    got = sorted(v for df in result.values() for v in df["value"].tolist())
+    return got == sorted(kept)
+
+
+#: The discriminating cases: one fact, the dimensional pair, the three-statement set, and
+#: the empty model (which must still carry the columns).
+STATEMENT_CONTRACT = Contract(
+    name="statement_rows",
+    requires=_requires_a_model,
+    ensures=_ensures_statement_rows,
+    cases=(
+        (_Model([_revenue()]),),
+        (_Model([_revenue(), _segment_revenue()]),),
+        (_Model([_revenue(), _assets(), _ocf()]),),
+        (_Model([]),),
+    ),
+)
+
+
+def test_the_statement_rows_contract_holds() -> None:
+    """`ensures` over the case table: the rule, not a shape check."""
+    assert STATEMENT_CONTRACT.check(statement_rows) == 4
+
+
+def test_the_contract_refuses_a_dimensional_total() -> None:
+    """Break the body on purpose: a body that KEEPS dimensional facts must be refused.
+
+    The broken body drops the `qnameDims` guard -- the exact pre-Arelle `frame` heuristic
+    shape, where a segment figure could be taken for the total. The CLAUSE has to reject it,
+    which is what makes this the Rattle half of clause 24 rather than a value assert.
+    """
+
+    def broken(model, filing_date=None, form="10-Q"):
+        """The wrong body: take EVERY fact, dimensions included."""
+        out = statement_rows(model, filing_date=filing_date, form=form)
+        for f in model.facts:
+            if not getattr(f.context, "qnameDims", None):
+                continue
+            try:
+                leaked = float(str(f.value).replace(",", ""))
+            except (TypeError, ValueError):
+                # INTENTIONAL: only DIMENSIONAL numeric facts are leaked by this broken body;
+                # a text note is not a value it could leak (same rule as `statement_rows`).
+                continue
+            row = {"concept": str(f.qname), "value": leaked, "filing_date": "x"}
+            out["income"] = pd.concat([out["income"], pd.DataFrame([row])], ignore_index=True)
+        return out
+
+    try:
+        STATEMENT_CONTRACT.check(broken)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence -- the clause, not a value assert, refused it.
+        assert "ensures violated" in str(exc), f"refused for the wrong reason: {exc}"
+    else:
+        raise AssertionError("the clause accepted a dimensional fact as the statement total")
+
+
+def test_the_contract_refuses_a_wrong_row_shape() -> None:
+    """The second discriminating failure: a frame the pipeline cannot consume."""
+
+    def wrong_shape(model, filing_date=None, form="10-Q"):
+        out = statement_rows(model, filing_date=filing_date, form=form)
+        return {k: df.drop(columns=["period_type"]) for k, df in out.items()}
+
+    try:
+        STATEMENT_CONTRACT.check(wrong_shape)
+    except ContractViolation as exc:
+        # INTENTIONAL: the raise IS the evidence.
+        assert "ensures violated" in str(exc), f"refused for the wrong reason: {exc}"
+    else:
+        raise AssertionError("the clause accepted a frame missing `period_type`")
+
+
+def test_the_contract_requires_guard_skips_a_non_model() -> None:
+    """`requires` promises the caller supplies a model; a non-model is out of contract.
+
+    The clause SKIPS rather than fails (Rattle's asymmetry): the caller owes the
+    precondition, so the function owes nothing there. Asserted by the checked count.
+    """
+    c = Contract(
+        name="statement_rows_probe",
+        requires=_requires_a_model,
+        ensures=_ensures_statement_rows,
+        cases=((object(),),),
+    )
+    assert c.check(statement_rows) == 0, "an out-of-contract input must be skipped, not passed"

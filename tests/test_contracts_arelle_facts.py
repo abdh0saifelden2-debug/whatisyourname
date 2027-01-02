@@ -416,7 +416,7 @@ def _options_captured(monkeypatch):
         def get_models(self):
             return [_Model([])]
 
-        def get_logs(self, fmt):
+        def get_logs(self, _fmt):
             return '{"log": []}'
 
     import operator1.clients.arelle_facts as mod_ns
@@ -501,7 +501,7 @@ def test_a_failed_run_is_raised_not_silently_returned(monkeypatch, tmp_path) -> 
         def get_models(self):
             return []
 
-        def get_logs(self, fmt):
+        def get_logs(self, _fmt):
             return '{"log": []}'
 
     sys.modules["arelle.api.Session"].Session = _FailSession

@@ -16,15 +16,15 @@ memory"*; this is that file.
 ```
 STATUS: Rung 3 step-4 gate REPRODUCIBLE (F28). Repo-wide review (F29) Tier A COMPLETE:
         `scripts/skill_review.py` reports **no findings** on the whole tree (was 147 in `operator1/`
-        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **551 rows,
-        R1-R551, contiguous** (recounted 2026-12-31; it read 227 at the 2026-12-22 recount,
+        plus 73 in `tests/`, which the gate had never covered). The ledger now holds **552 rows,
+        R1-R552, contiguous** (recounted 2026-12-31; it read 227 at the 2026-12-22 recount,
         and every round since R227 has appended one row with the same pipe shape). **The per-bucket split was REMOVED on
         2026-12-20, not updated:** the table has three different column shapes (the first ~60 rows
         are 4-column `# | file | defect | severity` with no verdict column at all, later rows carry
         `oracle | verdict | evidence | severity`), so any single bucket count was a function of the
         parser, not of the table -- a re-parse gave 77/61/60-legacy depending on the assumed shape.
         Replacing one underivable number with another would be the same defect twice. What IS
-        derived: 551 rows, ids contiguous 1-551, and the 12 rows whose verdict names a behaviour change
+        derived: 552 rows, ids contiguous 1-552, and the 12 rows whose verdict names a behaviour change
         deliberately not applied blind (R43, R118, R120, R125, R126, R127, R136, R143, R151, R152,
         R153, R155) -- counted from the table text, not carried forward.
         9 of my own tooling false positives recorded. The gate scope is now
@@ -357,6 +357,12 @@ ROUNDS R511-R521 (all committed + CI-green on the branch):
         (us_edgar.py 2345 -> 1634 lines); the Arelle path is the only one.
         Also closed a citation-guard hole: the brace-grouped form
         was invisible to both regexes and one had drifted past EOF.
+        R552 statement_rows empty frames now carry the SIX COLUMNS
+        (they came back with zero, so the shape depended on the data
+        -- clause 15a), and the file gained its clause-24 contract:
+        requires + ensures (the frame values are the UNDIMENSIONED
+        facts) + a 4-case table + two broken bodies the CLAUSE must
+        refuse. Falsified twice, restored green.
         Every round carries the four-tool pass (ruff check + format, vulture, skill_review,
         Serena, repomap) and a clause-24 contract falsified by reverting the fix.
 ```

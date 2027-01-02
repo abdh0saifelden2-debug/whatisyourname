@@ -357,6 +357,18 @@ def _statement_of_role(role_text: str) -> str:
     return ""
 
 
+#: The six columns every statement frame carries, filled or empty. Declared once so the
+#: producer and any emptiness guard cannot drift (clause 14).
+_STATEMENT_COLUMNS = (
+    "concept",
+    "value",
+    "filing_date",
+    "report_date",
+    "period_type",
+    "form",
+)
+
+
 def statement_rows(
     model: Any,
     filing_date: str | None = None,
@@ -437,4 +449,11 @@ def statement_rows(
             }
         )
 
-    return {name: pd.DataFrame(rs) if rs else pd.DataFrame() for name, rs in rows.items()}
+    # An empty statement keeps the SAME six columns as a filled one (clause 15a: one shape).
+    # Measured before this: a filing with no balance-sheet fact returned a frame with ZERO
+    # columns, so a caller that indexes `df["period_type"]` had to guard emptiness first --
+    # the shape depended on the data instead of on the vocabulary.
+    return {
+        name: pd.DataFrame(rs) if rs else pd.DataFrame(columns=list(_STATEMENT_COLUMNS))
+        for name, rs in rows.items()
+    }
